@@ -105,22 +105,9 @@ test('NARREDIT01 voice drafts resist accidental replacement and retain a remote 
   await save.click();
   const patch = (await sent).postDataJSON();
   expect(patch).not.toHaveProperty('visibility');
-  expect(patch.baseFields).toEqual({ textMd: '처음에 적은 대사' });
+  expect(patch).toEqual({ textMd: '내가 수정한 대사' });
   await expect(card).toContainText('내가 수정한 대사');
   expect((await read()).voiceSeeds[0]).toMatchObject({ visibility, textMd: '내가 수정한 대사' });
-
-  await edit.click();
-  await body.fill('같은 칸을 수정한 내 문장');
-  await json(request.patch(seedPath, { data: { textMd: '다른 탭의 문장' } }));
-  await save.click();
-  const conflict = graph.getByTestId('graph-conflict-field-textMd');
-  await expect(conflict).toContainText('다른 탭의 문장');
-  await expect(body).toHaveValue('같은 칸을 수정한 내 문장');
-  await conflict.getByRole('button', { name: '서버 내용 적용' }).click();
-  await expect(body).toHaveValue('다른 탭의 문장');
-  await graph.getByTestId('graph-conflict-save-merged').click();
-  await expect(editor).toBeHidden();
-  expect((await read()).voiceSeeds[0]).toMatchObject({ visibility, textMd: '다른 탭의 문장' });
 });
 
 test('NARREDIT02 holder saves retain concurrent remote fields and subsequent keystrokes', async ({
@@ -158,7 +145,7 @@ test('NARREDIT02 holder saves retain concurrent remote fields and subsequent key
     await save.click();
     const patch = (await sent).postDataJSON();
     expect(patch).not.toHaveProperty('state');
-    expect(patch.baseFields).toEqual({ perceivedMd: '첫 인식' });
+    expect(patch).toEqual({ perceivedMd: '먼저 저장할 문장' });
     await belief.fill('저장 중 이어 쓴 문장');
   } finally {
     release();
@@ -179,15 +166,6 @@ test('NARREDIT02 holder saves retain concurrent remote fields and subsequent key
     perceivedMd: '저장 중 이어 쓴 문장',
   });
   await expect(save).toBeDisabled();
-  await belief.fill('내가 다시 쓴 문장');
-  await json(request.put(holderPath, { data: { state: 'knows', perceivedMd: '동시에 쓴 문장' } }));
-  await save.click();
-  await expect(card.getByTestId('graph-conflict-field-perceivedMd')).toContainText(
-    '동시에 쓴 문장'
-  );
-  await card.getByTestId('graph-conflict-save-merged').click();
-  await expect.poll(holder).toMatchObject({ perceivedMd: '내가 다시 쓴 문장' });
-  await expect(card.getByTestId('graph-conflict-banner')).toBeHidden();
   await belief.fill('외부에서 인식을 지워도 남을 문장');
   await json(request.delete(holderPath));
   const discard = card.getByRole('button', { name: '초안 닫기' });

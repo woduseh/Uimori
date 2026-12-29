@@ -1,5 +1,4 @@
 import { tryParseJson } from '../../lib/json.js';
-import { UiError } from '../../lib/ui-error.js';
 
 import { useAction } from '../../lib/useAction.js';
 import { CodeFieldEditorContext } from '../../ui/CodeField.js';
@@ -59,14 +58,7 @@ export {
 };
 
 const sessions = new Map<symbol, ResourceEditorSession>();
-type EditorCommands = {
-  save: () => Promise<boolean>;
-  otherDrafts: { label: string; session: ResourceEditorSession }[];
-};
-const saveCommands = new Map<ResourceEditorSession, RefObject<EditorCommands>>();
-function otherDrafts(session: ResourceEditorSession | null) {
-  return session ? (saveCommands.get(session)?.current.otherDrafts ?? []) : [];
-}
+const saveCommands = new Map<ResourceEditorSession, () => Promise<boolean>>();
 let focused: symbol | null = null;
 const changed = () => window.dispatchEvent(new Event(editorContextChanged));
 const activeSession = () =>
@@ -160,24 +152,13 @@ export async function discardActiveEditor(editorKey?: string) {
   const session = editorKey
     ? [...sessions.values()].find((item) => item.editorKey === editorKey)
     : activeSession();
-  if (!session) return;
-  for (const draft of otherDrafts(session)) {
-    if (!(await draft.session.recoverySaved()))
-      throw new UiError(
-        `${draft.label} 초안을 기기에 보관하지 못했어요. 해당 초안을 열어 저장해 주세요.`
-      );
-  }
-  if (!(await session.discard())) throw new UiError('편집 내용이 바뀌었어요. 다시 확인해 주세요.');
+  await session?.discard();
 }
-export function useEditorSaveCommand(
-  session: ResourceEditorSession,
-  save: EditorCommands['save'],
-  otherDrafts: EditorCommands['otherDrafts'] = []
-) {
-  const current = useRef({ save, otherDrafts });
-  current.current = { save, otherDrafts };
+export function useEditorSaveCommand(session: ResourceEditorSession, save: () => Promise<boolean>) {
+  const current = useRef(save);
+  current.current = save;
   useEffect(() => {
-    saveCommands.set(session, current);
+    saveCommands.set(session, () => current.current());
     return () => {
       saveCommands.delete(session);
     };
@@ -189,7 +170,7 @@ export const saveActiveEditor = () => {
     requestResourceConflictReview(session);
     return Promise.resolve(false);
   }
-  return (session && saveCommands.get(session)?.current.save()) || Promise.resolve(false);
+  return (session && saveCommands.get(session)?.()) || Promise.resolve(false);
 };
 
 registerActiveEditorBridge({
@@ -197,10 +178,6 @@ registerActiveEditorBridge({
   captureContext: captureActiveEditorContext,
   discard: discardActiveEditor,
   save: saveActiveEditor,
-  otherDrafts: () =>
-    otherDrafts(activeSession())
-      .map((draft) => draft.label)
-      .join(', '),
   hasLeaveWarning: () => {
     const state = activeSession()?.snapshot();
     return Boolean(state?.dirty && state.recovery === 'failed');

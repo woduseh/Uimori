@@ -571,15 +571,10 @@ export function ManuscriptSearchPanel({
                   className="secondary"
                   onClick={() =>
                     onNavigate({
-                      chatId: item.target.chatId,
-                      sourceId: item.target.sourceId,
-                      ...(match.kind === 'request'
-                        ? { revealRequest: true }
-                        : {
-                            representation: match.kind,
-                            contentHash: match.contentHash,
-                            blockAnchor: match.blockAnchor,
-                          }),
+                      ...item.target,
+                      representation: match.kind === 'request' ? undefined : match.kind,
+                      contentHash: match.kind === 'request' ? undefined : match.contentHash,
+                      blockAnchor: match.blockAnchor,
                       highlightQuery: query.trim() || undefined,
                     })
                   }

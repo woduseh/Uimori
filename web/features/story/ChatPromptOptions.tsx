@@ -4,7 +4,6 @@ import { SidePanelHost } from '../../ui/SidePanelHost.js';
 import { CloseIcon } from '../../ui/ui-icons.js';
 import type { PromptWorkspace, SavedPromptCombination } from '../../../core/product.js';
 import { ChatOptionSettings } from './ChatOptionSettings.js';
-import type { OptionEditState } from './chat-option-draft.js';
 import './chat-prompt-options.css';
 
 type Props = {
@@ -18,17 +17,17 @@ type Props = {
   chatId?: string;
   tabs?: (close: () => void) => ReactNode;
   onClose: () => void;
-  onEditStateChange: (state: OptionEditState) => void;
+  onDirtyChange: (dirty: boolean) => void;
   onBusyChange: (busy: boolean) => void;
 };
 
 export function ChatPromptOptions(props: Props) {
   const [contexts, setContexts] = useState<string[]>([]);
-  const [editScopes, setEditScopes] = useState<Record<string, OptionEditState>>({});
+  const [dirtyScopes, setDirtyScopes] = useState<Record<string, boolean>>({});
   const [busyScopes, setBusyScopes] = useState<Record<string, boolean>>({});
   const closeButton = useRef<HTMLButtonElement>(null);
-  const reportEdit = useCallback((key: string, value: OptionEditState) => {
-    setEditScopes((current) => (current[key] === value ? current : { ...current, [key]: value }));
+  const reportDirty = useCallback((key: string, value: boolean) => {
+    setDirtyScopes((current) => (current[key] === value ? current : { ...current, [key]: value }));
   }, []);
   const reportBusy = useCallback((key: string, value: boolean) => {
     setBusyScopes((current) => (current[key] === value ? current : { ...current, [key]: value }));
@@ -37,18 +36,17 @@ export function ChatPromptOptions(props: Props) {
     const activeId = props.open ? props.chatId : undefined;
     setContexts((current) => {
       const kept = current.filter(
-        (id) =>
-          id === activeId || (editScopes[id] ?? 'clean') !== 'clean' || busyScopes[id] === true
+        (id) => id === activeId || dirtyScopes[id] === true || busyScopes[id] === true
       );
       if (activeId && !kept.includes(activeId)) kept.push(activeId);
       if (kept.length === current.length && kept.every((id, index) => id === current[index]))
         return current;
       return kept;
     });
-  }, [props.open, props.chatId, editScopes, busyScopes]);
+  }, [props.open, props.chatId, dirtyScopes, busyScopes]);
   useEffect(
-    () => props.onEditStateChange((props.chatId && editScopes[props.chatId]) || 'clean'),
-    [editScopes, props.chatId, props.onEditStateChange]
+    () => props.onDirtyChange(!!props.chatId && !!dirtyScopes[props.chatId]),
+    [dirtyScopes, props.chatId, props.onDirtyChange]
   );
   useEffect(
     () => props.onBusyChange(!!props.chatId && !!busyScopes[props.chatId]),
@@ -90,7 +88,7 @@ export function ChatPromptOptions(props: Props) {
           disabled={props.disabled}
           workspaceRevision={props.workspace?.revision}
           promptRevision={chatId === props.chatId ? props.promptRevision : undefined}
-          onEditStateChange={reportEdit}
+          onDirtyChange={reportDirty}
           onBusyChange={reportBusy}
         />
       ))}
@@ -107,7 +105,7 @@ function ChatScopeEditor({
   disabled,
   workspaceRevision,
   promptRevision,
-  onEditStateChange,
+  onDirtyChange,
   onBusyChange,
 }: {
   chatId: string;
@@ -118,12 +116,12 @@ function ChatScopeEditor({
   disabled: boolean;
   workspaceRevision?: number;
   promptRevision?: string;
-  onEditStateChange: (key: string, value: OptionEditState) => void;
+  onDirtyChange: (key: string, value: boolean) => void;
   onBusyChange: (key: string, value: boolean) => void;
 }) {
-  const edit = useCallback(
-    (value: OptionEditState) => onEditStateChange(chatId, value),
-    [chatId, onEditStateChange]
+  const dirty = useCallback(
+    (value: boolean) => onDirtyChange(chatId, value),
+    [chatId, onDirtyChange]
   );
   const busy = useCallback((value: boolean) => onBusyChange(chatId, value), [chatId, onBusyChange]);
   return (
@@ -136,7 +134,7 @@ function ChatScopeEditor({
         disabled={disabled}
         workspaceRevision={workspaceRevision}
         promptRevision={promptRevision}
-        onEditStateChange={edit}
+        onDirtyChange={dirty}
         onBusyChange={busy}
       />
     </div>

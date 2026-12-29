@@ -4,7 +4,6 @@ import { expect, test, vi } from 'vitest';
 import { rewindChatBranch } from '../server/chat/scene-tree.js';
 import { storeImage } from '../server/illustration/image-storage.js';
 import { listIllustrationGallery } from '../server/illustration/illustration-gallery.js';
-import { removeIllustration } from '../server/illustration/illustrations.js';
 import type { Source, Store } from '../server/store.js';
 import { chatWithSource, completedSource, createTestStore } from './fixtures/story.js';
 
@@ -63,42 +62,6 @@ test('albums choose and count matching plates per chat before pagination, includ
   const all = listIllustrationGallery(store, {});
   expect(all.items.map((item) => item.imageId)).toEqual(['d-0', 'c-0', 'c-1', 'b-0', 'a-0']);
   expect(all.items.every((item) => item.albumSize === undefined)).toBe(true);
-});
-
-test('deleting the confirmed cut checks all its versions, including those hidden by a filter', () => {
-  const store = createTestStore();
-  const { source } = chatWithSource(store);
-  illustrate(store, source, 'a', { target: 'shared' });
-  const read = () => listIllustrationGallery(store, { q: '봄', limit: 1 }).items[0]!;
-  const first = read();
-  illustrate(store, source, 'b', { target: 'shared', focus: '겨울' });
-  const remove = (expectedImageIds: string[]) =>
-    removeIllustration(store, first.id, { expectedImageIds, schedulePlacement: false });
-  const changed = { code: 'ILLUSTRATION_PRESENTATION_CHANGED' };
-  expect(() => remove([first.imageId])).toThrowError(expect.objectContaining(changed));
-  const both = read();
-  expect(both.cutSize).toBe(2);
-  expect(both.cutImageIds?.toSorted()).toEqual(['a-0', 'b-0']);
-
-  store.db.prepare("UPDATE illustration_images SET id='new' WHERE id='b-0'").run();
-  expect(() => remove(both.cutImageIds!)).toThrowError(expect.objectContaining(changed));
-  const current = read();
-  expect(current.cutImageIds?.toSorted()).toEqual(['a-0', 'new']);
-  illustrate(store, source, 'c', { target: 'other' });
-  remove(current.cutImageIds!.toReversed());
-  expect(listIllustrationGallery(store, {}).items.map((item) => item.imageId)).toEqual(['c-0']);
-});
-
-test('an active cut still blocks deletion when the image set matches', () => {
-  const store = createTestStore();
-  const { source } = chatWithSource(store);
-  illustrate(store, source, 'a', { target: 'shared' });
-  illustrate(store, source, 'b', { target: 'shared', count: 0 });
-  store.db.prepare("UPDATE illustration_jobs SET status='queued' WHERE id='b'").run();
-  expect(() => removeIllustration(store, 'a', { expectedImageIds: ['a-0'] })).toThrowError(
-    expect.objectContaining({ code: 'ILLUSTRATION_ACTIVE' })
-  );
-  expect(listIllustrationGallery(store, {}).total).toBe(1);
 });
 
 test('scene order follows the active branch first and preserves all alternatives across page boundaries', () => {

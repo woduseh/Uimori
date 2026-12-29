@@ -1503,10 +1503,7 @@ export function createVoiceSeed(store: Store, contentId: string, input: CreateVo
   });
 }
 
-export type UpdateVoiceSeedInput = Partial<CreateVoiceSeedInput> & {
-  expectedUpdatedAt?: string;
-  baseFields?: Partial<CreateVoiceSeedInput>;
-};
+export type UpdateVoiceSeedInput = Partial<CreateVoiceSeedInput>;
 
 export function updateVoiceSeed(
   store: Store,
@@ -1515,7 +1512,7 @@ export function updateVoiceSeed(
   patch: UpdateVoiceSeedInput
 ) {
   return store.transaction(() => {
-    const revision = store.product.assertAvailable('content', contentId);
+    store.product.assertAvailable('content', contentId);
     const existingRow = store.db
       .prepare('SELECT * FROM narrative_voice_seeds WHERE content_id=? AND id=?')
       .get(contentId, seedId) as Row | undefined;
@@ -1539,22 +1536,6 @@ export function updateVoiceSeed(
         priority: patch.priority !== undefined ? patch.priority : existing.priority,
       })
     );
-    const keys = Object.keys(validated) as (keyof typeof validated)[];
-    const conflictingFields = detectFieldConflicts(
-      existing,
-      validated,
-      keys.filter((key) => patch[key] !== undefined),
-      patch.expectedUpdatedAt !== undefined && existing.updatedAt !== patch.expectedUpdatedAt,
-      patch.baseFields
-    );
-    if (conflictingFields.length) {
-      throw new AppError(409, 'NARRATIVE_GRAPH_CONFLICT', {
-        kind: 'voiceSeed',
-        conflictingFields,
-        latest: existing,
-        contentRevision: revision,
-      });
-    }
     assertVoiceSeedRefs(
       store.db,
       contentId,
@@ -1563,7 +1544,7 @@ export function updateVoiceSeed(
       validated.visibility
     );
     const beforeUndo = captureGraphMutationUndo(store, contentId);
-    const now = nextMonotonicIsoTimestamp(existing.updatedAt);
+    const now = new Date().toISOString();
     store.db
       .prepare(
         `UPDATE narrative_voice_seeds SET
@@ -1918,17 +1899,12 @@ export function deleteEpistemic(store: Store, contentId: string, epistemicId: st
   });
 }
 
-type HolderPatchFields = {
+export type UpsertEpistemicHolderInput = {
   state?: EpistemicHolderState;
   perceivedMd?: string;
   observableBehaviorMd?: string;
   coverStoryMd?: string;
   permittedCluesMd?: string;
-};
-
-export type UpsertEpistemicHolderInput = HolderPatchFields & {
-  expectedUpdatedAt?: string | null;
-  baseFields?: HolderPatchFields;
 };
 
 export function upsertEpistemicHolder(
@@ -1939,24 +1915,15 @@ export function upsertEpistemicHolder(
   input: UpsertEpistemicHolderInput
 ) {
   return store.transaction(() => {
-    const revision = store.product.assertAvailable('content', contentId);
+    store.product.assertAvailable('content', contentId);
     assertEpistemicExists(store.db, contentId, epistemicId);
     assertEntityExists(store.db, contentId, holderEntityId);
 
-    const rowBefore = store.db
+    const existing = store.db
       .prepare(
-        'SELECT * FROM narrative_epistemic_holders WHERE content_id=? AND epistemic_id=? AND holder_entity_id=?'
+        'SELECT state,perceived_md,observable_behavior_md,cover_story_md,permitted_clues_md FROM narrative_epistemic_holders WHERE content_id=? AND epistemic_id=? AND holder_entity_id=?'
       )
       .get(contentId, epistemicId, holderEntityId) as Row | undefined;
-    const existing = rowBefore ? mapHolderRow(rowBefore) : undefined;
-    // The editor distinguishes adding a new holder from editing one. Keep unguarded
-    // upserts working for older clients, without resurrecting a deleted draft.
-    if (
-      (input.expectedUpdatedAt === null && existing) ||
-      (typeof input.expectedUpdatedAt === 'string' && !existing)
-    ) {
-      throw new AppError(409, 'REVISION_CONFLICT');
-    }
 
     if (!existing) {
       const count = Number(
@@ -1973,39 +1940,27 @@ export function upsertEpistemicHolder(
     const validated = runValidated(() =>
       validateEpistemicHolderWriteFields({
         state: input.state ?? existing?.state,
-        perceivedMd: promoteMediaText(store, input.perceivedMd ?? existing?.perceivedMd ?? ''),
+        perceivedMd: promoteMediaText(
+          store,
+          input.perceivedMd ?? String(existing?.perceived_md ?? '')
+        ),
         observableBehaviorMd: promoteMediaText(
           store,
-          input.observableBehaviorMd ?? existing?.observableBehaviorMd ?? ''
+          input.observableBehaviorMd ?? String(existing?.observable_behavior_md ?? '')
         ),
-        coverStoryMd: promoteMediaText(store, input.coverStoryMd ?? existing?.coverStoryMd ?? ''),
+        coverStoryMd: promoteMediaText(
+          store,
+          input.coverStoryMd ?? String(existing?.cover_story_md ?? '')
+        ),
         permittedCluesMd: promoteMediaText(
           store,
-          input.permittedCluesMd ?? existing?.permittedCluesMd ?? ''
+          input.permittedCluesMd ?? String(existing?.permitted_clues_md ?? '')
         ),
       })
     );
-    if (existing) {
-      const keys = Object.keys(validated) as (keyof typeof validated)[];
-      const conflictingFields = detectFieldConflicts(
-        existing,
-        validated,
-        keys.filter((key) => input[key] !== undefined),
-        input.expectedUpdatedAt !== undefined && existing.updatedAt !== input.expectedUpdatedAt,
-        input.baseFields
-      );
-      if (conflictingFields.length) {
-        throw new AppError(409, 'NARRATIVE_GRAPH_CONFLICT', {
-          kind: 'holder',
-          conflictingFields,
-          latest: existing,
-          contentRevision: revision,
-        });
-      }
-    }
 
     const beforeUndo = captureGraphMutationUndo(store, contentId);
-    const now = nextMonotonicIsoTimestamp(existing?.updatedAt);
+    const now = new Date().toISOString();
     store.db
       .prepare(
         `INSERT INTO narrative_epistemic_holders(
@@ -2035,10 +1990,10 @@ export function upsertEpistemicHolder(
     const contentRevision = commitGraphMutationRevisionInTransaction(store, contentId, beforeUndo);
     if (existing) {
       queueRemovedImageHashes(store, [
-        existing.perceivedMd,
-        existing.observableBehaviorMd,
-        existing.coverStoryMd,
-        existing.permittedCluesMd,
+        existing.perceived_md,
+        existing.observable_behavior_md,
+        existing.cover_story_md,
+        existing.permitted_clues_md,
       ]);
     }
     const row = store.db

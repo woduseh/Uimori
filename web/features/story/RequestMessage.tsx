@@ -324,7 +324,7 @@ export function RequestMessage({
           >
             <StoredRequestImages images={images} />
             {shownRequest.length > 280 ? (
-              <details className="request-full-text">
+              <details>
                 <summary>
                   <span className="request-preview">
                     {shownRequest.slice(0, 240)}… <span>{'전체 보기'}</span>

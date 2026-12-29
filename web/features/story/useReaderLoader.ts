@@ -737,20 +737,12 @@ export function useReaderLoader({
             requestAnimationFrame(() => {
               if (signal.aborted) return;
               const container = document.getElementById(`source-${source}`);
-              const region = readerTarget.revealRequest
-                ? container?.querySelector('[data-uimori-part="request"]')
-                : container;
-              if (region) highlightSearchQueryInElement(region, highlightQuery, signal);
+              if (container) highlightSearchQueryInElement(container, highlightQuery, signal);
             });
           }
           setReaderTarget((current) =>
             current === readerTarget
-              ? {
-                  ...current,
-                  changedParagraph: undefined,
-                  highlightQuery: undefined,
-                  revealRequest: undefined,
-                }
+              ? { ...current, changedParagraph: undefined, highlightQuery: undefined }
               : current
           );
         }

@@ -19,8 +19,7 @@ import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { AddIcon, VoiceIcon } from '../../ui/ui-icons.js';
 import { VISIBILITY_KIND_LABELS, formatVoiceChannelLabel } from '../story/narrative-labels.js';
-import { GraphRowConflictBanner, type GraphRowConflict } from './GraphConflictBanner.js';
-import { diffGraphFields, parseGraphConflictError, stableEqual } from './graph-edit-diff.js';
+import { diffGraphFields, stableEqual } from './graph-edit-diff.js';
 import { VisibilityRuleEditor } from './VisibilityRuleEditor.js';
 
 type VoiceSeedDraft = {
@@ -99,7 +98,6 @@ export function EntityVoiceSection({
   const [seedBusy, setSeedBusy] = useState(false);
   const [seedError, setSeedError] = useState<string | null>(null);
   const [baseSeed, setBaseSeed] = useState<NarrativeVoiceSeed | null>(null);
-  const [conflict, setConflict] = useState<GraphRowConflict<VoiceSeedDraft> | null>(null);
   const [pendingSwitch, setPendingSwitch] = useState<{ seed: NarrativeVoiceSeed | null } | null>(
     null
   );
@@ -114,7 +112,6 @@ export function EntityVoiceSection({
 
   function openSeed(seed: NarrativeVoiceSeed | null) {
     setSeedError(null);
-    setConflict(null);
     setBaseSeed(seed);
     setEditingSeed(seed ? seedDraftFromItem(seed) : emptyVoiceSeedDraft());
   }
@@ -132,24 +129,7 @@ export function EntityVoiceSection({
   function closeSeed() {
     setEditingSeed(null);
     setBaseSeed(null);
-    setConflict(null);
     setSeedError(null);
-  }
-
-  function formatSeedField(field: keyof VoiceSeedDraft, row: VoiceSeedDraft) {
-    const names = (ids: string[]) => ids.map((id) => entityNameById.get(id) ?? id).join(', ');
-    if (field === 'channel') return formatVoiceChannelLabel(row.channel);
-    if (field === 'partnerIds') return names(row.partnerIds);
-    if (field === 'visibility') {
-      const rule = row.visibility;
-      const label = VISIBILITY_KIND_LABELS[rule.kind];
-      if (rule.kind === 'known-by') return `${label} (${names(rule.entityIds)})`;
-      if (rule.kind === 'requires-secret') {
-        return `${label} (${epistemics.find((ep) => ep.id === rule.secretId)?.title ?? rule.secretId})`;
-      }
-      return label;
-    }
-    return String(row[field]);
   }
 
   const hasVoiceData = Boolean(
@@ -181,8 +161,8 @@ export function EntityVoiceSection({
       return false;
     }
     const candidate = { ...editingSeed, title: editingSeed.title.trim() };
-    const diff = baseSeed ? diffGraphFields(initialSeed, candidate) : null;
-    if (diff && !Object.keys(diff.patch).length) {
+    const patch = baseSeed ? diffGraphFields(initialSeed, candidate) : null;
+    if (patch && !Object.keys(patch).length) {
       closeSeed();
       return true;
     }
@@ -190,13 +170,11 @@ export function EntityVoiceSection({
     setSeedError(null);
     try {
       const res =
-        baseSeed && diff
+        baseSeed && patch
           ? await callEndpoint(narrativeEndpoints.updateVoiceSeed, {
               id: contentId,
               seedId: baseSeed.id,
-              ...diff.patch,
-              expectedUpdatedAt: baseSeed.updatedAt,
-              baseFields: diff.baseFields,
+              ...patch,
             })
           : await callEndpoint(narrativeEndpoints.createVoiceSeed, {
               id: contentId,
@@ -208,19 +186,6 @@ export function EntityVoiceSection({
       onNotice(baseSeed ? '말투 예문을 저장했어요.' : '말투 예문을 추가했어요.');
       return true;
     } catch (caught) {
-      const info = parseGraphConflictError<NarrativeVoiceSeed>(caught, 'voiceSeed');
-      if (info && diff) {
-        const latest = seedDraftFromItem(info.latest);
-        setBaseSeed(info.latest);
-        setEditingSeed({ ...latest, ...diff.patch });
-        setConflict({
-          conflictingFields: info.conflictingFields,
-          latest,
-          local: candidate,
-          choices: {},
-        });
-        return false;
-      }
       setSeedError(toUiMessage(caught, '예문을 저장하지 못했어요.'));
       return false;
     } finally {
@@ -229,7 +194,7 @@ export function EntityVoiceSection({
   }
 
   useImperativeHandle(ref, () => ({
-    saveDirty: () => (dirty && !conflict ? saveVoiceSeed() : Promise.resolve(!dirty)),
+    saveDirty: () => (dirty ? saveVoiceSeed() : Promise.resolve(true)),
   }));
 
   async function deleteVoiceSeedItem(seedId: string) {
@@ -343,26 +308,6 @@ export function EntityVoiceSection({
 
             {seedError && <NoticeBanner tone="error">{seedError}</NoticeBanner>}
 
-            {conflict && (
-              <GraphRowConflictBanner
-                conflict={conflict}
-                setConflict={setConflict}
-                busy={seedBusy || !entityId}
-                labels={{
-                  title: '예문 제목',
-                  channel: '채널',
-                  partnerIds: '대화 상대',
-                  situationTags: '상황 태그',
-                  intentTags: '의도 태그',
-                  visibility: '가시성',
-                  priority: '우선순위',
-                  textMd: '예문 원문',
-                }}
-                format={formatSeedField}
-                onChange={(fields) => setEditingSeed((cur) => cur && { ...cur, ...fields })}
-                onSave={() => void saveVoiceSeed()}
-              />
-            )}
             {editingSeed && (
               <fieldset
                 className="entity-subcard native-form-fieldset"

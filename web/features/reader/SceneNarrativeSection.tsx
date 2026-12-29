@@ -95,10 +95,7 @@ export function SceneNarrativeSection({
     setNotice(null);
     const next = isAnchoredHere ? null : { sourceId: source.id, sourceHash: source.hash };
     try {
-      if (!(await changeFlashback(queryClient, chatId, frame, next))) {
-        setError('회상 기준이나 현재 장면이 바뀌어 저장하지 않았어요. 최신 상태를 확인해 주세요.');
-        return;
-      }
+      await changeFlashback(queryClient, frame, next);
       setNotice(
         next
           ? '이 장면 직후 시점을 회상 기준으로 잡았어요. 입력창에서 회상 장면을 이어 써 보세요.'

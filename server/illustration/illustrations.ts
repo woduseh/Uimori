@@ -1632,7 +1632,7 @@ function placedSetWithout(store: Store, sourceId: string, targetId: string): str
 export function removeIllustration(
   store: Store,
   id: string,
-  options: { schedulePlacement?: boolean; expectedImageIds?: readonly string[] } = {}
+  options: { schedulePlacement?: boolean } = {}
 ): { chatId: string; sourceRevision: string } {
   return store.transaction(() => {
     const job = illustrationJob(store, id);
@@ -1645,21 +1645,15 @@ export function removeIllustration(
       .all(job.sourceRevision, targetId) as Row[];
     if (rows.some((row) => ACTIVE.includes(row.status)))
       throw new AppError(409, 'ILLUSTRATION_ACTIVE');
-    const images = store.db
-      .prepare(
-        'SELECT id,hash FROM illustration_images WHERE job_id IN (SELECT value FROM json_each(?))'
-      )
-      .all(json(rows.map((row) => row.id))) as { id: string; hash: string }[];
-    // A different version may have finished after the confirmation dialog opened.
-    if (options.expectedImageIds) {
-      const expected = new Set(options.expectedImageIds);
-      if (expected.size !== images.length || images.some((image) => !expected.has(image.id)))
-        throw new AppError(409, 'ILLUSTRATION_PRESENTATION_CHANGED');
-    }
     const remainingSetHash = placedSetWithout(store, job.sourceRevision, targetId);
     deleteIllustrationAttempts(store, rows);
-    const removedHashes = new Set(images.map((image) => image.hash).filter(Boolean));
+    const removedHashes = new Set<string>();
     for (const row of rows) {
+      for (const image of store.db
+        .prepare('SELECT hash FROM illustration_images WHERE job_id=?')
+        .all(row.id) as { hash: string }[]) {
+        if (image.hash) removedHashes.add(String(image.hash));
+      }
       store.db.prepare('DELETE FROM illustration_images WHERE job_id=?').run(row.id);
       store.db.prepare('DELETE FROM illustration_jobs WHERE id=?').run(row.id);
     }

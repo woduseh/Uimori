@@ -191,15 +191,10 @@ export function StoryComposerDock() {
   async function clearFlashbackAnchor() {
     const displayedFrame = frameQuery.data;
     if (!s.detail || !displayedFrame || !activeTimeAnchor || clearingFlashback) return;
-    const { id: chatId, headRevision } = s.detail.chat;
+    const chatId = s.detail.chat.id;
     setClearingFlashback(true);
     try {
-      if (!(await changeFlashback(queryClient, chatId, displayedFrame, null, headRevision))) {
-        reportFlashbackError(
-          chatId,
-          '회상 기준이나 현재 장면이 바뀌어 해제하지 않았어요. 최신 상태를 확인해 주세요.'
-        );
-      }
+      await changeFlashback(queryClient, displayedFrame, null);
     } catch (caught) {
       reportFlashbackError(chatId, toUiMessage(caught, '회상 시점을 해제하지 못했어요.'));
     } finally {

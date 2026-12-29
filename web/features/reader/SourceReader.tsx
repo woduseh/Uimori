@@ -204,12 +204,9 @@ const SourceReaderContent = memo(function SourceReaderContent({
     [askSelectionHelper, source.hash]
   );
   const [toolsExpanded, setToolsExpanded] = useState(false);
-  const requestSlot = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (!readerTarget?.revealRequest) return;
-    setToolsExpanded(true);
-    const details = requestSlot.current?.querySelector('details.request-full-text');
-    if (details instanceof HTMLDetailsElement) details.open = true;
+    // Only request matches navigate without selecting a body language.
+    if (readerTarget?.highlightQuery && !readerTarget.representation) setToolsExpanded(true);
   }, [readerTarget]);
   const mounted = useRef(true);
   useLayoutEffect(() => {
@@ -546,7 +543,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
   const toolsHidden = canFoldTools && !toolsExpanded;
   const frameContent = (
     <>
-      <div ref={requestSlot} slot="request" data-uimori-part="request" hidden={toolsHidden}>
+      <div slot="request" data-uimori-part="request" hidden={toolsHidden}>
         {!opening && Boolean(effectiveRequest || request || requestImages?.length) && (
           <RequestMessage
             runId={source.runId ?? source.id}
