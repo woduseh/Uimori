@@ -6,6 +6,7 @@ import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-mode
 import { createEmptyNativeCreativeProgram } from '../core/native-creative-program.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { countTextTokens } from '../core/text-tokens.js';
+import { createApp, type App } from '../server/app.js';
 import { Store } from '../server/store.js';
 import type { AgentActionContext } from '../server/helper/agent-action-types.js';
 import { storyEditTool } from '../server/helper/actions/story-actions.js';
@@ -17,6 +18,7 @@ import { illustrationManageTool } from '../server/helper/actions/illustration-ac
 
 const tempDirs: string[] = [];
 const openStores: Store[] = [];
+const openApps: App[] = [];
 
 function createTestStore(): Store {
   const dir = mkdtempSync(join(tmpdir(), 'uimori-v2-frictionless-'));
@@ -79,7 +81,8 @@ async function invokeMulti(
   return await tool.actions[action]!.handler(parsed as never, ctx, rawArgs);
 }
 
-afterEach(() => {
+afterEach(async () => {
+  for (const app of openApps.splice(0)) await app.close();
   for (const store of openStores.splice(0)) store.close();
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -374,5 +377,175 @@ describe('v2 frictionless agent mutations with optional CAS protection', () => {
         expectedRevision: bmAdded.bookmark.revision,
       })
     ).rejects.toThrow(/REVISION_CONFLICT/u);
+  });
+
+  test('general CRUD HTTP endpoints accept omitted expectedRevision while still enforcing explicit stale guards', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'uimori-wave1a-http-'));
+    tempDirs.push(dir);
+    const app = await createApp({
+      dbPath: join(dir, 'app.sqlite'),
+      buildId: 'test-wave1a',
+      testMode: true,
+    });
+    openApps.push(app);
+    const store = app.store;
+
+    const work = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: 'HTTP 경량화 작품',
+      description: '',
+      work: createEmptyNativeWork(),
+    }) as NativeWorkContent;
+    const chat = store.createChat('처음 제목', { botId: work.id });
+    const src = store.transaction(() =>
+      store.sources.createStandaloneInTransaction(chat.id, {
+        text: '장면 본문입니다.',
+        parentRevision: null,
+      })
+    );
+
+    // 1. Chat rename, settings, profile, note, scene title, scene context without expected* tokens
+    const renameOk = await app.inject({
+      method: 'PATCH',
+      url: `/api/chats/${chat.id}/title`,
+      payload: { title: '바꾼 제목' },
+    });
+    expect(renameOk.statusCode).toBe(200);
+    expect(renameOk.json().title).toBe('바꾼 제목');
+
+    const renameStale = await app.inject({
+      method: 'PATCH',
+      url: `/api/chats/${chat.id}/title`,
+      payload: { title: '충돌 제목', expectedTitleRevision: 0 },
+    });
+    expect(renameStale.statusCode).toBe(409);
+
+    const settingsOk = await app.inject({
+      method: 'PATCH',
+      url: `/api/chats/${chat.id}/settings`,
+      payload: { maxCalls: 5 },
+    });
+    expect(settingsOk.statusCode).toBe(200);
+    expect(settingsOk.json().settings.maxCalls).toBe(5);
+
+    const profileOk = await app.inject({
+      method: 'PUT',
+      url: `/api/chats/${chat.id}/profile`,
+      payload: { authorNote: '리비전 없이 저장' },
+    });
+    expect(profileOk.statusCode).toBe(200);
+    expect(profileOk.json().authorNote).toBe('리비전 없이 저장');
+
+    const titleOk = await app.inject({
+      method: 'PATCH',
+      url: `/api/sources/${src.id}/title`,
+      payload: { title: '1장. 시작' },
+    });
+    expect(titleOk.statusCode).toBe(200);
+    expect(titleOk.json().title).toBe('1장. 시작');
+
+    const titleStale = await app.inject({
+      method: 'PATCH',
+      url: `/api/sources/${src.id}/title`,
+      payload: { title: '다른 제목', expectedTitle: '옛 제목' },
+    });
+    expect(titleStale.statusCode).toBe(409);
+
+    const ctxOk = await app.inject({
+      method: 'PATCH',
+      url: `/api/sources/${src.id}/scene-context`,
+      payload: { sceneEnabled: false },
+    });
+    expect(ctxOk.statusCode).toBe(200);
+    expect(ctxOk.json().sceneEnabled).toBe(false);
+
+    const noteOk = await app.inject({
+      method: 'POST',
+      url: `/api/chats/${chat.id}/notes`,
+      payload: { author: '작가', text: '메모 본문' },
+    });
+    expect(noteOk.statusCode).toBe(200);
+    expect(noteOk.json().revision).toBe(1);
+
+    // 2. Resource clone, undo, library delete, prompt preset apply, provider connection/model update without expectedRevision
+    const cloneOk = await app.inject({
+      method: 'POST',
+      url: '/api/resources/clone',
+      payload: { kind: 'content', sourceId: work.id, title: '복제본' },
+    });
+    expect(cloneOk.statusCode).toBe(200);
+    const clonedId = cloneOk.json().saved.id as string;
+
+    const saveOk = await app.inject({
+      method: 'POST',
+      url: '/api/resources/save',
+      payload: {
+        kind: 'content',
+        id: clonedId,
+        model: {
+          format: NATIVE_WORK_FORMAT,
+          kind: 'bot',
+          title: '수정된 복제본',
+          description: '',
+          work: createEmptyNativeWork(),
+        },
+      },
+    });
+    expect(saveOk.statusCode).toBe(200);
+
+    const undoOk = await app.inject({
+      method: 'POST',
+      url: `/api/resources/content/${clonedId}/undo`,
+      payload: {},
+    });
+    expect(undoOk.statusCode).toBe(200);
+    expect(undoOk.json().saved.title).toBe('복제본');
+
+    const deleteOk = await app.inject({
+      method: 'DELETE',
+      url: `/api/content/${clonedId}`,
+      payload: {},
+    });
+    expect(deleteOk.statusCode).toBe(200);
+
+    const preset = store.product.promptPreset({
+      title: '새 프리셋',
+      role: 'main',
+      program: createEmptyNativeCreativeProgram('novel'),
+      values: {},
+    });
+    const applyPresetOk = await app.inject({
+      method: 'POST',
+      url: '/api/prompt-workspace/apply',
+      payload: { role: 'main', presetId: preset.id },
+    });
+    expect(applyPresetOk.statusCode).toBe(200);
+
+    const conn = store.product.connection({
+      title: '초기 연결',
+      protocol: 'google-gemini-v1',
+      endpoint: 'https://generativelanguage.googleapis.com/v1beta/models',
+      enabled: true,
+    });
+    const updateConnOk = await app.inject({
+      method: 'PUT',
+      url: `/api/connections/${conn.id}`,
+      payload: {
+        title: '수정한 연결',
+        protocol: 'google-gemini-v1',
+        endpoint: 'https://generativelanguage.googleapis.com/v1beta/models',
+        enabled: true,
+      },
+    });
+    expect(updateConnOk.statusCode).toBe(200);
+    expect(updateConnOk.json().title).toBe('수정한 연결');
+
+    const selectIllPresetOk = await app.inject({
+      method: 'POST',
+      url: '/api/illustration-presets/selection',
+      payload: { scope: 'global', presetId: null },
+    });
+    expect(selectIllPresetOk.statusCode).toBe(200);
   });
 });

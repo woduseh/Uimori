@@ -28,7 +28,11 @@ export const saveResourceInput = z.strictObject({
   idempotencyKey: nonBlank(200).optional(),
 });
 
-const cloneSource = { sourceId: id, expectedSourceRevision: revision, title: nonBlank(200) };
+const cloneSource = {
+  sourceId: id,
+  expectedSourceRevision: revision.optional(),
+  title: nonBlank(200),
+};
 export const cloneResourceInput = z.discriminatedUnion('kind', [
   z.strictObject({ ...cloneSource, kind: z.literal('content') }),
   z.strictObject({
@@ -72,7 +76,7 @@ export const resourceEditorOperations = {
   ),
   undoResource: defineOperation(
     'resourceEditors.undoResource',
-    z.strictObject({ ...resourceTarget, expectedRevision: revision }),
+    z.strictObject({ ...resourceTarget, expectedRevision: revision.optional() }),
     z.strictObject({ ...saveResult, graphNotUndone: z.boolean().optional() })
   ),
 };

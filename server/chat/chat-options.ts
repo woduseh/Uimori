@@ -180,7 +180,8 @@ export class ChatOptionsStore {
     this.store.writableChat(chatId);
     return this.store.transaction(() => {
       const state = this.get(chatId);
-      if (state.revision !== revision) throw new AppError(409, 'CHAT_OPTIONS_CHANGED');
+      if (revision !== undefined && state.revision !== revision)
+        throw new AppError(409, 'CHAT_OPTIONS_CHANGED');
       apply(body, state);
       return this.get(chatId);
     });

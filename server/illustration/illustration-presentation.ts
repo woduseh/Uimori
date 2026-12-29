@@ -122,7 +122,7 @@ export function changeIllustrationHero(
   store: Store,
   sourceId: string,
   expectedHash: string,
-  expectedRevision: number,
+  expectedRevision: number | undefined,
   targetId: string | null
 ): IllustrationPresentation {
   return store.transaction(() => {
@@ -130,7 +130,7 @@ export function changeIllustrationHero(
     const value = illustrationPresentation(store, sourceId, expectedHash);
     if (source.hash !== expectedHash || !value)
       throw new AppError(409, 'ILLUSTRATION_SOURCE_CHANGED');
-    if (value.revision !== expectedRevision)
+    if (expectedRevision !== undefined && value.revision !== expectedRevision)
       throw new AppError(409, 'ILLUSTRATION_PRESENTATION_CHANGED');
     if (targetId !== null && !value.targets[targetId])
       throw new AppError(400, 'ILLUSTRATION_TARGET_UNAVAILABLE');
@@ -143,7 +143,7 @@ export function pinIllustrationTarget(
   store: Store,
   sourceId: string,
   expectedHash: string,
-  expectedRevision: number,
+  expectedRevision: number | undefined,
   targetId: string,
   mode: 'original' | 'translation',
   placement: PinnedIllustrationPlacement | null
@@ -153,7 +153,7 @@ export function pinIllustrationTarget(
     const value = illustrationPresentation(store, sourceId, expectedHash);
     if (source.hash !== expectedHash || !value)
       throw new AppError(409, 'ILLUSTRATION_SOURCE_CHANGED');
-    if (value.revision !== expectedRevision)
+    if (expectedRevision !== undefined && value.revision !== expectedRevision)
       throw new AppError(409, 'ILLUSTRATION_PRESENTATION_CHANGED');
     const target = value.targets[targetId];
     if (!target) throw new AppError(400, 'ILLUSTRATION_TARGET_UNAVAILABLE');

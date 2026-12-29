@@ -25,7 +25,7 @@ const keyedValues = <K extends z.core.$ZodRecordKey, V extends z.ZodType>(keys: 
 };
 const optionValues = keyedValues(z.string(), z.unknown());
 const optionsCommand = {
-  expectedRevision: revision,
+  expectedRevision: revision.optional(),
   operationId: nonBlank(100),
   binding: optionBinding,
   values: optionValues,
@@ -36,7 +36,7 @@ export type ChatOptionsCommand = Omit<z.output<typeof fixOptionsInput>, 'chatId'
 export const cancelStagedOptionsInput = z.strictObject({
   chatId,
   pendingId: nonBlank(120),
-  expectedRevision: revision,
+  expectedRevision: revision.optional(),
   operationId: nonBlank(100),
 });
 export type ChatOptionsCancel = Omit<
@@ -61,10 +61,11 @@ const variableValues = keyedValues(z.string(), z.string().max(CHAT_VARIABLE_LIMI
       CHAT_VARIABLE_LIMITS.maxTotalChars
   );
 const writeVariablesCommon = {
-  expectedRevision: revision.describe('revision from chat.variables.read.'),
+  expectedRevision: revision.optional().describe('Optional revision from chat.variables.read.'),
   expectedSourceHash: sha256
     .nullable()
-    .describe('sourceHash from chat.variables.read, null for a chat without scenes.'),
+    .optional()
+    .describe('Optional sourceHash from chat.variables.read, null for a chat without scenes.'),
 };
 const writeVariablesPatchFields = {
   set: keyedValues(variableName, z.string().max(CHAT_VARIABLE_LIMITS.maxValueChars))

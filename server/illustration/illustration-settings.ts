@@ -330,7 +330,10 @@ export function updateIllustrationSettings(
   const token = novelaiToken === undefined ? undefined : apiKey(novelaiToken);
   return store.transaction(() => {
     const prior = illustrationSettings(store);
-    if (prior.revision !== number(expectedRevision, 'illustration settings revision'))
+    if (
+      expectedRevision !== undefined &&
+      prior.revision !== number(expectedRevision, 'illustration settings revision')
+    )
       throw new AppError(409, 'REVISION_CONFLICT');
     const next = validateIllustrationSettings(rest, { revision: prior.revision + 1, testMode });
     assertModelSelection(store.product, next.codex.model, prior.codex.model);
@@ -448,7 +451,10 @@ export function updateIllustrationReferences(
     throw new HttpError(400, 'Duplicate illustration reference');
   return store.transaction(() => {
     const prior = illustrationReferences(store, chatId);
-    if (prior.revision !== number(b.expectedRevision, 'reference revision', 0))
+    if (
+      b.expectedRevision !== undefined &&
+      prior.revision !== number(b.expectedRevision, 'reference revision', 0)
+    )
       throw new AppError(409, 'REVISION_CONFLICT');
     const explicitOverrides = Object.hasOwn(b, 'chatCharacterProfiles');
     const rawProfiles = explicitOverrides

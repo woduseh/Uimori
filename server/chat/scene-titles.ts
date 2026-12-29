@@ -39,11 +39,15 @@ export function setSceneTitle(store: Store, sourceId: string, value: unknown) {
   const body = record(value);
   fields(body, ['title', 'expectedTitle']);
   const title = text(body.title, 'scene title', 200, true).trim();
-  const expected = text(body.expectedTitle, 'expected scene title', 200, true);
+  const expected =
+    body.expectedTitle === undefined
+      ? undefined
+      : text(body.expectedTitle, 'expected scene title', 200, true);
   return store.transaction(() => {
     const source = store.sourceMetadata(sourceId);
     const current = sceneTitle(store, sourceId);
-    if (current !== expected && current !== title) throw new AppError(409, 'REVISION_CONFLICT');
+    if (expected !== undefined && current !== expected && current !== title)
+      throw new AppError(409, 'REVISION_CONFLICT');
     if (title)
       store.db
         .prepare('INSERT OR REPLACE INTO scene_titles(source_id,title) VALUES(?,?)')

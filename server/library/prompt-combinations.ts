@@ -31,10 +31,12 @@ export function updatePromptCombination(
       throw new HttpError(409, 'Prompt role mismatch');
     if (!ownsPromptCombination(item, item.owner, item.role))
       throw new HttpError(409, 'Prompt role mismatch');
-    assertRevision(
-      'revision' in current ? current.revision : getWorkspace().revision,
-      expectedSource
-    );
+    if (expectedSource !== undefined) {
+      assertRevision(
+        'revision' in current ? current.revision : getWorkspace().revision,
+        expectedSource
+      );
+    }
     return store.product.saveInTransaction(
       'prompt-combination',
       {

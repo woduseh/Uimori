@@ -107,7 +107,10 @@ export class ProviderConnectionTestStore {
         )
         .get(key) as TestRow | undefined;
       if (prior) {
-        if (prior.model_id !== runningKey || prior.model_revision !== expectedRevision)
+        if (
+          prior.model_id !== runningKey ||
+          (expectedRevision !== undefined && prior.model_revision !== expectedRevision)
+        )
           throw new HttpError(409, 'CONNECTION_TEST_KEY_CONFLICT');
         return { view: this.get(prior.id) };
       }

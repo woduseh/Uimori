@@ -21,7 +21,7 @@ const promptWorkspace = z.looseObject({ revision });
 const modelWorkspace = z.looseObject({ revision });
 
 export const updatePromptWorkspaceInput = z.strictObject({
-  expectedRevision: revision,
+  expectedRevision: revision.optional(),
   main: z.unknown().optional(),
   translation: z.unknown().optional(),
   translationPolicy: z.unknown().optional(),
@@ -31,14 +31,14 @@ export const updatePromptWorkspaceInput = z.strictObject({
 export type UpdatePromptWorkspace = z.infer<typeof updatePromptWorkspaceInput>;
 
 export const applyPromptPresetInput = z.strictObject({
-  expectedRevision: revision,
+  expectedRevision: revision.optional(),
   role: promptRole,
   presetId: id,
 });
 export type ApplyPromptPreset = z.infer<typeof applyPromptPresetInput>;
 
 export const applyPromptCombinationInput = z.strictObject({
-  expectedRevision: revision,
+  expectedRevision: revision.optional(),
   role: promptRole,
   combinationId: id,
 });
@@ -46,8 +46,8 @@ export type ApplyPromptCombination = z.infer<typeof applyPromptCombinationInput>
 
 export const updatePromptCombinationInput = z.strictObject({
   id,
-  expectedRevision: revision,
-  sourceRevision: revision,
+  expectedRevision: revision.optional(),
+  sourceRevision: revision.optional(),
   title: nonBlank(200),
   values: promptValues,
 });

@@ -83,21 +83,21 @@ export const selectIllustrationPresetInput = z.strictObject({
   scope: z.enum(['global', 'bot', 'chat']),
   targetId: nonBlank(100).optional(),
   presetId: nonBlank(100).nullable(),
-  expectedRevision: z.int().min(0),
+  expectedRevision: z.int().min(0).optional(),
 });
 
 export const deleteIllustrationPresetInput = z.strictObject({
   id: nonBlank(100),
-  expectedRevision: z.int().min(1),
+  expectedRevision: z.int().min(1).optional(),
 });
 
 export const updateIllustrationSettingsInput = z.looseObject({
-  expectedRevision: z.int().min(1),
+  expectedRevision: z.int().min(1).optional(),
 });
 
 export const updateIllustrationReferencesInput = z.strictObject({
   id: nonBlank(100),
-  expectedRevision: z.int().min(0),
+  expectedRevision: z.int().min(0).optional(),
   references: z
     .array(
       z.strictObject({
@@ -146,7 +146,7 @@ export const updateSourcePresentationInput = z
   .strictObject({
     id: nonBlank(100),
     expectedSourceHash: nonBlank(64),
-    expectedRevision: z.int().min(0),
+    expectedRevision: z.int().min(0).optional(),
     heroTargetId: nonBlank(100).nullable().optional(),
     pin: z
       .strictObject({

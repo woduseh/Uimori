@@ -79,10 +79,14 @@ export function updateChatVariables(
     const chat = store.writableChat(chatId);
     if (chatVariablesPending(store, chatId)) throw new HttpError(409, 'CHAT_VARIABLE_CHAT_BUSY');
     const current = readChatVariables(store, chatId);
-    assertRevision(current.revision, input.expectedRevision);
+    if (input.expectedRevision !== undefined)
+      assertRevision(current.revision, input.expectedRevision);
     const source = chat.headRevision ? store.source(chat.headRevision) : null;
     if (source && source.chatId !== chatId) throw new HttpError(400, 'CHAT_VARIABLE_SOURCE_OWNER');
-    if ((source?.hash ?? null) !== input.expectedSourceHash)
+    if (
+      input.expectedSourceHash !== undefined &&
+      (source?.hash ?? null) !== input.expectedSourceHash
+    )
       throw new AppError(409, 'REVISION_CONFLICT');
     let saved: ChatVariableState;
     if ('values' in input) {
