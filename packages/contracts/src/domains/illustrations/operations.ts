@@ -293,6 +293,7 @@ export const illustrationOperations = {
           sourceId: z.string(),
           cutId: z.string(),
           cutSize: z.int().positive(),
+          cutImageIds: z.array(z.string()).optional(),
           albumSize: z.int().positive().optional(),
           url: z.string(),
         })
@@ -343,7 +344,7 @@ export const illustrationOperations = {
   ),
   deleteIllustration: defineOperation(
     'illustrations.deleteIllustration',
-    idInput,
+    idInput.extend({ expectedImageIds: z.array(nonBlank(100)).optional() }),
     z.strictObject({ deleted: z.literal(true) })
   ),
   promoteReference: defineOperation(

@@ -10,7 +10,8 @@ import {
   createWriteStream,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import type { Readable } from 'node:stream';
+import { type Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import type { FastifyInstance } from 'fastify';
 import { HttpError } from '../request-validation.js';
 import { AppError } from '../app-errors.js';
@@ -21,6 +22,8 @@ export const UPLOAD_MAX_BYTES = RISU_IMPORT_MAX_UPLOAD_BYTES;
 export const UPLOAD_TOTAL_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 export const UPLOAD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const ID = /^[a-f0-9]{32}$/u;
+// Overlapping writers share one disk snapshot. Include buffered bytes before they reach stat().
+const uploading = new Map<string, { bytes: number; writers: Set<string> }>();
 
 export function uploadDirectory(dbPath: string): string {
   return join(dirname(resolve(dbPath)), 'uploads');
@@ -30,16 +33,23 @@ function uploadPath(dbPath: string, id: string): string {
   return join(uploadDirectory(dbPath), `${id}.bin`);
 }
 
+function removeStoredUpload(path: string, cutoff = Infinity): void {
+  const usage = uploading.get(dirname(path));
+  if (usage?.writers.has(path)) return;
+  const info = lstatSync(path);
+  if (!info.isFile() || info.mtimeMs >= cutoff) return;
+  rmSync(path, { force: true });
+  if (usage) usage.bytes -= info.size;
+}
+
 export function pruneUploads(dbPath: string, maxAgeMs = UPLOAD_MAX_AGE_MS): void {
   const directory = uploadDirectory(dbPath);
   if (!existsSync(directory)) return;
   const cutoff = Date.now() - Math.max(0, maxAgeMs);
   for (const entry of readdirSync(directory)) {
     if (!/^[a-f0-9]{32}\.bin$/u.test(entry)) continue;
-    const path = join(directory, entry);
     try {
-      const info = lstatSync(path);
-      if (info.isFile() && info.mtimeMs < cutoff) rmSync(path, { force: true });
+      removeStoredUpload(join(directory, entry), cutoff);
     } catch {}
   }
 }
@@ -65,70 +75,52 @@ export async function storeUpload(
 ): Promise<{ uploadId: string; bytes: number; sha256: string }> {
   const directory = uploadDirectory(dbPath);
   mkdirSync(directory, { recursive: true });
-  const existingBytes = totalUploadBytes(directory);
-  if (existingBytes >= totalLimit) {
+  const usage = uploading.get(directory) ?? {
+    bytes: totalUploadBytes(directory),
+    writers: new Set<string>(),
+  };
+  if (usage.bytes >= totalLimit) {
     throw new HttpError(507, 'UPLOAD_STORAGE_FULL');
   }
-  const effectiveLimit = Math.min(limit, totalLimit - existingBytes);
   const uploadId = randomBytes(16).toString('hex');
   const path = join(directory, `${uploadId}.bin`);
-  const file = createWriteStream(path);
   const digest = createHash('sha256');
   let bytes = 0;
+  const meter = new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      if (bytes + chunk.length > limit)
+        return done(new AppError(413, 'UPLOAD_TOO_LARGE', { maxBytes: limit }));
+      if (usage.bytes + chunk.length > totalLimit)
+        return done(new HttpError(507, 'UPLOAD_STORAGE_FULL'));
+      bytes += chunk.length;
+      usage.bytes += chunk.length;
+      digest.update(chunk);
+      done(null, chunk);
+    },
+  });
+  const file = createWriteStream(path);
+  const closed = new Promise<void>((resolve) => file.once('close', resolve));
+  usage.writers.add(path);
+  uploading.set(directory, usage);
+  const onAbort = () => meter.destroy(new HttpError(400, 'UPLOAD_ABORTED'));
+  stream.once('aborted', onAbort);
   try {
-    await new Promise<void>((settle, fail) => {
-      let finished = false;
-      let ended = false;
-      const done = (error?: unknown) => {
-        if (finished) return;
-        finished = true;
-        if (error !== undefined) {
-          stream.destroy();
-          file.destroy();
-          fail(error);
-        } else {
-          settle();
-        }
-      };
-      stream.on('data', (chunk: Buffer) => {
-        if (finished) return;
-        bytes += chunk.length;
-        if (bytes > effectiveLimit) {
-          done(
-            bytes > limit
-              ? new AppError(413, 'UPLOAD_TOO_LARGE', { maxBytes: limit })
-              : new HttpError(507, 'UPLOAD_STORAGE_FULL')
-          );
-          return;
-        }
-        digest.update(chunk);
-        if (!file.write(chunk)) {
-          stream.pause();
-          file.once('drain', () => {
-            if (!finished) stream.resume();
-          });
-        }
-      });
-      stream.on('error', done);
-      stream.on('aborted', () => done(new HttpError(400, 'UPLOAD_ABORTED')));
-      stream.on('close', () => {
-        if (!ended) done(new HttpError(400, 'UPLOAD_ABORTED'));
-      });
-      file.on('error', done);
-      stream.on('end', () => {
-        ended = true;
-        file.end(() => done());
-      });
-    });
+    await pipeline(stream, meter, file);
+    if (!bytes) throw new AppError(400, 'UPLOAD_EMPTY');
+    return { uploadId, bytes, sha256: digest.digest('hex') };
   } catch (error) {
-    deleteUpload(dbPath, uploadId);
+    // A rejected stream may still be opening its output file.
+    await closed;
+    rmSync(path, { force: true });
+    usage.bytes -= bytes;
+    if ((error as NodeJS.ErrnoException).code === 'ERR_STREAM_PREMATURE_CLOSE')
+      throw new HttpError(400, 'UPLOAD_ABORTED');
     throw error;
+  } finally {
+    stream.off('aborted', onAbort);
+    usage.writers.delete(path);
+    if (usage.writers.size === 0) uploading.delete(directory);
   }
-  if (!bytes) {
-    deleteUpload(dbPath, uploadId);
-    throw new AppError(400, 'UPLOAD_EMPTY');
-  }
-  return { uploadId, bytes, sha256: digest.digest('hex') };
 }
 
 export function readUpload(dbPath: string, id: string, limit = UPLOAD_MAX_BYTES): Buffer {
@@ -141,7 +133,7 @@ export function readUpload(dbPath: string, id: string, limit = UPLOAD_MAX_BYTES)
 export function deleteUpload(dbPath: string, id: string): void {
   const path = uploadPath(dbPath, id);
   try {
-    if (lstatSync(path).isFile()) rmSync(path, { force: true });
+    removeStoredUpload(path);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }

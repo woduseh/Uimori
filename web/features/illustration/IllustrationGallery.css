@@ -414,20 +414,6 @@
   gap: 6px;
 }
 
-.gallery-promote-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
-  align-items: center;
-}
-
-.gallery-promote-row > button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-
 .gallery-secondary-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

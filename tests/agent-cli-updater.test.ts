@@ -1,6 +1,14 @@
 import { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -318,6 +326,100 @@ describe('Antigravity quota and credits parsing', () => {
 });
 
 describe('AgentCliUpdateService', () => {
+  function stagedUpdate() {
+    const dir = makeTempDir('uimori-cli-stage-');
+    const dbPath = join(dir, 'app.sqlite');
+    const toolsDir = join(dir, 'cli-tools');
+    const store = new Store(dbPath, { testMode: true });
+    stores.push(store);
+    const priorDir = join(toolsDir, 'agy', 'versions', '1.5.20');
+    const prior = join(priorDir, 'agy.exe');
+    const pointer = join(toolsDir, 'agy', 'current.json');
+    mkdirSync(priorDir, { recursive: true });
+    writeFileSync(prior, 'old');
+    writeFileSync(
+      pointer,
+      JSON.stringify({ version: '1.5.20', executable: prior, installedAt: '2026-01-01' })
+    );
+    const binary = Buffer.from('synthetic CLI');
+    const manifest = {
+      version: '1.6.0',
+      url: 'https://storage.googleapis.com/antigravity-public/agy-1.6.0',
+      sha512: createHash('sha512').update(binary).digest('hex'),
+    };
+    const canRun = vi.fn(() => true);
+    const probe = vi.fn(() => '1.6.0');
+    const apply = vi.fn(async () => 'applied' as const);
+    const requests: string[] = [];
+    const service = new AgentCliUpdateService({
+      store,
+      dbPath,
+      toolsDir,
+      platform: 'win32',
+      arch: 'x64',
+      codexEnabled: true,
+      canRun,
+      fetchImpl: async (url) => {
+        const href = String(url);
+        if (href === manifest.url) {
+          requests.push('download');
+          return new Response(binary);
+        }
+        if (href.endsWith('windows_amd64.json')) {
+          requests.push('agy');
+          return Response.json(manifest);
+        }
+        requests.push('codex');
+        return Response.json({ version: '0.181.0' });
+      },
+      probeVersion: async (tool, executable) =>
+        tool === 'codex' ? '0.180.0' : executable.startsWith(toolsDir) ? probe() : '1.5.0',
+      installCodexIntoDir: async () => {
+        throw new Error('Unexpected Codex installation');
+      },
+    });
+    service.attachRuntime('agy', { applyUpdatedExecutable: apply });
+    return { service, toolsDir, prior, pointer, probe, canRun, apply, requests };
+  }
+
+  test.each(['shutdown', 'maintenance', 'version mismatch'])(
+    'keeps the prior agy selection after %s during the staged probe',
+    async (reason) => {
+      const { service, toolsDir, prior, pointer, probe, canRun, apply } = stagedUpdate();
+      const original = readFileSync(pointer, 'utf8');
+      probe.mockImplementationOnce(() => {
+        if (reason === 'shutdown') service.close();
+        if (reason === 'maintenance') canRun.mockReturnValue(false);
+        return reason === 'version mismatch' ? '1.5.99' : '1.6.0';
+      });
+      const result = await service.checkAndUpdate({ tool: 'agy', apply: true });
+      expect(probe).toHaveBeenCalledOnce();
+      expect(result.tools.agy.state).toBe('error');
+      expect(service.resolveExecutable('agy')).toBe(prior);
+      expect(readFileSync(pointer, 'utf8')).toBe(original);
+      expect(readdirSync(join(toolsDir, 'staging'))).toEqual([]);
+      expect(readdirSync(join(toolsDir, 'agy', 'versions'))).toEqual(['1.5.20']);
+      expect(apply).not.toHaveBeenCalled();
+      service.close();
+    }
+  );
+
+  test('overlapping checks only share work that covers the requested tools and installation', async () => {
+    const { service, requests, apply } = stagedUpdate();
+    const checking = service.checkAndUpdate({ tool: 'agy', apply: false });
+    const both = service.checkAndUpdate({ apply: false });
+    const install = service.checkAndUpdate({ tool: 'agy', apply: true });
+    const duplicate = service.checkAndUpdate({ tool: 'agy', apply: true });
+    expect((await checking).tools.agy.state).toBe('update-available');
+    expect((await both).tools.codex.latestVersion).toBe('0.181.0');
+    expect((await install).tools.agy.state).toBe('updated');
+    expect((await duplicate).tools.agy.currentVersion).toBe('1.6.0');
+    expect(requests).toEqual(['agy', 'codex', 'agy', 'download']);
+    expect(apply).toHaveBeenCalledOnce();
+    expect(service.status().running).toBe(false);
+    service.close();
+  });
+
   test('validates platform mapping and versions', () => {
     expect(agyManifestPlatform('linux', 'arm64')).toBe('linux_arm64');
     expect(agyManifestPlatform('linux', 'x64')).toBe('linux_amd64');

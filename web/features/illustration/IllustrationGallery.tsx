@@ -20,7 +20,7 @@ import {
   packageImageThumbnailUrl,
   PACKAGE_IMAGE_BANNER_WIDTH,
 } from '../../../core/package-images.js';
-import { callEndpoint } from '../../lib/api.js';
+import { ApiError, callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { Dialog } from '../../ui/Dialog.js';
@@ -370,7 +370,10 @@ export function IllustrationGallery({
     setDeleting(true);
     setError(null);
     try {
-      await callEndpoint(illustrationEndpoints.deleteIllustration, { id: target.id });
+      await callEndpoint(illustrationEndpoints.deleteIllustration, {
+        id: target.id,
+        expectedImageIds: target.cutImageIds ?? [target.imageId],
+      });
       const keep = (item: IllustrationGalleryItem) =>
         item.sourceId !== target.sourceId || item.cutId !== target.cutId;
       const removedCount = items.filter((item) => !keep(item)).length;
@@ -395,6 +398,10 @@ export function IllustrationGallery({
       setSelectedImageId((id) => (id === target.imageId ? (replacement?.imageId ?? null) : id));
       setNotice('삽화를 삭제하고 저장 공간을 정리했어요.');
     } catch (caught) {
+      if (caught instanceof ApiError && caught.code === 'ILLUSTRATION_PRESENTATION_CHANGED') {
+        setConfirmDelete(null);
+        void appQueryClient.invalidateQueries({ queryKey: queryKeys.illustrationGalleryPrefix });
+      }
       setError(toUiMessage(caught, '삽화를 삭제하지 못했어요.'));
     } finally {
       setDeleting(false);

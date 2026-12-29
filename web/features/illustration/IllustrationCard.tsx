@@ -397,7 +397,7 @@ export function IllustrationCard({
               <div className="action-menu-group">
                 <DeleteButton
                   endpoint={illustrationEndpoints.deleteIllustration}
-                  params={{ id: job.id }}
+                  params={{ id: job.id, expectedImageIds: cut.imageIds }}
                   title={job.target?.focus || picture?.images[0]?.caption || '이 삽화'}
                   label={'삽화 삭제'}
                   description={
