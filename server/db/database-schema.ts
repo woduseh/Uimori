@@ -33,34 +33,6 @@ function hasTable(db: DatabaseSync, table: string): boolean {
   );
 }
 
-/**
- * Idempotently strips residual data left by the retired experimental auto-BGM
- * feature (PR #668/#669) so prompt workspace validation and usage reports keep
- * working without data loss.
- */
-function cleanupRetiredBgmState(db: DatabaseSync): void {
-  if (hasTable(db, 'prompt_workspace')) {
-    db.exec(`
-      UPDATE prompt_workspace
-      SET body = json_remove(body, '$.bgmModel')
-      WHERE id = 1 AND json_valid(body) AND json_type(body, '$.bgmModel') IS NOT NULL;
-    `);
-  }
-  if (hasTable(db, 'attempts')) {
-    db.exec(`UPDATE attempts SET usage_kind = 'unclassified' WHERE usage_kind = 'bgm';`);
-  }
-  if (hasTable(db, 'app_metadata')) {
-    db.exec(`
-      DELETE FROM app_metadata
-      WHERE key IN ('bgm-settings', 'bgm-search-cache')
-         OR key LIKE 'chat-bgm-state:%';
-    `);
-  }
-  if (hasTable(db, 'credentials')) {
-    db.exec(`DELETE FROM credentials WHERE id IN ('bgm:jamendo', 'bgm:youtube');`);
-  }
-}
-
 function createPreMigrationBackup(
   db: DatabaseSync,
   dbPath: string | undefined,
@@ -282,7 +254,6 @@ export function initializeDatabaseSchema(
   const previous = databaseSchemaVersion(db);
   if (previous === DATABASE_SCHEMA_VERSION) {
     initDatabaseReadIndexes(db);
-    cleanupRetiredBgmState(db);
     pruneThemeAssets(db, 'abandoned');
     return;
   }
@@ -296,7 +267,6 @@ export function initializeDatabaseSchema(
       if (previous <= 32) migrateV32ToV33(db);
       if (previous <= 33) migrateNarrativeFrames(db);
       initDatabaseReadIndexes(db);
-      cleanupRetiredBgmState(db);
       pruneThemeAssets(db, 'abandoned');
       const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
       if (fkViolations.length) {
