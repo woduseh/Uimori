@@ -1,3 +1,5 @@
+import { withoutStoryUiBlocks } from './story-ui-ranges.js';
+
 export type AlignmentBlockInput = {
   anchor: string;
   text: string;
@@ -145,10 +147,7 @@ export function normalizeProseForAlignment(
   compact: string;
   loose: string;
 } {
-  let text = raw;
-  text = text.replace(/```uimori-ui\s*\r?\n[\s\S]*?\r?\n```(?=\r?\n|$)/gu, ' ');
-  text = text.replace(/<story-ui\b[^>]*>[\s\S]*?<\/story-ui\s*>/giu, ' ');
-  text = text.replace(/<a2ui>[\s\S]*?<\/a2ui>/gu, ' ');
+  let text = withoutStoryUiBlocks(raw);
   text = text.replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/giu, ' ');
   text = text.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/giu, ' ');
   text = text.replace(/<!--[\s\S]*?-->/gu, ' ');

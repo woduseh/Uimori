@@ -90,8 +90,12 @@ export function parseManuscriptSceneContent(rawText: string): {
   const proseParts: string[] = [];
   for (const segment of parseStoryUi(rawText)) {
     if (segment.kind === 'ui') {
-      const summary = summarizeProjectedStoryUi(rawText.slice(segment.start, segment.end));
-      if (summary) storyUiCards.push(summary);
+      // Empty roots have no visible content. A raw-text fallback can otherwise
+      // mistake part of a quoted attribute containing '>' for a caption.
+      if (segment.doc.nodes.length) {
+        const summary = summarizeProjectedStoryUi(rawText.slice(segment.start, segment.end));
+        if (summary) storyUiCards.push(summary);
+      }
       proseParts.push('\n\n');
     } else if (segment.kind === 'legacy') {
       proseParts.push('\n\n');

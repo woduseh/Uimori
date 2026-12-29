@@ -1,4 +1,5 @@
 import { scanStoryUi } from '#story-ui/scan';
+import { protectedProseRanges, rangeAt } from './story-ui-ranges.js';
 import type { TextDiffHunk, TextDiffSegment } from './text-diff.js';
 
 export type BulkReplaceKind = 'translation' | 'original';
@@ -86,7 +87,7 @@ function replaceRawOccurrences(
 }
 
 const PROTECTED_PROSE_TOKEN_RE =
-  /<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)|<(?:story-ui|uimori-ui|a2ui)\b[^>]*>[\s\S]*?(?:<\/(?:story-ui|uimori-ui|a2ui)\s*>|$)|\{\{|<\/?[A-Za-z][^>]*>/giu;
+  /<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)|<(story-ui|uimori-ui|a2ui)(?=[\s/>])|\{\{|<\/?[A-Za-z][^>]*>/giu;
 
 function findBalancedCbsEnd(text: string, openIndex: number): number {
   let depth = 0;
@@ -116,6 +117,7 @@ function walkProtectedProseChunk(
 ): void {
   let cursor = 0;
   const re = new RegExp(PROTECTED_PROSE_TOKEN_RE.source, PROTECTED_PROSE_TOKEN_RE.flags);
+  let ranges: ReturnType<typeof protectedProseRanges> | undefined;
   while (cursor < chunk.length) {
     re.lastIndex = cursor;
     const match = re.exec(chunk);
@@ -125,7 +127,12 @@ function walkProtectedProseChunk(
     }
     const start = match.index;
     let end = start + match[0].length;
-    if (match[0] === '{{') {
+    if (match[2]) {
+      // A literal UI opener inside a Markdown example is still in the prose segment.
+      // Protect only that example, not the rest of the manuscript.
+      ranges ??= protectedProseRanges(chunk);
+      end = rangeAt(ranges, start)?.[1] ?? chunk.length;
+    } else if (match[0] === '{{') {
       const cbsEnd = findBalancedCbsEnd(chunk, start);
       if (cbsEnd < 0) {
         onProse(chunk.slice(cursor, end), baseOffset + cursor);

@@ -108,8 +108,8 @@ function isSubset(subset: readonly string[], superset: ReadonlySet<string>): boo
   return true;
 }
 
-function factorAxis(names: readonly string[], depth: number): FactoredImageNameAxis {
-  const unique = [...new Set(names)].sort();
+// Each axis arrives sorted and deduplicated, including recursive prefix/suffix groups.
+function factorAxis(unique: string[], depth: number): FactoredImageNameAxis {
   if (unique.length < 6 || depth > MAX_FACTOR_DEPTH) return unique;
 
   const remaining = new Set(unique);
@@ -220,9 +220,13 @@ function factorAxis(names: readonly string[], depth: number): FactoredImageNameA
   return extra.length ? { groups, extra } : { groups };
 }
 
-export function factorImageNames(names: readonly string[]): FactoredImageNameCatalog | null {
-  const result = factorAxis(names, 0);
+function factorSortedNames(unique: string[]): FactoredImageNameCatalog | null {
+  const result = factorAxis(unique, 0);
   return Array.isArray(result) ? null : result;
+}
+
+export function factorImageNames(names: readonly string[]): FactoredImageNameCatalog | null {
+  return factorSortedNames([...new Set(names)].sort());
 }
 
 export function expandFactoredImageNames(axis: FactoredImageNameAxis): string[] {
@@ -238,25 +242,55 @@ export function expandFactoredImageNames(axis: FactoredImageNameAxis): string[] 
   return [...out].sort();
 }
 
-export function compressImageNames(names: readonly string[]): CompressedImageNames {
-  const unique = [...new Set(names)].sort();
-  if (unique.length < FACTORED_IMAGE_NAME_MINIMUM) {
-    return { kind: 'flat', items: unique };
-  }
-  const flatLen = JSON.stringify(unique).length;
-  const factored = factorImageNames(unique);
+function chooseCompression(
+  unique: string[],
+  factored: FactoredImageNameCatalog | null,
+  rawChars: number
+): { compressed: CompressedImageNames; compressedChars: number } {
   const factoredLen = factored ? JSON.stringify(factored).length : Number.POSITIVE_INFINITY;
   const tree = unique.length > IMAGE_NAME_TREE_MINIMUM ? imageNameTree(unique) : undefined;
   const treeLen = tree ? JSON.stringify(tree).length : Number.POSITIVE_INFINITY;
 
   // Prefer factored when it achieves meaningful savings and stays competitive with prefix trie.
-  if (factored && factoredLen < flatLen * 0.85 && factoredLen <= treeLen * 1.05) {
-    return { kind: 'factored', catalog: factored };
+  if (factored && factoredLen < rawChars * 0.85 && factoredLen <= treeLen * 1.05) {
+    return { compressed: { kind: 'factored', catalog: factored }, compressedChars: factoredLen };
   }
-  if (tree && treeLen < flatLen * 0.9) {
-    return { kind: 'tree', tree };
+  if (tree && treeLen < rawChars * 0.9) {
+    return { compressed: { kind: 'tree', tree }, compressedChars: treeLen };
   }
-  return { kind: 'flat', items: unique };
+  return { compressed: { kind: 'flat', items: unique }, compressedChars: rawChars };
+}
+
+export function compressImageNames(names: readonly string[]): CompressedImageNames {
+  const unique = [...new Set(names)].sort();
+  if (unique.length < FACTORED_IMAGE_NAME_MINIMUM) return { kind: 'flat', items: unique };
+  return chooseCompression(unique, factorSortedNames(unique), JSON.stringify(unique).length)
+    .compressed;
+}
+
+export function analyzeAssetNames(names: readonly string[]) {
+  const unique = [...new Set(names)].sort();
+  // Small or sparsely patterned catalogs can still have useful folders even when the
+  // prompt uses a flat list or prefix tree. Keep the candidate alongside the wire choice.
+  const factored = factorSortedNames(unique);
+  const rawChars = JSON.stringify(unique).length;
+  const { compressed, compressedChars } = chooseCompression(
+    unique,
+    unique.length < FACTORED_IMAGE_NAME_MINIMUM ? null : factored,
+    rawChars
+  );
+  return {
+    unique,
+    factored,
+    compression: {
+      total: names.length,
+      unique: unique.length,
+      kind: compressed.kind,
+      rawChars,
+      compressedChars,
+      savedPercent: Math.max(0, Math.round((1 - compressedChars / rawChars) * 100)),
+    },
+  };
 }
 
 export const IMAGE_NAME_TREE_GUIDANCE =
@@ -268,80 +302,3 @@ export const CARD_NAMED_IMAGES_GUIDANCE =
 export const IMAGE_PLACEMENT_INLINE_MAX_CHARS = 12_000;
 export const ON_DEMAND_ASSETS_GUIDANCE =
   'The asset catalog is large or detailed, so entries are not listed inline. Call assets.search with character, scene, or mood keywords to look up exact existing asset names or tags before emitting images.';
-
-export type AssetGroupBucket = {
-  id: string;
-  prefixes: string[];
-  suffixes: string[];
-  count: number;
-  names: string[];
-};
-export type AssetGroupSummary = {
-  groups: AssetGroupBucket[];
-  standalone: string[];
-  compression: {
-    total: number;
-    unique: number;
-    kind: CompressedImageNames['kind'];
-    rawChars: number;
-    compressedChars: number;
-    savedPercent: number;
-  };
-};
-
-export function analyzeAssetGroups(names: readonly string[]): AssetGroupSummary {
-  const unique = [...new Set(names)].sort();
-  const rawChars = JSON.stringify(unique).length;
-  const compressed = compressImageNames(unique);
-  const compressedChars =
-    compressed.kind === 'factored'
-      ? JSON.stringify(compressed.catalog).length
-      : compressed.kind === 'tree'
-        ? JSON.stringify(compressed.tree).length
-        : rawChars;
-  const savedPercent =
-    rawChars > 0 ? Math.max(0, Math.round((1 - compressedChars / rawChars) * 100)) : 0;
-
-  const factored = factorImageNames(unique);
-  if (!factored) {
-    return {
-      groups: [],
-      standalone: unique,
-      compression: {
-        total: names.length,
-        unique: unique.length,
-        kind: compressed.kind,
-        rawChars,
-        compressedChars,
-        savedPercent,
-      },
-    };
-  }
-  const groups: AssetGroupBucket[] = factored.groups.map((group, index) => {
-    const prefixes = expandFactoredImageNames(group.prefix);
-    const suffixes = expandFactoredImageNames(group.suffix);
-    const expanded: string[] = [];
-    for (const p of prefixes) {
-      for (const s of suffixes) expanded.push(p + s);
-    }
-    return {
-      id: `group-${index}`,
-      prefixes,
-      suffixes,
-      count: expanded.length,
-      names: expanded,
-    };
-  });
-  return {
-    groups,
-    standalone: factored.extra ?? [],
-    compression: {
-      total: names.length,
-      unique: unique.length,
-      kind: compressed.kind,
-      rawChars,
-      compressedChars,
-      savedPercent,
-    },
-  };
-}

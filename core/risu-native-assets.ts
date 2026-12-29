@@ -11,34 +11,51 @@ const moduleUri = (uri: string) => /^embeded:\/\/(?:__risu_module__\/)?module-as
 const extension = (image: PackageImage) =>
   image.mime === 'image/jpeg' ? 'jpg' : image.mime.slice(6);
 
-export function nativeImageNames(pkg: RisuContent, imageId: string): string[] {
-  return [
-    ...new Set(
-      pkg.nativeRisu.assets.filter((asset) => asset.imageId === imageId).map((asset) => asset.name)
-    ),
-  ];
-}
-export function unmappedNativeAssetCount(pkg: RisuContent): number {
-  const native = pkg.nativeRisu;
-  const imageIds = new Set(pkg.images?.map((image) => image.id));
+export function indexNativeRisuAssets(
+  images: readonly Pick<PackageImage, 'id'>[],
+  assets: RisuContent['nativeRisu']['assets'],
+  cardAssets: unknown,
+  moduleAssets: unknown
+) {
+  const imageIds = new Set(images.map((image) => image.id));
+  const namesByImage = new Map<string, Set<string>>();
   const namesByUri = new Map<string, Set<string>>();
   const moduleNames = new Set<string>();
-  for (const asset of native.assets) {
-    if (!imageIds.has(asset.imageId)) continue;
-    let names = namesByUri.get(asset.uri);
-    if (!names) namesByUri.set(asset.uri, (names = new Set()));
-    names.add(asset.name);
-    if (moduleUri(asset.uri)) moduleNames.add(asset.name);
+  for (const { imageId, name, uri } of assets) {
+    if (!imageIds.has(imageId)) continue;
+    let aliases = namesByImage.get(imageId);
+    if (!aliases) namesByImage.set(imageId, (aliases = new Set()));
+    aliases.add(name);
+    let names = namesByUri.get(uri);
+    if (!names) namesByUri.set(uri, (names = new Set()));
+    names.add(name);
+    if (moduleUri(uri)) moduleNames.add(name);
   }
   const available = (uri: string, name: unknown) =>
     typeof name === 'string' && namesByUri.get(uri)?.has(name);
-  const card = records(native.card.assets).filter(
+  const card = records(cardAssets).filter(
     (asset) => typeof asset.uri !== 'string' || !available(asset.uri, asset.name)
   ).length;
-  const module = Array.isArray(native.module?.assets) ? native.module.assets : [];
-  return (
-    card + module.filter((entry) => !Array.isArray(entry) || !moduleNames.has(entry[0])).length
-  );
+  const module = Array.isArray(moduleAssets) ? moduleAssets : [];
+  // The first alias is the script reference. An unmapped image may use its title in the
+  // directory, but the title must not appear among the actual script references.
+  const imageNameMap = new Map<string, string[]>();
+  for (const [id, aliases] of namesByImage) imageNameMap.set(id, [...aliases]);
+  return {
+    imageNameMap,
+    missing:
+      card + module.filter((entry) => !Array.isArray(entry) || !moduleNames.has(entry[0])).length,
+  };
+}
+
+export function unmappedNativeAssetCount(pkg: RisuContent): number {
+  const native = pkg.nativeRisu;
+  return indexNativeRisuAssets(
+    pkg.images ?? [],
+    native.assets,
+    native.card.assets,
+    native.module?.assets
+  ).missing;
 }
 export function addNativeRisuImage(value: RisuContent, uploaded: PackageImage): RisuContent {
   if (

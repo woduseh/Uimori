@@ -1,9 +1,4 @@
-import {
-  compressImageNames,
-  factorImageNames,
-  type AssetGroupSummary,
-  type FactoredImageNameAxis,
-} from './image-names.js';
+import { analyzeAssetNames, type FactoredImageNameAxis } from './image-names.js';
 
 export type AssetTreeNode = {
   id: string;
@@ -27,7 +22,7 @@ export type AssetDirectoryTree = {
   folderCount: number;
   hasTree: boolean;
   items: Record<string, AssetTreeItem>;
-  compression: AssetGroupSummary['compression'];
+  compression: ReturnType<typeof analyzeAssetNames>['compression'];
 };
 
 const TRAILING_IMAGE_EXT_RE = /^(.*?)(\.(?:webp|png|jpg|jpeg|gif|avif))$/iu;
@@ -218,28 +213,8 @@ function freezeNode(node: MutableNode): AssetTreeNode {
 }
 
 export function buildAssetDirectoryTree(names: readonly string[]): AssetDirectoryTree {
-  const unique = [...new Set(names)].sort();
-  const rawChars = JSON.stringify(unique).length;
-  const compressed = compressImageNames(unique);
-  const compressedChars =
-    compressed.kind === 'factored'
-      ? JSON.stringify(compressed.catalog).length
-      : compressed.kind === 'tree'
-        ? JSON.stringify(compressed.tree).length
-        : rawChars;
-  const savedPercent =
-    rawChars > 0 ? Math.max(0, Math.round((1 - compressedChars / rawChars) * 100)) : 0;
-  const compression: AssetGroupSummary['compression'] = {
-    total: names.length,
-    unique: unique.length,
-    kind: compressed.kind,
-    rawChars,
-    compressedChars,
-    savedPercent,
-  };
-
+  const { unique, factored, compression } = analyzeAssetNames(names);
   const placed = new Map<string, AssetTreeItem>();
-  const factored = compressed.kind === 'factored' ? compressed.catalog : factorImageNames(unique);
 
   // Layer 1: Factored Cartesian product groups preserve exact multi-word & multi-axis boundaries.
   if (factored) {

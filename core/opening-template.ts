@@ -1,68 +1,4 @@
-type Range = readonly [number, number];
-
-function computeProtectedRanges(text: string): Range[] {
-  const ranges: Range[] = [];
-  const lines = /^ {0,3}(`{3,}|~{3,})([^\r\n]*)(?:\r?\n|$)/gmu;
-  let opening: { start: number; marker: string } | undefined;
-  for (let match = lines.exec(text); match; match = lines.exec(text)) {
-    if (!opening) {
-      if (match[1]![0] === '`' && match[2]!.includes('`')) continue;
-      opening = { start: match.index, marker: match[1]! };
-    } else if (
-      match[1]![0] === opening.marker[0] &&
-      match[1]!.length >= opening.marker.length &&
-      !match[2]!.trim()
-    ) {
-      ranges.push([opening.start, lines.lastIndex]);
-      opening = undefined;
-    }
-  }
-  if (opening) ranges.push([opening.start, text.length]);
-
-  const storyUiRe = /<(story-ui|a2ui)\b[^>]*>[\s\S]*?<\/\1\s*>/giu;
-  for (let m = storyUiRe.exec(text); m; m = storyUiRe.exec(text)) {
-    ranges.push([m.index, m.index + m[0].length]);
-  }
-
-  const blockRanges = [...ranges];
-  const inBlock = (pos: number) => blockRanges.find(([s, e]) => pos >= s && pos < e);
-  let pos = 0;
-  while (pos < text.length) {
-    const blk = inBlock(pos);
-    if (blk) {
-      pos = blk[1];
-      continue;
-    }
-    if (text[pos] === '\\') {
-      pos += 2;
-      continue;
-    }
-    if (text[pos] !== '`') {
-      pos++;
-      continue;
-    }
-    const start = pos;
-    while (text[pos] === '`') pos++;
-    const tickLen = pos - start;
-    let scan = pos;
-    while (scan < text.length) {
-      if (inBlock(scan) || /^\r?\n[ \t]*\r?\n/u.test(text.slice(scan))) break;
-      if (text[scan] !== '`') {
-        scan++;
-        continue;
-      }
-      const endStart = scan;
-      while (text[scan] === '`') scan++;
-      if (scan - endStart === tickLen) {
-        ranges.push([start, scan]);
-        pos = scan;
-        break;
-      }
-    }
-  }
-  ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  return ranges;
-}
+import { protectedProseRanges } from './story-ui-ranges.js';
 
 export type NativeOpeningTemplateContext = {
   userName?: string;
@@ -85,7 +21,7 @@ export function renderNativeOpeningTemplate(
   }
   USER_TOKEN_RE.lastIndex = 0;
   const userName = ctx.userName ?? 'User';
-  const protectedRanges = computeProtectedRanges(textMd);
+  const protectedRanges = protectedProseRanges(textMd, 'opening');
   if (protectedRanges.length === 0) {
     return textMd.replace(USER_TOKEN_RE, () => userName);
   }

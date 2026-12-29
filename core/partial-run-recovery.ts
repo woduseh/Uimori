@@ -1,4 +1,10 @@
 import { scanStoryUi } from '#story-ui/scan';
+import {
+  findCustomViewClose,
+  incompleteLegacyUiStart,
+  protectedProseRanges,
+  rangeAt,
+} from './story-ui-ranges.js';
 import { stripIncompleteMarkupTail } from './translation-continuation.js';
 import type { Run, RunSnapshot } from './types.js';
 
@@ -17,23 +23,18 @@ export function sanitizePartialStoryText(raw: string): string {
       text = text.slice(0, last.start);
     }
   }
-  const lastUimoriUi = text.toLowerCase().lastIndexOf('<uimori-ui');
-  if (lastUimoriUi >= 0 && text.toLowerCase().indexOf('</uimori-ui>', lastUimoriUi) < 0) {
-    text = text.slice(0, lastUimoriUi);
-  }
+  const legacyStart = incompleteLegacyUiStart(text);
+  if (legacyStart >= 0) text = text.slice(0, legacyStart);
   const openCustomViewMatch = /<ui:([a-z][a-z0-9-]{0,31})\b(?:[^>"']|"[^"]*"|'[^']*')*>/giu;
-  let lastUnclosedViewIdx = -1;
+  let excluded: ReturnType<typeof protectedProseRanges> | undefined;
   for (let m = openCustomViewMatch.exec(text); m; m = openCustomViewMatch.exec(text)) {
     if (m[0].endsWith('/>')) continue;
-    const tag = m[1]!.toLowerCase();
-    const closeRe = new RegExp(`</ui:${tag}\\s*>`, 'iu');
-    if (!closeRe.test(text.slice(m.index + m[0].length))) {
-      lastUnclosedViewIdx = m.index;
+    excluded ??= protectedProseRanges(text);
+    if (rangeAt(excluded, m.index)) continue;
+    if (!findCustomViewClose(text, m[1]!, openCustomViewMatch.lastIndex, excluded, true)) {
+      text = text.slice(0, m.index);
       break;
     }
-  }
-  if (lastUnclosedViewIdx >= 0) {
-    text = text.slice(0, lastUnclosedViewIdx);
   }
   text = text.replace(/<ui:[a-z0-9-]*(?:[^>"']|"[^"]*"|'[^']*')*(?:["'][^"']*)?$/iu, '');
   text = text.replace(TRAILING_INCOMPLETE_STORY_UI_FENCE, '');

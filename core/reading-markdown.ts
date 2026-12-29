@@ -1,5 +1,6 @@
 import MarkdownIt from 'markdown-it';
 import type { Token } from 'markdown-it';
+import { protectedProseRanges, rangeAt } from './story-ui-ranges.js';
 
 export type ReadingBlock = { anchor: string; start: number; end: number };
 export type ReadingImageAliases = Readonly<Record<string, string | null | undefined>>;
@@ -846,48 +847,19 @@ export function compileReadingMarkdown(
   return { html: html.join(''), inlineAnchors, mediaSlots: environment.mediaSlots };
 }
 
-const fenceOpening = /^ {0,3}(`{3,}|~{3,})(.*)$/u;
-const fenceClosing = /^ {0,3}(`{3,}|~{3,})[\t ]*$/u;
 export function splitCompletedParagraphBlocks(text: string): {
   blocks: string[];
   pending: string;
 } {
-  let fence: string | undefined;
-  let storyUi = false;
-  let blockStart = 0;
+  const protectedRanges = protectedProseRanges(text);
   let boundary = 0;
-  let offset = 0;
   const blocks: string[] = [];
-  for (const line of text.split(/(?<=\n)/u)) {
-    offset += line.length;
-    const content = line.replace(/\r?\n$/u, '');
-    if (fence) {
-      const closing = content.match(fenceClosing)?.[1];
-      if (closing?.[0] === fence[0] && closing.length >= fence.length) fence = undefined;
-      continue;
-    }
-    const opening = content.match(fenceOpening);
-    if (opening && !(opening[1][0] === '`' && opening[2].includes('`'))) {
-      fence = opening[1];
-      continue;
-    }
-    const contentWithoutInlineCode = content.replace(/(`+)[^\r\n]*?\1/gu, '');
-    const opened = Math.max(
-      contentWithoutInlineCode.lastIndexOf('<story-ui'),
-      contentWithoutInlineCode.lastIndexOf('<a2ui>')
-    );
-    const closed = Math.max(
-      contentWithoutInlineCode.lastIndexOf('</story-ui>'),
-      contentWithoutInlineCode.lastIndexOf('</a2ui>')
-    );
-    if (opened > closed) storyUi = true;
-    else if (closed >= 0) storyUi = false;
-    if (!storyUi && line.endsWith('\n') && !content.trim()) {
-      const chunk = text.slice(blockStart, offset);
-      if (chunk.trim()) blocks.push(chunk);
-      blockStart = offset;
-      boundary = offset;
-    }
+  for (const line of text.matchAll(/(?:^|(?<=\n))[^\S\r\n]*\r?\n/gu)) {
+    if (rangeAt(protectedRanges, line.index)) continue;
+    const end = line.index + line[0].length;
+    const chunk = text.slice(boundary, end);
+    if (chunk.trim()) blocks.push(chunk);
+    boundary = end;
   }
   return { blocks, pending: text.slice(boundary) };
 }

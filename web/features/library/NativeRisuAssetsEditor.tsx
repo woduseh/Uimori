@@ -14,10 +14,9 @@ import {
 } from '../../../core/package-images.js';
 import {
   addNativeRisuImage,
-  nativeImageNames,
+  indexNativeRisuAssets,
   removeNativeRisuImage,
   replaceNativeRisuImage,
-  unmappedNativeAssetCount,
 } from '../../../core/risu-native-assets.js';
 import { uploadPackageImage } from './package-image-upload.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -51,6 +50,7 @@ type Props = {
 const pageSize = 60;
 const NARROW_WIDTH = 640;
 const WIDE_TREE_INSPECTOR_WIDTH = 880;
+const NO_IMAGES: NonNullable<RisuContent['images']> = [];
 
 function folderMatches(itemFolderId: string, selectedFolderId: string): boolean {
   if (!selectedFolderId) return true;
@@ -191,12 +191,7 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
     );
   }
 
-  async function copyReference(imageId: string) {
-    const current = latest.current.value;
-    const name =
-      nativeImageNames(current, imageId)[0] ??
-      current.images?.find((image) => image.id === imageId)?.title ??
-      '';
+  async function copyReference(name: string) {
     try {
       if (!navigator.clipboard) throw new Error('Clipboard unavailable');
       await navigator.clipboard.writeText(name);
@@ -208,20 +203,22 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
     }
   }
 
-  const images = value.images ?? [],
+  const images = value.images ?? NO_IMAGES,
     needle = query.trim().toLocaleLowerCase();
 
-  const { imageNameMap, tree } = useMemo(() => {
-    const map = new Map<string, string[]>();
-    const names: string[] = [];
-    for (const image of images) {
-      const nativeNames = nativeImageNames(value, image.id);
-      const keys = nativeNames.length ? nativeNames : [image.title];
-      map.set(image.id, keys);
-      names.push(...keys);
-    }
-    return { imageNameMap: map, tree: buildAssetDirectoryTree(names) };
-  }, [images, value]);
+  // Studio keeps this tab mounted while the author edits unrelated card fields.
+  const { assets, card, module } = value.nativeRisu;
+  const { imageNameMap, missing } = useMemo(
+    () => indexNativeRisuAssets(images, assets, card.assets, module?.assets),
+    [images, assets, card.assets, module?.assets]
+  );
+  const tree = useMemo(
+    () =>
+      buildAssetDirectoryTree(
+        images.flatMap((image) => imageNameMap.get(image.id) ?? [image.title])
+      ),
+    [images, imageNameMap]
+  );
 
   const effectiveViewMode = tree.hasTree ? viewMode : 'all';
   const validFolderIds = useMemo(() => {
@@ -319,7 +316,6 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
   const currentPage = Math.min(page, Math.max(0, Math.ceil(found.length / pageSize) - 1));
   const active = images.find((image) => image.id === selected),
     pending = images.find((image) => image.id === removing);
-  const missing = unmappedNativeAssetCount(value);
 
   const inlineInspector =
     !narrow && (effectiveViewMode !== 'tree' || areaWidth >= WIDE_TREE_INSPECTOR_WIDTH);
@@ -376,7 +372,7 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
         : folderBreadcrumbParts.join(' / ');
 
   const detail = (currentActive: NonNullable<RisuContent['images']>[number]) => {
-    const names = nativeImageNames(value, currentActive.id);
+    const names = imageNameMap.get(currentActive.id) ?? [];
     const primaryItem = tree.items[names[0] ?? currentActive.title];
     return (
       <>
@@ -723,7 +719,12 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
                           <PersonaIcon size={18} aria-hidden="true" />
                           {'대표 이미지로 지정'}
                         </button>
-                        <button type="button" onClick={() => void copyReference(image.id)}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void copyReference(imageNameMap.get(image.id)?.[0] ?? image.title)
+                          }
+                        >
                           <CopyIcon size={18} aria-hidden="true" />
                           {'참조 이름 복사'}
                         </button>
@@ -831,7 +832,7 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
         role="alertdialog"
       >
         <p>
-          {`${pending ? nativeImageNames(value, pending.id).join(', ') || pending.title : ''} 이미지와 이 자료의 에셋 연결을 제거해요. 원본 파일은 삭제하지 않아요.`}
+          {`${pending ? imageNameMap.get(pending.id)?.join(', ') || pending.title : ''} 이미지와 이 자료의 에셋 연결을 제거해요. 원본 파일은 삭제하지 않아요.`}
         </p>
         <p className="muted">
           {

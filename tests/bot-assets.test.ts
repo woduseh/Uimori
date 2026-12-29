@@ -2,7 +2,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import {
-  analyzeAssetGroups,
   compressImageNames,
   expandFactoredImageNames,
   factorImageNames,
@@ -1095,23 +1094,27 @@ describe('Axis 4 extensions: assets.search fallback, selective guidance exclusio
     expect(invalidPatch.statusCode).toBe(400);
   });
 
-  test('4-C: analyzeAssetGroups extracts structured matrix groups, standalone assets, and compression stats', () => {
+  test('4-C: directory grouping and prompt compression agree on matrix assets and standalone names', () => {
     const chars = Array.from({ length: 20 }, (_, i) => `char${String(i).padStart(2, '0')}`);
     const moods = ['smile', 'angry', 'sad', 'blush', 'surprised', 'serious'];
     const names = [...chars.flatMap((c) => moods.map((m) => `${c}_${m}`)), 'icon', 'title_cover'];
 
-    const summary = analyzeAssetGroups(names);
-    expect(summary.groups).toHaveLength(1);
-    expect(summary.groups[0]!.prefixes).toHaveLength(20);
-    expect(summary.groups[0]!.suffixes).toEqual([...moods].sort());
-    expect(summary.groups[0]!.count).toBe(120);
-    expect(summary.standalone).toEqual(['icon', 'title_cover']);
-    expect(summary.compression.kind).toBe('factored');
-    expect(summary.compression.savedPercent).toBeGreaterThan(70);
+    const compressed = compressImageNames(names);
+    expect(compressed.kind).toBe('factored');
+    if (compressed.kind !== 'factored') return;
+    expect(compressed.catalog.groups).toHaveLength(1);
+    const group = compressed.catalog.groups[0]!;
+    expect(expandFactoredImageNames(group.prefix)).toHaveLength(20);
+    expect(expandFactoredImageNames(group.suffix)).toEqual([...moods].sort());
+    expect(expandFactoredImageNames({ groups: [group] })).toHaveLength(120);
+    expect(compressed.catalog.extra).toEqual(['icon', 'title_cover']);
+    const tree = buildAssetDirectoryTree(names);
+    expect(tree.compression.kind).toBe('factored');
+    expect(tree.compression.savedPercent).toBeGreaterThan(70);
 
-    const flat = analyzeAssetGroups(['a', 'b', 'c']);
-    expect(flat.groups).toEqual([]);
-    expect(flat.standalone).toEqual(['a', 'b', 'c']);
+    const flat = buildAssetDirectoryTree(['a', 'b', 'c']);
+    expect(flat.root.children).toEqual([]);
+    expect(Object.keys(flat.items).sort()).toEqual(['a', 'b', 'c']);
     expect(flat.compression.kind).toBe('flat');
   });
 
