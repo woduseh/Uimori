@@ -50,7 +50,6 @@ export function SceneTitleEditor({
         await callEndpoint(readerEndpoints.updateSceneTitle, {
           sourceId: item.id,
           title,
-          expectedTitle: item.title ?? '',
         });
         onClose();
         return true;

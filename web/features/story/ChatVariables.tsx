@@ -44,14 +44,12 @@ type VariableView = ChatVariableState & {
   variableDefaultsError?: 'TEMPLATE_VARIABLE_DEFAULTS_LIMIT';
 };
 type SaveBody = {
-  expectedRevision: number;
   expectedSourceHash: string | null;
   idempotencyKey: string;
   values: Record<string, string>;
 };
 type Draft = {
   text: string;
-  revision: number;
   sourceHash: string | null;
 };
 type Props = {
@@ -79,13 +77,11 @@ function readDraft(key: string): Draft | null {
   if (
     !value ||
     typeof value.text !== 'string' ||
-    !Number.isSafeInteger(value.revision) ||
     !(value.sourceHash === null || typeof value.sourceHash === 'string')
   )
     return null;
   return {
     text: value.text,
-    revision: value.revision as number,
     sourceHash: value.sourceHash,
   };
 }
@@ -155,7 +151,6 @@ export function ChatVariables({
     if (!view) return;
     const next: Draft = {
       text,
-      revision: draft?.revision ?? view.revision,
       sourceHash: draft ? draft.sourceHash : view.sourceHash,
     };
     setDraft(next);
@@ -175,10 +170,8 @@ export function ChatVariables({
       setError('키와 문자열 값으로만 이루어진 JSON 객체를 입력해 주세요.');
       return false;
     }
-    const conflict = draft.revision !== view.revision || draft.sourceHash !== view.sourceHash;
-    if (conflict) return false;
+    if (draft.sourceHash !== view.sourceHash) return false;
     const body: SaveBody = {
-      expectedRevision: draft.revision,
       expectedSourceHash: draft.sourceHash,
       idempotencyKey: crypto.randomUUID(),
       values: parsed,
@@ -221,9 +214,7 @@ export function ChatVariables({
   }
 
   const parsed = draft ? parseValues(draft.text) : null;
-  const conflict = Boolean(
-    draft && view && (draft.revision !== view.revision || draft.sourceHash !== view.sourceHash)
-  );
+  const sourceChanged = draft && view && draft.sourceHash !== view.sourceHash;
   const text = draft?.text ?? (view ? encodeValues(view.values) : '{}');
   const dirty = Boolean(draft && view && draft.text !== encodeValues(view.values));
 
@@ -437,16 +428,16 @@ export function ChatVariables({
           {`자료 기본 변수를 적용하지 못했어요: ${'변수가 너무 많거나 값이 너무 길어요.'}`}
         </p>
       )}
-      {conflict && (
+      {sourceChanged && (
         <div className="behavior-action-result" role="alert">
-          <p>{'변수 저장본이나 현재 원문이 바뀌었어요.'}</p>
+          <p>{'입력하는 동안 현재 원문이 바뀌었어요.'}</p>
           <button
             type="button"
             className="secondary"
             disabled={!view || busy || view.pending}
             onClick={() => {
               if (!view || !draft) return;
-              const next = { ...draft, revision: view.revision, sourceHash: view.sourceHash };
+              const next = { ...draft, sourceHash: view.sourceHash };
               setDraft(next);
               setError(null);
               try {
@@ -690,7 +681,9 @@ export function ChatVariables({
             label={'채팅 변수 저장'}
             text={'저장'}
             aria-busy={busy}
-            disabled={!view || loading || busy || !parsed || !dirty || conflict || view.pending}
+            disabled={
+              !view || loading || busy || !parsed || !dirty || sourceChanged || view.pending
+            }
           />
         </div>
       </form>

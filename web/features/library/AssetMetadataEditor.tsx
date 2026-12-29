@@ -123,7 +123,6 @@ export function AssetMetadataEditor({
             const saved = (await callEndpoint(chatEndpoints.updateAsset, {
               chatId: asset.chatId,
               assetId: asset.id,
-              expectedRevision: draft.revision,
               title: draft.title,
               description: draft.description,
               actor: draft.actor,

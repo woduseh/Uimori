@@ -127,7 +127,6 @@ export function ChatOptionSettings(props: Props) {
       setDraft({});
       setConflict(false);
     } else if (
-      state.revision !== draftState.base.revision ||
       state.workspaceRevision !== draftState.base.workspaceRevision ||
       state.binding.owner !== draftState.base.binding.owner ||
       state.binding.definitionHash !== draftState.base.binding.definitionHash
@@ -219,7 +218,6 @@ export function ChatOptionSettings(props: Props) {
     if (!base || loading) return;
     const request = {
       chatId: props.chatId,
-      expectedRevision: base.revision,
       operationId: crypto.randomUUID(),
     };
     void execute(

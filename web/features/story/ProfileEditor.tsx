@@ -80,8 +80,10 @@ export function ProfileEditor({
   generationSettings?: ReactNode;
 }) {
   const form = useRef<HTMLFormElement>(null);
-  const [value, setValue] = useState(profile);
-  const [dirty, setDirty] = useState(false);
+  const [base, setBase] = useState(profile);
+  const [draft, setDraft] = useState<ChatProfile | null>(null);
+  const value = draft ?? base;
+  const dirty = draft !== null;
   const { workspace } = usePromptWorkspace();
   const judgment = workspace?.judgment;
   const [attachmentPending, setAttachmentPending] = useState(false);
@@ -103,7 +105,7 @@ export function ProfileEditor({
   };
   useEffect(() => {
     if (!dirty && !lorePending)
-      setValue((current) =>
+      setBase((current) =>
         profile.chatId !== current.chatId || profile.revision >= current.revision
           ? profile
           : current
@@ -117,7 +119,7 @@ export function ProfileEditor({
     if (saving || attachmentPending || lorePending) return false;
     if (!dirty) return true;
     if (!form.current?.reportValidity()) return false;
-    return save(() => saveProfile(value));
+    return save();
   });
   useSettingsSaveHandler(onDiscardHandlerChange, async () => {
     if (saving) return false;
@@ -125,20 +127,19 @@ export function ProfileEditor({
     return true;
   });
   const change = (next: ChatProfile) => {
-    setValue(next);
-    setDirty(true);
+    setDraft(next);
     setStatus(null);
   };
   function discardChanges() {
-    setValue(profile);
-    setDirty(false);
+    setBase(profile);
+    setDraft(null);
     setLorePending(false);
     setLoreResetVersion((version) => version + 1);
     setError(null);
     setStatus('최신 설정을 불러왔어요.');
     onError(null);
   }
-  async function save(work: () => Promise<ChatProfile>) {
+  async function save() {
     if (lorePending) {
       setError('로어 설정에 입력한 숫자를 확인한 뒤 저장해 주세요.');
       return false;
@@ -148,9 +149,16 @@ export function ProfileEditor({
     setError(null);
     setStatus(null);
     try {
-      const accepted = await work();
-      setValue(accepted);
-      setDirty(false);
+      const accepted = (await callEndpoint(chatEndpoints.updateProfile, {
+        chatId: profile.chatId,
+        ...(value.pinned !== base.pinned ? { pinned: value.pinned ?? {} } : {}),
+        ...(value.packageAttachments !== base.packageAttachments
+          ? { packageAttachments: value.packageAttachments ?? [] }
+          : {}),
+        ...(value.loreContext !== base.loreContext ? { loreContext: value.loreContext } : {}),
+      })) as ChatProfile;
+      setBase(accepted);
+      setDraft(null);
       setStatus('채팅 설정을 저장했어요.');
       setSaving(false);
       void onSaved().catch((caught) => onError(toUiMessage(caught)));
@@ -164,17 +172,6 @@ export function ProfileEditor({
       setSaving(false);
     }
   }
-  const saveProfile = async (next: ChatProfile) =>
-    (await callEndpoint(chatEndpoints.updateProfile, {
-      chatId: profile.chatId,
-      ...profileBody(next),
-    })) as ChatProfile;
-  const profileBody = (next: ChatProfile) => ({
-    expectedRevision: next.revision,
-    pinned: next.pinned ?? {},
-    ...(next.packageAttachments ? { packageAttachments: next.packageAttachments } : {}),
-    ...(next.loreContext ? { loreContext: next.loreContext } : {}),
-  });
   const promptId = value.pinned?.mainPromptPresetId;
   const promptChoices = library.promptPresets?.filter((item) => item.role === 'main') ?? [];
   const pinnedPrompt = promptChoices.find((item) => item.id === promptId);
@@ -212,7 +209,7 @@ export function ProfileEditor({
         onSubmit={(event) => {
           event.preventDefault();
           if (onSaveRequest) return onSaveRequest();
-          void save(() => saveProfile(value));
+          void save();
         }}
       >
         <fieldset className="profile-fields" disabled={saving || disabled}>
@@ -397,11 +394,6 @@ export function ProfileEditor({
             )}
           </div>
         </fieldset>
-        {profile.revision > value.revision && dirty && (
-          <p className="error" role="alert">
-            {'채팅 설정이 바뀌었어요. 최신 설정을 확인한 뒤 다시 저장해 주세요.'}
-          </p>
-        )}
         {error && (
           <p className="error" role="alert">
             {error}

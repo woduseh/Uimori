@@ -5,7 +5,7 @@ import { callEndpoint } from '../../lib/api.js';
 import { formatNumber } from '../../lib/format.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import type { LibraryConnection, ModelPreset, ProviderProtocol } from '../../../core/product.js';
+import type { ModelPreset, ProviderProtocol } from '../../../core/product.js';
 import { PROVIDER_DEFINITIONS, providerDefinition } from '../../../core/provider-definitions.js';
 import { providerLabel, providerLimitations } from '../library/builtin-labels.js';
 import { ToggleRow } from '../../ui/ToggleRow.js';
@@ -34,9 +34,7 @@ type Props = {
   hidden: boolean;
   testMode: boolean;
   draft: ProviderEditorState['connection'];
-  connections: LibraryConnection[];
   models?: ModelPreset[];
-  conflict: boolean;
   deleted: boolean;
   busy: boolean;
   saving: boolean;
@@ -45,7 +43,6 @@ type Props = {
   onChange: Dispatch<SetStateAction<ConnectionDraft>>;
   onUploadBusy: (busy: boolean) => void;
   onSubmit: () => Promise<boolean>;
-  onReload: () => void;
   onDone: () => void;
   onOpenAgents?: () => void;
   deleteAction: ReactNode;
@@ -54,9 +51,7 @@ export function ProviderConnectionForm({
   hidden,
   testMode,
   draft,
-  connections,
   models = [],
-  conflict,
   deleted,
   busy,
   saving,
@@ -65,7 +60,6 @@ export function ProviderConnectionForm({
   onChange,
   onUploadBusy,
   onSubmit,
-  onReload,
   onDone,
   onOpenAgents,
   deleteAction,
@@ -112,22 +106,6 @@ export function ProviderConnectionForm({
       : connection.protocol === 'fixture-sse-v1'
         ? '로컬 요청 주소'
         : 'API 기본 주소';
-  const savedConnection =
-    editingConnection && connections.find((item) => item.id === editingConnection.id);
-  const staleConnection =
-    !!savedConnection && savedConnection.revision !== editingConnection?.revision;
-  const reloadButton = editingConnection && (
-    <button
-      type="button"
-      className="secondary"
-      disabled={busy}
-      onClick={() => {
-        onReload();
-      }}
-    >
-      {'최신 프로바이더 설정 불러오기'}
-    </button>
-  );
   return (
     <form
       hidden={hidden}
@@ -147,21 +125,10 @@ export function ProviderConnectionForm({
           )}
         </h3>
       )}
-      {deleted ? (
+      {deleted && (
         <NoticeBanner tone="error" className="full">
           {'이 프로바이더는 다른 화면에서 삭제됐어요. 입력한 내용은 이 화면에 남아 있어요.'}
         </NoticeBanner>
-      ) : conflict ? (
-        <NoticeBanner tone="error" className="full" actions={reloadButton}>
-          {'프로바이더가 변경됐어요. 최신 설정을 불러와 주세요.'}
-        </NoticeBanner>
-      ) : (
-        staleConnection && (
-          <div className="provider-draft-note full">
-            <p>{'프로바이더가 변경됐어요.'}</p>
-            {reloadButton}
-          </div>
-        )
       )}
       <fieldset className="editor-fields full provider-connection-fields" disabled={busy}>
         <label>

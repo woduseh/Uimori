@@ -38,7 +38,6 @@ export function IllustrationPresetEditorSection({
   dirty,
   busy,
   saving,
-  conflict,
   deleted,
   workflowError,
   onClearWorkflowError,
@@ -59,7 +58,6 @@ export function IllustrationPresetEditorSection({
   dirty: boolean;
   busy: boolean;
   saving: boolean;
-  conflict: boolean;
   deleted: boolean;
   workflowError: string | null;
   onClearWorkflowError: () => void;
@@ -89,7 +87,7 @@ export function IllustrationPresetEditorSection({
       <div className="illustration-preset-editor-heading">
         <div>
           <h4>{draft.id ? '프리셋 편집' : '새 프리셋'}</h4>
-          {!conflict && !deleted && (
+          {!deleted && (
             <small role="status">{saving ? '저장 중…' : dirty ? '저장 전' : '저장됨'}</small>
           )}
         </div>
@@ -108,7 +106,7 @@ export function IllustrationPresetEditorSection({
             type="button"
             label={'프리셋 저장'}
             aria-busy={saving}
-            disabled={busy || !dirty || conflict || deleted}
+            disabled={busy || !dirty || deleted}
             onClick={() => onSave(false)}
           />
           <IconButton label={'편집기 닫기'} icon={X} disabled={busy} onClick={onClose} />
@@ -138,13 +136,9 @@ export function IllustrationPresetEditorSection({
           ))}
         </div>
       )}
-      {(conflict || deleted) && (
+      {deleted && (
         <NoticeBanner tone="error">
-          {`${
-            deleted
-              ? '이 프리셋이 다른 곳에서 삭제됐어요.'
-              : '저장된 프리셋이 다른 곳에서 바뀌었어요.'
-          } 사본으로 저장하거나 편집을 닫고 최신 항목을 다시 열어 주세요.`}
+          이 프리셋이 다른 곳에서 삭제됐어요. 입력을 남기려면 사본으로 저장해 주세요.
         </NoticeBanner>
       )}
       <fieldset

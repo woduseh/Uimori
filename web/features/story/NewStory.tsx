@@ -17,7 +17,6 @@ import type { Chat } from '../../../core/types.js';
 import {
   canUseContentAs,
   contentModuleRefs,
-  defaultProfile,
   isLegacyRisuContent,
   isNativeModuleContent,
   isNativePersonaContent,
@@ -444,13 +443,11 @@ export function NewStory({
       const chat = created.current;
       if (!selection.nativeStart && selection.profile) {
         if (!profileSaved.current) {
-          const base = defaultProfile(chat.id);
           profileSaved.current = (await callEndpoint(chatEndpoints.updateProfile, {
             chatId: chat.id,
             ...(selection.profile.packageAttachments
               ? { packageAttachments: selection.profile.packageAttachments }
               : {}),
-            expectedRevision: base.revision,
           })) as ChatProfile;
         }
         if (selection.profile.packageStart) {

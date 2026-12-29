@@ -263,10 +263,8 @@ export function ProviderDetailDrawer({
   onConnectionChange,
   onUploadBusy,
   onSubmitConnection,
-  onReloadConnection,
   onModelChange,
   onSubmitModel,
-  onReloadModel,
   onRefreshCatalog,
   connectionDeleteAction,
   modelDeleteAction,
@@ -298,10 +296,8 @@ export function ProviderDetailDrawer({
   onConnectionChange: (update: SetStateAction<ConnectionDraft>) => void;
   onUploadBusy: (busy: boolean) => void;
   onSubmitConnection: (leave?: boolean) => Promise<boolean>;
-  onReloadConnection: () => void;
   onModelChange: (update: SetStateAction<ModelDraft>) => void;
   onSubmitModel: (leave?: boolean) => Promise<boolean>;
-  onReloadModel: () => void;
   onRefreshCatalog: (item: LibraryConnection) => void;
   connectionDeleteAction: ReactNode;
   modelDeleteAction: ReactNode;
@@ -345,9 +341,7 @@ export function ProviderDetailDrawer({
         testMode={testMode}
         hidden={screen !== 'connection'}
         draft={drafts.connection}
-        connections={library.connections}
         models={library.models}
-        conflict={drafts.conflict === 'connection'}
         deleted={connectionDeleted}
         busy={busy}
         saving={operation === 'connection-save'}
@@ -356,7 +350,6 @@ export function ProviderDetailDrawer({
         onChange={onConnectionChange}
         onUploadBusy={onUploadBusy}
         onSubmit={onSubmitConnection}
-        onReload={onReloadConnection}
         onDone={() => onNavigate('connections')}
         onOpenAgents={onOpenAgents}
         deleteAction={connectionDeleteAction}
@@ -364,9 +357,7 @@ export function ProviderDetailDrawer({
       <ProviderModelForm
         hidden={screen !== 'model'}
         draft={drafts.model}
-        models={library.models}
         modelConnections={library.connections}
-        conflict={drafts.conflict === 'model'}
         deleted={modelDeleted}
         busy={busy}
         saving={operation === 'model-save'}
@@ -375,7 +366,6 @@ export function ProviderDetailDrawer({
         formRef={modelFormRef}
         onChange={onModelChange}
         onSubmit={onSubmitModel}
-        onReload={onReloadModel}
         onDone={() => onNavigate('models')}
         onCatalog={onRefreshCatalog}
         deleteAction={modelDeleteAction}

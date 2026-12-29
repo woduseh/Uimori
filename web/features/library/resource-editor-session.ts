@@ -520,7 +520,6 @@ export class ResourceEditorSession {
     const load = ++this.loadVersion;
     const result = (await callEndpoint(endpoints.undoResource, {
       ...this.target(),
-      expectedRevision: this.state.document.baseRevision ?? 0,
     })) as ResourceSaveResult;
     this._lastUndoGraphNotUndone = Boolean(result.graphNotUndone);
     if (!this.disposed && load === this.loadVersion && generation === this.generation) {

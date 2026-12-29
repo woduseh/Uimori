@@ -445,7 +445,6 @@ export async function applyBatchItems(options: {
 
       await callEndpoint(chatEndpoints.updateProfile, {
         chatId: createdChatId,
-        expectedRevision: profile.revision,
         packageAttachments: nextAttachments,
         ...(mainPromptPresetId
           ? {

@@ -147,7 +147,6 @@ export function PromptWorkspaceEditor({
     setApplyError(null);
     try {
       await callEndpoint(promptEndpoints.applyPreset, {
-        expectedRevision: current.document.baseRevision ?? 0,
         role,
         presetId,
       });
@@ -402,7 +401,6 @@ export function PromptWorkspaceEditor({
         onClose={() => setManageCombinations(false)}
         current={current}
         role={role}
-        workspaceRevision={state.document.baseRevision ?? 0}
         combinations={library.promptCombinations ?? []}
         reload={reload}
         onDirtyChange={setCombinationDirty}

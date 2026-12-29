@@ -58,7 +58,6 @@ export function PromptCombinationManager({
   onClose,
   current,
   role,
-  workspaceRevision,
   combinations,
   reload,
   onDirtyChange,
@@ -69,15 +68,11 @@ export function PromptCombinationManager({
   onClose: () => void;
   current: CurrentPrompt;
   role: PromptRole;
-  workspaceRevision: number;
   combinations: SavedPromptCombination[];
   reload?: () => Promise<void>;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
-  const [editing, setEditing] = useState<{
-    item: SavedPromptCombination;
-    sourceRevision: number;
-  } | null>(null);
+  const [editing, setEditing] = useState<SavedPromptCombination | null>(null);
   const [title, setTitle] = useState('');
   const [values, setValues] = useState<Record<string, PromptValue>>({});
   const [repaired, setRepaired] = useState(false);
@@ -176,7 +171,7 @@ export function PromptCombinationManager({
     >
       <SettingsDetail
         open={!!editing}
-        location={[sectionLabel, '옵션 프리셋 관리', editing?.item.title ?? '']}
+        location={[sectionLabel, '옵션 프리셋 관리', editing?.title ?? '']}
         backDisabled={busy}
         onBack={() => guard(closeEditor)}
       >
@@ -218,9 +213,7 @@ export function PromptCombinationManager({
                 onClick={() => {
                   void saveAction.run(async () => {
                     await callEndpoint(promptEndpoints.updateCombination, {
-                      id: editing.item.id,
-                      expectedRevision: editing.item.revision,
-                      sourceRevision: editing.sourceRevision,
+                      id: editing.id,
                       title: title.trim(),
                       values,
                     });
@@ -279,10 +272,7 @@ export function PromptCombinationManager({
                       className="secondary prompt-combination-edit"
                       disabled={busy || reordering}
                       onClick={() => {
-                        setEditing({
-                          item,
-                          sourceRevision: current.presetRevision ?? workspaceRevision,
-                        });
+                        setEditing(item);
                         setTitle(item.title);
                         saveAction.reset();
                         const repairedValues = repairPromptCombinationValues(item, current.program);
@@ -305,7 +295,6 @@ export function PromptCombinationManager({
                     <DeleteButton
                       endpoint={deletionEndpoints.deletePromptCombination}
                       params={{ id: item.id }}
-                      revision={item.revision}
                       title={item.title}
                       disabled={busy || reordering}
                       onDeleted={async () => {

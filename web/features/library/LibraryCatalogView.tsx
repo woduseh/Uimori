@@ -286,7 +286,6 @@ export function LibraryCatalogView({
           <DeleteButton
             endpoint={deletionEndpoints.deleteContent}
             params={{ id: item.id }}
-            revision={item.revision}
             title={item.title}
             onDeleted={async () => {
               onCancelOpening();

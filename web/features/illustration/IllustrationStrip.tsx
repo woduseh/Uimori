@@ -85,12 +85,11 @@ export function useIllustrationLayout({
   const [pinningState, setPinningState] = useState<{
     scope: string;
     targetId: string;
-    revision: number;
     label: string;
   } | null>(null);
   const pinningCut = pinningState?.scope === pinScopeKey ? pinningState : null;
   const setPinningCut = useCallback(
-    (next: { targetId: string; revision: number; label: string } | null) =>
+    (next: { targetId: string; label: string } | null) =>
       setPinningState(next ? { ...next, scope: pinScopeKey } : null),
     [pinScopeKey]
   );
@@ -295,7 +294,6 @@ export function useIllustrationLayout({
       const label = cut.job.target.focus || cut.picture?.images[0]?.caption || '선택한 삽화';
       setPinningCut({
         targetId: cut.job.target.id,
-        revision: cut.job.display.revision,
         label: label.length > 40 ? `${label.slice(0, 38)}…` : label,
       });
     },
@@ -304,7 +302,7 @@ export function useIllustrationLayout({
   const commitPin = useCallback(
     async (
       placement: Omit<PinnedIllustrationPlacement, 'contentHash'> | null,
-      override?: { targetId: string; revision: number }
+      override?: { targetId: string }
     ) => {
       const target = override ?? pinningCut;
       if (!target || pinBusy || (!contentHash && placement !== null)) return;
@@ -313,7 +311,6 @@ export function useIllustrationLayout({
         await callEndpoint(illustrationEndpoints.updateSourcePresentation, {
           id: sourceId,
           expectedSourceHash: sourceHash,
-          expectedRevision: target.revision,
           pin: {
             targetId: target.targetId,
             mode,
@@ -350,7 +347,6 @@ export function useIllustrationLayout({
           if (!cut.job.target || !cut.job.display) return;
           void commitPin(null, {
             targetId: cut.job.target.id,
-            revision: cut.job.display.revision,
           });
         }}
         collapsed={collapsed(cut.key)}

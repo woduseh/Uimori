@@ -49,7 +49,7 @@ import type {
   IllustrationReferenceRole,
   IllustrationReferences,
 } from '../../../core/illustration.js';
-import { ApiError, callEndpoint } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { RefreshIcon } from '../../ui/ui-icons.js';
@@ -141,7 +141,6 @@ export function IllustrationReferencesEditor({
   const extracting = extractAction.busy || metaExtractAction.busy;
   const metaFileInput = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [conflict, setConflict] = useState<'none' | 'stale' | 'refreshed'>('none');
   const [picking, setPicking] = useState<PickingTarget>(null);
   const [cropping, setCropping] = useState<CroppingTarget>(null);
   const [profileSearch, setProfileSearch] = useState('');
@@ -282,7 +281,6 @@ export function IllustrationReferencesEditor({
   const markDirty = () => {
     dirtyDraft.current = true;
     setDirty(true);
-    setConflict('none');
     setMessage(null);
   };
   const editProfile = (id: string, patch: Partial<IllustrationCharacterProfile>) => {
@@ -316,7 +314,6 @@ export function IllustrationReferencesEditor({
         setMessage(null);
         const value = (await callEndpoint(illustrationEndpoints.updateReferences, {
           id: chatId,
-          expectedRevision: loaded.revision,
           references: selected,
           chatCharacterProfiles: chatProfiles,
         })) as unknown as IllustrationReferences;
@@ -334,29 +331,10 @@ export function IllustrationReferencesEditor({
         setProfiles(value.chatCharacterProfiles);
         dirtyDraft.current = false;
         setDirty(false);
-        setConflict('none');
         setMessage('삽화 참고를 저장했어요. 다음 삽화 요청부터 사용해요.');
         return true;
       },
-      {
-        onError: (shown, error) => {
-          if (error instanceof ApiError && error.status === 409) {
-            setConflict('stale');
-            void (
-              callEndpoint(illustrationEndpoints.readReferences, {
-                id: chatId,
-              }) as unknown as Promise<Loaded>
-            )
-              .then((value) => {
-                loadEpoch.current++;
-                queryClient.setQueryData(queryKeys.illustrationReferences(chatId), value);
-                setLoaded((prev) => (prev ? { ...value, references: prev.references } : value));
-                setConflict('refreshed');
-              })
-              .catch(() => onError(shown));
-          } else onError(shown);
-        },
-      }
+      { onError }
     );
     return ok === true;
   };
@@ -383,23 +361,6 @@ export function IllustrationReferencesEditor({
           }
         >
           {`삽화 참고 이미지를 새로 불러오지 못했어요. 기존 선택은 유지했어요. ${loadError}`}
-        </NoticeBanner>
-      )}
-      {conflict === 'stale' && (
-        <NoticeBanner
-          tone="error"
-          actions={
-            <button type="button" className="secondary" onClick={() => void refresh()}>
-              {'다시 불러오기'}
-            </button>
-          }
-        >
-          {'설정이 바뀌었어요. 최신 설정을 불러와 주세요.'}
-        </NoticeBanner>
-      )}
-      {conflict === 'refreshed' && (
-        <NoticeBanner tone="info">
-          {'다른 곳에서 바뀐 최신 기준을 반영했어요. 한 번 더 저장해 주세요.'}
         </NoticeBanner>
       )}
       <div className="illustration-character-profiles">

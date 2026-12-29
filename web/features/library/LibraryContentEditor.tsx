@@ -812,7 +812,6 @@ export function ContentEditor({
                       <DeleteButton
                         endpoint={deletionEndpoints.deleteContent}
                         params={{ id: selected.id }}
-                        revision={selected.revision}
                         title={selected.title}
                         label={'자료 삭제'}
                         disabled={editorUnavailable}

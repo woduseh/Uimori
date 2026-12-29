@@ -149,7 +149,6 @@ export function WorkControlsTab({
         chatId,
         values: draftRef.current,
         expectedHeadRevision: query.data.headRevision,
-        expectedRevision: query.data.revision,
       });
       const next = structuredClone(updated.values);
       syncedValuesRef.current = next;

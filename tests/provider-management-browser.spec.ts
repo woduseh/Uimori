@@ -168,10 +168,10 @@ test('PMUI01 mobile template registration selects the connection, reports catalo
   expect(observed.legacyReads).toEqual([]);
 });
 
-test('PMUI02 connection clone requires review and stale edits retain their draft and CAS revision until explicit reload', async ({
+test('PMUI02 connection clone requires review and a focused draft saves the last edit', async ({
   page,
   request,
-}, info) => {
+}) => {
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: 1000 });
   const title = 'PMUI02 ' + Date.now(),
     observed = observe(page);
@@ -208,39 +208,32 @@ test('PMUI02 connection clone requires review and stale edits retain their draft
   await page.getByRole('button', { name: '프로바이더 관리', exact: true }).click();
   await page.getByRole('button', { name: title + ' 프로바이더 수정', exact: true }).click();
   await form.getByLabel('프로바이더 이름', { exact: true }).fill(title + ' 내 초안');
-  const changed = await api<Connection>(
+  const rotated = await api<Connection>(
     request,
     `/connections/${original.id}`,
-    connectionBody(original, { title: title + ' 다른 변경' }),
+    connectionBody(original, {
+      title: title + ' 다른 변경',
+      enabled: false,
+      apiKey: 'PM_SYNTHETIC_ROTATION',
+    }),
     'PUT'
   );
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(form.getByLabel('프로바이더 이름', { exact: true })).toHaveValue(title + ' 내 초안');
-  await expect(form).toContainText('프로바이더가 변경됐어요.');
   const put = page.waitForRequest(
     (request) => request.method() === 'PUT' && request.url().endsWith(`/connections/${original.id}`)
   );
   await form.getByRole('button', { name: '프로바이더 변경 저장', exact: true }).click();
-  expect((await put).postDataJSON().expectedRevision).toBe(1);
-  await expect(page.getByRole('alertdialog', { name: '저장본 확인' })).toHaveCount(0);
-  await expect(form.getByRole('alert')).toContainText('프로바이더가 변경됐어요.');
-  await expect(form.getByLabel('프로바이더 이름', { exact: true })).toHaveValue(title + ' 내 초안');
-  expect((await library(request)).connections.find((item) => item.id === original.id)).toEqual(
-    changed
-  );
-  if (visualReview)
-    await form.screenshot({ path: info.outputPath('provider-management-desktop-conflict.png') });
-  await form.getByRole('button', { name: '최신 프로바이더 설정 불러오기', exact: true }).click();
-  await expect(form.getByLabel('프로바이더 이름', { exact: true })).toHaveValue(changed.title);
-  await expect(form).not.toContainText('편집 기준');
-  await form.getByLabel('프로바이더 이름', { exact: true }).fill(title + ' 검토 완료');
-  await form.getByRole('button', { name: '프로바이더 변경 저장', exact: true }).click();
+  expect((await put).postDataJSON()).toEqual({ title: title + ' 내 초안' });
+  expect(rotated.credentialRef).not.toBe(original.credentialRef);
   await expect
-    .poll(
-      async () =>
-        (await library(request)).connections.find((item) => item.id === original.id)?.revision
-    )
-    .toBe(3);
+    .poll(async () => (await library(request)).connections.find((item) => item.id === original.id))
+    .toMatchObject({
+      title: title + ' 내 초안',
+      enabled: false,
+      credentialRef: rotated.credentialRef,
+      revision: 3,
+    });
   expect(observed.errors).toEqual([]);
   expect(observed.generations).toEqual([]);
   expect(observed.legacyReads).toEqual([]);
@@ -1312,6 +1305,10 @@ test('PMUI Vertex location comparison tests supported Interactions locations, ca
     ...modelInput(connection, title),
     modelId: 'gemini-4-carbon',
   });
+  const otherProject = await request.put('/api/connections/' + connection.id, {
+    data: { endpoint: endpoint('us').replace('synthetic-compare', 'another-project') },
+  });
+  expect(otherProject.status()).toBe(400);
   const finished: Record<string, Partial<ProviderConnectionTest>> = {
     us: { status: 'completed', latencyMs: 120 },
     eu: { status: 'error', error: 'HTTP_429' },
@@ -1442,28 +1439,39 @@ test('PMUI Vertex location comparison tests supported Interactions locations, ca
     name: '이 위치로 변경: global (Google 자동 배치)',
     exact: true,
   });
-  const stalePut = page.waitForResponse(
+  const changeLocation = page.waitForResponse(
     (response) =>
       response.request().method() === 'PUT' &&
       response.url().endsWith(`/connections/${connection.id}`)
   );
   await useGlobal.click();
-  expect((await stalePut).status()).toBe(409);
+  const response = await changeLocation;
+  expect(response.request().postDataJSON()).toEqual({ endpoint: endpoint('global') });
+  expect(response.ok()).toBe(true);
   holdLibrary = false;
   for (const release of heldLibrary.splice(0)) release();
   await page.unroute('**/api/library*', libraryGate);
-  await expect(page.getByTestId('connection-editor').getByRole('alert')).toBeVisible();
-  expect((await api<Connection>(request, `/connections/${connection.id}`)).endpoint).toBe(
-    endpoint('us')
-  );
+  expect(await api<Connection>(request, `/connections/${connection.id}`)).toMatchObject({
+    title: `${title} renamed`,
+    endpoint: endpoint('global'),
+    credentialRef: moved.credentialRef,
+  });
   await expect(
     page.getByRole('region', { name: '저장한 모델 프리셋' }).getByText(`${title} renamed`)
   ).toBeVisible();
-  await useGlobal.click();
-  await expect
-    .poll(async () => (await api<Connection>(request, `/connections/${connection.id}`)).endpoint)
-    .toBe(endpoint('global'));
   expect(posts).toHaveLength(4);
+  const disabled = await api<ModelPreset>(
+    request,
+    '/model-presets/' + model.id,
+    { enabled: false },
+    'PUT'
+  );
+  expect(disabled).toMatchObject({
+    enabled: false,
+    modelId: model.modelId,
+    connectionId: connection.id,
+    title,
+  });
   expect(observed.errors).toEqual([]);
   expect(observed.generations).toEqual([]);
 });

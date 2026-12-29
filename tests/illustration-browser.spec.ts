@@ -244,13 +244,13 @@ for (const width of [360]) {
     await expect(
       profile.getByRole('textbox', { name: '고정 외형 (머리, 눈, 체형)', exact: true })
     ).toHaveValue('초안: 짧은 은발');
+    const savedRequest = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith(path));
     await references.getByRole('button', { name: '삽화 참고 저장' }).click();
     await expect(page.getByRole('alertdialog', { name: '삽화 참고 저장본 확인' })).toHaveCount(0);
     await expect(
       profile.getByRole('textbox', { name: '고정 외형 (머리, 눈, 체형)', exact: true })
     ).toHaveValue('초안: 짧은 은발');
-    await expect(references).toContainText('다른 곳에서 바뀐 최신 기준을 반영했어요.');
-    await references.getByRole('button', { name: '삽화 참고 저장' }).click();
+    expect((await savedRequest).postDataJSON()).not.toHaveProperty('expectedRevision');
     await expect(references.getByRole('button', { name: '삽화 참고 저장' })).toBeDisabled();
     const final = (await (await request.get(path)).json()) as IllustrationReferences;
     expect(final.characterProfiles[0]).toMatchObject({
@@ -896,7 +896,7 @@ for (const width of [MOBILE_WIDTH]) {
   });
 }
 
-test('ILUI02 mobile settings save illustration limits with CAS and expose the generator choice', async ({
+test('ILUI02 mobile illustration settings save once and manual reload protects the edited draft', async ({
   page,
   request,
 }, info) => {
@@ -937,16 +937,25 @@ test('ILUI02 mobile settings save illustration limits with CAS and expose the ge
       revision: before.revision + 1,
     });
     await limit.fill('4');
-    await settings(request, { maxAutoRetries: 3 });
+    const remote = await settings(request, { maxPerSource: 6 });
+    const savedRequest = page.waitForResponse(
+      (r) => r.request().method() === 'PUT' && r.url().endsWith('/api/illustration-settings')
+    );
     await section.getByRole('button', { name: '삽화 설정 저장', exact: true }).click();
-    await expect(page.getByRole('alertdialog', { name: '삽화 설정 저장본 확인' })).toHaveCount(0);
-    await expect(section.getByRole('alert')).toContainText('최신 설정을 불러와 주세요');
+    const response = await savedRequest;
+    expect(response.ok()).toBe(true);
+    expect(response.request().postDataJSON()).not.toHaveProperty('expectedRevision');
+    await expect
+      .poll(async () => (await request.get('/api/illustration-settings')).json())
+      .toMatchObject({ maxPerSource: 4, revision: remote.revision + 1 });
     await expect(limit).toHaveValue('4');
+    await limit.fill('5');
+    await settings(request, { maxAutoRetries: 3 });
     await section.getByRole('button', { name: '저장된 설정 다시 불러오기', exact: true }).click();
     const reloadDialog = page.getByRole('alertdialog', { name: '삽화 설정 다시 불러오기' });
     await expect(reloadDialog.getByRole('button', { name: '계속 편집' })).toBeFocused();
     await reloadDialog.getByRole('button', { name: '계속 편집' }).click();
-    await expect(limit).toHaveValue('4');
+    await expect(limit).toHaveValue('5');
     await section.getByRole('button', { name: '저장된 설정 다시 불러오기', exact: true }).click();
     await page.route('**/api/illustration-settings', async (route) => {
       if (route.request().method() === 'GET')
@@ -955,10 +964,11 @@ test('ILUI02 mobile settings save illustration limits with CAS and expose the ge
     });
     await reloadDialog.getByRole('button', { name: '초안 버리고 불러오기' }).click();
     await expect(reloadDialog.getByRole('alert')).toContainText('설정을 불러오지 못했어요');
-    await expect(limit).toHaveValue('4');
+    await expect(limit).toHaveValue('5');
     await page.unroute('**/api/illustration-settings');
     await reloadDialog.getByRole('button', { name: '초안 버리고 불러오기' }).click();
     await expect(section.getByLabel('자동 재시도 횟수', { exact: true })).toHaveValue('3');
+    await expect(limit).toHaveValue('4');
     await expect(page.locator('body')).not.toHaveCSS('overflow-x', 'scroll');
     if (visualReview)
       await page.screenshot({ path: info.outputPath('illustration-settings-mobile.png') });

@@ -8,7 +8,7 @@ import {
 } from 'react';
 import { SelectionCheckbox } from '../../ui/BooleanControls.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import type { LibraryConnection, ModelPreset } from '../../../core/product.js';
+import type { LibraryConnection } from '../../../core/product.js';
 import { modelHints } from '../../../core/model-hints.js';
 import { ProviderCatalogPicker } from './ProviderCatalogPicker.js';
 import { useConnectionCatalog } from './connection-catalog.js';
@@ -22,9 +22,7 @@ import { CloseIcon } from '../../ui/ui-icons.js';
 type Props = {
   hidden: boolean;
   draft: ProviderEditorState['model'];
-  models: ModelPreset[];
   modelConnections: LibraryConnection[];
-  conflict: boolean;
   deleted: boolean;
   busy: boolean;
   saving: boolean;
@@ -33,7 +31,6 @@ type Props = {
   formRef: RefObject<HTMLFormElement | null>;
   onChange: Dispatch<SetStateAction<ModelDraft>>;
   onSubmit: () => Promise<boolean>;
-  onReload: () => void;
   onDone: () => void;
   onCatalog: (connection: LibraryConnection) => void;
   deleteAction: ReactNode;
@@ -48,9 +45,7 @@ type Props = {
 export function ProviderModelForm({
   hidden,
   draft,
-  models,
   modelConnections,
-  conflict,
   deleted,
   busy,
   saving,
@@ -59,7 +54,6 @@ export function ProviderModelForm({
   formRef,
   onChange,
   onSubmit,
-  onReload,
   onDone,
   onCatalog,
   deleteAction,
@@ -71,20 +65,6 @@ export function ProviderModelForm({
   const { connection: chosen, ...catalogState } = useConnectionCatalog(
     modelConnections.find((connection) => connection.id === model.connectionRef),
     !hidden
-  );
-  const savedModel = editingModel && models.find((item) => item.id === editingModel.id);
-  const staleModel = !!savedModel && savedModel.revision !== editingModel?.revision;
-  const reloadButton = editingModel && (
-    <button
-      type="button"
-      className="secondary"
-      disabled={busy}
-      onClick={() => {
-        onReload();
-      }}
-    >
-      {'최신 모델 설정 불러오기'}
-    </button>
   );
   return (
     <form
@@ -106,21 +86,10 @@ export function ProviderModelForm({
           )}
         </h3>
       )}
-      {deleted ? (
+      {deleted && (
         <NoticeBanner tone="error" className="full">
           {'이 모델은 다른 화면에서 삭제됐어요. 입력한 내용은 이 화면에 남아 있어요.'}
         </NoticeBanner>
-      ) : conflict ? (
-        <NoticeBanner tone="error" className="full" actions={reloadButton}>
-          {'모델이 변경됐어요. 최신 설정을 불러와 주세요.'}
-        </NoticeBanner>
-      ) : (
-        staleModel && (
-          <div className="provider-draft-note full">
-            <p>{'모델이 변경됐어요.'}</p>
-            {reloadButton}
-          </div>
-        )
       )}
       <div className="provider-model-tabs full" aria-label={'모델 편집 항목'}>
         {(['basic', 'advanced'] as const).map((section, index) => (

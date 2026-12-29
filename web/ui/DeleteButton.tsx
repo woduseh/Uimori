@@ -11,8 +11,7 @@ import './deletion.css';
 
 type Props<E extends Endpoint> = {
   endpoint: E;
-  params: Omit<EndpointInput<E>, 'expectedRevision'>;
-  revision?: number;
+  params: EndpointInput<E>;
   title: string;
   label?: string;
   confirmLabel?: string;
@@ -30,7 +29,6 @@ const sendDelete = callEndpoint as (
 export function DeleteButton<E extends Endpoint>({
   endpoint,
   params,
-  revision,
   title,
   label = '삭제',
   confirmLabel,
@@ -50,11 +48,7 @@ export function DeleteButton<E extends Endpoint>({
   function open() {
     if (removeAction.isRunning()) return;
     removeAction.reset();
-    const input =
-      revision === undefined
-        ? { ...(params as Record<string, unknown>) }
-        : { ...(params as Record<string, unknown>), expectedRevision: revision };
-    setTarget({ title, send: () => sendDelete(endpoint, input), onDeleted });
+    setTarget({ title, send: () => sendDelete(endpoint, { ...params }), onDeleted });
   }
   async function remove() {
     if (!target) return;

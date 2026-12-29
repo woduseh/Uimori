@@ -220,7 +220,6 @@ export function JevProviderSettings({
       setMessage(null);
       try {
         const next = await callEndpoint(providerEndpoints.updateJevSettings, {
-          expectedRevision: status.settings.revision,
           images: status.settings.images,
           longContext: status.settings.longContext,
           ...change,
@@ -231,9 +230,7 @@ export function JevProviderSettings({
       } catch (caught) {
         if (action.isMounted())
           setSettingsError(
-            caught instanceof ApiError && caught.code === 'REVISION_CONFLICT'
-              ? '다른 화면에서 판단 설정이 바뀌었어요. 연결을 새로고침한 뒤 다시 바꿔 주세요.'
-              : toUiMessage(caught, '판단 설정을 저장하지 못했어요. 다시 시도해 주세요.')
+            toUiMessage(caught, '판단 설정을 저장하지 못했어요. 다시 시도해 주세요.')
           );
       }
     });

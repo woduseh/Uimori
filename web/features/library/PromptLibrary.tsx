@@ -326,7 +326,6 @@ export function PromptLibrary({
       setDefaultNotice(null);
       try {
         await callEndpoint(promptEndpoints.applyPreset, {
-          expectedRevision: workspace.revision,
           role: item.role,
           presetId: item.id,
         });
@@ -417,7 +416,6 @@ export function PromptLibrary({
         const result = await callEndpoint(resourceEditorEndpoints.cloneResource, {
           kind: 'prompt-preset',
           sourceId: item.id,
-          expectedSourceRevision: item.revision,
           title: copiedTitle(item.title, RESOURCE_TITLE_MAX_CHARS),
         });
         const copy = result.saved as PromptPreset;
@@ -620,7 +618,6 @@ ${warnings[1]}`
               <DeleteButton
                 endpoint={deletionEndpoints.deletePromptPreset}
                 params={{ id: item.id }}
-                revision={item.revision}
                 title={item.title}
                 onDeleted={reload}
                 onError={onError}

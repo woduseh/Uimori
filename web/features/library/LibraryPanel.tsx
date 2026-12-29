@@ -485,7 +485,6 @@ export function LibraryPanel({
         const result = await callEndpoint(resourceEditorEndpoints.cloneResource, {
           kind: 'content',
           sourceId: full.id,
-          expectedSourceRevision: full.revision,
           title: copiedTitle(full.title, RESOURCE_TITLE_MAX_CHARS),
         });
         const copy = result.saved as Content;
