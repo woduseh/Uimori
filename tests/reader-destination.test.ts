@@ -14,6 +14,8 @@ test('scene URLs keep an absent mode distinct from explicit reading positions', 
   expect(readerTargetUrl(scene)).toBe('?chat=chat&source=scene');
   expect(readerTargetFromUrl(readerTargetUrl(scene))).toStrictEqual(scene);
   expect(readerTargetFromUrl('?chat=chat&source=scene&mode=unknown')).toStrictEqual(scene);
+  const request = { ...scene, revealRequest: true, highlightQuery: '요청만 일치' };
+  expect(readerTargetFromUrl(readerTargetUrl(request))).toStrictEqual(request);
   for (const representation of ['original', 'translation'] as const) {
     const target = {
       ...scene,

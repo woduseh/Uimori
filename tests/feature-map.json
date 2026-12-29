@@ -30,6 +30,7 @@
         { "file": "tests/helper-recovery-browser.spec.ts" },
         { "file": "tests/workspace-editor-navigation-browser.spec.ts" },
         { "file": "tests/library-editor-integrity-browser.spec.ts" },
+        { "file": "tests/prompt-role-drafts-browser.spec.ts" },
         { "file": "tests/library-directory-browser.spec.ts" }
       ]
     },

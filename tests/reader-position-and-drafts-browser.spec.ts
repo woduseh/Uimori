@@ -170,6 +170,64 @@ test('inactive branch bookmarks stay editable without opening the wrong scene', 
   await expect(page.locator(`#source-${chat.headRevision}`)).toBeInViewport();
 });
 
+test('opening a request search expands the long input without replacing a translated reading mode', async ({
+  page,
+  request,
+}) => {
+  const owner = await postFixtureChat(request, { data: { title: '검색한 요청의 언어' } });
+  const transcript = await fixtureTranscript(request, await owner.json());
+  transcript.entries = [
+    { request: '등대로 출발한다', text: 'A morning.', translation: '아침이다.' },
+    {
+      request: '조용히 걷는다. '.repeat(34) + '마름모열쇠를 찾는다.',
+      text: 'A key.',
+      translation: '열쇠가 보인다.',
+    },
+  ];
+  const imported = await request.post('/api/chats/import-transcript', {
+    data: { transcript, idempotencyKey: crypto.randomUUID() },
+  });
+  expect(imported.ok(), await imported.text()).toBe(true);
+  const { chat } = await imported.json();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(
+    (id: string) => sessionStorage.setItem('reader-mode:' + id, 'translation'),
+    chat.headRevision
+  );
+  await page.goto('/?chat=' + chat.id);
+  const scene = page.locator('#source-' + chat.headRevision);
+  await expect(scene).toHaveAttribute('data-representation', 'translation');
+  await page.getByLabel('채팅 메뉴', { exact: true }).click();
+  await page.getByRole('button', { name: '집중 읽기', exact: true }).click();
+  await expect(scene.getByTestId('source-request')).toBeHidden();
+  const search = async (term: string, kind: string) => {
+    const dialog = await openList(page);
+    await dialog.getByRole('radio', { name: '본문', exact: true }).click();
+    await dialog.getByRole('searchbox', { name: '장면 검색어' }).fill(term);
+    await dialog.getByRole('button', { name: kind + ' 장면 열기' }).click();
+    await expect(dialog).toBeHidden();
+  };
+  await search('마름모열쇠', '요청');
+  const full = scene.getByTestId('source-request').locator('p');
+  await expect(full).toBeInViewport();
+  await expect(full).toContainText('마름모열쇠');
+  await expect(scene).toHaveAttribute('data-representation', 'translation');
+  expect(new URL(page.url()).searchParams.has('mode')).toBe(false);
+  expect(
+    await page.evaluate(
+      (id: string) => sessionStorage.getItem('reader-mode:' + id),
+      chat.headRevision
+    )
+  ).toBe('translation');
+  await expect
+    .poll(() => page.evaluate(() => CSS.highlights.has('uimori-search-match')))
+    .toBe(true);
+  await search('key', '원문');
+  await expect(scene).toHaveAttribute('data-representation', 'original');
+  await search('보인다', '번역');
+  await expect(scene).toHaveAttribute('data-representation', 'translation');
+});
+
 test('applying a partial bulk replacement refreshes the open search for the remaining matches', async ({
   page,
   request,

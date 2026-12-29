@@ -342,6 +342,12 @@ export class ResourceEditorSession {
     await this.open();
     await this.queueRecovery();
   }
+  // A role switch disposes the view and queues its final recovery write.
+  // Wait for that write without reopening a hidden editor or overwriting a newer draft.
+  async recoverySaved() {
+    await this.recoveryWrites;
+    return !this.state.dirty || this.state.recovery === 'saved';
+  }
   syncExternalRevision(
     _nextRevision: number,
     options?: { deletedEntityId?: string; deletedEpistemicId?: string }

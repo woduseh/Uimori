@@ -5,7 +5,7 @@ import { toggleSceneTranslation } from './reader-interaction-hub.js';
 import { themeBodyScroll, THEME_BODY_SCROLL_SELECTOR } from '../settings/theme-body-scroll.js';
 import { BookmarkList } from './Bookmarks.js';
 import { SceneProgress } from './SceneProgress.js';
-import type { ReaderTarget } from '../../../core/reader-target.js';
+import type { ReaderDestination } from '../../../core/reader-target.js';
 import { ManuscriptSearchPanel } from '../workspace/deferred-panels.js';
 import {
   Fragment,
@@ -50,7 +50,7 @@ export const SceneNavigator = memo(function SceneNavigator({
   reader: RefObject<HTMLDivElement | null>;
   target: string;
   onSelect: (id: string) => void;
-  onTarget?: (target: ReaderTarget) => void;
+  onTarget?: (target: ReaderDestination) => void;
   onLatest: () => void;
   compact?: boolean;
   showRail?: boolean;
