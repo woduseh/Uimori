@@ -47,6 +47,8 @@ afterEach(() => {
 function tab(initial = '예약한 문장') {
   const composerDraft = createTextStore();
   composerDraft.write(initial);
+  const translation = { original: undefined as string | undefined };
+  const pending = { current: false };
   const requestDraft = { current: { revision: 0, images: [] } };
   const acceptedSuggestion: { current: { key: string; text: string } | null } = { current: null };
   const editDraft = (text: string) => {
@@ -73,18 +75,56 @@ function tab(initial = '예약한 문장') {
       loreResetDraft: false,
       loreResetDraftRef: { current: false },
       submitLocks: { current: new Set() },
-      hasPendingCommand: () => false,
+      hasPendingCommand: () => pending.current,
       activeRun: { id: 'first' },
       acceptedSuggestion,
       editLoreContextReset: vi.fn(),
-      acceptInputTranslation: vi.fn(),
+      inputTranslation: {
+        originalText: () => translation.original,
+        restoreQueuedOriginal: (text) => {
+          translation.original = text;
+        },
+        beginSend: () => undefined,
+        accepted: () => {
+          translation.original = undefined;
+        },
+      },
       setNotice: vi.fn(),
     });
     return null;
   }
   renderToStaticMarkup(createElement(Composer));
-  return { queue, composerDraft, editDraft, acceptedSuggestion };
+  return { queue, composerDraft, editDraft, acceptedSuggestion, translation, pending };
 }
+
+test('a returned queue merges both original texts independently of their translations', async () => {
+  const { queue, composerDraft, editDraft, translation } = tab('First');
+  translation.original = '첫 원문';
+  expect(await queue.queueRequest()).toBe(true);
+  expect(translation.original).toBeUndefined();
+  editDraft('Second');
+  translation.original = '둘째 원문';
+  queue.cancelQueuedRequest();
+  expect(composerDraft.read()).toBe('First\n\nSecond');
+  expect(translation.original).toBe('첫 원문\n\n둘째 원문');
+});
+
+test('uncertain admission keeps the parked translation separate until explicit recovery', async () => {
+  const owner = tab('First');
+  owner.translation.original = '첫 원문';
+  expect(await owner.queue.queueRequest()).toBe(true);
+  const next = tab('둘째 원문');
+  next.pending.current = true;
+  next.queue.restoreParked(chatId);
+  expect(next.composerDraft.read()).toBe('둘째 원문');
+  expect(next.translation.original).toBeUndefined();
+  expect(sessionStorage.getItem(parkedKey)).toContain('첫 원문');
+  next.pending.current = false;
+  next.queue.restoreParked(chatId);
+  expect(next.composerDraft.read()).toBe('First\n\n둘째 원문');
+  expect(next.translation.original).toBe('첫 원문\n\n둘째 원문');
+  expect(sessionStorage.getItem(parkedKey)).toBeNull();
+});
 
 test.each(['sent', 'edited'] as const)(
   'queued suggestions count as %s only upon admission',

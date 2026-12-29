@@ -13,6 +13,7 @@ import type {
   ReplayedThread,
 } from '../../../core/narrative-ledger.js';
 import type { ReaderTarget } from '../../../core/reader-target.js';
+import type { ReaderNavigationItem } from '../../../core/types.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { formatNumber } from '../../lib/format.js';
@@ -25,6 +26,7 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import { AddIcon, MapPinIcon } from '../../ui/ui-icons.js';
 import { NarrativeEyesPanel } from './NarrativeEyesPanel.js';
+import { activeFlashback, flashbackPoint } from './flashback.js';
 import { NarrativeStateAddForm } from './NarrativeStateAddForm.js';
 import {
   FACT_TYPE_LABELS,
@@ -47,7 +49,7 @@ export function NarrativeStateTab({
   chatId,
   botId,
   headRevision,
-  sceneCount,
+  navigation,
   state,
   headWriteback,
   loading,
@@ -60,7 +62,7 @@ export function NarrativeStateTab({
   chatId: string;
   botId?: string;
   headRevision: string | null;
-  sceneCount?: number;
+  navigation: readonly ReaderNavigationItem[];
   state: ReplayedNarrativeState | null;
   headWriteback?: {
     sourceId: string;
@@ -78,6 +80,7 @@ export function NarrativeStateTab({
   stale: boolean;
 }) {
   const queryClient = useQueryClient();
+  const sceneCount = navigation.at(-1)?.number ?? 0;
   const graphQuery = useQuery({
     queryKey: queryKeys.narrativeGraph(botId ?? ''),
     queryFn: ({ signal }) => callEndpoint(narrativeEndpoints.readGraph, { id: botId! }, signal),
@@ -150,10 +153,7 @@ export function NarrativeStateTab({
       callEndpoint(personalWorkspaceEndpoints.listBookmarks, { chatId }, signal),
     enabled: Boolean(chatId),
   });
-  const activeTimeAnchor =
-    frameQuery.data?.directionActiveForHead && frameQuery.data.direction?.timeAnchor
-      ? frameQuery.data.direction.timeAnchor
-      : null;
+  const activeTimeAnchor = activeFlashback(frameQuery.data);
 
   async function refreshLedger() {
     await queryClient.invalidateQueries({ queryKey: queryKeys.narrativeLedgerPrefix(chatId) });
@@ -569,9 +569,7 @@ export function NarrativeStateTab({
           <summary className="narrative-recap-summary">
             <span className="narrative-recap-title">{'지난 이야기'}</span>
             <span className="narrative-recap-badges">
-              {typeof sceneCount === 'number' && sceneCount > 0 && (
-                <Badge tone="neutral">{`${formatNumber(sceneCount)}장면`}</Badge>
-              )}
+              {sceneCount > 0 && <Badge tone="neutral">{`${formatNumber(sceneCount)}장면`}</Badge>}
               {activeTimeAnchor && <Badge tone="info">{'회상 시점'}</Badge>}
             </span>
           </summary>
@@ -927,6 +925,9 @@ export function NarrativeStateTab({
               botId={botId}
               defaultEntityId={frameQuery.data?.effectivePerspective?.focalEntityId ?? undefined}
               anchorSourceId={activeTimeAnchor?.sourceId}
+              anchorPoint={
+                activeTimeAnchor && flashbackPoint(navigation, activeTimeAnchor.sourceId)
+              }
             />
           )}
         </details>

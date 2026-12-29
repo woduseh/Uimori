@@ -78,7 +78,12 @@ export function ShortcutSettings() {
         setFeedback(null);
         return;
       }
-      if (result.reason === 'browser-reserved') {
+      if (result.reason === 'submit-reserved') {
+        setFeedback({
+          action: recording,
+          error: `${apple ? 'Cmd' : 'Ctrl'}+Enter는 입력창에서 보내기나 저장에 사용해요. 다른 조합을 눌러 주세요.`,
+        });
+      } else if (result.reason === 'browser-reserved') {
         setFeedback({
           action: recording,
           error: `브라우저가 먼저 쓰는 조합(${shortcutKeyLabel(key, apple)})은 지정할 수 없어요.`,

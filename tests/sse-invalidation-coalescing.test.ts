@@ -23,7 +23,11 @@ import {
   settingsFrame,
 } from '../web/lib/live-frames.js';
 import type { LiveFrame, LiveSignal } from '../web/lib/live-stream.js';
-import { attachSseInvalidationBridge, queryKeys } from '../web/lib/query-client.js';
+import {
+  attachSseInvalidationBridge,
+  queryKeys,
+  refetchInvalidatedOnFocus,
+} from '../web/lib/query-client.js';
 import { createTestStore } from './fixtures/story.js';
 
 function createMockBridgeTarget() {
@@ -112,6 +116,44 @@ function createObservedQuery<T>(
 describe('SSE invalidation coalescing and CLI/ACP isolation', () => {
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  test('options skip ordinary turns and catch up on hidden edits or gaps between chat streams', async () => {
+    vi.useFakeTimers();
+    let hidden = false;
+    const harness = createBridgeHarness({ coalesceMs: 10, hidden: () => hidden });
+    const key = queryKeys.chatOptions('current');
+    const other = queryKeys.chatOptions('other');
+    const ledger = queryKeys.narrativeLedger('other', 'source');
+    const read = vi.fn(async () => 'current');
+    const { unsubscribe } = createObservedQuery(harness.qc, key, read, 'initial');
+    harness.qc.setQueryData(other, 'other');
+    harness.qc.setQueryData(ledger, 'ledger');
+    const frame = { event: 'chats' as const, chatId: 'current', entityId: 'run' };
+    try {
+      harness.emit({ ...frame, kind: 'run.queued', seq: 1 });
+      harness.emit({ ...frame, kind: 'run.completed', seq: 2 });
+      await vi.advanceTimersByTimeAsync(20);
+      expect(read).not.toHaveBeenCalled();
+      hidden = true;
+      harness.emit({ ...frame, kind: 'options.updated', seq: 3 });
+      await vi.advanceTimersByTimeAsync(20);
+      expect(read).not.toHaveBeenCalled();
+      expect(harness.qc.getQueryState(other)?.isInvalidated).toBe(false);
+      expect(refetchInvalidatedOnFocus({ state: harness.qc.getQueryState(key)! })).toBe(true);
+      hidden = false;
+      harness.emit({ ...frame, kind: 'chat.updated', chatId: null, entityId: null, seq: 5 });
+      await vi.advanceTimersByTimeAsync(20);
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(harness.qc.getQueryState(other)?.isInvalidated).toBe(true);
+      expect(harness.qc.getQueryState(ledger)?.isInvalidated).toBe(true);
+      harness.emit('resync');
+      await vi.advanceTimersByTimeAsync(20);
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally {
+      unsubscribe();
+      harness.cleanup();
+    }
   });
 
   test('narrative turn burst causes 0 aborted refetches and coalesces duplicate query invalidations per burst', async () => {

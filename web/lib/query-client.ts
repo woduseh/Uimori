@@ -4,7 +4,7 @@ import {
   type EndpointOutput,
   endpointRequest,
 } from '#contracts';
-import { focusManager, QueryClient, useQueryClient } from '@tanstack/react-query';
+import { focusManager, type Query, QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
 import { callEndpoint, libraryChangedKey, registerEndpointInvalidator } from './api.js';
 import {
@@ -53,9 +53,12 @@ export const queryKeys = {
     ['illustration-gallery', filters] as const,
   library: ['library'] as const,
   libraryOrganization: ['library-organization'] as const,
+  // A live read may return a newer revision than the listing. Pinned openings use exact snapshots.
   contentRevision: (id: string, revision: number) => ['content-revision', id, revision] as const,
+  contentSnapshot: (id: string, revision: number) => ['content-snapshot', id, revision] as const,
   narrativeGraphPrefix: ['narrative-graph'] as const,
   narrativeGraph: (contentId: string) => ['narrative-graph', contentId] as const,
+  narrativeLedgerAllPrefix: ['narrative-ledger'] as const,
   narrativeLedgerPrefix: (chatId: string) => ['narrative-ledger', chatId] as const,
   narrativeLedger: (chatId: string, headRevision: string | null) =>
     ['narrative-ledger', chatId, headRevision ?? ''] as const,
@@ -197,6 +200,10 @@ export const appQueryClient = new QueryClient({
     },
   },
 });
+
+// Hidden tabs receive invalidations without refetching, even with an open stream.
+export const refetchInvalidatedOnFocus = (query: Pick<Query, 'state'>) =>
+  query.state.isInvalidated || liveStream().state() !== 'open';
 
 registerEndpointInvalidator((invalidates) => {
   const providerSettings = invalidates.includes('provider-settings');
@@ -413,6 +420,11 @@ export function attachSseInvalidationBridge(
     if (mcpAuditFrame(signal)) throttle(queryKeys.mcpStatus);
     if (activityFrame(signal)) invalidate(queryKeys.activityFeed);
     if (acpSessionsFrame(signal)) throttle(queryKeys.acpSessionsPrefix);
+    if (signal.event === 'chats' && signal.chatId === null && signal.kind === 'chat.updated') {
+      // A stream switch skipped one or more chat events. Their chat IDs are unknown.
+      invalidate(queryKeys.chatOptionsPrefix);
+      invalidate(queryKeys.narrativeLedgerAllPrefix);
+    }
     if (signal.event === 'chats' && signal.chatId) {
       if (signal.kind.startsWith('context.')) {
         invalidate(queryKeys.workStatePrefix(signal.chatId));

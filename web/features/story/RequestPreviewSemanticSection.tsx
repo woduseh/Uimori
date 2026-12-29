@@ -47,7 +47,13 @@ const DELIVERED_SECRET_MODE_LABELS: Record<'known' | 'authorized' | 'dramatic_ir
   dramatic_irony: '극적 아이러니',
 };
 
-export function RequestPreviewSemanticSection({ preview }: { preview: RequestPreview }) {
+export function RequestPreviewSemanticSection({
+  preview,
+  anchorPoint,
+}: {
+  preview: Pick<RequestPreview, 'semantic' | 'narrative' | 'deliveryReceipt' | 'caveats'>;
+  anchorPoint?: string;
+}) {
   const receiptCaptionId = useId();
   const semantic = preview.semantic;
   const narrative = preview.narrative;
@@ -90,10 +96,10 @@ export function RequestPreviewSemanticSection({ preview }: { preview: RequestPre
           {adapterLabel && <Badge tone="outline">{adapterLabel}</Badge>}
           {narrative?.readScopeMode === 'flashback' && (
             <Badge tone="info" data-testid="request-preview-flashback-badge">
-              {narrative.flashbackSceneNumber === 0
-                ? '회상: 초기 설정 기준'
-                : narrative.flashbackSceneNumber
-                  ? `회상: ${formatNumber(narrative.flashbackSceneNumber)}장 직후`
+              {anchorPoint
+                ? `회상: ${anchorPoint}`
+                : narrative.flashbackSceneNumber === 0
+                  ? '회상: 초기 설정 기준'
                   : '회상 시점'}
             </Badge>
           )}

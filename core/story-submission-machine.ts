@@ -411,6 +411,19 @@ export type SubmissionFailureResolution = {
   markQueuedRejected: boolean;
 };
 
+// A replay must keep its key until the user explicitly separates the failed request.
+// Only offer this escape for known input errors, not arbitrary proxy or auth failures.
+const REJECTED_IMAGE_INPUTS = new Set([
+  'REQUEST_IMAGE_COUNT_INVALID',
+  'REQUEST_IMAGE_UPLOAD_INVALID',
+  'REQUEST_IMAGE_ANIMATED',
+  'REQUEST_IMAGE_FORMAT_INVALID',
+  'REQUEST_IMAGE_DIMENSIONS_INVALID',
+  'REQUEST_IMAGE_TOO_LARGE',
+  'REQUEST_IMAGE_INVALID',
+  'IMAGE_INPUT_UNSUPPORTED_MODEL',
+]);
+
 export function resolveSubmissionFailure(input: {
   flow: StorySubmissionFlow;
   idempotencyKey: string;
@@ -418,10 +431,14 @@ export function resolveSubmissionFailure(input: {
   isReplay: boolean;
   definiteRejection: boolean;
   httpStatus: number | null;
+  errorCode?: string | null;
 }): SubmissionFailureResolution {
   const unresolved = input.isReplay || !input.definiteRejection;
   const confirmationBlocked =
-    input.isReplay && input.httpStatus !== null && [404, 409].includes(input.httpStatus);
+    input.isReplay &&
+    (input.httpStatus === 404 ||
+      input.httpStatus === 409 ||
+      (input.httpStatus === 400 && REJECTED_IMAGE_INPUTS.has(input.errorCode ?? '')));
   return {
     phase: unresolved
       ? {

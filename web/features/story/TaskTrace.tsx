@@ -20,6 +20,7 @@ import { endpointRecord, queryKeys, type RecordSource } from '../../lib/query-cl
 import { LoadingState } from '../../ui/LoadingState.js';
 import { formatUsd, formatUsdSubtotal, formatUsdSummary } from '../providers/pricing-display.js';
 import { CopyTextButton } from './TaskHistory.js';
+import { readTaskList } from './task-list-query.js';
 import {
   formatDurationMs,
   formatPrefixBlockLabel,
@@ -530,13 +531,19 @@ function TraceDisclosure({
   );
 }
 
-export function useChatTrace(chatId: string, revision: number | string, enabled = true) {
-  const source = endpointRecord(readerEndpoints.listChatAttempts, {
-    chatId,
-  }) as RecordSource<ChatTraceCall[]>;
+export function useChatTrace(
+  chatId: string,
+  revision: number | string,
+  enabled = true,
+  runId?: string
+) {
+  const source = (id?: string) =>
+    endpointRecord(readerEndpoints.listChatAttempts, { chatId, runId: id }) as RecordSource<
+      ChatTraceCall[]
+    >;
   const query = useQuery<ChatTraceCall[]>({
-    queryKey: queryKeys.record(source.key, revision),
-    queryFn: ({ signal }) => source.load(signal),
+    queryKey: queryKeys.record(source(runId).key, revision),
+    queryFn: ({ signal }) => readTaskList(runId, (id) => source(id).load(signal)),
     enabled,
   });
   return {

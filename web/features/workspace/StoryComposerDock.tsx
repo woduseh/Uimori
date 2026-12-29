@@ -1,6 +1,8 @@
 import { DraftStorageNotice } from '../../ui/DraftStorageNotice.js';
 import { Sparkles } from 'lucide-react';
 import { useInputSuggestion } from '../story/useInputSuggestion.js';
+import { mainModelSetup } from '../providers/model-selection.js';
+import { activeFlashback, changeFlashback, flashbackPoint } from '../story/flashback.js';
 import { InputSuggestionPreview } from '../story/InputSuggestionPreview.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -14,12 +16,11 @@ import { promptControls } from '../../../core/risu-prompt.js';
 import { illustrationPresetTitle } from '../library/builtin-labels.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import type { ChatTurnFrameState } from '../../../core/narrative-ledger.js';
-import { mergeTurnDirections } from '../../../core/narrative-ledger-validation.js';
 import { contentModuleRefs } from '../../../core/product.js';
 import { matchingPromptCombination } from '../../../core/prompt-combinations.js';
 import { formatNumber } from '../../lib/format.js';
 import { ActivityStatus } from './ActivityStatus.js';
-import { ApiError, callEndpoint } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import {
   ChatComposer,
@@ -37,6 +38,7 @@ import { refValue } from '../library/content-ref.js';
 import { ContentPicker } from '../library/ContentPicker.js';
 import { DismissibleError } from '../../ui/DismissibleError.js';
 import { IconButton } from '../../ui/IconButton.js';
+import { useStableHandler } from '../../ui/useStableHandler.js';
 import { InputTranslationControls, InputTranslationFeedback } from '../story/InputTranslation.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { NextRequestStatus } from '../story/NextRequestStatus.js';
@@ -135,6 +137,24 @@ export function StoryComposerDock() {
 
   const queryClient = useQueryClient();
   const draftEmpty = useComposerDraftEmpty(s.composerDraft);
+  const queueing = !!s.active && !s.hasPendingRequest;
+  function submitBlocked(empty: boolean) {
+    if (optionsBusy || s.submitting.includes(s.viewKey) || s.imagesDecoding || !s.detail)
+      return true;
+    if (s.hasPendingRequest) return false;
+    if (empty && !s.draftImages.length) return true;
+    if (queueing) return false;
+    return (
+      !promptAvailable ||
+      (!testMode && (!mainAvailable || (!!s.draftImages.length && imageSupport === false)))
+    );
+  }
+  function submitComposer(currentValue?: string) {
+    if (currentValue !== undefined && currentValue !== s.composerDraft.read()) {
+      s.editDraft(currentValue);
+    }
+    if (!submitBlocked(!s.composerDraft.read().trim())) void actions.submitRequest();
+  }
   const compactComposer =
     focus && !s.active && !s.hasPendingRequest && !s.submitting.includes(s.viewKey);
   const [clearingFlashback, setClearingFlashback] = useState(false);
@@ -148,10 +168,7 @@ export function StoryComposerDock() {
       ) as Promise<ChatTurnFrameState>,
     enabled: Boolean(s.selected && s.detail),
   });
-  const activeTimeAnchor =
-    frameQuery.data?.directionActiveForHead && frameQuery.data.direction?.timeAnchor
-      ? frameQuery.data.direction.timeAnchor
-      : null;
+  const activeTimeAnchor = activeFlashback(frameQuery.data);
   const suggestion = useInputSuggestion(
     s,
     frameQuery,
@@ -164,61 +181,36 @@ export function StoryComposerDock() {
   );
   const flashbackLabel = useMemo(() => {
     if (!activeTimeAnchor) return null;
-    const nav = s.detail?.reader.navigation ?? [];
-    const idx = nav.findIndex((item) => item.id === activeTimeAnchor.sourceId);
-    return idx >= 0
-      ? `회상 시점 적용 중: ${idx + 1}장 직후 기준`
-      : '회상 시점 적용 중: 선택한 과거 장면 기준';
+    const point = flashbackPoint(s.detail?.reader.navigation ?? [], activeTimeAnchor.sourceId);
+    return `회상 시점 적용 중: ${point} 기준`;
   }, [activeTimeAnchor, s.detail?.reader.navigation]);
 
+  const reportFlashbackError = useStableHandler((chatId: string, message: string) => {
+    if (s.selected === chatId) s.setError(message);
+  });
   async function clearFlashbackAnchor() {
-    if (!s.detail || clearingFlashback) return;
-    const chatId = s.detail.chat.id;
+    const displayedFrame = frameQuery.data;
+    if (!s.detail || !displayedFrame || !activeTimeAnchor || clearingFlashback) return;
+    const { id: chatId, headRevision } = s.detail.chat;
     setClearingFlashback(true);
-    const submitOnce = async (latest: ChatTurnFrameState): Promise<ChatTurnFrameState> => {
-      const current = latest.directionActiveForHead ? latest.direction : null;
-      const nextDirection = mergeTurnDirections(current, { timeAnchor: null });
-      return (await callEndpoint(narrativeEndpoints.updateTurnFrame, {
-        chatId,
-        direction: nextDirection,
-        expectedFrameRevision: latest.revision,
-        ...(latest.chatHeadRevision !== undefined
-          ? { expectedHeadRevision: latest.chatHeadRevision }
-          : {}),
-      })) as ChatTurnFrameState;
-    };
     try {
-      let latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
-        chatId,
-      })) as ChatTurnFrameState;
-      let updated: ChatTurnFrameState;
-      try {
-        updated = await submitOnce(latest);
-      } catch (caught) {
-        if (
-          caught instanceof ApiError &&
-          caught.status === 409 &&
-          caught.code === 'REVISION_CONFLICT'
-        ) {
-          latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
-            chatId,
-          })) as ChatTurnFrameState;
-          updated = await submitOnce(latest);
-        } else {
-          throw caught;
-        }
+      if (!(await changeFlashback(queryClient, chatId, displayedFrame, null, headRevision))) {
+        reportFlashbackError(
+          chatId,
+          '회상 기준이나 현재 장면이 바뀌어 해제하지 않았어요. 최신 상태를 확인해 주세요.'
+        );
       }
-      queryClient.setQueryData(queryKeys.narrativeFrame(chatId), updated);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.narrativeEyesPrefix(chatId) });
     } catch (caught) {
-      s.setError(toUiMessage(caught, '회상 시점을 해제하지 못했어요.'));
+      reportFlashbackError(chatId, toUiMessage(caught, '회상 시점을 해제하지 못했어요.'));
     } finally {
       setClearingFlashback(false);
     }
   }
 
   const pinned = s.detail?.profile?.pinned;
+  const setup = useMemo(() => mainModelSetup(s.library), [s.library]);
+  const openSetup =
+    setup.tab === 'connections' ? actions.openConnectionsSettings : actions.openModelSettings;
   const activeCreativePreset = useMemo(() => {
     if (!options || !creativePresets.length) return null;
     return matchingPromptCombination(creativePresets, options.program, {
@@ -285,8 +277,8 @@ export function StoryComposerDock() {
     <div className="composer-dock">
       <DismissibleError error={s.error} onDismiss={() => s.setError(null)} />
       {/^MODEL_(?:REQUIRED|UNAVAILABLE)(?::|$)/u.test(s.errorCode ?? '') && (
-        <button type="button" className="secondary" onClick={actions.openModelSettings}>
-          {'역할별 모델'}
+        <button type="button" className="secondary" onClick={openSetup}>
+          {setup.label}
         </button>
       )}
       {s.forkOrigin && s.forkOrigin.forkId === s.selected && (
@@ -400,7 +392,7 @@ export function StoryComposerDock() {
                 ? '고정한 창작 프롬프트를 사용할 수 없어요.'
                 : pinned?.mainModel
                   ? '고정한 본문 모델을 사용할 수 없어요.'
-                  : '본문 모델을 선택해 주세요.'}
+                  : setup.message}
             </span>
             <button
               type="button"
@@ -409,11 +401,11 @@ export function StoryComposerDock() {
                 if (pinned?.mainModel || !promptAvailable) {
                   actions.openChatSettings(!promptAvailable ? 'prompts' : 'models');
                 } else {
-                  actions.openModelSettings();
+                  openSetup();
                 }
               }}
             >
-              {pinned?.mainModel || !promptAvailable ? '채팅 설정' : '역할별 모델'}
+              {pinned?.mainModel || !promptAvailable ? '채팅 설정' : setup.label}
             </button>
           </p>
         )}
@@ -487,7 +479,7 @@ export function StoryComposerDock() {
         hidden={sourceEditing || compactComposer}
         onSubmit={(event) => {
           event.preventDefault();
-          void actions.submitRequest();
+          submitComposer();
         }}
         onDragOver={(event) => {
           if (event.dataTransfer.types.includes('Files')) event.preventDefault();
@@ -501,6 +493,7 @@ export function StoryComposerDock() {
         <input
           ref={actions.requestImageInput}
           type="file"
+          tabIndex={-1}
           className="sr-only"
           aria-label={'참고 이미지 파일'}
           accept="image/png,image/jpeg,image/webp"
@@ -546,12 +539,7 @@ export function StoryComposerDock() {
           aria-describedby={suggestion.text ? 'input-suggestion-hint' : undefined}
           onSelect={s.rememberCursor}
           onChange={(event) => s.editDraft(event.target.value)}
-          onSend={(currentValue) => {
-            if (currentValue !== undefined && currentValue !== s.composerDraft.read()) {
-              s.editDraft(currentValue);
-            }
-            void actions.submitRequest();
-          }}
+          onSend={submitComposer}
           placeholder={
             suggestion.text
               ? ''
@@ -823,7 +811,7 @@ export function StoryComposerDock() {
           />
         )}
         {compact && !draftEmpty && <ComposerSizeToggle key={s.viewKey} input={s.input} />}
-        {s.active && !s.hasPendingRequest ? (
+        {queueing ? (
           <div className="send-actions">
             {!draftEmpty && !s.queuedRequest && (
               <button
@@ -832,7 +820,7 @@ export function StoryComposerDock() {
                 className="send-button queue-button"
                 aria-label={'다음 요청으로 예약'}
                 title={'다음 요청으로 예약'}
-                disabled={optionsBusy || s.submitting.includes(s.viewKey) || s.imagesDecoding}
+                disabled={submitBlocked(draftEmpty)}
               >
                 <QueueEndIcon size={18} />
               </button>
@@ -859,18 +847,7 @@ export function StoryComposerDock() {
             title={
               s.hasPendingRequest ? '이전 요청 접수 확인' : `보내기 (${sendKeyLabel(enterSend)})`
             }
-            disabled={
-              optionsBusy ||
-              s.submitting.includes(s.viewKey) ||
-              s.imagesDecoding ||
-              (!!s.draftImages.length &&
-                !testMode &&
-                imageSupport === false &&
-                !s.hasPendingRequest) ||
-              (draftEmpty && !s.draftImages.length && !s.hasPendingRequest) ||
-              !s.detail ||
-              (((!testMode && !mainAvailable) || !promptAvailable) && !s.hasPendingRequest)
-            }
+            disabled={submitBlocked(draftEmpty)}
           >
             {s.hasPendingRequest ? <RefreshIcon size={20} /> : <SendIcon size={20} />}
           </button>

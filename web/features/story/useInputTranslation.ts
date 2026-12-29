@@ -74,11 +74,11 @@ export function useInputTranslation(options: Options) {
     };
   }, [options.draftKey, options.epoch]);
 
-  function remember(text: string) {
+  function remember(text: string, replace = false) {
     const key = current.current.draftKey;
     const previous =
       originalRef.current.key === key ? originalRef.current.value : readOriginal(key);
-    const value = previous ?? { id: crypto.randomUUID(), text };
+    const value = previous && !replace ? previous : { id: crypto.randomUUID(), text };
     originalRef.current = { key, value };
     if (!saveOriginal(key, value))
       setError('입력한 초안을 브라우저에 보관하지 못했어요. 이 화면을 닫지 말아 주세요.');
@@ -185,6 +185,8 @@ export function useInputTranslation(options: Options) {
     dismissCandidate: () => setCandidate(null),
     beginSend,
     accepted,
+    originalText: () => originalRef.current.value?.text,
+    restoreQueuedOriginal: (text: string) => remember(text, true),
   };
 }
 export type InputTranslationState = ReturnType<typeof useInputTranslation>;

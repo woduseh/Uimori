@@ -8,7 +8,7 @@ import type {
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { readOptionalJson } from '../../lib/optional-storage.js';
-import { queryKeys } from '../../lib/query-client.js';
+import { queryKeys, refetchInvalidatedOnFocus } from '../../lib/query-client.js';
 import { storageKeys, writeRecentStorage } from '../../lib/storage-keys.js';
 import { LedgerIcon } from '../../ui/ui-icons.js';
 import {
@@ -95,18 +95,18 @@ export function SceneLedgerStrip({
   sourceId,
   revealAuthorizations = [],
   cast,
-  isNarrativeEligible = false,
+  checkWriteback,
 }: {
   chatId: string;
   botId: string;
   sourceId: string;
   revealAuthorizations?: readonly RevealAuthorization[];
   cast?: readonly Pick<NarrativeCastReceiptEntry, 'entityId' | 'role'>[];
-  isNarrativeEligible?: boolean;
+  checkWriteback: boolean;
 }) {
   const queryClient = useQueryClient();
   const hasRevealAuths = revealAuthorizations.length > 0;
-  const shouldLoad = Boolean(botId && chatId) && (hasRevealAuths || isNarrativeEligible);
+  const shouldLoad = Boolean(botId && chatId) && (hasRevealAuths || checkWriteback);
   const [dismissedList, setDismissedList] = useState<string[]>(() =>
     readDismissedKeys(chatId, sourceId)
   );
@@ -124,7 +124,8 @@ export function SceneLedgerStrip({
   const graphQuery = useQuery({
     queryKey: queryKeys.narrativeGraph(botId),
     queryFn: ({ signal }) => callEndpoint(narrativeEndpoints.readGraph, { id: botId }, signal),
-    enabled: shouldLoad,
+    enabled: shouldLoad && hasRevealAuths,
+    refetchOnWindowFocus: refetchInvalidatedOnFocus,
   });
 
   const ledgerQuery = useQuery({
@@ -132,6 +133,7 @@ export function SceneLedgerStrip({
     queryFn: ({ signal }) =>
       callEndpoint(narrativeEndpoints.readLedger, { chatId, headRevision: sourceId }, signal),
     enabled: shouldLoad,
+    refetchOnWindowFocus: refetchInvalidatedOnFocus,
   });
 
   const dismissedSet = useMemo(
@@ -140,7 +142,7 @@ export function SceneLedgerStrip({
   );
 
   const items = useMemo(() => {
-    if (!shouldLoad || !graphQuery.data || !ledgerQuery.data) return [];
+    if (!shouldLoad || !hasRevealAuths || !graphQuery.data || !ledgerQuery.data) return [];
     return deriveSceneLedgerStripItems({
       sourceId,
       revealAuthorizations,
@@ -153,6 +155,7 @@ export function SceneLedgerStrip({
     });
   }, [
     shouldLoad,
+    hasRevealAuths,
     graphQuery.data,
     ledgerQuery.data,
     sourceId,
@@ -162,6 +165,7 @@ export function SceneLedgerStrip({
   ]);
 
   const activeWriteback =
+    checkWriteback &&
     ledgerQuery.data?.headWriteback &&
     ledgerQuery.data.headWriteback.sourceId === sourceId &&
     !ledgerQuery.data.headWriteback.undoneAt &&

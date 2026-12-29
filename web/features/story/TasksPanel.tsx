@@ -1,5 +1,11 @@
 import { illustrationEndpoints, readerEndpoints } from '#contracts';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  type InfiniteData,
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useState } from 'react';
 import type { IllustrationDetail } from '../../../core/illustration.js';
 import { canAcceptPartialRunAtHead } from '../../../core/partial-run-recovery.js';
@@ -49,6 +55,7 @@ import {
   type TaskHistoryTotal,
 } from './TaskHistory.js';
 import { ChatUsage } from './TaskTrace.js';
+import { readTaskList } from './task-list-query.js';
 import { traceCostSummary } from './task-trace.js';
 import {
   ActivityIcon,
@@ -61,10 +68,58 @@ import {
 import type { StoryState } from './useStory.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 
+type ActivityCursor = { before: string; legacy: boolean };
+type IllustrationActivityPage = {
+  items: ReaderActivity[];
+  nextCursor: string | null;
+  illustrationCounts?: Record<TaskHistoryFilter, number>;
+};
+
+function useIllustrationHistory(
+  chatId: string,
+  cursor: number | undefined,
+  filter: TaskHistoryFilter,
+  enabled: boolean
+) {
+  return useInfiniteQuery<
+    IllustrationActivityPage,
+    Error,
+    InfiniteData<IllustrationActivityPage>,
+    readonly unknown[],
+    ActivityCursor | undefined
+  >({
+    queryKey: [...queryKeys.chatActivities(chatId), 'tasks', cursor ?? '', filter],
+    enabled: !!chatId && enabled,
+    initialPageParam: undefined,
+    placeholderData: (data, previous) =>
+      previous?.queryKey[1] === chatId && previous.queryKey[3] === (cursor ?? '')
+        ? data
+        : undefined,
+    queryFn: async ({ pageParam, signal }) => {
+      const load = (illustrationFilter?: TaskHistoryFilter) =>
+        callEndpoint(
+          readerEndpoints.listChatActivities,
+          {
+            chatId,
+            limit: 100,
+            ...(pageParam ? { before: pageParam.before } : {}),
+            illustrationFilter,
+          },
+          signal
+        ) as Promise<IllustrationActivityPage>;
+      // A cursor belongs to the filter (or legacy mixed list) that issued it.
+      return pageParam ? load(pageParam.legacy ? undefined : filter) : readTaskList(filter, load);
+    },
+    getNextPageParam: (page) =>
+      page.nextCursor ? { before: page.nextCursor, legacy: !page.illustrationCounts } : undefined,
+  });
+}
+
 export function TasksPanel({
   state,
   inspectedRun,
   onInspect,
+  onOpenFork,
   onClose,
   onOpenNotifications,
   onAskHelper,
@@ -72,6 +127,7 @@ export function TasksPanel({
   state: StoryState;
   inspectedRun: string | null;
   onInspect: (runId: string) => void;
+  onOpenFork: (chatId: string) => void;
   onClose: () => void;
   onOpenNotifications?: () => void;
   onAskHelper?: (kind: 'run' | 'illustration', id: string) => void;
@@ -83,37 +139,44 @@ export function TasksPanel({
   const cursor = detail?.reader.cursor;
   const [filter, setFilter] = useState<TaskHistoryFilter>('all');
 
+  const selected = inspectedRun || undefined;
+  const scope = selected ? [selected] : [];
   const runsQuery = useQuery<ReaderRun[]>({
-    queryKey: queryKeys.readerRuns(chatId, cursor),
+    queryKey: [...queryKeys.readerRuns(chatId, cursor), ...scope],
     queryFn: ({ signal }) =>
-      callEndpoint(readerEndpoints.listReaderRuns, { chatId }, signal) as Promise<ReaderRun[]>,
+      readTaskList(
+        selected,
+        (runId) =>
+          callEndpoint(readerEndpoints.listReaderRuns, { chatId, runId }, signal) as Promise<
+            ReaderRun[]
+          >
+      ),
     enabled: Boolean(chatId),
     placeholderData: (previousData, previousQuery) =>
-      previousQuery?.queryKey[1] === chatId ? keepPreviousData(previousData) : undefined,
+      previousQuery?.queryKey[1] === chatId && previousQuery.queryKey[3] === selected
+        ? keepPreviousData(previousData)
+        : undefined,
   });
   const jobsQuery = useQuery({
-    queryKey: queryKeys.chatJobs(chatId, cursor),
-    queryFn: ({ signal }) => callEndpoint(readerEndpoints.listChatJobs, { chatId }, signal),
+    queryKey: [...queryKeys.chatJobs(chatId, cursor), ...scope],
+    queryFn: ({ signal }) =>
+      readTaskList(selected, (runId) =>
+        callEndpoint(readerEndpoints.listChatJobs, { chatId, runId }, signal)
+      ),
     enabled: Boolean(chatId),
   });
-  const activitiesQuery = useQuery<{ items: ReaderActivity[]; nextCursor: string | null }>({
-    queryKey: [...queryKeys.chatActivities(chatId), 'tasks', cursor ?? ''],
-    queryFn: ({ signal }) =>
-      callEndpoint(readerEndpoints.listChatActivities, { chatId, limit: 100 }, signal) as Promise<{
-        items: ReaderActivity[];
-        nextCursor: string | null;
-      }>,
-    enabled: Boolean(chatId) && !inspectedRun,
-  });
+  const activitiesQuery = useIllustrationHistory(chatId, cursor, filter, !inspectedRun);
 
   const retryRuns = () => {
     void runsQuery.refetch();
   };
   const jobs = jobsQuery.data ?? null;
   const jobsError = jobsQuery.error ? toUiMessage(jobsQuery.error) : null;
-  const illustrationActivities = (activitiesQuery.data?.items ?? []).filter(
-    (item) => item.kind === 'illustration'
-  );
+  const illustrationCounts = activitiesQuery.data?.pages[0]?.illustrationCounts;
+  const illustrationActivities =
+    activitiesQuery.data?.pages.flatMap((page) =>
+      page.items.filter((item) => item.kind === 'illustration')
+    ) ?? [];
   const illustrationError = activitiesQuery.error ? toUiMessage(activitiesQuery.error) : null;
 
   if (!detail) return <p className="muted">{'열린 채팅이 없어요.'}</p>;
@@ -134,7 +197,8 @@ export function TasksPanel({
     allRuns ? (jobs ?? []) : [],
     illustrationActivities,
     filter,
-    inspectedRun
+    inspectedRun,
+    illustrationCounts
   );
   const hasAnyTasks = counts.all > 0;
   const hasFilteredTasks =
@@ -142,7 +206,12 @@ export function TasksPanel({
   const sceneLabels = translations.length
     ? new Map(detail.reader.navigation.map((scene) => [scene.id, scene.label]))
     : null;
-  const historyReady = !!inspectedRun || (jobsQuery.isSuccess && activitiesQuery.isSuccess);
+  const historyReady =
+    !!inspectedRun ||
+    (jobsQuery.isSuccess &&
+      activitiesQuery.isSuccess &&
+      !activitiesQuery.isPlaceholderData &&
+      (!!illustrationCounts || !activitiesQuery.hasNextPage));
   const times = new Map(
     (detail.reader.activity ?? [])
       .filter((item) => item.kind === 'main')
@@ -307,7 +376,7 @@ export function TasksPanel({
                         disabled={pending.includes(run.id)}
                         onClick={() => {
                           void perform(run.id, async () => {
-                            await state.fork(run.sourceRevision!);
+                            await state.fork(run.sourceRevision!, onOpenFork);
                           });
                         }}
                       >
@@ -385,7 +454,7 @@ export function TasksPanel({
       )}
       {!inspectedRun && filteredIllustrations.length > 0 && (
         <section className="tasks-auxiliary-section" aria-label={'삽화 작업 기록'}>
-          <h3>{`삽화 작업 (${formatNumber(filteredIllustrations.length)})`}</h3>
+          <h3>{`삽화 작업 (${formatNumber(illustrationCounts?.[filter] ?? filteredIllustrations.length)})`}</h3>
           <div className="task-history-list">
             {filteredIllustrations.map((item) => {
               const itemTone = taskStatusTone(item.status);
@@ -535,13 +604,35 @@ export function TasksPanel({
           </div>
         </section>
       )}
-      {!inspectedRun && illustrationError && (
+      {!inspectedRun && activitiesQuery.hasNextPage && !illustrationError && (
+        <div className="form-actions">
+          {!illustrationCounts && <small>{'삽화는 불러온 기록만 집계해요.'}</small>}
+          <button
+            type="button"
+            className="secondary"
+            disabled={activitiesQuery.isFetching || activitiesQuery.isPlaceholderData}
+            onClick={() => void activitiesQuery.fetchNextPage()}
+          >
+            {illustrationCounts ? '이전 삽화 더 보기' : '이전 작업 더 보기'}
+          </button>
+        </div>
+      )}
+      {!inspectedRun && (
         <LoadingState
           presentation="inline"
-          loading={false}
+          loading={
+            activitiesQuery.isPending ||
+            activitiesQuery.isPlaceholderData ||
+            activitiesQuery.isFetchingNextPage
+          }
+          label={'삽화 작업 목록을 불러오는 중이에요…'}
           error={illustrationError}
           errorLabel={'삽화 작업 목록을 불러오지 못했어요.'}
-          onRetry={() => void activitiesQuery.refetch()}
+          onRetry={() =>
+            void (activitiesQuery.isFetchNextPageError
+              ? activitiesQuery.fetchNextPage()
+              : activitiesQuery.refetch())
+          }
         />
       )}
       <LoadingState

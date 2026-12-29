@@ -330,7 +330,7 @@ export function buildPaletteEntries({
                   id: 'chat-pin',
                   group: 'commands' as const,
                   label: s.detail.chat.pinnedAt ? '이 채팅 고정 해제' : '이 채팅 상단 고정',
-                  aliases: ['상단 고정', '고정 해제', '핀'],
+                  aliases: ['핀'],
                   icon: PinIcon,
                   run: onTogglePinChat,
                 },
@@ -483,13 +483,18 @@ export function WorkspaceDialogs() {
   });
 
   const { modal, pendingNavigation, search, paletteOpen, moduleToUse } = state;
-  // Keep the same form mounted only for the round trip to model settings.
+  // Keep the same form mounted through model settings and their guide.
   const newStory =
     modal.kind === 'new' ? modal : modal.kind === 'settings' ? modal.returnToNew : null;
   const pendingOpen = pendingNavigation.status !== 'idle';
   const discardingNavigation = pendingNavigation.status === 'working';
   const navigationDiscardError =
     pendingNavigation.status === 'confirming' ? pendingNavigation.error : null;
+  function cancelNavigation() {
+    if (pendingNavigation.status !== 'confirming') return;
+    pendingNavigation.cancel?.();
+    actions.dispatch({ type: 'CANCEL_PENDING_NAVIGATION' });
+  }
   const pinned = s.detail?.profile?.pinned;
 
   const paletteEntries = () =>
@@ -619,9 +624,7 @@ export function WorkspaceDialogs() {
         open={pendingOpen}
         title={'편집 중인 자료'}
         variant="confirmation"
-        onClose={() => {
-          if (!discardingNavigation) actions.dispatch({ type: 'CANCEL_PENDING_NAVIGATION' });
-        }}
+        onClose={cancelNavigation}
       >
         <p>{'이동하면 저장하지 않은 편집 내용이 사라져요.'}</p>
         <ResourceEditorLeaveWarning />
@@ -633,21 +636,21 @@ export function WorkspaceDialogs() {
         <DraftDiscardActions
           open={pendingOpen}
           disabled={discardingNavigation}
-          onContinue={() => actions.dispatch({ type: 'CANCEL_PENDING_NAVIGATION' })}
+          onContinue={cancelNavigation}
           onSave={async () => {
             if (pendingNavigation.status === 'idle') return false;
             const go = pendingNavigation.proceed;
             actions.dispatch({ type: 'START_PENDING_NAVIGATION_WORK' });
             try {
               if (!(await saveActiveEditor())) {
-                actions.dispatch({ type: 'SET_PENDING_NAVIGATION', proceed: go });
+                actions.dispatch({ type: 'FAIL_PENDING_NAVIGATION', error: null });
                 return false;
               }
               actions.dispatch({ type: 'RESOLVE_PENDING_NAVIGATION' });
               go();
               return true;
             } catch (error) {
-              actions.dispatch({ type: 'SET_PENDING_NAVIGATION', proceed: go });
+              actions.dispatch({ type: 'FAIL_PENDING_NAVIGATION', error: null });
               throw error;
             }
           }}
@@ -746,7 +749,7 @@ export function WorkspaceDialogs() {
         {modal.kind === 'navigation' && <WorkspaceNavigation quickActions={false} />}
       </Dialog>
       <Dialog
-        open={modal.kind === 'new'}
+        open={modal.kind === 'new' && !state.guide.open}
         title={'새 채팅'}
         sheet
         onClose={actions.closeModal}
@@ -918,6 +921,7 @@ export function WorkspaceDialogs() {
         {modal.kind === 'tasks' && (
           <TasksPanel
             state={s}
+            onOpenFork={actions.selectChat}
             inspectedRun={modal.inspectedRun}
             onInspect={(inspectedRun) =>
               actions.dispatch({ type: 'SET_INSPECTED_RUN', inspectedRun })

@@ -53,11 +53,21 @@ test('an uncertain backup can retry with the same request or immediately pick an
   expect(uploads[2]!.idempotencyKey).not.toBe(uploads[0]!.idempotencyKey);
 });
 
-test('new chat keeps its form only across a model settings round trip', async ({
+test('an empty workspace opens provider setup and keeps the new chat through model settings', async ({
   page,
   request,
 }) => {
   const botName = '항구의 등대 ' + Date.now();
+  await page.route(
+    (url) => url.pathname === '/api/library',
+    async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        json: { ...(await response.json()), connections: [], models: [] },
+      });
+    }
+  );
   const bot = await request.post('/api/content', { data: fixtureBotInput(botName) });
   expect(bot.ok()).toBe(true);
   const creates: string[] = [];
@@ -85,7 +95,9 @@ test('new chat keeps its form only across a model settings round trip', async ({
   await more.click();
   const title = form.getByLabel('새 채팅 제목');
   await title.fill('항구의 마지막 편지');
-  await form.getByRole('button', { name: '역할별 모델', exact: true }).click();
+  await form.getByRole('button', { name: '프로바이더와 모델', exact: true }).click();
+  await expect(page.getByRole('button', { name: '프로바이더 추가', exact: true })).toBeVisible();
+  await selectSettingsSection(page, '역할별 모델');
   await expect(page.getByRole('region', { name: '역할별 모델 설정', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '설정 닫기', exact: true }).click();
   await expect(title).toBeVisible();

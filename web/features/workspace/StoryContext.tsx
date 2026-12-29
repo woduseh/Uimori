@@ -37,6 +37,7 @@ import { useBottomFollow } from '../../ui/useBottomFollow.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import { type StoryState, useStory } from '../story/useStory.js';
 import { useChatOptions } from '../story/useChatOptions.js';
+import type { OptionEditState } from '../story/chat-option-draft.js';
 import { usePresentation } from './PresentationContext.js';
 
 type SceneDeletionState = {
@@ -71,7 +72,7 @@ type StoryWorkspaceContextValue = {
   generate: StoryState['generate'];
   pendingObserver: RefObject<IntersectionObserver | null>;
   onSourceEditing: (sourceId: string, editing: boolean) => void;
-  setOptionsDirty: (dirty: boolean) => void;
+  setOptionEditState: (state: OptionEditState) => void;
   setOptionsBusy: (busy: boolean) => void;
   openSceneDeletion: (chatId: string, sourceId: string) => void;
   closeSceneDeletion: (target: SceneDeletionState) => void;
@@ -254,22 +255,27 @@ export function StoryProvider({ children }: { children: ReactNode }) {
   }, []);
   const sourceEditing = editingSources.length > 0;
 
-  const [optionsDirty, setOptionsDirty] = useState(false);
+  const [optionEditState, setOptionEditState] = useState<OptionEditState>('clean');
+  const optionsDirty = optionEditState === 'draft';
   const [optionsBusy, setOptionsBusy] = useState(false);
 
   const sceneCount = s.detail?.reader.navigation.length ?? 0;
   const currentPrompt = s.currentPrompt;
   const pinned = s.detail?.profile?.pinned;
   const promptAvailable = !pinned?.mainPromptPresetId || !!currentPrompt;
+  const selectedDetail = s.detail?.chat.id === s.selected ? s.detail : null;
   const chatOptions = useChatOptions(
     s.selected,
     s.destination === 'story',
-    s.detail && s.detail.chat.id === s.selected
-      ? `${s.detail.chat.headRevision}:${s.detail.chat.settingsRevision}:${s.detail.profile?.revision ?? ''}:${s.active?.id ?? ''}`
-      : null
+    selectedDetail
+      ? `${selectedDetail.chat.settingsRevision}:${selectedDetail.profile?.revision ?? ''}`
+      : null,
+    selectedDetail ? `${selectedDetail.chat.headRevision}:${s.active?.id ?? ''}` : null
   ).data;
   const hasCreativeOptions =
-    !!currentPrompt && (chatOptions?.controls ?? promptControls(currentPrompt.program)).length > 0;
+    optionEditState !== 'clean' ||
+    (!!currentPrompt &&
+      (chatOptions?.controls ?? promptControls(currentPrompt.program)).length > 0);
   const creativePresets = useMemo(
     () =>
       s.library?.promptCombinations?.filter(
@@ -377,7 +383,7 @@ export function StoryProvider({ children }: { children: ReactNode }) {
     generate,
     pendingObserver,
     onSourceEditing,
-    setOptionsDirty,
+    setOptionEditState,
     setOptionsBusy,
     openSceneDeletion,
     closeSceneDeletion,

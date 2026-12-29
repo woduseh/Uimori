@@ -32,7 +32,9 @@
 
 ## 임시 저장
 
-임시 원문은 `sessionStorage`의 `input-translation:<기존 draft 키>`에 보관하며, 목표 언어는 `localStorage`의 `uimori:input-translation-language`에 저장해요. 브라우저 저장소가 제한되면 원문은 활성 편집기 메모리에만 남을 수 있어요. 프로바이더 자체의 기록 정책과 앱의 임시 저장은 별개예요.
+임시 원문은 이 탭의 `sessionStorage`에 있는 `input-translation:<기존 draft 키>`에 보관해요. 번역한 문장을 **다음 요청으로 예약**하면 원문도 예약문과 함께 `queued-request:<채팅 ID>`로 옮겨요. 예약이 취소돼 입력창으로 돌아오면 **되돌리기**로 원문을 복원할 수 있어요. 예약한 뒤에 새로 쓴 글도 함께 남아요.
+
+목표 언어는 `localStorage`의 `uimori:input-translation-language`에 저장해요. 브라우저 저장소가 제한되면 원문은 활성 편집기 메모리에만 남을 수 있어요. 프로바이더 자체의 기록 정책과 앱의 임시 저장은 별개예요.
 
 ## 사용량 집계
 

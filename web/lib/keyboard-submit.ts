@@ -34,13 +34,13 @@ export function toKeyboardSubmitEvent(event: ReactOrNativeKeyboardEvent): Keyboa
   };
 }
 
+export function isEnterCode(code: string) {
+  return code === 'Enter' || code === 'NumpadEnter';
+}
+
 export function isEnterKey(event: Pick<KeyboardSubmitEvent, 'key' | 'code' | 'keyCode'>): boolean {
   return (
-    event.key === 'Enter' ||
-    event.key === '\n' ||
-    event.code === 'Enter' ||
-    event.code === 'NumpadEnter' ||
-    event.keyCode === 13
+    event.key === 'Enter' || event.key === '\n' || isEnterCode(event.code) || event.keyCode === 13
   );
 }
 
@@ -64,9 +64,9 @@ export function resolveSubmitKeyIntent(
   event: KeyboardSubmitEvent,
   options: { enterSend: boolean; composing?: boolean }
 ): SubmitKeyIntent {
-  if (!isEnterKey(event) || event.altKey) return 'none';
+  if (!isEnterKey(event) || event.altKey || event.shiftKey) return 'none';
   if (event.ctrlKey || event.metaKey) return 'modifier';
   if (isImeCompositionEvent(event, options.composing)) return 'none';
-  if (options.enterSend && !event.shiftKey) return 'enter';
+  if (options.enterSend) return 'enter';
   return 'none';
 }

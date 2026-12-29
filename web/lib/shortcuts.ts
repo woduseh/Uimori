@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
 import {
   readPresentationChoice,
   readPresentationSetting,
@@ -29,7 +29,10 @@ type Registration = {
   confirmNotice?: string;
   scope?: RefObject<Element | null>;
 };
-export type ShortcutRegistrationEntry = { current: Registration };
+export type ShortcutRegistrationEntry = {
+  registration: RefObject<Registration>;
+  clearConfirmation?: () => void;
+};
 
 const registrations = new Map<ShortcutAction, Set<ShortcutRegistrationEntry>>();
 
@@ -147,20 +150,26 @@ export function isShortcutCapturing() {
 export function useShortcut(
   action: ShortcutAction,
   run: Registration['run'],
-  options: Omit<Registration, 'run'> & { active?: boolean } = {}
+  options: Omit<Registration, 'run'> & { active?: boolean; confirmTarget?: string } = {}
 ) {
-  const entry = useRef<Registration>({ run });
-  entry.current = { ...options, run };
-  const active = options.active ?? true;
-  useEffect(() => {
-    if (!active) return;
+  const registration = useRef<Registration>({ run });
+  // Never expose a new run's callback to the old target during a pending render.
+  useLayoutEffect(() => {
+    registration.current = { ...options, run };
+  });
+  const { active = true, confirmTarget } = options;
+  useLayoutEffect(() => {
+    if (!active || (shortcutActions[action].when.confirmByRepeat && !confirmTarget)) return;
+    // A second key press must confirm the same run, even when the owning component stays mounted.
+    const entry: ShortcutRegistrationEntry = { registration };
     const entries = registrations.get(action) ?? new Set<ShortcutRegistrationEntry>();
     registrations.set(action, entries);
     entries.add(entry);
     return () => {
+      entry.clearConfirmation?.();
       entries.delete(entry);
     };
-  }, [action, active]);
+  }, [action, active, confirmTarget]);
 }
 
 const ownDialog = (element: Element) => element.closest('dialog');
@@ -169,7 +178,7 @@ export function findShortcutRegistration(action: ShortcutAction, target: Element
   let scoped: { entry: ShortcutRegistrationEntry; root: Element } | null = null;
   let global: ShortcutRegistrationEntry | null = null;
   for (const entry of registrations.get(action) ?? []) {
-    const scope = entry.current.scope;
+    const scope = entry.registration.current.scope;
     if (!scope) {
       global = entry;
       continue;

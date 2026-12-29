@@ -57,7 +57,7 @@ type Draft<Value, Saved> = {
 };
 export type ProviderEditorState = {
   connection: Draft<ConnectionDraft, LibraryConnection>;
-  model: Draft<ModelDraft, ModelPreset>;
+  model: Draft<ModelDraft, ModelPreset> & { assignRoles?: boolean };
   conflict: 'connection' | 'model' | null;
 };
 function open<Value, Saved>(
@@ -89,6 +89,7 @@ type Action =
   | { type: 'model.open'; value: ModelDraft; editing?: ModelPreset; copy?: boolean }
   | { type: 'connection.change'; update: SetStateAction<ConnectionDraft> }
   | { type: 'model.change'; update: SetStateAction<ModelDraft> }
+  | { type: 'model.assignRoles'; checked: boolean }
   | { type: 'connection.deleted'; id: string }
   | { type: 'model.deleted'; id: string }
   | { type: 'conflict'; kind: ProviderEditorState['conflict'] };
@@ -106,6 +107,8 @@ export function providerEditorReducer(
       };
     case 'model.open':
       return { ...state, model: open(action.value, action.editing, action.copy), conflict: null };
+    case 'model.assignRoles':
+      return { ...state, model: { ...state.model, assignRoles: action.checked } };
     case 'connection.change': {
       const value =
         typeof action.update === 'function' ? action.update(state.connection.value) : action.update;

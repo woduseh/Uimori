@@ -131,9 +131,12 @@
 }
 
 @media (forced-colors: active) {
+  :root input.ui-switch[type="checkbox"][role="switch"],
   :root input.ui-selection-checkbox[type="checkbox"] {
     appearance: auto;
   }
+  :root input.ui-switch[type="checkbox"][role="switch"]::before,
+  :root input.ui-switch[type="checkbox"][role="switch"]::after,
   :root input.ui-selection-checkbox::before {
     display: none;
   }

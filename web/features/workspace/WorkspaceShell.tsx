@@ -98,7 +98,7 @@ export function WorkspaceShell() {
   const {
     s,
     optionsDirty,
-    setOptionsDirty,
+    setOptionEditState,
     optionsBusy,
     setOptionsBusy,
     creativePresets,
@@ -432,6 +432,7 @@ export function WorkspaceShell() {
                 open
                 chatId={s.detail.chat.id}
                 botId={s.detail.chat.botId}
+                navigation={s.detail.reader.navigation}
                 draft={s.composerDraft}
                 requestImages={s.requestImagePreviews}
                 loreContextReset={s.loreContextReset}
@@ -518,7 +519,7 @@ export function WorkspaceShell() {
                   document.querySelector<HTMLButtonElement>('button[data-composer-more]')?.focus();
               });
             }}
-            onDirtyChange={setOptionsDirty}
+            onEditStateChange={setOptionEditState}
             onBusyChange={setOptionsBusy}
           />
         )}
@@ -532,7 +533,7 @@ export function WorkspaceShell() {
             botId={s.detail.chat.botId}
             headRevision={s.detail.chat.headRevision}
             headSourceHash={s.detail.reader.headSourceHash}
-            sceneCount={s.detail.reader.total ?? s.sources.length}
+            navigation={s.detail.reader.navigation}
             storyUiStyle={s.detail.chat.settings.storyUiStyle}
             storyUiEnabled={Boolean(s.detail.chat.settings.storyUi)}
             translated={readingLanguage === 'translation'}

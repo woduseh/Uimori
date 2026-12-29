@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { isSoftwareKeyboardOpen, subscribeVisualViewport } from '../lib/visual-viewport.js';
 import { IconButton } from './IconButton.js';
 import { CloseIcon } from './ui-icons.js';
 
@@ -55,6 +56,26 @@ export function Dialog({
     if (open && !node.open) node.showModal();
     if (!open && node.open) node.close();
   }, [open]);
+  useLayoutEffect(() => {
+    const viewport = window.visualViewport;
+    if (!open || !sheet || !viewport) return;
+    const node = ref.current!;
+    const sync = () => {
+      // Some keyboards only shrink the visual viewport. Discount any distance
+      // the browser already panned to expose the focused field.
+      const gap =
+        viewport.scale === 1 && viewport.height > 0 && isSoftwareKeyboardOpen()
+          ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+          : 0;
+      node.style.setProperty('--sheet-keyboard-gap', gap ? `${gap}px` : '');
+    };
+    sync();
+    const unsubscribe = subscribeVisualViewport(sync);
+    return () => {
+      unsubscribe();
+      node.style.removeProperty('--sheet-keyboard-gap');
+    };
+  }, [open, sheet]);
   return (
     <dialog
       ref={ref}

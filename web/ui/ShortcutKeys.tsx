@@ -21,11 +21,17 @@ export function ShortcutKeys() {
   const showNotice = useEffectEvent(notify);
   useEffect(() => {
     let overlayClosedAt = Number.NEGATIVE_INFINITY;
-    let armed: { entry: ShortcutRegistrationEntry; at: number } | null = null;
+    let armed: { entry: ShortcutRegistrationEntry; at: number; dismiss?: () => void } | null = null;
+    const disarm = () => {
+      if (!armed) return;
+      armed.dismiss?.();
+      delete armed.entry.clearConfirmation;
+      armed = null;
+    };
     const own = new WeakSet<Event>();
     const overlayClosed = () => {
       overlayClosedAt = performance.now();
-      armed = null;
+      disarm();
     };
     const closed = (event: Event) => {
       if (event.target instanceof HTMLDialogElement) overlayClosed();
@@ -54,17 +60,24 @@ export function ShortcutKeys() {
       const target = event.target instanceof Element ? event.target : null;
       const entry = findShortcutRegistration(action, target);
       if (!entry) return;
-      const registration = entry.current;
+      const registration = entry.registration.current;
       if (shortcutActions[action].when.confirmByRepeat) {
-        if (registration.ready && !registration.ready()) return;
+        if (registration.ready && !registration.ready()) {
+          disarm();
+          return;
+        }
         own.add(event);
         event.preventDefault();
-        if (armed?.entry === entry && now - armed.at <= repeatWindowMs) {
-          armed = null;
-          registration.run();
-        } else {
-          armed = { entry, at: now };
-          if (registration.confirmNotice) showNotice(registration.confirmNotice);
+        if (event.repeat) return;
+        const confirmed = armed?.entry === entry && now - armed.at <= repeatWindowMs;
+        disarm();
+        if (confirmed) registration.run();
+        else {
+          const dismiss = registration.confirmNotice
+            ? showNotice(registration.confirmNotice, repeatWindowMs)
+            : undefined;
+          armed = { entry, at: now, dismiss };
+          entry.clearConfirmation = disarm;
         }
         return;
       }
@@ -77,6 +90,7 @@ export function ShortcutKeys() {
     document.addEventListener('close', closed, true);
     document.addEventListener('toggle', toggled, true);
     return () => {
+      disarm();
       window.removeEventListener('keydown', watch, true);
       window.removeEventListener('pointerdown', watch, true);
       window.removeEventListener('keydown', keydown);

@@ -189,6 +189,11 @@ const SourceReaderContent = memo(function SourceReaderContent({
   const requestImages = run?.snapshot.requestImages;
   const contextSummary = run?.contextSummary;
   const packageStart = run?.packageStart;
+  const narrativeReceipt = run?.snapshot.narrativeReceipt;
+  const revealAuthorizations = narrativeReceipt?.consumedDirection?.revealAuthorizations;
+  // Servers predating the head hint still need a ledger read to discover a writeback.
+  const checkWriteback =
+    run?.hasWriterWriteback ?? Boolean(isNativeWork || hasNarrativeGraph || narrativeReceipt);
   const opening = Boolean(run?.opening || source.isOpening);
   const hasPackages = !!run?.hasPackages;
   const onAskHelper = useMemo(
@@ -778,22 +783,14 @@ const SourceReaderContent = memo(function SourceReaderContent({
         botId &&
         !opening &&
         !editor &&
-        ((run?.snapshot.narrativeReceipt?.consumedDirection?.revealAuthorizations?.length ?? 0) >
-          0 ||
-          isNativeWork ||
-          hasNarrativeGraph ||
-          Boolean(run?.snapshot.narrativeReceipt)) && (
+        (checkWriteback || Boolean(revealAuthorizations?.length)) && (
           <SceneLedgerStrip
             chatId={source.chatId}
             botId={botId}
             sourceId={source.id}
-            revealAuthorizations={
-              run?.snapshot.narrativeReceipt?.consumedDirection?.revealAuthorizations ?? []
-            }
-            cast={run?.snapshot.narrativeReceipt?.cast}
-            isNarrativeEligible={Boolean(
-              isNativeWork || hasNarrativeGraph || run?.snapshot.narrativeReceipt
-            )}
+            revealAuthorizations={revealAuthorizations}
+            cast={narrativeReceipt?.cast}
+            checkWriteback={checkWriteback}
           />
         )}
     </article>

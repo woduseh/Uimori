@@ -2,6 +2,7 @@ import { readerEndpoints } from '#contracts';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { RequestImagePreview } from '../../../core/request-images.js';
 import type { RequestPreview } from '../../../core/request-preview.js';
+import type { ReaderNavigationItem } from '../../../core/types.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { Dialog } from '../../ui/Dialog.js';
@@ -12,6 +13,7 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { LoreContextDiagnostics } from './LoreContextDiagnostics.js';
 import { NarrativeEyesPanel } from './NarrativeEyesPanel.js';
+import { flashbackPoint } from './flashback.js';
 import { RequestPreviewSemanticSection } from './RequestPreviewSemanticSection.js';
 import { formatPrefixBlockLabel, formatPrefixDiffBadge } from './task-trace.js';
 import './request-preview.css';
@@ -26,6 +28,7 @@ export function RequestPreviewDialog({
   open,
   chatId,
   botId,
+  navigation,
   request,
   requestImages = noImages,
   loreContextReset,
@@ -36,6 +39,7 @@ export function RequestPreviewDialog({
   open: boolean;
   chatId: string;
   botId?: string;
+  navigation: readonly ReaderNavigationItem[];
   request: string;
   requestImages?: readonly RequestImagePreview[];
   loreContextReset: boolean;
@@ -75,6 +79,8 @@ export function RequestPreviewDialog({
   });
 
   const preview = query.data ?? null;
+  const anchor = preview?.narrative?.timeAnchor;
+  const anchorPoint = anchor ? flashbackPoint(navigation, anchor.sourceId) : undefined;
   const error = query.error ? toUiMessage(query.error, '미리보기를 불러오지 못했어요.') : null;
 
   const tokens = preview?.tokens;
@@ -192,7 +198,7 @@ export function RequestPreviewDialog({
                   </p>
                 )}
               </div>
-              <RequestPreviewSemanticSection preview={preview} />
+              <RequestPreviewSemanticSection preview={preview} anchorPoint={anchorPoint} />
               {preview.loreContext && (
                 <details
                   className="request-preview-lore-details"
@@ -214,14 +220,8 @@ export function RequestPreviewDialog({
                 defaultEntityId={
                   preview.narrative?.effectivePerspective?.focalEntityId ?? undefined
                 }
-                anchorSourceId={preview.narrative?.timeAnchor?.sourceId}
-                anchorLabel={
-                  preview.narrative?.flashbackSceneNumber === 0
-                    ? '회상: 초기 설정 기준'
-                    : preview.narrative?.flashbackSceneNumber
-                      ? `회상: ${formatNumber(preview.narrative.flashbackSceneNumber)}장 직후`
-                      : undefined
-                }
+                anchorSourceId={anchor?.sourceId}
+                anchorPoint={anchorPoint}
               />
               {preview.diffFromLastTurn && (
                 <section

@@ -6,9 +6,6 @@
   flex-direction: column;
   gap: 12px;
 }
-.chat-model-picker-scope {
-  margin: 0;
-}
 .chat-model-picker-search {
   display: flex;
   flex-shrink: 0;
@@ -37,12 +34,21 @@
   grid-auto-rows: max-content;
   align-content: start;
   gap: 6px;
-  min-height: 0;
+  /* Keep a two-line model choice visible when notices or the keyboard take space. */
+  min-height: calc(var(--control-h) + 2lh);
   max-height: 50dvh;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   padding-inline-end: 2px;
+}
+@media (max-height: 440px) {
+  .chat-model-picker-choices {
+    /* Let the dialog body scroll the search results and footer together. */
+    flex: none;
+    max-height: none;
+    overflow: visible;
+  }
 }
 .chat-model-picker-choice {
   display: flex;
