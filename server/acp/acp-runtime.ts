@@ -134,7 +134,7 @@ export class AcpRuntime {
       modelsProbeFn: options.modelsProbe,
       currentExecutable: () => this.currentExecutable(),
       isProcAlive: () => Boolean(this.proc?.alive),
-      getState: () => this.state,
+      getState: () => this.connectionState,
       setState: (next) => {
         this.state = next;
       },
@@ -420,6 +420,11 @@ export class AcpRuntime {
     }
   }
 
+  private get connectionState(): AcpConnectionState {
+    // The CLI can keep serving RPCs after a session reports that login is required.
+    return this.proc?.alive && this.state !== 'login_required' ? 'running' : this.state;
+  }
+
   async status(options?: {
     includeQuota?: boolean;
     wait?: boolean;
@@ -452,7 +457,7 @@ export class AcpRuntime {
         void this.probes.probeQuotaIfNeeded({ notify: true });
       }
     }
-    const effectiveState = this.proc?.alive ? 'running' : this.state;
+    const effectiveState = this.connectionState;
     const agyReady = effectiveState === 'idle' || effectiveState === 'running';
     if (!agyReady && !this.proc?.alive) {
       this.probes.clearConfigOptions();
