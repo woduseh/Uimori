@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { readFeatureMap } from './feature-map.mjs';
+import { browserSourceDomains, readFeatureMap } from './feature-map.mjs';
 import { root } from './lib.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -96,12 +96,15 @@ export function detectHunkOverlaps(prHunksByNumber, margin = 3) {
 
 export function summarizeChecks(rollup) {
   const checks = Array.isArray(rollup) ? rollup : [];
-  let quality = 'missing';
-  const failed = [];
+  const nameOf = (item) => String(item?.name || item?.context || '?');
+  const duplicate = checks.filter((item) => nameOf(item) === 'quality').length > 1;
+  let quality = duplicate ? 'fail' : 'missing';
+  const failed = duplicate ? ['quality:DUPLICATE'] : [];
   const pending = [];
   const passed = [];
   for (const item of checks) {
-    const name = String(item?.name || item?.context || '?');
+    const name = nameOf(item);
+    if (name === 'quality' && duplicate) continue;
     const conclusion = String(item?.conclusion || item?.state || '').toUpperCase();
     const status = String(item?.status || '').toUpperCase();
     const isCompleted = !status || status === 'COMPLETED';
@@ -109,6 +112,9 @@ export function summarizeChecks(rollup) {
     if (!isCompleted || !conclusion || conclusion === 'PENDING' || conclusion === 'EXPECTED') {
       bucket = 'pending';
       pending.push(name);
+    } else if (name === 'quality' && (status !== 'COMPLETED' || conclusion !== 'SUCCESS')) {
+      bucket = 'fail';
+      failed.push(`${name}:${conclusion === 'SUCCESS' ? 'MISSING_STATUS' : conclusion}`);
     } else if (conclusion === 'SUCCESS' || conclusion === 'NEUTRAL' || conclusion === 'SKIPPED') {
       bucket = conclusion === 'SKIPPED' ? 'skipped' : 'pass';
       if (bucket === 'pass') passed.push(name);
@@ -121,39 +127,26 @@ export function summarizeChecks(rollup) {
   return { quality, passed, pending, failed };
 }
 
-const DOMAIN_PATH_HINTS = [
-  { pattern: /^web\/features\/illustration\/|^server\/illustration\//u, domain: 'illustration' },
-  { pattern: /^web\/features\/providers\/|^server\/providers\//u, domain: 'providers' },
-  { pattern: /^web\/features\/library\/|^server\/library\//u, domain: 'library' },
-  { pattern: /^server\/risu\/|risu/iu, domain: 'risu' },
-  { pattern: /^packages\/story-ui\/|story-ui/iu, domain: 'story-ui' },
-  {
-    pattern: /narrative|native-work|work-script|visuals|opening-gallery|entity-graph/iu,
-    domain: 'narrative',
-  },
-  { pattern: /session-gate|network-policy|self-host|push/iu, domain: 'self-host' },
-];
-
-export function mapUnrunBrowserDomains(files, featureMap) {
+export function mapUnrunBrowserDomains(files, featureMap, rollup) {
+  // The smoke matrix in quality.yml is conditional. Never infer success from the path alone.
+  const checks = Array.isArray(rollup) ? rollup : [];
+  const smokePassed = ['browser-smoke (1/2)', 'browser-smoke (2/2)'].every((name) => {
+    const matches = checks.filter((check) => check?.name === name);
+    return (
+      matches.length === 1 &&
+      matches[0].status === 'COMPLETED' &&
+      matches[0].conclusion === 'SUCCESS'
+    );
+  });
   const smokeSpecs = new Set(featureMap?.presets?.['browser-smoke']?.specs ?? []);
   const specToDomain = new Map();
   for (const [domain, info] of Object.entries(featureMap?.domains ?? {})) {
     for (const spec of info.specs ?? []) specToDomain.set(spec.file, domain);
   }
-  const domains = new Set();
+  const domains = new Set(browserSourceDomains(files ?? [], featureMap));
   for (const file of files ?? []) {
-    if (file.endsWith('.spec.ts')) {
-      if (!smokeSpecs.has(file)) {
-        const matched = specToDomain.get(file);
-        domains.add(matched ?? file);
-      }
-      continue;
-    }
-    for (const hint of DOMAIN_PATH_HINTS) {
-      if (hint.pattern.test(file) && featureMap?.domains?.[hint.domain]) {
-        domains.add(hint.domain);
-      }
-    }
+    if (!file.endsWith('.spec.ts') || (smokePassed && smokeSpecs.has(file))) continue;
+    domains.add(specToDomain.get(file) ?? file);
   }
   return [...domains].sort();
 }
@@ -286,7 +279,7 @@ async function commandAudit(argv) {
     }
     const files = (pr.files ?? []).map((f) => f.path);
     const checks = summarizeChecks(pr.statusCheckRollup);
-    const unrunDomains = mapUnrunBrowserDomains(files, featureMap);
+    const unrunDomains = mapUnrunBrowserDomains(files, featureMap, pr.statusCheckRollup);
     return {
       number: pr.number,
       title: pr.title,
@@ -345,10 +338,28 @@ async function fetchPrState(number) {
     'view',
     String(number),
     '--json',
-    'number,state,mergeable,mergeStateStatus,statusCheckRollup,title',
+    'number,state,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,title',
   ]);
   if (!res.ok) throw new Error(`Failed to inspect PR #${number}: ${res.stderr}`);
   return JSON.parse(res.stdout);
+}
+
+export function planWaveMerge(pr) {
+  const checks = summarizeChecks(pr.statusCheckRollup);
+  if (checks.quality === 'fail') return { error: `quality failed (${checks.failed.join(', ')})` };
+  if (checks.quality !== 'pass' || pr.mergeable !== 'MERGEABLE') return {};
+  if (!pr.headRefOid) return { error: '검사한 PR의 커밋을 확인할 수 없어요.' };
+  return {
+    args: [
+      'pr',
+      'merge',
+      String(pr.number),
+      '--squash',
+      '--match-head-commit',
+      pr.headRefOid,
+      '--delete-branch',
+    ],
+  };
 }
 
 async function commandMerge(argv) {
@@ -386,20 +397,14 @@ async function commandMerge(argv) {
         failed.push({ number: pr.number, reason: 'CONFLICTING' });
         continue;
       }
-      const checks = summarizeChecks(pr.statusCheckRollup);
-      if (checks.quality === 'fail') {
+      const plan = planWaveMerge(pr);
+      if (plan.error) {
         remaining.delete(pr.number);
-        failed.push({ number: pr.number, reason: `quality failed (${checks.failed.join(', ')})` });
+        failed.push({ number: pr.number, reason: plan.error });
         continue;
       }
-      if (checks.quality === 'pass' && pr.mergeable === 'MERGEABLE') {
-        const res = await runAsync('gh', [
-          'pr',
-          'merge',
-          String(pr.number),
-          '--squash',
-          '--delete-branch',
-        ]);
+      if (plan.args) {
+        const res = await runAsync('gh', plan.args);
         if (res.ok) {
           console.log(`MERGED #${pr.number} :: ${pr.title}`);
           remaining.delete(pr.number);

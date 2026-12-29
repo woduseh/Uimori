@@ -11,7 +11,7 @@ on:
         type: boolean
         default: false
       tag:
-        description: Explicit tag name when pushing manually (e.g. v0.73.1)
+        description: 수동 게시 시 빌드한 커밋과 일치하는 기존 태그를 입력하세요 (예시 v1.5.5)
         type: string
         default: ""
 
@@ -133,6 +133,12 @@ jobs:
             console.log(JSON.stringify({ ok: true, arch: process.arch, node: process.version, webpBytes: webp.length, tokenCount: tokens.length, cbsOut }));
           '
 
+      - name: Verify manual image push against the remote release tag
+        if: github.event_name == 'workflow_dispatch' && inputs.push_image == true
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: node --input-type=module -e "import { verifyManualPublication } from './scripts/release-cut.mjs'; verifyManualPublication()"
+
       - name: Push ${{ matrix.arch }} image by digest
         id: push
         if: github.event_name == 'push' || inputs.push_image == true
@@ -191,21 +197,32 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # The release tag can change while the two platform builds finish.
+      - uses: actions/checkout@v7
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          persist-credentials: false
+
+      - name: Recheck manual target before publishing the manifest
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: node --input-type=module -e "import { verifyManualPublication } from './scripts/release-cut.mjs'; verifyManualPublication()"
+
       - name: Compute release tags and publish multi-arch manifest
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
         run: |
           set -euo pipefail
-          raw_tag="${{ github.event_name == 'push' && github.ref_name || inputs.tag }}"
-          if [ -z "$raw_tag" ]; then
-            raw_tag="sha-${GITHUB_SHA::12}"
-          fi
+          raw_tag="$RELEASE_TAG"
           clean_tag="${raw_tag#v}"
           tags=("${IMAGE_NAME}:${raw_tag}")
           if [ "$clean_tag" != "$raw_tag" ]; then
             tags+=("${IMAGE_NAME}:${clean_tag}")
           fi
 
-          # Stable semver tags (vX.Y.Z without prerelease suffix) also advance minor/major/latest tags.
-          if [[ "$clean_tag" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+          # Rebuilding an older release must not move the floating tags backwards.
+          if [[ "$GITHUB_EVENT_NAME" == push && "$clean_tag" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
             major="${BASH_REMATCH[1]}"
             minor="${BASH_REMATCH[2]}"
             tags+=("${IMAGE_NAME}:${major}.${minor}" "${IMAGE_NAME}:latest")
