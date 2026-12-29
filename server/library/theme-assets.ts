@@ -10,7 +10,13 @@ import { BUILTIN_THEME_ASSET_FILES } from '../../core/builtin-theme-assets.js';
 import type { ThemeAsset, ThemeAssetKind } from '../../core/themes.js';
 import { fontFileFormat } from './fonts.js';
 import { processImage } from '../illustration/image-processing.js';
-import { deleteExternalBlobs, readExternalBlob, writeExternalBlob } from '../db/blob-store.js';
+import {
+  blobSourcePayload,
+  deleteExternalBlobs,
+  readExternalBlob,
+  resolveExternalBlobSource,
+  writeExternalBlob,
+} from '../db/blob-store.js';
 import { parseUndoModel } from '../db/undo-codec.js';
 import { RESOURCE_CHECKPOINT_KEY_PREFIX } from '../db/resource-checkpoint-storage.js';
 import { AppError, HelperToolError } from '../app-errors.js';
@@ -145,6 +151,14 @@ export function themeAssetHashes(body: unknown): string[] {
 }
 
 export function pruneThemeAssets(db: DatabaseSync, candidates: Iterable<string> | 'abandoned') {
+  const pending =
+    candidates === 'abandoned'
+      ? db
+          .prepare('SELECT hash FROM theme_assets WHERE created_at < ?')
+          .all(new Date(Date.now() - ABANDONED_AFTER_MS).toISOString())
+          .map((row) => String(row.hash))
+      : [...candidates];
+  if (!pending.length) return [];
   const referenced = new Set<string>();
   for (const row of db.prepare("SELECT body FROM versions WHERE kind='theme'").all())
     for (const hash of themeAssetHashes(JSON.parse(String(row.body)))) referenced.add(hash);
@@ -170,13 +184,6 @@ export function pruneThemeAssets(db: DatabaseSync, candidates: Iterable<string> 
     } catch {}
   }
   const remove = db.prepare('DELETE FROM theme_assets WHERE hash=?');
-  const pending =
-    candidates === 'abandoned'
-      ? db
-          .prepare('SELECT hash FROM theme_assets WHERE created_at < ?')
-          .all(new Date(Date.now() - ABANDONED_AFTER_MS).toISOString())
-          .map((row) => String(row.hash))
-      : candidates;
   const removed: string[] = [];
   for (const hash of pending) {
     if (!referenced.has(hash)) {
@@ -204,13 +211,30 @@ export function themeAssetRoutes(app: FastifyInstance, store: Store) {
       cache: 'no-store-refusals',
       input: themeAssetInput,
     },
-    ({ hash }, _request, reply) => {
-      const asset = readThemeAsset(store.db, hash);
+    async ({ hash }, _request, reply) => {
+      const builtin = builtinThemeAsset(hash);
+      if (builtin) {
+        return reply
+          .type(builtin.mime)
+          .header('Cache-Control', 'private, max-age=31536000, immutable')
+          .header('X-Content-Type-Options', 'nosniff')
+          .header('Content-Length', String(builtin.bytes.byteLength))
+          .send(builtin.bytes);
+      }
+      const row = store.db.prepare('SELECT mime,bytes FROM theme_assets WHERE hash=?').get(hash);
+      if (!row) throw new AppError(404, 'THEME_ASSET_NOT_FOUND');
+      const source = await resolveExternalBlobSource(
+        store.db,
+        hash,
+        row.bytes as Uint8Array | null
+      );
+      if (!source) throw new AppError(404, 'THEME_ASSET_NOT_FOUND');
       return reply
-        .type(asset.mime)
+        .type(String(row.mime))
         .header('Cache-Control', 'private, max-age=31536000, immutable')
         .header('X-Content-Type-Options', 'nosniff')
-        .send(asset.bytes);
+        .header('Content-Length', String(source.byteLength))
+        .send(blobSourcePayload(source));
     }
   );
 }

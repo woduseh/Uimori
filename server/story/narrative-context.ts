@@ -24,8 +24,10 @@ import {
   mergeTurnDirections,
   replayNarrativeLedger,
   validateTurnDirection,
+  type ChatNarrativeDefaults,
   type ChatTurnFrameState,
   type FactType,
+  type NarrativeLedgerEvent,
   type NarrativeReceipt,
   type NarrativeTimeAnchor,
   type PerspectiveOverride,
@@ -66,17 +68,219 @@ import { ValidationError } from '../../core/validation-error.js';
 import { selectVoicesForCast } from '../../core/voice-selection.js';
 import { AppError, validationAppError } from '../app-errors.js';
 import { resolveWorkStateAtRevision } from '../chat/scene-tree.js';
+import type { SourceHistoryMeta } from '../chat/source-store.js';
 import { resolveFlashbackReadScope } from '../execution/flashback-scope.js';
 import {
   hasNarrativeGraph,
   readNarrativeGraph,
   readNarrativeGraphDigest,
 } from '../library/narrative-graph-store.js';
+import { HttpError } from '../request-validation.js';
 import { indexRisuAssetUrls, nativeRisuPackages } from '../risu/risu-native-context.js';
 import type { Store } from '../store.js';
 import { resolveOutfitMapForVisibleEntities } from './outfit-state.js';
 
 export type { FrozenNarrativeInput };
+
+const SOURCE_HASH_PATTERN = /^[a-f0-9]{64}$/u;
+
+type ChatSourceMetaRow = {
+  id: string;
+  chatId: string | null;
+  parentRevision: string | null;
+  hash: string | null;
+  editedHash: string | null;
+};
+
+function compareLedgerEventsInBucket(a: NarrativeLedgerEvent, b: NarrativeLedgerEvent): number {
+  if (a.seq !== b.seq) return a.seq - b.seq;
+  if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+export type ReaderPresentationNarrativeCache = {
+  getBot(snapshot: RunSnapshot): LibraryContent;
+  hasGraph(botId: string): boolean;
+  hasNarrativeActivity(): boolean;
+  getGraphAndDigest(botId: string): { graph: NarrativeGraph; graphDigest: string };
+  getSceneOverrides(): ChatNarrativeDefaults['sceneOverrides'];
+  getHistoryMeta(headRevision: string | null): SourceHistoryMeta[];
+  getAncestryEvents(
+    headRevision: string | null,
+    ancestryIds: readonly string[]
+  ): NarrativeLedgerEvent[];
+  getOpeningPackageStart(sourceId: string): Partial<PackageStartSnapshot> | undefined;
+};
+
+/**
+ * Per-batch read cache for `resolveReaderPresentationNarrative` so multi-scene
+ * presentation batches share chat-scoped metadata (bot content, narrative graph,
+ * turn-frame defaults, source ancestry metadata, and ledger event buckets) while
+ * evaluating exact per-scene ancestry, flashback scopes, and reader visibility.
+ */
+export function createReaderPresentationNarrativeCache(
+  store: Store,
+  chat: ReturnType<Store['chat']>,
+  options: { batchLedgerEvents?: boolean } = {}
+): ReaderPresentationNarrativeCache {
+  const batchLedgerEvents = options.batchLedgerEvents !== false;
+  let storedBotLoaded = false;
+  let storedBot: LibraryContent | undefined;
+  const hasGraphByBot = new Map<string, boolean>();
+  const graphByBot = new Map<string, { graph: NarrativeGraph; graphDigest: string }>();
+  let activityLoaded = false;
+  let hasActivity = false;
+  let overridesLoaded = false;
+  let sceneOverrides: ChatNarrativeDefaults['sceneOverrides'];
+  let sourceMetaMap: Map<string, ChatSourceMetaRow> | undefined;
+  let ledgerBuckets:
+    | { baseline: NarrativeLedgerEvent[]; bySource: Map<string, NarrativeLedgerEvent[]> }
+    | undefined;
+  const openingStartBySource = new Map<string, Partial<PackageStartSnapshot> | undefined>();
+
+  return {
+    getBot(snapshot: RunSnapshot): LibraryContent {
+      if (snapshot.profile?.nativeWork && snapshot.profile.nativeWork.id === chat.botId) {
+        return snapshot.profile.nativeWork;
+      }
+      if (!storedBotLoaded) {
+        storedBotLoaded = true;
+        storedBot = store.product.stored('content', chat.botId);
+      }
+      return storedBot!;
+    },
+    hasGraph(botId: string): boolean {
+      let cached = hasGraphByBot.get(botId);
+      if (cached === undefined) {
+        cached = hasNarrativeGraph(store.db, botId);
+        hasGraphByBot.set(botId, cached);
+      }
+      return cached;
+    },
+    hasNarrativeActivity(): boolean {
+      if (!activityLoaded) {
+        activityLoaded = true;
+        hasActivity = store.narrativeLedger.hasNarrativeActivity(chat.id);
+      }
+      return hasActivity;
+    },
+    getGraphAndDigest(botId: string): { graph: NarrativeGraph; graphDigest: string } {
+      let cached = graphByBot.get(botId);
+      if (!cached) {
+        const graph = readNarrativeGraph(store.db, botId);
+        const graphDigest = readNarrativeGraphDigest(store.db, botId, graph);
+        cached = { graph, graphDigest };
+        graphByBot.set(botId, cached);
+        hasGraphByBot.set(botId, true);
+      }
+      return cached;
+    },
+    getSceneOverrides(): ChatNarrativeDefaults['sceneOverrides'] {
+      if (!overridesLoaded) {
+        overridesLoaded = true;
+        sceneOverrides = store.narrativeLedger.peekTurnFrame(chat.id, null).defaults.sceneOverrides;
+      }
+      return sceneOverrides;
+    },
+    getHistoryMeta(headRevision: string | null): SourceHistoryMeta[] {
+      if (!headRevision) return [];
+      if (!sourceMetaMap) {
+        const rows = store
+          .stmt(
+            `SELECT s.id,
+              s.chat_id AS chatId,
+              s.parent_revision AS parentRevision,
+              s.hash,
+              (SELECT e.hash FROM source_edits e WHERE e.source_id = s.id ORDER BY e.revision DESC LIMIT 1) AS editedHash
+            FROM sources s
+            WHERE s.chat_id = ?
+              AND (s.run_id IS NULL OR EXISTS (SELECT 1 FROM runs r WHERE r.id = s.run_id))`
+          )
+          .all(chat.id) as ChatSourceMetaRow[];
+        sourceMetaMap = new Map(rows.map((row) => [row.id, row]));
+      }
+      const chain: SourceHistoryMeta[] = [];
+      const seen = new Set<string>();
+      let cursor: string | null = headRevision;
+      while (cursor !== null) {
+        if (seen.has(cursor)) throw new HttpError(400, 'Source ancestry cycle');
+        const row = sourceMetaMap.get(cursor);
+        if (!row) {
+          // Cross-chat ancestor or missing source: preserve exact SourceStore.historyMeta behavior.
+          return store.historyMeta(headRevision);
+        }
+        if (!row.chatId || !row.hash || !SOURCE_HASH_PATTERN.test(row.hash)) {
+          throw new Error('SOURCE_IDENTITY_INVALID');
+        }
+        if (row.editedHash !== null && !SOURCE_HASH_PATTERN.test(row.editedHash)) {
+          throw new Error('SOURCE_IDENTITY_INVALID');
+        }
+        seen.add(cursor);
+        chain.push({
+          revision: row.id,
+          parentRevision: row.parentRevision,
+          contentHash: row.editedHash ?? row.hash,
+        });
+        cursor = row.parentRevision;
+      }
+      return chain.reverse();
+    },
+    getAncestryEvents(
+      headRevision: string | null,
+      ancestryIds: readonly string[]
+    ): NarrativeLedgerEvent[] {
+      if (!batchLedgerEvents) {
+        return store.narrativeLedger.listAncestryEvents(chat.id, headRevision, ancestryIds);
+      }
+      if (!ledgerBuckets) {
+        const all = store.narrativeLedger.listAllChatEvents(chat.id);
+        const baseline: NarrativeLedgerEvent[] = [];
+        const bySource = new Map<string, NarrativeLedgerEvent[]>();
+        for (const event of all) {
+          if (event.sourceId === null) {
+            baseline.push(event);
+          } else {
+            let bucket = bySource.get(event.sourceId);
+            if (!bucket) {
+              bucket = [];
+              bySource.set(event.sourceId, bucket);
+            }
+            bucket.push(event);
+          }
+        }
+        baseline.sort(compareLedgerEventsInBucket);
+        for (const bucket of bySource.values()) bucket.sort(compareLedgerEventsInBucket);
+        ledgerBuckets = { baseline, bySource };
+      }
+      const events: NarrativeLedgerEvent[] = [...ledgerBuckets.baseline];
+      for (const sourceId of ancestryIds) {
+        const bucket = ledgerBuckets.bySource.get(sourceId);
+        if (bucket) events.push(...bucket);
+      }
+      return events;
+    },
+    getOpeningPackageStart(sourceId: string): Partial<PackageStartSnapshot> | undefined {
+      if (openingStartBySource.has(sourceId)) return openingStartBySource.get(sourceId);
+      const row = store
+        .stmt(
+          `SELECT json_extract(r.snapshot,'$.packageStart') AS packageStart
+         FROM sources s JOIN runs r ON r.id=s.run_id WHERE s.id=?`
+        )
+        .get(sourceId);
+      let start: Partial<PackageStartSnapshot> | undefined;
+      if (typeof row?.packageStart === 'string') {
+        try {
+          const saved = JSON.parse(row.packageStart) as Partial<PackageStartSnapshot>;
+          if (saved?.mode === 'authored') start = saved;
+        } catch {
+          // A missing historic start carries no staging.
+        }
+      }
+      openingStartBySource.set(sourceId, start);
+      return start;
+    },
+  };
+}
 
 function runValidated<T>(fn: () => T): T {
   try {
@@ -94,22 +298,31 @@ function presetPolicyFromSnapshot(snapshot: RunSnapshot): CreativePolicy | undef
 }
 
 // Resolve the opening once. Its placement and visual preset have the same lifetime.
-function resolveOpeningStaging(store: Store, bot: LibraryContent, snapshot: RunSnapshot) {
+function resolveOpeningStaging(
+  store: Store,
+  bot: LibraryContent,
+  snapshot: RunSnapshot,
+  batchCache?: ReaderPresentationNarrativeCache
+) {
   let start: Partial<PackageStartSnapshot> | undefined;
   if (!snapshot.history.length) start = snapshot.packageStart;
   else if (snapshot.history.length === 1) {
-    const row = store
-      .stmt(
-        `SELECT json_extract(r.snapshot,'$.packageStart') AS packageStart
-       FROM sources s JOIN runs r ON r.id=s.run_id WHERE s.id=?`
-      )
-      .get(snapshot.history[0]!.revision);
-    if (typeof row?.packageStart === 'string') {
-      try {
-        const saved = JSON.parse(row.packageStart) as Partial<PackageStartSnapshot>;
-        if (saved?.mode === 'authored') start = saved;
-      } catch {
-        // A missing historic start carries no staging.
+    if (batchCache) {
+      start = batchCache.getOpeningPackageStart(snapshot.history[0]!.revision);
+    } else {
+      const row = store
+        .stmt(
+          `SELECT json_extract(r.snapshot,'$.packageStart') AS packageStart
+         FROM sources s JOIN runs r ON r.id=s.run_id WHERE s.id=?`
+        )
+        .get(snapshot.history[0]!.revision);
+      if (typeof row?.packageStart === 'string') {
+        try {
+          const saved = JSON.parse(row.packageStart) as Partial<PackageStartSnapshot>;
+          if (saved?.mode === 'authored') start = saved;
+        } catch {
+          // A missing historic start carries no staging.
+        }
       }
     }
   }
@@ -271,7 +484,12 @@ function narrativeReadHead({ readScope, parentRevision }: RunSnapshot) {
 
 // Replay, visibility, staging and outfits all use the same read head. A reserved
 // run already carries the frozen prefix. A reader may have only a receipt.
-function resolveSceneRead(store: Store, input: RunSnapshot, reader?: 'full' | 'metadata') {
+function resolveSceneRead(
+  store: Store,
+  input: RunSnapshot,
+  reader?: 'full' | 'metadata',
+  batchCache?: ReaderPresentationNarrativeCache
+) {
   let { history, readScope } = input;
   if (readScope?.mode === 'flashback') {
     if (reader || (history.at(-1)?.revision ?? null) !== readScope.readThroughRevision) {
@@ -285,9 +503,10 @@ function resolveSceneRead(store: Store, input: RunSnapshot, reader?: 'full' | 'm
     history =
       reader === 'full'
         ? store.history(input.parentRevision)
-        : store
-            .historyMeta(input.parentRevision)
-            .map(({ revision, contentHash }) => ({ revision, contentHash, text: '' }));
+        : (batchCache
+            ? batchCache.getHistoryMeta(input.parentRevision)
+            : store.historyMeta(input.parentRevision)
+          ).map(({ revision, contentHash }) => ({ revision, contentHash, text: '' }));
   }
   const isFlashback = readScope?.mode === 'flashback';
   const snapshot =
@@ -310,17 +529,21 @@ function replayForSnapshot(
   store: Store,
   bot: LibraryContent,
   graph: NarrativeGraph,
-  snapshot: RunSnapshot
+  snapshot: RunSnapshot,
+  batchCache?: ReaderPresentationNarrativeCache
 ): ReplayedNarrativeState {
   const ancestry = snapshot.history.map((entry) => ({
     revision: entry.revision,
     contentHash: entry.contentHash ?? sha256Hex(entry.text),
   }));
-  const events = store.narrativeLedger.listAncestryEvents(
-    snapshot.chatId,
-    narrativeReadHead(snapshot),
-    ancestry.map((entry) => entry.revision)
-  );
+  const ancestryIds = ancestry.map((entry) => entry.revision);
+  const events = batchCache
+    ? batchCache.getAncestryEvents(narrativeReadHead(snapshot), ancestryIds)
+    : store.narrativeLedger.listAncestryEvents(
+        snapshot.chatId,
+        narrativeReadHead(snapshot),
+        ancestryIds
+      );
   return replayNarrativeLedger(
     {
       epistemics: graph.epistemics,
@@ -897,11 +1120,13 @@ function buildVisualEntities(
 export function resolveReaderPresentationNarrative(
   store: Store,
   snapshot: RunSnapshot,
-  chatArg?: ReturnType<Store['chat']>
+  chatArg?: ReturnType<Store['chat']>,
+  batchCache?: ReaderPresentationNarrativeCache
 ): FrozenNarrativeInput | undefined {
   const chat = chatArg ?? store.chat(snapshot.chatId);
-  const bot =
-    snapshot.profile?.nativeWork && snapshot.profile.nativeWork.id === chat.botId
+  const bot = batchCache
+    ? batchCache.getBot(snapshot)
+    : snapshot.profile?.nativeWork && snapshot.profile.nativeWork.id === chat.botId
       ? snapshot.profile.nativeWork
       : store.product.stored('content', chat.botId);
 
@@ -910,15 +1135,24 @@ export function resolveReaderPresentationNarrative(
   if (
     !isNative &&
     snapshot.readScope?.mode !== 'flashback' &&
-    !hasNarrativeGraph(store.db, bot.id) &&
-    !store.narrativeLedger.hasNarrativeActivity(snapshot.chatId)
+    !(batchCache ? batchCache.hasGraph(bot.id) : hasNarrativeGraph(store.db, bot.id)) &&
+    !(batchCache
+      ? batchCache.hasNarrativeActivity()
+      : store.narrativeLedger.hasNarrativeActivity(snapshot.chatId))
   ) {
     return undefined;
   }
 
-  const graph = readNarrativeGraph(store.db, bot.id);
-  const graphDigest = readNarrativeGraphDigest(store.db, bot.id, graph);
-  const peeked = store.narrativeLedger.peekTurnFrame(snapshot.chatId, snapshot.parentRevision);
+  const { graph, graphDigest } = batchCache
+    ? batchCache.getGraphAndDigest(bot.id)
+    : (() => {
+        const g = readNarrativeGraph(store.db, bot.id);
+        return { graph: g, graphDigest: readNarrativeGraphDigest(store.db, bot.id, g) };
+      })();
+  const sceneOverrides = batchCache
+    ? batchCache.getSceneOverrides()
+    : store.narrativeLedger.peekTurnFrame(snapshot.chatId, snapshot.parentRevision).defaults
+        .sceneOverrides;
   const allowBotAssets = botAssetsEnabled(snapshot.settings);
   const needsVisualSelection = isNative && allowBotAssets && !snapshot.visualReceipt;
   const {
@@ -926,9 +1160,9 @@ export function resolveReaderPresentationNarrative(
     readScope,
     readThroughRevision,
     activeTimeAnchor,
-  } = resolveSceneRead(store, snapshot, needsVisualSelection ? 'full' : 'metadata');
-  const replayed = replayForSnapshot(store, bot, graph, snapshotForResolution);
-  const opening = resolveOpeningStaging(store, bot, snapshotForResolution);
+  } = resolveSceneRead(store, snapshot, needsVisualSelection ? 'full' : 'metadata', batchCache);
+  const replayed = replayForSnapshot(store, bot, graph, snapshotForResolution, batchCache);
+  const opening = resolveOpeningStaging(store, bot, snapshotForResolution, batchCache);
   const openingStaging = opening.staging;
   const { effectivePolicy, narration } = resolveEffectivePolicyAndPerspective({
     bot,
@@ -953,7 +1187,7 @@ export function resolveReaderPresentationNarrative(
     replayed,
     scope,
     snapshotForResolution.history,
-    peeked.defaults.sceneOverrides,
+    sceneOverrides,
     isNative ? bot.work.defaultLocationId : undefined
   );
 

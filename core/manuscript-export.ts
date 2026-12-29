@@ -17,7 +17,8 @@ export type ManuscriptExportResult = { title: string; range: string; markdown: s
 
 export type ManuscriptExportIllustration = {
   mime: string;
-  base64: string;
+  base64?: string;
+  bytes?: Uint8Array;
   title: string;
   afterParagraphIndex?: number;
 };
@@ -170,7 +171,7 @@ export function renderManuscriptHtmlBook(input: ManuscriptBookInput): string {
   const renderFigure = (ill: ManuscriptExportIllustration, sceneHeading: string) => {
     const alt = escapeHtml(ill.title || `${sceneHeading} 삽화`);
     const mime = /^image\/[a-z0-9.+-]+$/iu.test(ill.mime) ? ill.mime : 'image/webp';
-    return `<figure class="scene-figure"><img src="data:${mime};base64,${ill.base64}" alt="${alt}" loading="lazy">${
+    return `<figure class="scene-figure"><img src="data:${mime};base64,${ill.base64 ?? ''}" alt="${alt}" loading="lazy">${
       ill.title ? `<figcaption>${escapeHtml(ill.title)}</figcaption>` : ''
     }</figure>`;
   };

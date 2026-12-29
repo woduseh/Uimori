@@ -9,7 +9,7 @@ import {
 } from '../../core/illustration.js';
 import { AppError } from '../app-errors.js';
 import { reportUnexpectedFailure } from '../unexpected-failure.js';
-import { readExternalBlob } from '../db/blob-store.js';
+import { blobSourcePayload, resolveExternalBlobSource } from '../db/blob-store.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import { CredentialStore, apiKey } from '../providers/credentials.js';
 import { HttpError } from '../request-validation.js';
@@ -438,20 +438,25 @@ export function illustrationRoutes(
       cache: 'no-store-refusals',
       input: idParam,
     },
-    ({ id }, _request, reply) => {
+    async ({ id }, _request, reply) => {
       const row = store.db
         .prepare(
           'SELECT b.hash,b.mime,b.bytes FROM illustration_images i JOIN image_blobs b ON b.hash=i.hash WHERE i.id=?'
         )
         .get(id) as Row | undefined;
       if (!row) throw new HttpError(404, 'Illustration image not found');
-      const bytes = readExternalBlob(store.db, String(row.hash), row.bytes as Uint8Array | null);
-      if (!bytes) throw new HttpError(404, 'Illustration image not found');
+      const source = await resolveExternalBlobSource(
+        store.db,
+        String(row.hash),
+        row.bytes as Uint8Array | null
+      );
+      if (!source) throw new HttpError(404, 'Illustration image not found');
       return reply
         .header('X-Content-Type-Options', 'nosniff')
         .header('Cache-Control', 'private, max-age=31536000, immutable')
+        .header('Content-Length', String(source.byteLength))
         .type(row.mime)
-        .send(bytes);
+        .send(blobSourcePayload(source));
     }
   );
 }

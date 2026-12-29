@@ -15,7 +15,12 @@ import {
   type PackageMediaKind,
 } from '../../core/package-media.js';
 import { AppError } from '../app-errors.js';
-import { readExternalBlob, writeExternalBlob } from '../db/blob-store.js';
+import {
+  blobSourcePayload,
+  readExternalBlob,
+  resolveExternalBlobSource,
+  writeExternalBlob,
+} from '../db/blob-store.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import { HttpError, fields, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
@@ -376,14 +381,19 @@ export function packageMediaRoutes(app: FastifyInstance, store: Store): void {
       cache: 'no-store-refusals',
       input: transferRawInputs.packageMediaBlob,
     },
-    ({ hash }, request, reply) => {
-      const media = readMediaBlob(store.db, hash);
-      const total = media.bytes.length;
+    async ({ hash }, request, reply) => {
+      const row = store.db.prepare('SELECT mime, bytes FROM media_blobs WHERE hash=?').get(hash) as
+        | { mime: string; bytes: Uint8Array | null }
+        | undefined;
+      if (!row) throw new HttpError(404, 'Package media blob not found');
+      const source = await resolveExternalBlobSource(store.db, hash, row.bytes);
+      if (!source) throw new HttpError(404, 'Package media blob not found');
+      const total = source.byteLength;
       reply
         .header('X-Content-Type-Options', 'nosniff')
         .header('Cache-Control', 'private, max-age=31536000, immutable')
         .header('Accept-Ranges', 'bytes')
-        .type(media.mime);
+        .type(row.mime);
 
       const rangeHeader = request.headers.range;
       if (typeof rangeHeader === 'string') {
@@ -392,16 +402,16 @@ export function packageMediaRoutes(app: FastifyInstance, store: Store): void {
           return reply.code(416).header('Content-Range', `bytes */${total}`).send();
         }
         if (parsed) {
-          const chunk = media.bytes.subarray(parsed.start, parsed.end + 1);
+          const length = parsed.end - parsed.start + 1;
           return reply
             .code(206)
             .header('Content-Range', `bytes ${parsed.start}-${parsed.end}/${total}`)
-            .header('Content-Length', String(chunk.length))
-            .send(chunk);
+            .header('Content-Length', String(length))
+            .send(blobSourcePayload(source, parsed));
         }
       }
 
-      return reply.header('Content-Length', String(total)).send(media.bytes);
+      return reply.header('Content-Length', String(total)).send(blobSourcePayload(source));
     }
   );
 }

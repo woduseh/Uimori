@@ -24,7 +24,11 @@ import { nativeRisuSessionKey } from '../risu/risu-native-context.js';
 import { readChatVariables } from '../chat/chat-variables.js';
 import { botAssetsEnabled } from '../../core/chat-settings.js';
 import { buildStandaloneSourceSnapshot } from '../execution/run-projections.js';
-import { resolveReaderPresentationNarrative } from '../story/narrative-context.js';
+import {
+  createReaderPresentationNarrativeCache,
+  resolveReaderPresentationNarrative,
+  type ReaderPresentationNarrativeCache,
+} from '../story/narrative-context.js';
 import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { readDisplayViewport } from '../display-viewport.js';
 import { ByteBoundedCache } from '../byte-bounded-cache.js';
@@ -280,6 +284,12 @@ function preparePresentationBatchItems(
     return settledProfile;
   };
 
+  let narrativeBatchCache: ReaderPresentationNarrativeCache | undefined;
+  const getNarrativeBatchCache = () =>
+    (narrativeBatchCache ??= createReaderPresentationNarrativeCache(store, chat, {
+      batchLedgerEvents: validSourceIds.length > 1,
+    }));
+
   let nativeShared:
     | {
         history: RunSnapshot['history'];
@@ -460,7 +470,7 @@ function preparePresentationBatchItems(
         ? (() => {
             const base = { ...saved, settings: currentSettings, profile: baseProfile };
             const narrative = store.narrativeLedger
-              ? resolveReaderPresentationNarrative(store, base, chat)
+              ? resolveReaderPresentationNarrative(store, base, chat, getNarrativeBatchCache())
               : undefined;
             return narrative ? { ...base, narrative } : base;
           })()

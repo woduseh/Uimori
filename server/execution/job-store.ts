@@ -23,18 +23,20 @@ const json = (value: unknown) => JSON.stringify(value);
 const parse = (value: any) => (value === null ? null : JSON.parse(String(value)));
 const now = () => new Date().toISOString();
 
-const JOB_SELECT_EXECUTION = `SELECT j.id,j.chat_id,j.source_revision,j.source_hash,j.kind,j.status,j.generation,
+const JOB_COLUMNS_EXECUTION = `j.id,j.chat_id,j.source_revision,j.source_hash,j.kind,j.status,j.generation,
   j.error,j.created_at,j.updated_at,j.revision,j.input,
   CASE WHEN j.kind='translation' AND json_valid(j.input) AND json_type(j.input,'$.judgmentRecovery') IS NULL THEN json_extract(j.input,'$.translationModelSnapshot.executionMode') END AS execution_mode,
   CASE WHEN j.kind='translation' AND json_valid(j.input) AND json_type(j.input,'$.judgmentRecovery') IS NULL AND json_extract(j.input,'$.translationModelSnapshot.executionMode')='batch' THEN json_extract(j.input,'$.translationModelSnapshot.connection.protocol') END AS execution_protocol,
-  r.result,r.job_id IS NOT NULL AS has_result
-  FROM jobs j LEFT JOIN job_results r ON r.job_id=j.id`;
-const JOB_SELECT_READER = `SELECT j.id,j.chat_id,j.source_revision,j.source_hash,j.kind,j.status,j.generation,
+  r.result,r.job_id IS NOT NULL AS has_result`;
+const JOB_COLUMNS_READER = `j.id,j.chat_id,j.source_revision,j.source_hash,j.kind,j.status,j.generation,
   j.error,j.created_at,j.updated_at,j.revision,
   NULL AS input,
   CASE WHEN j.kind='translation' AND json_valid(j.input) AND json_type(j.input,'$.judgmentRecovery') IS NULL THEN json_extract(j.input,'$.translationModelSnapshot.executionMode') END AS execution_mode,
   CASE WHEN j.kind='translation' AND json_valid(j.input) AND json_type(j.input,'$.judgmentRecovery') IS NULL AND json_extract(j.input,'$.translationModelSnapshot.executionMode')='batch' THEN json_extract(j.input,'$.translationModelSnapshot.connection.protocol') END AS execution_protocol,
-  r.result,r.job_id IS NOT NULL AS has_result
+  r.result,r.job_id IS NOT NULL AS has_result`;
+const JOB_SELECT_EXECUTION = `SELECT ${JOB_COLUMNS_EXECUTION}
+  FROM jobs j LEFT JOIN job_results r ON r.job_id=j.id`;
+const JOB_SELECT_READER = `SELECT ${JOB_COLUMNS_READER}
   FROM jobs j LEFT JOIN job_results r ON r.job_id=j.id`;
 
 function isNewerTranslationRow(candidate: Row, current: Row): boolean {
@@ -198,11 +200,21 @@ export class JobStore {
         }
         neededSourceIds.add(sourceId);
       }
+      const jobColumns = view === 'reader' ? JOB_COLUMNS_READER : JOB_COLUMNS_EXECUTION;
       const completedRows = this.store
         .stmt(
-          `${baseSelect}
-          JOIN json_each(?) p ON j.source_revision=json_extract(p.value,'$[0]') AND j.source_hash=json_extract(p.value,'$[1]')
-          WHERE j.kind='translation' AND j.status='completed' AND r.job_id IS NOT NULL
+          `WITH pairs(source_revision, source_hash) AS (
+            SELECT json_extract(value,'$[0]'), json_extract(value,'$[1]')
+            FROM json_each(?)
+          )
+          SELECT ${jobColumns}
+          FROM pairs p
+          CROSS JOIN jobs j
+          JOIN job_results r ON r.job_id=j.id
+          WHERE j.source_revision=p.source_revision
+            AND j.kind='translation'
+            AND j.source_hash=p.source_hash
+            AND j.status='completed'
           ORDER BY j.revision DESC`
         )
         .all(JSON.stringify(pairs)) as Row[];

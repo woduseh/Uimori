@@ -185,9 +185,7 @@ export class Store {
       'chat_prompt_options',
       'bot_defaults',
       'credentials',
-      'sources',
       'source_edits',
-      'chats',
       'lore_context_defaults',
     ];
     const existing = new Set(
@@ -204,6 +202,24 @@ export class Store {
           `CREATE TEMP TRIGGER IF NOT EXISTS _snap_ep_${table}_${op} AFTER ${op} ON main.${table} BEGIN UPDATE temp._snapshot_epoch SET v = v + 1; END;`
         );
       }
+    }
+    // New turns insert a source and update chats.head_revision; snapshot/presentation caches
+    // already key on headRevision, so only structural source mutations or chat setting/deletion
+    // changes need to invalidate the global snapshot epoch.
+    if (existing.has('sources')) {
+      for (const op of ['UPDATE', 'DELETE'] as const) {
+        this.db.exec(
+          `CREATE TEMP TRIGGER IF NOT EXISTS _snap_ep_sources_${op} AFTER ${op} ON main.sources BEGIN UPDATE temp._snapshot_epoch SET v = v + 1; END;`
+        );
+      }
+    }
+    if (existing.has('chats')) {
+      this.db.exec(
+        'CREATE TEMP TRIGGER IF NOT EXISTS _snap_ep_chats_UPDATE_settings AFTER UPDATE OF settings, settings_revision ON main.chats BEGIN UPDATE temp._snapshot_epoch SET v = v + 1; END;'
+      );
+      this.db.exec(
+        'CREATE TEMP TRIGGER IF NOT EXISTS _snap_ep_chats_DELETE AFTER DELETE ON main.chats BEGIN UPDATE temp._snapshot_epoch SET v = v + 1; END;'
+      );
     }
     this.db.exec('CREATE TEMP TABLE IF NOT EXISTS _narrative_graph_epoch(v INTEGER NOT NULL);');
     this.db.exec(
@@ -245,7 +261,6 @@ export class Store {
       'illustration_images',
       'scene_titles',
       'chat_organization',
-      'versions',
     ]) {
       if (!existing.has(table)) continue;
       for (const op of ['INSERT', 'UPDATE', 'DELETE'] as const) {
@@ -253,6 +268,17 @@ export class Store {
           `CREATE TEMP TRIGGER IF NOT EXISTS _gal_ep_${table}_${op} AFTER ${op} ON main.${table} BEGIN UPDATE temp._gallery_epoch SET v = v + 1; END;`
         );
       }
+    }
+    if (existing.has('versions')) {
+      this.db.exec(
+        "CREATE TEMP TRIGGER IF NOT EXISTS _gal_ep_versions_INSERT AFTER INSERT ON main.versions WHEN NEW.kind='content' BEGIN UPDATE temp._gallery_epoch SET v = v + 1; END;"
+      );
+      this.db.exec(
+        "CREATE TEMP TRIGGER IF NOT EXISTS _gal_ep_versions_UPDATE AFTER UPDATE ON main.versions WHEN OLD.kind='content' OR NEW.kind='content' BEGIN UPDATE temp._gallery_epoch SET v = v + 1; END;"
+      );
+      this.db.exec(
+        "CREATE TEMP TRIGGER IF NOT EXISTS _gal_ep_versions_DELETE AFTER DELETE ON main.versions WHEN OLD.kind='content' BEGIN UPDATE temp._gallery_epoch SET v = v + 1; END;"
+      );
     }
     if (existing.has('chats')) {
       this.db.exec(

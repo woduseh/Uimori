@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   constants,
+  createReadStream,
   existsSync,
   mkdirSync,
+  type ReadStream,
   readFileSync,
   renameSync,
   rmSync,
@@ -113,6 +115,47 @@ function readableExistsSync(target: string): boolean {
     if (code === 'ERR_ACCESS_DENIED' || code === 'EACCES') return false;
     throw error;
   }
+}
+
+export type BlobStreamSource =
+  | { kind: 'buffer'; buffer: Buffer; byteLength: number }
+  | { kind: 'file'; filePath: string; byteLength: number };
+
+export async function resolveExternalBlobSource(
+  db: DatabaseSync,
+  hash: string,
+  inlineBytes?: Uint8Array | Buffer | null
+): Promise<BlobStreamSource | null> {
+  if (inlineBytes != null) {
+    const buffer = Buffer.from(inlineBytes);
+    return { kind: 'buffer', buffer, byteLength: buffer.byteLength };
+  }
+  if (!HASH_PATTERN.test(hash)) return null;
+  const dbPath = resolveDatabasePath(db);
+  if (!dbPath) return null;
+  for (const candidate of candidateBlobPaths(dbPath, hash)) {
+    try {
+      const info = await stat(candidate);
+      if (info.isFile()) return { kind: 'file', filePath: candidate, byteLength: info.size };
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException)?.code;
+      if (code === 'ENOENT' || code === 'ERR_ACCESS_DENIED' || code === 'EACCES') continue;
+      throw error;
+    }
+  }
+  return null;
+}
+
+export function blobSourcePayload(
+  source: BlobStreamSource,
+  range?: { start: number; end: number }
+): Buffer | ReadStream {
+  if (source.kind === 'buffer') {
+    return range ? source.buffer.subarray(range.start, range.end + 1) : source.buffer;
+  }
+  return range
+    ? createReadStream(source.filePath, { start: range.start, end: range.end })
+    : createReadStream(source.filePath);
 }
 
 export function readExternalBlob(

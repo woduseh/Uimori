@@ -14,7 +14,12 @@ import {
   type FontPreferences,
 } from '../../core/fonts.js';
 import type { Store } from '../store.js';
-import { readExternalBlob, writeExternalBlob } from '../db/blob-store.js';
+import {
+  blobSourcePayload,
+  readExternalBlob,
+  resolveExternalBlobSource,
+  writeExternalBlob,
+} from '../db/blob-store.js';
 import { AppError, HelperToolError } from '../app-errors.js';
 import { parseInput, registerEndpoint, registerRawRoute } from '../endpoint.js';
 
@@ -277,13 +282,18 @@ export function fontRoutes(app: FastifyInstance, store: Store) {
       cache: 'no-store-refusals',
       input: fontFileInput,
     },
-    ({ id }, _request, reply) => {
-      const { asset, bytes } = readFont(store, id);
+    async ({ id }, _request, reply) => {
+      const row = store.db.prepare('SELECT metadata,bytes FROM font_assets WHERE id=?').get(id);
+      if (!row) throw new AppError(404, 'FONT_NOT_FOUND');
+      const source = await resolveExternalBlobSource(store.db, id, row.bytes as Uint8Array | null);
+      if (!source) throw new AppError(404, 'FONT_NOT_FOUND');
+      const asset = JSON.parse(String(row.metadata)) as FontAsset;
       return reply
         .type(asset.mimeType)
         .header('Cache-Control', 'private, max-age=31536000, immutable')
         .header('X-Content-Type-Options', 'nosniff')
-        .send(bytes);
+        .header('Content-Length', String(source.byteLength))
+        .send(blobSourcePayload(source));
     }
   );
 }
