@@ -473,11 +473,7 @@ export function legacyIllustrationPromptModel(
 }
 
 export function promptWorkspace(store: Store): PromptWorkspace {
-  const { bgmModel: _retiredBgmModel, ...saved } = savedWorkspace(store) as ReturnType<
-    typeof savedWorkspace
-  > & {
-    bgmModel?: unknown;
-  };
+  const saved = savedWorkspace(store);
   const judgment = readJudgmentSettings(saved.judgment, saved.judgmentPricing);
   const hasExplicitIllustrationPrompt =
     Object.hasOwn(saved, 'illustrationPromptModel') && saved.illustrationPromptModel !== undefined;
