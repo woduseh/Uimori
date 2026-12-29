@@ -27,13 +27,17 @@ const USAGE_TIME_ZONE = 'Asia/Seoul';
 const USAGE_UTC_OFFSET_HOURS = 9;
 const usageOffset = `+${String(USAGE_UTC_OFFSET_HOURS).padStart(2, '0')}:00`;
 
-function formatDateInTimeZone(ms: number, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
+function calendarFormatter(timeZone: string) {
+  return new Intl.DateTimeFormat('en-CA', {
     timeZone,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).formatToParts(new Date(ms));
+  });
+}
+
+function formatCalendarDate(ms: number, formatter: Intl.DateTimeFormat): string {
+  const parts = formatter.formatToParts(ms);
   const year = parts.find((part) => part.type === 'year')!.value;
   const month = parts.find((part) => part.type === 'month')!.value;
   const day = parts.find((part) => part.type === 'day')!.value;
@@ -85,7 +89,7 @@ export function usageReportDate(at: string, timeZone = USAGE_TIME_ZONE) {
     };
   }
   return {
-    date: formatDateInTimeZone(Date.parse(at), timeZone),
+    date: formatCalendarDate(Date.parse(at), calendarFormatter(timeZone)),
     timeZone,
   };
 }
@@ -168,10 +172,11 @@ function aggregateDaysByTimeZone(
     .prepare(
       `SELECT started_at,status,input_tokens,output_tokens,cost_usd,estimate_status,estimated_usd,estimated_subtotal_usd FROM attempts WHERE ${predicate}`
     )
-    .all(after, until) as AttemptRow[];
+    .iterate(after, until) as Iterable<AttemptRow>;
   const byDay = new Map<string, UsageTotals>();
+  const formatter = calendarFormatter(timeZone);
   for (const row of rows) {
-    const day = formatDateInTimeZone(Date.parse(row.started_at), timeZone);
+    const day = formatCalendarDate(Date.parse(row.started_at), formatter);
     const bucket = byDay.get(day) ?? emptyTotals();
     bucket.calls++;
     if (row.input_tokens !== null && row.input_tokens >= 0) bucket.inputTokens += row.input_tokens;

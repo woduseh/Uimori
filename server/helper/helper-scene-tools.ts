@@ -12,12 +12,11 @@ import { displayTranslationJob } from '../../core/translation-display.js';
 import { latestTranslation, sourceVersions } from '../chat/source-editing.js';
 import { HelperToolError } from '../app-errors.js';
 import { HttpError, choice, fields, number, record, text } from '../request-validation.js';
-import type { Source, Store } from '../store.js';
+import type { Job, Source, Store } from '../store.js';
 import { matchHelperText, type HelperTextNormalization } from './helper-resource-editing.js';
 import { compileEditedSourceText } from '../story/story-ui-assets.js';
 import { setSceneTitle } from '../chat/scene-titles.js';
 import { buildSceneTreeResolver } from '../chat/scene-tree.js';
-import { readSceneContext } from '../chat/scene-context.js';
 import { isSceneOnActiveBranch } from '../chat/scene-branch-ops.js';
 
 export function helperSceneSource(
@@ -55,18 +54,24 @@ function snapshot(
       ? 'original'
       : choice(args.target, ['original', 'translation'], 'scene target');
   const source = knownOwned ? store.source(id) : helperSceneSource(store, chatId, id);
-  const current = sourceSnapshot(store, chatId, source, selected);
+  const current = sourceSnapshot(
+    chatId,
+    source,
+    selected,
+    selected === 'translation' ? latestTranslation(store, id, source.hash) : null
+  );
   if (!current) throw new HttpError(409, 'Scene has no usable completed translation');
   return current;
 }
-function sourceSnapshot(
-  store: Store,
+type SearchSource = Pick<Source, 'id' | 'hash' | 'editRevision'> & { text?: string | null };
+
+function sourceSnapshot<T extends SearchSource>(
   chatId: string,
-  source: Source,
-  selected: 'original' | 'translation'
+  source: T,
+  selected: 'original' | 'translation',
+  latest: Job | null
 ) {
   const id = source.id;
-  const latest = selected === 'translation' ? latestTranslation(store, id) : null;
   const displayed = latest ? displayTranslationJob(source, latest) : undefined;
   const content = selected === 'original' ? source.text : displayed?.result?.text;
   if (typeof content !== 'string') return null;
@@ -87,11 +92,32 @@ function sourceSnapshot(
     },
   };
 }
+
+// Match latestTranslation's current-hash preference before falling back to a stale
+// revision. JobStore supplies the previous successful result for a failed replacement.
+export function sceneTranslations(store: Store, sources: readonly SearchSource[]) {
+  const bySource = new Map<string, Job>();
+  if (!sources.length) return bySource;
+  const ids = store
+    .stmt(`WITH targets(id,hash) AS (
+      SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?)
+    )
+    SELECT COALESCE(
+      (SELECT j.id FROM jobs j WHERE j.source_revision=t.id AND j.kind='translation'
+       AND j.source_hash=t.hash ORDER BY j.revision DESC LIMIT 1),
+      (SELECT j.id FROM jobs j WHERE j.source_revision=t.id AND j.kind='translation'
+       ORDER BY j.revision DESC LIMIT 1)
+    ) AS jobId FROM targets t`)
+    .all(JSON.stringify(sources.map(({ id, hash }) => [id, hash])))
+    .flatMap((row) => (typeof row.jobId === 'string' ? [row.jobId] : []));
+  for (const job of store.jobsBatch(ids, 'reader').values()) bySource.set(job.sourceRevision, job);
+  return bySource;
+}
+
 export function sceneTranslationState(
-  store: Store,
-  source: { id: string; hash: string }
+  source: { id: string; hash: string },
+  latest: Job | undefined
 ): 'none' | 'current' | 'stale' | 'pending' | 'failed' {
-  const latest = latestTranslation(store, source.id);
   if (!latest) return 'none';
   if (typeof displayTranslationJob(source, latest)?.result?.text === 'string') return 'current';
   if (latest.sourceHash !== source.hash || latest.status === 'stale') return 'stale';
@@ -291,43 +317,37 @@ function prepareSceneSearch(store: Store, chatId: string, args: Record<string, u
     activeBranch?: boolean;
   })[] = [];
   let unmatchedTranslations = 0;
-  let totalCandidateScenes = 0;
-  if (includeBranches) {
-    const resolver = buildSceneTreeResolver(store, chatId);
-    const allSources = store.sources
-      .listForChat(chatId)
-      .sort((a, b) => resolver(a.id).readingOrder - resolver(b.id).readingOrder);
-    totalCandidateScenes = allSources.length;
-    for (const source of allSources) {
-      const ctx = readSceneContext(store.db, source.id);
-      if (!includeDisabled && ctx.sceneEnabled === false) continue;
-      const current = sourceSnapshot(store, chatId, source, target);
-      if (current) {
-        snapshots.push({
-          content: current.content,
-          editTarget: current.editTarget,
-          activeBranch: resolver(source.id).activeBranch,
-        });
-      } else {
-        unmatchedTranslations++;
-      }
-    }
-  } else {
-    const history = store.history(chat.headRevision);
-    totalCandidateScenes = history.length;
-    for (const entry of history) {
-      if (!includeDisabled && entry.sceneContext?.sceneEnabled === false) continue;
-      const source = store.source(entry.revision);
-      if (source.chatId !== chatId) continue;
-      const current = sourceSnapshot(store, chatId, source, target);
-      if (current)
-        snapshots.push({
-          content: current.content,
-          editTarget: current.editTarget,
-          activeBranch: true,
-        });
-      else unmatchedTranslations++;
-    }
+  const resolver = includeBranches ? buildSceneTreeResolver(store, chatId) : null;
+  const ids = resolver
+    ? store
+        .stmt('SELECT id FROM sources WHERE chat_id=? ORDER BY created_at,id')
+        .all(chatId)
+        .map((row) => String(row.id))
+        .sort((a, b) => resolver(a).readingOrder - resolver(b).readingOrder)
+    : store.historyMeta(chat.headRevision).map((entry) => entry.revision);
+  const totalCandidateScenes = ids.length;
+  // Preserve the traversal order used by searchHash. Translation searches need
+  // the original hash, but not a second copy of every original or its layout.
+  const sources = store
+    .stmt(`SELECT s.id, COALESCE(e.hash,s.hash) AS hash, COALESCE(e.revision,0) AS editRevision,
+        ${target === 'original' ? 'COALESCE(e.text,s.text)' : 'NULL'} AS text
+      FROM json_each(?) branch CROSS JOIN sources s ON s.id=branch.value
+      LEFT JOIN source_edits e ON e.source_id=s.id
+        AND e.revision=(SELECT MAX(revision) FROM source_edits WHERE source_id=s.id)
+      LEFT JOIN scene_context c ON c.source_id=s.id
+      WHERE s.chat_id=? AND (? OR c.scene_enabled IS NOT 0)
+      ORDER BY branch.key`)
+    .all(JSON.stringify(ids), chatId, Number(includeDisabled)) as SearchSource[];
+  const translations = target === 'translation' ? sceneTranslations(store, sources) : null;
+  for (const source of sources) {
+    const current = sourceSnapshot(chatId, source, target, translations?.get(source.id) ?? null);
+    if (current)
+      snapshots.push({
+        content: current.content,
+        editTarget: current.editTarget,
+        activeBranch: resolver ? resolver(source.id).activeBranch : true,
+      });
+    else unmatchedTranslations++;
   }
   const searchHash = sha256Hex(
     JSON.stringify({

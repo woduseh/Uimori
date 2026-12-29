@@ -48,22 +48,35 @@ export function attemptUsageDetails(protocol: unknown, raw: unknown) {
   };
 }
 
-export const TRACE_ATTEMPT_COLUMNS = `a.id,a.run_id,a.job_id,a.role,a.usage_kind,a.connection_id,a.model_id,a.status,
-  a.started_at,a.input_tokens,a.output_tokens,a.cost_usd,a.price_revision,a.error,
+const TRACE_KIND_COLUMNS = `a.role,a.usage_kind,
   json_extract(a.request,'$.judgment.kind') AS judgment_kind,
-  json_extract(a.response,'$.executionDiagnostic.purpose') AS diagnostic_purpose,
+  json_extract(a.response,'$.executionDiagnostic.purpose') AS diagnostic_purpose`;
+
+export const TRACE_ATTEMPT_COLUMNS = `a.id,a.run_id,a.job_id,${TRACE_KIND_COLUMNS},a.connection_id,a.model_id,a.status,
+  a.started_at,a.input_tokens,a.output_tokens,a.cost_usd,a.price_revision,a.error,
   COALESCE(a.estimate_status,json_extract(a.response,'$.estimatedCost.status')) AS estimate_status,
   COALESCE(a.estimated_usd,json_extract(a.response,'$.estimatedCost.usd')) AS estimated_usd,
   COALESCE(a.estimated_subtotal_usd,json_extract(a.response,'$.estimatedCost.subtotalUsd'),0) AS estimated_subtotal_usd`;
 
+const TRACE_PREFIX_COLUMNS = `json_extract(a.response,'$.executionDiagnostic.elapsedMs') AS elapsed_ms,
+  json_extract(a.response,'$.executionDiagnostic.finishedAt') AS finished_at,
+  json_extract(a.request,'$.prefixFingerprint') AS prefix_fingerprint`;
+
 export const TRACE_DETAIL_COLUMNS = `a.raw_usage,json_extract(a.request,'$.protocol') AS protocol,
-  json_extract(a.response,'$.executionDiagnostic.elapsedMs') AS elapsed_ms,
+  ${TRACE_PREFIX_COLUMNS},
   json_extract(a.response,'$.executionDiagnostic.firstByteMs') AS first_byte_ms,
   json_extract(a.response,'$.executionDiagnostic.firstTextMs') AS first_text_ms,
   json_extract(a.response,'$.executionDiagnostic.firstThoughtMs') AS first_thought_ms,
-  json_extract(a.response,'$.executionDiagnostic.streamMs') AS stream_ms,
-  json_extract(a.response,'$.executionDiagnostic.finishedAt') AS finished_at,
-  json_extract(a.request,'$.prefixFingerprint') AS prefix_fingerprint`;
+  json_extract(a.response,'$.executionDiagnostic.streamMs') AS stream_ms`;
+
+function rowKind(row: Row) {
+  return traceCallKind({
+    usageKind: text(row.usage_kind),
+    role: String(row.role),
+    judgmentKind: text(row.judgment_kind),
+    diagnosticPurpose: text(row.diagnostic_purpose),
+  });
+}
 
 function parseTimeMs(value: string | null): number | null {
   if (!value) return null;
@@ -144,12 +157,7 @@ export function traceCall(
   const estimate = amount(row.estimated_usd);
   return {
     id: String(row.id),
-    kind: traceCallKind({
-      usageKind: text(row.usage_kind),
-      role: String(row.role),
-      judgmentKind: text(row.judgment_kind),
-      diagnosticPurpose: text(row.diagnostic_purpose),
-    }),
+    kind: rowKind(row),
     owner,
     sceneRunId,
     ...(typeof row.purpose === 'string' ? { purpose: row.purpose } : {}),
@@ -215,14 +223,7 @@ function toolCall(data: Row): TraceToolCall {
   };
 }
 
-function executionTools(store: Store, chatId: string, rows: Row[]) {
-  const diagnostics = store.db
-    .prepare(`SELECT d.run_id,d.job_id,d.illustration_job_id,d.origin,d.data FROM execution_tool_diagnostics d
-      WHERE d.run_id IN (SELECT id FROM runs WHERE chat_id=?1)
-        OR d.job_id IN (SELECT id FROM jobs WHERE chat_id=?1)
-        OR d.illustration_job_id IN (SELECT id FROM illustration_jobs WHERE chat_id=?1)
-      ORDER BY d.seq`)
-    .all(chatId) as Row[];
+function executionTools(store: Store, chatId: string, rows: Row[], scoped: boolean) {
   const attemptsByOwner = new Map<unknown, Row[]>();
   for (const row of rows) {
     const owner = row.run_id ?? row.job_id ?? row.illustration_job_id;
@@ -232,6 +233,15 @@ function executionTools(store: Store, chatId: string, rows: Row[]) {
     attemptsByOwner.set(owner, owned);
   }
   const assigned = new Map<string, TraceToolCall[]>();
+  if (!attemptsByOwner.size) return assigned;
+  const scope = scoped ? ' AND id IN (SELECT value FROM json_each(?2))' : '';
+  const diagnostics = store.db
+    .prepare(`SELECT d.run_id,d.job_id,d.illustration_job_id,d.origin,d.data FROM execution_tool_diagnostics d
+      WHERE d.run_id IN (SELECT id FROM runs WHERE chat_id=?1${scope})
+        OR d.job_id IN (SELECT id FROM jobs WHERE chat_id=?1${scope})
+        OR d.illustration_job_id IN (SELECT id FROM illustration_jobs WHERE chat_id=?1${scope})
+      ORDER BY d.seq`)
+    .all(chatId, ...(scoped ? [JSON.stringify([...attemptsByOwner.keys()])] : [])) as Row[];
   for (const diagnostic of diagnostics) {
     const data = object(JSON.parse(String(diagnostic.data)));
     const at = text(data.startedAt) ?? text(data.finishedAt);
@@ -264,14 +274,48 @@ function executionTools(store: Store, chatId: string, rows: Row[]) {
   return assigned;
 }
 
-export function chatTraceCalls(store: Store, chatId: string): ChatTraceCall[] {
+// The preceding non-mock attempt of each kind can belong to a different scene,
+// even between retries. Walk back through kind metadata, then fetch only the
+// timings and fingerprints needed to reproduce the full chat's comparisons.
+function withPreviousAttempts(store: Store, chatId: string, selected: Row[]) {
+  const targets = new Set(selected.filter((row) => row.status !== 'mock').map((row) => row.id));
+  if (!targets.size) return selected;
+  const pending = new Set<string>();
+  const previous: string[] = [];
+  // Collect rowids from the covering chat index before reading JSON. Sorting
+  // the kind projection directly evaluates every prior request and response.
+  const candidates = store.db
+    .prepare(`SELECT a.id,${TRACE_KIND_COLUMNS} FROM attempts a
+      WHERE a.rowid IN (SELECT rowid FROM attempts WHERE chat_id=? AND rowid<=?)
+        AND a.status!='mock' ORDER BY a.rowid DESC`)
+    .iterate(chatId, Number(selected.at(-1)!.position));
+  for (const row of candidates) {
+    const kind = rowKind(row);
+    const target = targets.delete(row.id);
+    if (pending.delete(kind) && !target) previous.push(String(row.id));
+    if (target) pending.add(kind);
+    if (!targets.size && !pending.size) break;
+  }
+  if (!previous.length) return selected;
+  const comparisons = store.db
+    .prepare(`SELECT a.rowid AS position,a.id,a.started_at,${TRACE_KIND_COLUMNS},${TRACE_PREFIX_COLUMNS}
+      FROM attempts a WHERE a.chat_id=? AND a.id IN (SELECT value FROM json_each(?))`)
+    .all(chatId, JSON.stringify(previous));
+  return [...selected, ...comparisons].sort((a, b) => Number(a.position) - Number(b.position));
+}
+
+export function chatTraceCalls(store: Store, chatId: string, runId?: string): ChatTraceCall[] {
   store.chat(chatId);
-  const rows = store.db
+  // Resolve ownership before filtering, so illustration diagnostics cannot
+  // reclaim an attempt already associated with a higher-priority run or job.
+  const selected = store.db
     .prepare(`${sceneScopeSql(false)}
-      SELECT ${TRACE_ATTEMPT_COLUMNS},${TRACE_DETAIL_COLUMNS},o.scene_run_id,o.owner,o.illustration_job_id
-      FROM attempts a LEFT JOIN owned o ON o.attempt_id=a.id WHERE a.chat_id=?1 ORDER BY a.rowid`)
-    .all(chatId) as Row[];
-  const tools = executionTools(store, chatId, rows);
+      SELECT a.rowid AS position,${TRACE_ATTEMPT_COLUMNS},${TRACE_DETAIL_COLUMNS},o.scene_run_id,o.owner,o.illustration_job_id
+      FROM attempts a LEFT JOIN owned o ON o.attempt_id=a.id WHERE a.chat_id=?1
+      ${runId ? 'AND o.scene_run_id=?2' : ''} ORDER BY a.rowid`)
+    .all(chatId, ...(runId ? [runId] : [])) as Row[];
+  const tools = executionTools(store, chatId, selected, !!runId);
+  const rows = runId ? withPreviousAttempts(store, chatId, selected) : selected;
   const calls: ChatTraceCall[] = rows.map((row) => ({
     ...traceCall(
       row,
@@ -286,7 +330,8 @@ export function chatTraceCalls(store: Store, chatId: string): ChatTraceCall[] {
     priceRevision: text(row.price_revision),
     error: text(row.error),
   }));
-  return attachPrefixXray(rows, calls);
+  const traced = attachPrefixXray(rows, calls);
+  return runId ? traced.filter((call) => call.sceneRunId === runId) : traced;
 }
 
 export type SceneCosts = {

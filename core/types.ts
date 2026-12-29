@@ -273,6 +273,8 @@ export type RunPhase = 'context' | 'lore' | 'writing';
 export type ReaderRun = Omit<Run, 'snapshot' | 'inputs' | 'toolEvents'> & {
   createdAt: string;
   updatedAt: string;
+  /** Only evaluated for the current head. Older readers may omit this hint. */
+  hasWriterWriteback?: boolean;
   phase?: RunPhase;
   sceneUsage?: import('./scene-usage.js').SceneUsageReceipt;
   canRejudge?: boolean;

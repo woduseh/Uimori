@@ -172,15 +172,16 @@ export function retryRun(
 ): { run: Run; created: boolean } {
   return store.transaction(() => {
     const requestKey = `retry:${runId}:${key}`;
-    const command = JSON.stringify({
+    // Preserve the existing receipt identity. retryOf links stored runs, not the request key.
+    const receiptCommand = {
       runId,
       request: options.request,
       ...(options.judgmentOnly ? { title: '판정 복구' } : {}),
       alwaysCopy: false,
       judgmentOnly: !!options.judgmentOnly,
       ...(options.mode ? { mode: options.mode } : {}),
-    });
-    const digest = createHash('sha256').update(command).digest('hex');
+    };
+    const digest = createHash('sha256').update(JSON.stringify(receiptCommand)).digest('hex');
     const previous = readImportReceipt<{ runId: string }>(
       store,
       requestKey,
@@ -252,7 +253,7 @@ export function retryRun(
           original.request,
           JSON.stringify(snapshot),
           key,
-          command,
+          JSON.stringify({ ...receiptCommand, retryOf: original.id }),
           at,
           at
         );

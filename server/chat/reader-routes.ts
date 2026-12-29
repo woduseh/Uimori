@@ -51,7 +51,7 @@ export function readerRoutes(app: FastifyInstance, store: Store) {
     app,
     readerEndpoints.listChatAttempts,
     readerOperations.listChatAttempts,
-    ({ chatId }) => chatTraceCalls(store, chatId)
+    ({ chatId, runId }) => chatTraceCalls(store, chatId, runId)
   );
   registerEndpoint(
     app,
@@ -82,13 +82,14 @@ export function readerRoutes(app: FastifyInstance, store: Store) {
     app,
     readerEndpoints.listChatJobs,
     readerOperations.listChatJobs,
-    ({ chatId }) => {
+    ({ chatId, runId }) => {
       store.chat(chatId);
       return store.db
         .prepare(
           `SELECT j.id,j.source_revision AS sourceRevision,j.kind,j.status,j.error,j.generation AS attempt
            FROM jobs j JOIN sources s ON s.id=j.source_revision
            WHERE j.chat_id=? AND j.kind='translation'
+             ${runId ? 'AND j.source_revision=(SELECT source_revision FROM runs WHERE id=? AND chat_id=?)' : ''}
              AND j.source_hash=COALESCE(
                (SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash
              )
@@ -98,7 +99,7 @@ export function readerRoutes(app: FastifyInstance, store: Store) {
              )
            ORDER BY j.created_at,j.id`
         )
-        .all(chatId) as ChatJob[];
+        .all(chatId, ...(runId ? [runId, chatId] : [])) as ChatJob[];
     }
   );
   registerEndpoint(app, readerEndpoints.readJob, readerOperations.readJob, ({ jobId }) => {

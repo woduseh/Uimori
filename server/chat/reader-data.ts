@@ -81,14 +81,35 @@ function narrativeLedgerRevisionsBySource(
 ): Map<string, string> {
   const out = new Map<string, string>();
   if (!sourceIds.length) return out;
+  // Empty ledgers are common. Avoid expanding a potentially long ancestry list
+  // into SQLite just to discover that there is nothing to hash.
+  if (
+    !store.db.prepare('SELECT 1 FROM narrative_ledger_events WHERE chat_id=? LIMIT 1').get(chatId)
+  )
+    return out;
+
+  const requested = new Set(sourceIds);
+  let prefix: readonly string[] | undefined;
+  if (chain) {
+    const remaining = new Set(requested);
+    for (const [index, id] of chain.entries()) {
+      remaining.delete(id);
+      if (!remaining.size) {
+        prefix = chain.slice(0, index + 1);
+        break;
+      }
+    }
+  }
+  // Separate the root from the branch so each can use its partial sequence index.
+  const select = `SELECT source_id AS sourceId, id, seq, op, status, payload
+       FROM narrative_ledger_events WHERE chat_id=?`;
+  const query = prefix
+    ? `${select} AND source_id IS NULL UNION ALL
+       ${select} AND source_id IS NOT NULL AND source_id IN (SELECT value FROM json_each(?))`
+    : select;
   const rows = store.db
-    .prepare(
-      `SELECT source_id AS sourceId, id, seq, op, status, payload
-       FROM narrative_ledger_events
-       WHERE chat_id=?
-       ORDER BY seq, id`
-    )
-    .all(chatId) as {
+    .prepare(`${query} ORDER BY seq, id`)
+    .all(chatId, ...(prefix ? [chatId, JSON.stringify(prefix)] : [])) as {
     sourceId: string | null;
     id: string;
     seq: number;
@@ -96,10 +117,7 @@ function narrativeLedgerRevisionsBySource(
     status: string;
     payload: string;
   }[];
-  if (!rows.length) {
-    for (const id of sourceIds) out.set(id, '0');
-    return out;
-  }
+  if (!rows.length) return out;
 
   const eventsBySource = new Map<string | null, string[]>();
   for (const row of rows) {
@@ -113,19 +131,16 @@ function narrativeLedgerRevisionsBySource(
   const rootEvents = eventsBySource.get(null);
   const rootStamp = rootEvents ? shortHash(rootEvents.join('\n')) : '0';
 
-  if (chain?.length) {
-    const chainSet = new Set(chain);
-    if (sourceIds.every((id) => chainSet.has(id))) {
-      let currentStamp = rootStamp;
-      for (const nodeId of chain) {
-        const nodeEvents = eventsBySource.get(nodeId);
-        if (nodeEvents) {
-          currentStamp = shortHash(`${currentStamp}\n${nodeId}\n${nodeEvents.join('\n')}`);
-        }
-        if (sourceIds.includes(nodeId)) out.set(nodeId, currentStamp);
+  if (prefix) {
+    let currentStamp = rootStamp;
+    for (const nodeId of prefix) {
+      const nodeEvents = eventsBySource.get(nodeId);
+      if (nodeEvents) {
+        currentStamp = shortHash(`${currentStamp}\n${nodeId}\n${nodeEvents.join('\n')}`);
       }
-      return out;
+      if (requested.has(nodeId)) out.set(nodeId, currentStamp);
     }
+    return out;
   }
 
   // Fallback for arbitrary or non-chain source sets: walk parent links from sources table.

@@ -171,16 +171,17 @@ export function executionRoutes(
     app,
     readerEndpoints.listReaderRuns,
     readerOperations.listReaderRuns,
-    ({ chatId }) => readerRuns(store, chatId)
+    ({ chatId, runId }) => readerRuns(store, chatId, runId ? [runId] : undefined)
   );
   registerEndpoint(
     app,
     readerEndpoints.listChatActivities,
     readerOperations.listChatActivities,
-    ({ chatId, limit, before }) =>
+    ({ chatId, limit, before, illustrationFilter }) =>
       readerActivities(store, chatId, {
         ...(limit === undefined ? {} : { limit: String(limit) }),
         ...(before === undefined ? {} : { before }),
+        ...(illustrationFilter === undefined ? {} : { illustrationFilter }),
       })
   );
   registerEndpoint(

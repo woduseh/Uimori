@@ -206,6 +206,7 @@ export const responseStreamInput = z.strictObject({
 });
 
 const chatId = z.strictObject({ chatId: id });
+const chatTaskScope = chatId.extend({ runId: id.optional() });
 const sourceId = z.strictObject({ sourceId: id });
 
 export const applyRisuActionInput = z.strictObject({
@@ -316,10 +317,18 @@ export const listChatActivitiesInput = z.strictObject({
   chatId: id,
   limit: queryInt(z.int().min(1).max(100)).optional(),
   before: z.string().max(500).optional(),
+  illustrationFilter: z.enum(['all', 'running', 'issue']).optional(),
 });
 const chatActivitiesOutput = z.strictObject({
   items: z.array(z.looseObject({ id: z.string(), kind: z.string(), status: z.string() })),
   nextCursor: z.string().nullable(),
+  illustrationCounts: z
+    .strictObject({
+      all: z.int().nonnegative(),
+      running: z.int().nonnegative(),
+      issue: z.int().nonnegative(),
+    })
+    .optional(),
 });
 
 const sourceVersionEntry = z.strictObject({
@@ -354,7 +363,7 @@ export const readerOperations = {
   readLastSceneLore: defineOperation('reader.readLastSceneLore', chatId, lastSceneLore),
   listChatAttempts: defineOperation(
     'reader.listChatAttempts',
-    chatId,
+    chatTaskScope,
     z.array(z.looseObject({ id: z.string() }))
   ),
   readAttempt: defineOperation(
@@ -362,7 +371,7 @@ export const readerOperations = {
     z.strictObject({ attemptId: id }),
     z.looseObject({ id: z.string() })
   ),
-  listChatJobs: defineOperation('reader.listChatJobs', chatId, z.array(chatJob)),
+  listChatJobs: defineOperation('reader.listChatJobs', chatTaskScope, z.array(chatJob)),
   readJob: defineOperation(
     'reader.readJob',
     z.strictObject({ jobId: id }),
@@ -531,7 +540,7 @@ export const readerOperations = {
   readReader: defineOperation('reader.readReader', readReaderInput, readerDetailOutput),
   listReaderRuns: defineOperation(
     'reader.listReaderRuns',
-    chatId,
+    chatTaskScope,
     z.array(z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() }))
   ),
   listChatActivities: defineOperation(
