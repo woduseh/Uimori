@@ -10,6 +10,7 @@ import {
   createRelation,
   readNarrativeGraph,
 } from '../server/library/narrative-graph-store.js';
+import { measureSql } from '../server/db/sql-metrics.js';
 import { createTestStore } from './fixtures/story.js';
 
 function fixture() {
@@ -33,6 +34,26 @@ function fixture() {
     patchHelperResource(store, 'content', id, undefined, changes);
   return { store, id, read, patch };
 }
+
+test('reading individual fields does not load the graph summary', () => {
+  const { store, id } = fixture();
+  const fields = () => {
+    const usage = { statements: 0, elapsedMs: 0 };
+    const read = (args: object) =>
+      measureSql(usage, () => readHelperResource(store, 'content', id, { ...args }));
+    expect(read({ path: '/title' })).toMatchObject({ text: '갈림길' });
+    expect(read({ paths: ['/title', '/openings/0/title'] })).toMatchObject({
+      items: [{ text: '갈림길' }, { text: '첫 번째' }],
+    });
+    return usage.statements;
+  };
+  const empty = fields();
+  createEntity(store, id, { kind: 'character', slug: 'alice', name: '앨리스' });
+  expect(fields()).toBe(empty);
+  expect(readHelperResource(store, 'content', id, {})).toMatchObject({
+    narrativeGraphSummary: { entityCount: 1 },
+  });
+});
 
 test('a display name cannot redirect a graph slug or ID, including a patch creating a nested field', () => {
   const { store, id, read, patch } = fixture();
