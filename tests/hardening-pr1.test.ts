@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 import { afterEach, expect, test } from 'vitest';
 import {
   isBlockedCloudMetadataAddress,
@@ -25,7 +25,12 @@ import {
 import { pruneExpiredExecutionInputs } from '../server/execution/execution-retention.js';
 import { validateComfyBaseUrl } from '../server/illustration/comfyui-client.js';
 import { saveResource, undoResource } from '../server/library/resource-service.js';
-import { storeUpload, uploadDirectory } from '../server/library/uploads.js';
+import {
+  deleteUpload,
+  readUpload,
+  storeUpload,
+  uploadDirectory,
+} from '../server/library/uploads.js';
 import { renderNativeRisuMessageInWorker } from '../server/risu/risu-native-render.js';
 import { executeRisuNative } from '../server/risu/risu-native-runtime.js';
 import { Store } from '../server/store.js';
@@ -183,6 +188,68 @@ test('storeUpload aborts cleanly on premature stream close and enforces total di
 
   const overQuota = Readable.from([Buffer.from('123456')]);
   await expect(storeUpload(store.path, overQuota, 1024, 15)).rejects.toThrow('UPLOAD_STORAGE_FULL');
+  expect(readdirSync(uploadDirectory(store.path))).toEqual([`${stored.uploadId}.bin`]);
+});
+
+test('overlapping uploads account for committed and still buffered chunks in the same directory', async () => {
+  const { store } = createStore();
+  const stage = (size: number) =>
+    storeUpload(store.path, Readable.from([Buffer.alloc(size)]), 1024, 15);
+  const requests = await Promise.allSettled([stage(10), stage(10)]);
+  const [saved] = requests.filter((r) => r.status === 'fulfilled');
+  const [failed] = requests.filter((r) => r.status === 'rejected');
+  expect(saved?.value.bytes).toBe(10);
+  expect(failed?.reason.message).toBe('UPLOAD_STORAGE_FULL');
+  expect(readdirSync(uploadDirectory(store.path))).toEqual([`${saved.value.uploadId}.bin`]);
+  const slow = new PassThrough();
+  const pending = storeUpload(store.path, slow, 1024, 15);
+  slow.write(Buffer.alloc(3));
+  try {
+    await expect(stage(3)).rejects.toThrow('UPLOAD_STORAGE_FULL');
+    deleteUpload(store.path, saved.value.uploadId);
+    await expect(stage(12)).resolves.toMatchObject({ bytes: 12 });
+  } finally {
+    slow.end();
+    const result = await pending;
+    expect(readUpload(store.path, result.uploadId)).toHaveLength(3);
+  }
+});
+
+test('aborted uploads return their quota while a sibling is still active', async () => {
+  const { store } = createStore();
+  const ongoing = new PassThrough();
+  const first = storeUpload(store.path, ongoing, 10, 10);
+  const cancelled = new PassThrough();
+  const second = storeUpload(store.path, cancelled, 10, 10);
+  cancelled.write(Buffer.alloc(9));
+  cancelled.destroy();
+  await expect(second).rejects.toThrow('UPLOAD_ABORTED');
+  ongoing.end(Buffer.alloc(10));
+  const { uploadId } = await first;
+  expect(readUpload(store.path, uploadId)).toHaveLength(10);
+  expect(readdirSync(uploadDirectory(store.path))).toEqual([`${uploadId}.bin`]);
+});
+
+test('failed uploads preserve their specific errors and free space for an immediate retry', async () => {
+  const { store } = createStore();
+  const staging = new PassThrough();
+  const pending = storeUpload(store.path, staging, 10, 10);
+  staging.write(Buffer.alloc(2));
+  try {
+    await expect(storeUpload(store.path, Readable.from([]), 5, 10)).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'UPLOAD_EMPTY',
+    });
+    await expect(
+      storeUpload(store.path, Readable.from([Buffer.alloc(5), Buffer.alloc(1)]), 5, 10)
+    ).rejects.toMatchObject({ statusCode: 413, code: 'UPLOAD_TOO_LARGE' });
+    const retry = await storeUpload(store.path, Readable.from([Buffer.alloc(8)]), 8, 10);
+    expect(readUpload(store.path, retry.uploadId)).toHaveLength(8);
+  } finally {
+    staging.end();
+    await pending;
+  }
+  expect(readdirSync(uploadDirectory(store.path))).toHaveLength(2);
 });
 
 test('cloud metadata endpoints are blocked across provider and ComfyUI validation while preserving LAN/loopback', async () => {

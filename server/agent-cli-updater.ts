@@ -404,7 +404,11 @@ export class AgentCliUpdateService {
   };
   private toolState: Record<ManagedCliTool, AgentCliToolUpdateStatus>;
   private lastCheckedAt: string | null = null;
-  private inFlight: Promise<AgentCliUpdateStatus> | null = null;
+  private inFlight: {
+    targets: readonly ManagedCliTool[];
+    apply: boolean;
+    result: Promise<AgentCliUpdateStatus>;
+  } | null = null;
   private initialTimer: ReturnType<typeof setTimeout> | null = null;
   private intervalTimer: ReturnType<typeof setInterval> | null = null;
   private readonly closeController = new AbortController();
@@ -650,13 +654,30 @@ export class AgentCliUpdateService {
     apply?: boolean;
     tool?: ManagedCliTool;
   }): Promise<AgentCliUpdateStatus> {
-    if (this.inFlight) return this.inFlight;
-    const shouldApply = options?.apply ?? this.isAutoUpdateEnabled();
-    const targets: readonly ManagedCliTool[] = options?.tool ? [options.tool] : CLI_TOOLS;
-    this.inFlight = (async () => {
+    return this.checkTargets(
+      options?.tool ? [options.tool] : CLI_TOOLS,
+      options?.apply ?? this.isAutoUpdateEnabled()
+    );
+  }
+
+  private checkTargets(
+    targets: readonly ManagedCliTool[],
+    apply: boolean
+  ): Promise<AgentCliUpdateStatus> {
+    const active = this.inFlight;
+    if (active) {
+      // An install covers a version check, but a check alone cannot fulfill an install.
+      const remaining = targets.filter(
+        (tool) => !active.targets.includes(tool) || (apply && !active.apply)
+      );
+      if (!remaining.length) return active.result;
+      return active.result.then(() => this.checkTargets(remaining, apply));
+    }
+    const result = (async () => {
+      this.closeController.signal.throwIfAborted();
       await this.refreshInstalledVersions();
       for (const tool of targets) {
-        await this.processTool(tool, shouldApply);
+        await this.processTool(tool, apply);
       }
       this.lastCheckedAt = new Date().toISOString();
       this.onStatusChanged?.();
@@ -665,7 +686,13 @@ export class AgentCliUpdateService {
     })().finally(() => {
       this.inFlight = null;
     });
-    return this.inFlight;
+    this.inFlight = { targets, apply, result };
+    return result;
+  }
+
+  private assertCanApply(): void {
+    this.closeController.signal.throwIfAborted();
+    if (this.canRun && !this.canRun()) throw new Error('점검 중이라 업데이트를 적용하지 않았어요.');
   }
 
   private async processTool(tool: ManagedCliTool, shouldApply: boolean): Promise<void> {
@@ -827,10 +854,11 @@ export class AgentCliUpdateService {
       }
 
       const verifiedVersion = await this.probeVersionFn('agy', stagedBinary);
-      if (!verifiedVersion) {
-        throw new Error('Downloaded Antigravity binary failed --version smoke check');
+      if (verifiedVersion !== latestVersion) {
+        throw new Error('Antigravity 실행 파일의 버전이 일치하지 않아요.');
       }
 
+      this.assertCanApply();
       const finalVersionDir = join(this.toolsDir, 'agy', 'versions', latestVersion);
       const finalBinaryName = this.platform === 'win32' ? 'agy.exe' : 'agy';
       const finalBinaryPath = join(finalVersionDir, finalBinaryName);
@@ -938,9 +966,7 @@ export class AgentCliUpdateService {
         throw new Error('Codex 실행 파일의 버전이 일치하지 않아요.');
       }
 
-      this.closeController.signal.throwIfAborted();
-      if (this.canRun && !this.canRun())
-        throw new Error('점검 중이라 업데이트를 적용하지 않았어요.');
+      this.assertCanApply();
       const relBinary = relative(stagingDir, stagedBinary);
       const finalVersionDir = join(this.toolsDir, 'codex', 'versions', latestVersion);
       moveDirectory(stagingDir, finalVersionDir);

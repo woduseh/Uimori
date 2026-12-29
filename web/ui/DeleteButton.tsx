@@ -42,6 +42,7 @@ export function DeleteButton<E extends Endpoint>({
 }: Props<E>) {
   const [target, setTarget] = useState<{
     title: string;
+    description: string | null;
     send: () => Promise<unknown>;
     onDeleted: () => Promise<void> | void;
   } | null>(null);
@@ -54,7 +55,7 @@ export function DeleteButton<E extends Endpoint>({
       revision === undefined
         ? { ...(params as Record<string, unknown>) }
         : { ...(params as Record<string, unknown>), expectedRevision: revision };
-    setTarget({ title, send: () => sendDelete(endpoint, input), onDeleted });
+    setTarget({ title, description, send: () => sendDelete(endpoint, input), onDeleted });
   }
   async function remove() {
     if (!target) return;
@@ -94,7 +95,7 @@ export function DeleteButton<E extends Endpoint>({
         }}
       >
         <p>{`${target ? target.title : ''} 항목을 삭제할까요?`}</p>
-        {description && <p className="muted">{description}</p>}
+        {target?.description && <p className="muted">{target.description}</p>}
         {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
         <div className="form-actions">
           <button

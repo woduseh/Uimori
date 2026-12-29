@@ -14,6 +14,8 @@ export type IllustrationGalleryItem = {
   sourceId: string;
   cutId: string;
   cutSize: number;
+  /** Other versions can be hidden by the current search or page. */
+  cutImageIds?: string[];
   albumSize?: number;
   branchHeadRevision: string | null;
   sceneTitle: string;
