@@ -9,7 +9,7 @@ import type {
   BulkReplacePrefill,
   BulkReplacePreviewResult,
 } from '../../../core/bulk-replace.js';
-import type { ReaderTarget } from '../../../core/reader-target.js';
+import type { ReaderDestination } from '../../../core/reader-target.js';
 import type {
   ManuscriptSearchQuery,
   ManuscriptSearchResult,
@@ -71,7 +71,7 @@ export function ManuscriptSearchPanel({
   initialBulkReplace?: BulkReplacePrefill;
   autoFocus?: boolean;
   formId?: string;
-  onNavigate: (target: ReaderTarget) => void;
+  onNavigate: (target: ReaderDestination) => void;
   onChat?: (id: string) => void;
   onReplaced?: () => void;
 }) {
@@ -571,10 +571,15 @@ export function ManuscriptSearchPanel({
                   className="secondary"
                   onClick={() =>
                     onNavigate({
-                      ...item.target,
-                      representation: match.kind === 'translation' ? 'translation' : 'original',
-                      contentHash: match.kind === 'request' ? undefined : match.contentHash,
-                      blockAnchor: match.blockAnchor,
+                      chatId: item.target.chatId,
+                      sourceId: item.target.sourceId,
+                      ...(match.kind === 'request'
+                        ? { revealRequest: true }
+                        : {
+                            representation: match.kind,
+                            contentHash: match.contentHash,
+                            blockAnchor: match.blockAnchor,
+                          }),
                       highlightQuery: query.trim() || undefined,
                     })
                   }

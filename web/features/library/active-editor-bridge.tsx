@@ -28,6 +28,7 @@ export type ActiveEditorBridge = {
   discard: (editorKey?: string) => Promise<void>;
   save: () => Promise<boolean>;
   hasLeaveWarning: () => boolean;
+  otherDrafts: () => string;
 };
 
 let bridge: ActiveEditorBridge | null = null;
@@ -71,11 +72,19 @@ export function ResourceEditorLeaveWarning() {
     return () => window.removeEventListener(editorContextChanged, listener);
   }, []);
   const warning = useSyncExternalStore(subscribe, () => bridge?.hasLeaveWarning() ?? false);
-  return warning ? (
-    <p role="alert" className="error">
-      {
-        '이 기기에 복구용 입력을 보관하지 못했어요. 저장하지 않고 이동하면 현재 입력을 복구할 수 없어요.'
-      }
-    </p>
-  ) : null;
+  const otherDrafts = useSyncExternalStore(subscribe, () => bridge?.otherDrafts() ?? '');
+  return (
+    <>
+      {otherDrafts && (
+        <p>{`‘초안 버리고 이동’은 현재 화면에만 적용돼요. ${otherDrafts} 초안은 이 기기에 남아요.`}</p>
+      )}
+      {warning && (
+        <p role="alert" className="error">
+          {
+            '이 기기에 복구용 입력을 보관하지 못했어요. 저장하지 않고 이동하면 현재 입력을 복구할 수 없어요.'
+          }
+        </p>
+      )}
+    </>
+  );
 }

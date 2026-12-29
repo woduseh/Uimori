@@ -12,6 +12,7 @@ import {
   validateMainWritingProgram,
 } from '../../../core/native-creative-program.js';
 import { DismissibleError } from '../../ui/DismissibleError.js';
+import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { EditorStudio, useStudioSection } from './EditorStudio.js';
@@ -209,10 +210,21 @@ export function PromptEditor({
         .map((item) => [item.id, item])
     ).values(),
   ];
-  const dirty = [...cache.current.values()].some((session) => {
-    const state = session.snapshot();
-    return state.dirty || state.creationPending;
+  const otherDrafts = [...cache.current.values()].flatMap((other) => {
+    const snapshot = other.snapshot();
+    if (other === session || !(snapshot.dirty || snapshot.creationPending)) return [];
+    const { role, title } = snapshot.local.model as PromptEditModel;
+    const roleName = role === 'main' ? '창작' : '번역';
+    return [
+      {
+        session: other,
+        role,
+        roleName,
+        label: title.trim() ? `${roleName} ‘${title.trim()}’` : roleName,
+      },
+    ];
   });
+  const dirty = state.dirty || state.creationPending || otherDrafts.length > 0;
   useEffect(() => {
     onDirtyChange?.(dirty || busy);
   }, [dirty, busy, onDirtyChange]);
@@ -326,19 +338,19 @@ ${warnings[1]}`;
     titleField.current?.focus();
   };
   useShortcut('editor.save', requestTitle, { scope: editorRoot, active: titleMissing });
-  useEditorSaveCommand(session, () => {
-    if (titleMissing) {
-      requestTitle();
-      return Promise.resolve(false);
-    }
-    if (
-      [...cache.current.values()].some(
-        (other) => other !== session && (other.snapshot().dirty || other.snapshot().creationPending)
-      )
-    )
-      throw new UiError('다른 역할이나 프리셋에도 미저장 초안이 있어요.');
-    return save(!!base);
-  });
+  useEditorSaveCommand(
+    session,
+    () => {
+      if (otherDrafts.length)
+        throw new UiError(`‘계속 편집’을 누르고 ${otherDrafts[0]!.label} 초안도 확인해 주세요.`);
+      if (titleMissing) {
+        requestTitle();
+        return Promise.resolve(false);
+      }
+      return save(!!base);
+    },
+    otherDrafts
+  );
   if (!state.ready) return <ResourceEditorStatus value={shared} />;
   const saveActions = (
     <div className="prompt-save-actions">
@@ -577,6 +589,34 @@ ${warnings[1]}`;
           }
           notice={
             <>
+              {otherDrafts.map((draft) => (
+                <NoticeBanner
+                  key={draft.session.editorKey}
+                  compact
+                  actions={
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={busy || pendingTemplate}
+                      onClick={() => {
+                        setSelectedSessions((current) => ({
+                          ...current,
+                          [draft.role]: draft.session,
+                        }));
+                        setRole(draft.role);
+                        setTitleTouched(false);
+                        setError(null);
+                        setStatus(null);
+                        requestAnimationFrame(() => titleField.current?.focus());
+                      }}
+                    >
+                      {`${draft.roleName} 초안 열기`}
+                    </button>
+                  }
+                >
+                  {`${draft.label} 초안도 편집 중이에요.`}
+                </NoticeBanner>
+              ))}
               <RestoredVersionNotice commands={commands} />
               <DismissibleError error={exportError} onDismiss={() => setExportError(null)} />
             </>

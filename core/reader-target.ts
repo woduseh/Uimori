@@ -12,6 +12,7 @@ export type ReaderTarget = {
 // Scene links can follow the reader's preference. Saved passages always name a rendition.
 export type ReaderDestination = Omit<ReaderTarget, 'representation'> & {
   representation?: ReaderTarget['representation'];
+  revealRequest?: boolean;
 };
 
 export function paragraphPosition(
@@ -47,6 +48,7 @@ export function readerTargetUrl(target: ReaderDestination): string {
   if (target.contentHash) params.set('contentHash', target.contentHash);
   if (target.offsetRatio !== undefined) params.set('position', String(target.offsetRatio));
   if (target.highlightQuery) params.set('q', target.highlightQuery);
+  if (target.revealRequest) params.set('match', 'request');
   return `?${params}`;
 }
 
@@ -69,5 +71,6 @@ export function readerTargetFromUrl(search: string): ReaderDestination | null {
     ...(params.get('anchor') ? { blockAnchor: params.get('anchor')! } : {}),
     ...(params.get('contentHash') ? { contentHash: params.get('contentHash')! } : {}),
     ...(params.get('q') ? { highlightQuery: params.get('q')! } : {}),
+    ...(params.get('match') === 'request' ? { revealRequest: true } : {}),
   };
 }
