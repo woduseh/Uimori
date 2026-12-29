@@ -314,7 +314,7 @@ const resourceSaveSchema = z.strictObject({
   narrativeGraph: openObject
     .optional()
     .describe(
-      'For kind=content, omit all graph fields to preserve the graph. Any section (entities, relations, voiceSeeds, epistemics) here or on model replaces the entire graph. Use {"entities":[]} to clear it or resource_patch for partial edits. Undo does not restore revoked next-turn reveal permissions.'
+      'For kind=content, omit graph fields or sections to preserve existing data; only supplied sections (entities, relations, voiceSeeds, epistemics) are replaced. Pass [] for any section you want to clear, or use resource_patch for item-level edits. Undo does not restore revoked next-turn reveal permissions.'
     ),
   title: z.string().optional(),
   checkpointAction: z

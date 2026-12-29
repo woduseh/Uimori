@@ -149,23 +149,31 @@ describe('helper work and narrative graph integrity', () => {
     expect(state()).toEqual(before);
   });
 
-  test('an omitted graph is preserved, while explicit empty lists are replaceable and undoable without restoring grants', () => {
+  test('omitted graph and omitted sections are preserved, while explicit empty lists clear only those sections and are undoable without restoring grants', () => {
     const { store, id, model, save, graph, frame } = fixture();
     const original = graph();
     const originalFrame = frame();
     save({ model: { ...model(), title: '새 제목' } });
     expect(graph()).toEqual(original);
     expect(frame()).toEqual(originalFrame);
+    // Clearing only entities keeps epistemics (while pruning removed entity holders)
     save({ narrativeGraph: { entities: [] } });
+    expect(graph().entities).toEqual([]);
+    expect(graph().epistemics.map((s) => s.id)).toEqual(original.epistemics.map((s) => s.id));
+    expect(graph().epistemics[0]?.holders).toEqual([]);
+    // Clearing both entities and epistemics clears all and revokes next-turn secret grant
+    save({ narrativeGraph: { entities: [], epistemics: [] } });
     expect(graph()).toMatchObject({ entities: [], epistemics: [] });
     expect(frame().direction).toBeNull();
+    undoResource(store, 'content', id);
+    expect(graph().epistemics[0]?.id).toBe(original.epistemics[0]?.id);
     undoResource(store, 'content', id);
     expect(graph().entities.map((e) => e.id)).toEqual(original.entities.map((e) => e.id));
     expect(graph().epistemics[0]?.id).toBe(original.epistemics[0]?.id);
     expect(frame().direction).toBeNull();
   });
 
-  test('accepts sparse graph sections and stored rows without changing the full replacement contract', () => {
+  test('preserves omitted graph sections when saving a subset of sections', () => {
     const { save, model, graph, alice, secret } = fixture();
     save({
       model: { ...model(), entities: [{ slug: alice.slug, name: '이상한 나라의 앨리스' }] },
@@ -173,7 +181,12 @@ describe('helper work and narrative graph integrity', () => {
     });
     expect(graph().entities).toMatchObject([{ id: alice.id, name: '이상한 나라의 앨리스' }]);
     expect(graph().epistemics).toMatchObject([{ id: secret.id, subjectEntityId: alice.id }]);
+    // Saving only entities preserves existing epistemics instead of wiping them
     save({ narrativeGraph: { entities: graph().entities } });
+    expect(graph().epistemics).toMatchObject([{ id: secret.id, subjectEntityId: alice.id }]);
+    // Explicitly passing epistemics: [] clears only epistemics while preserving entities
+    save({ narrativeGraph: { epistemics: [] } });
+    expect(graph().entities).toMatchObject([{ id: alice.id, name: '이상한 나라의 앨리스' }]);
     expect(graph().epistemics).toEqual([]);
   });
 

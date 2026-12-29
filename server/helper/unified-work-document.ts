@@ -164,20 +164,32 @@ export function attachGraphOverlay(
   return Object.assign(model, g);
 }
 
-// Missing sections can inherit a model overlay. A malformed section must never
-// become an empty replacement, which would also revoke next-turn authorizations.
-export function readGraphSections(
+// Read only the graph sections present in `input`. Malformed non-array sections
+// throw immediately instead of becoming empty replacements.
+export function readPartialGraphSections(
   input: JsonObject,
-  fallback = emptyPortableGraph()
-): PortableNarrativeGraph {
-  const result = { ...fallback };
-  for (const section of Object.keys(result) as (keyof PortableNarrativeGraph)[]) {
+  fallback: Partial<PortableNarrativeGraph> = {}
+): Partial<PortableNarrativeGraph> {
+  const result: Partial<PortableNarrativeGraph> = { ...fallback };
+  for (const section of UNIFIED_GRAPH_ROOT_KEYS as Iterable<keyof PortableNarrativeGraph>) {
     const value = input[section];
     if (value === undefined) continue;
     if (!Array.isArray(value)) throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
     result[section] = value;
   }
   return result;
+}
+
+// Missing sections can inherit a model overlay. A malformed section must never
+// become an empty replacement, which would also revoke next-turn authorizations.
+export function readGraphSections(
+  input: JsonObject,
+  fallback = emptyPortableGraph()
+): PortableNarrativeGraph {
+  return {
+    ...fallback,
+    ...readPartialGraphSections(input),
+  };
 }
 
 export function stripGraphOverlay(model: ResourceModel): {
