@@ -85,6 +85,9 @@ export class ResourceEditorSession {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private recoveryWrites = Promise.resolve();
   private readonly recoveryTokens = new Map<string, string>();
+  // When an older draft is recovered the current manuscript is known, but
+  // the manuscript that draft was based on is not.
+  private recoveredRevision: number | null | undefined;
   private generation = 0;
   private pendingCreation: PendingCreation | null = null;
   private creationReadFailed = false;
@@ -139,6 +142,7 @@ export class ResourceEditorSession {
   }
   private adopt(model: ResourceModel, targetId: string | null, revision: number | null) {
     this.generation++;
+    this.recoveredRevision = undefined;
     this.emit({
       local: { model, rawFields: {}, unappliedFields: [] },
       document: { targetId, baseRevision: revision, baseModel: model },
@@ -204,10 +208,12 @@ export class ResourceEditorSession {
             unappliedFields: [],
           };
           const dirty = this.isDirty(local);
+          const conflict = dirty && recovered.revision !== this.state.document.baseRevision;
+          if (conflict) this.recoveredRevision = recovered.revision;
           this.emit({
             local,
             dirty,
-            conflict: dirty && recovered.revision !== this.state.document.baseRevision,
+            conflict,
             recovery: dirty ? 'saved' : 'none',
             restoreVersion: this.state.restoreVersion + 1,
           });
@@ -222,7 +228,7 @@ export class ResourceEditorSession {
     })();
     return this.opening;
   }
-  private queueRecovery(remove = false, key = this.editorKey) {
+  private queueRecovery(remove = false, key = this.editorKey, refreshOwned = false) {
     clearTimeout(this.timer);
     const generation = this.generation;
     const value =
@@ -230,7 +236,10 @@ export class ResourceEditorSession {
         ? undefined
         : {
             token: crypto.randomUUID(),
-            revision: this.state.document.baseRevision,
+            revision:
+              this.recoveredRevision === undefined
+                ? this.state.document.baseRevision
+                : this.recoveredRevision,
             model: this.state.local.model,
             rawFields: this.state.local.rawFields,
           };
@@ -238,7 +247,9 @@ export class ResourceEditorSession {
       .catch(() => {})
       .then(async () => {
         if (value) {
-          await writeRecovery(key, value);
+          const expectedToken = refreshOwned ? this.recoveryTokens.get(key) : undefined;
+          if (expectedToken) await writeRecovery(key, value, expectedToken);
+          else await writeRecovery(key, value);
           this.recoveryTokens.set(key, value.token);
         } else {
           const token = this.recoveryTokens.get(key);
@@ -397,10 +408,17 @@ export class ResourceEditorSession {
     if (saved.revision <= (this.state.document.baseRevision ?? 0)) return;
     const savedModel = editableResource(this.options.kind, saved);
     if (sameEditorValue(savedModel, this.state.document.baseModel)) {
+      // A previously recovered draft can still be based on a different manuscript.
+      // A graph-only revision cannot prove that it is safe to replace that manuscript.
+      if (this.recoveredRevision !== undefined && this.state.dirty) return;
+      this.recoveredRevision = undefined;
       this.emit({
         document: { ...this.state.document, baseRevision: saved.revision },
         conflict: false,
       });
+      if (this.state.dirty || this.recoveryTokens.has(this.editorKey)) {
+        await this.queueRecovery(false, this.editorKey, true);
+      }
       return;
     }
     if (this.state.dirty) this.emit({ conflict: true });
@@ -505,6 +523,7 @@ export class ResourceEditorSession {
         ...(creation ? { idempotencyKey: creation.key } : {}),
       })) as ResourceSaveResult;
       admitted = true;
+      this.recoveredRevision = undefined;
       this.pendingCreation = null;
       const targetId =
         this.options.kind === 'prompt-workspace' ? 'current' : (result.saved as { id: string }).id;

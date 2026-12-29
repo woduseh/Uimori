@@ -16,7 +16,12 @@
     },
     "library": {
       "title": "Library lists, folders and item editors",
-      "specs": [{ "file": "tests/library-browser.spec.ts" }]
+      "specs": [
+        { "file": "tests/library-browser.spec.ts" },
+        { "file": "tests/helper-recovery-browser.spec.ts" },
+        { "file": "tests/library-editor-integrity-browser.spec.ts" },
+        { "file": "tests/library-directory-browser.spec.ts" }
+      ]
     },
     "narrative": {
       "title": "Native works, entity graph, turn frame and narrative ledger UI",
@@ -28,7 +33,8 @@
         { "file": "tests/native-work-presentation-browser.spec.ts" },
         { "file": "tests/native-work-scripts-browser.spec.ts" },
         { "file": "tests/native-interactive-surfaces-browser.spec.ts" },
-        { "file": "tests/native-visuals-pr3-browser.spec.ts" }
+        { "file": "tests/native-visuals-pr3-browser.spec.ts" },
+        { "file": "tests/narrative-editor-integrity-browser.spec.ts" }
       ]
     },
     "risu": {

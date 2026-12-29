@@ -98,17 +98,19 @@ export function EntityGraphEditor({
     options?: GraphMutationOptions
   ): Promise<void> {
     const graphKey = queryKeys.narrativeGraph(contentId);
-    if (options?.patchGraph) {
+    const patchGraph = options?.patchGraph;
+    if (patchGraph) {
       await queryClient.cancelQueries({ queryKey: graphKey });
+      // Make a new row visible before the slower manuscript refresh. An older
+      // response must never replace a graph already refreshed by another tab.
+      queryClient.setQueryData<NarrativeGraph & { contentRevision: number }>(graphKey, (current) =>
+        current && current.contentRevision <= contentRevision
+          ? { ...patchGraph(current), contentRevision }
+          : current
+      );
     }
     await onGraphMutated(contentRevision, options);
-    if (options?.patchGraph) {
-      queryClient.setQueryData<NarrativeGraph>(graphKey, (current) =>
-        current ? { ...options.patchGraph!(current), contentRevision } : current
-      );
-    } else {
-      await queryClient.invalidateQueries({ queryKey: graphKey });
-    }
+    if (!patchGraph) await queryClient.invalidateQueries({ queryKey: graphKey });
   }
 
   if (graphQuery.isPending) {

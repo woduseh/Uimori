@@ -1651,6 +1651,9 @@ test('Native work chat attachments preserve titles without index shift and compo
 
   const picker = page.getByRole('dialog', { name: '이 채팅의 모듈', exact: true });
   await expect(picker).toBeVisible();
+  // The shared browser workspace may already have more than one page of bot cards.
+  // Keep the same set of fixtures in view while testing folder and category filters.
+  await picker.getByRole('searchbox', { name: '모듈 검색' }).fill(prefix);
   await expect(picker.getByRole('radio', { name: '모듈', exact: true })).toBeChecked();
   await expect(picker.getByRole('button', { name: new RegExp(legacyBot.title) })).toHaveCount(0);
 

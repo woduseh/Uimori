@@ -115,6 +115,11 @@ function formatCompactTokens(value: number): string {
   return String(Math.round(value));
 }
 
+function sessionLabel(session: AcpSessionSummary) {
+  if (session.pendingPermissions > 0) return `[승인 대기] ${session.title}`;
+  return session.running ? `${session.title} (진행 중)` : session.title;
+}
+
 function readImageFile(file: File): Promise<AcpImageAttachment> {
   return new Promise((resolve, reject) => {
     const mime = file.type as AcpImageMimeType;
@@ -301,7 +306,10 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(() =>
     selectedAcpSession(panelScope)
   );
-  const [draft, setDraft] = useState('');
+  const [{ draft, unsent }, setComposer] = useState({ draft: '', unsent: '' });
+  const setDraft = useCallback((text: string) => {
+    setComposer((current) => ({ ...current, draft: text }));
+  }, []);
   const [images, setImages] = useState<AcpImageAttachment[]>([]);
   const [explicitEditor, setExplicitEditor] = useState<EditorAttachment | null>(null);
   const [pendingDraft, setPendingDraft] = useState<DraftHandoff | null>(null);
@@ -502,6 +510,15 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     () => sessions.find((item) => item.id === selectedSessionId) ?? null,
     [sessions, selectedSessionId]
   );
+  const sessionChoices = useMemo(
+    () =>
+      sessions.map((item) => (
+        <option key={item.id} value={item.id}>
+          {sessionLabel(item)}
+        </option>
+      )),
+    [sessions]
+  );
 
   const stream = useAcpSessionStream(selectedSessionId, open);
   const detail = stream.detail?.session.id === selectedSessionId ? stream.detail : null;
@@ -572,7 +589,15 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       ? liveEditor
       : null;
 
-  function handleSelectSession(next: NewSession | AcpSessionSummary) {
+  const closeSidebarSearch = useCallback(() => {
+    setSidebarSearchQuery('');
+    setSidebarSearchOpen(false);
+  }, []);
+  const renameSession = useCallback((target: AcpSession) => {
+    setRenamingSession(target);
+    setRenameTitle(target.title);
+  }, []);
+  const handleSelectSession = useStableHandler((next: NewSession | AcpSessionSummary) => {
     if (switchingDisabled) return;
     if (next.id === null) {
       rememberHelperPreference({
@@ -585,7 +610,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     rememberAcpSession(next.id === null ? panelScope : next.scope, next.id);
     if (expanded) actions.closeNavigationDrawer();
     setActionError(null);
-  }
+  });
 
   const handleStartNewDraft = useCallback(
     (modelId?: string) => {
@@ -751,7 +776,12 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       if (!text && sentImages.length === 0) return;
       const restoreDraft = () => {
         if (sentDraft) {
-          setDraft((current) => (current ? current : sentDraft));
+          setComposer((current) => {
+            if (!current.draft || current.draft === sentDraft)
+              return { ...current, draft: sentDraft };
+            // Keep a new draft independent from a request whose delivery may be uncertain.
+            return { ...current, unsent: [current.unsent, sentDraft].filter(Boolean).join('\n\n') };
+          });
         }
       };
       sendingRef.current = true;
@@ -801,6 +831,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     },
     [
       draft,
+      setDraft,
       switchingDisabled,
       running,
       acpBlocked,
@@ -990,20 +1021,10 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
             }}
           >
             <button type="button">
-              <span>
-                {activeSession
-                  ? activeSession.running
-                    ? `${activeSession.title} (진행 중)`
-                    : activeSession.title
-                  : '새 대화'}
-              </span>
+              <span>{activeSession ? sessionLabel(activeSession) : '새 대화'}</span>
             </button>
             {!selectedSessionId && <option value="">{'새 대화'}</option>}
-            {sessions.map((item) => (
-              <option key={item.id} value={item.id}>
-                {`${item.title}${item.running ? ' (진행 중)' : ''}`}
-              </option>
-            ))}
+            {sessionChoices}
           </select>
         </div>
 
@@ -1016,13 +1037,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
 
         <ActionMenu label={'도우미 대화 메뉴'}>
           {activeSession && (
-            <button
-              type="button"
-              onClick={() => {
-                setRenamingSession(activeSession);
-                setRenameTitle(activeSession.title);
-              }}
-            >
+            <button type="button" onClick={() => renameSession(activeSession)}>
               <EditIcon size={16} aria-hidden="true" />
               {'대화 이름 바꾸기'}
             </button>
@@ -1068,16 +1083,10 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
             searchQuery={sidebarSearchQuery}
             searchFocusToken={sidebarSearchFocusToken}
             onSearchQueryChange={setSidebarSearchQuery}
-            onCloseSearch={() => {
-              setSidebarSearchQuery('');
-              setSidebarSearchOpen(false);
-            }}
+            onCloseSearch={closeSidebarSearch}
             onSelect={handleSelectSession}
-            onRename={(session) => {
-              setRenamingSession(session);
-              setRenameTitle(session.title);
-            }}
-            onDelete={(session) => setDeletingSession(session)}
+            onRename={renameSession}
+            onDelete={setDeletingSession}
           />,
           navigationHost
         )}
@@ -1113,8 +1122,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
               </NoticeBanner>
             )}
 
-            {actionError && <NoticeBanner tone="error">{actionError}</NoticeBanner>}
-
             {selectedSessionId && connectionIssue}
 
             {selectedSessionId && stream.loading && !detail && (
@@ -1126,10 +1133,15 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
               />
             )}
 
-            {selectedSessionId && stream.error && !detail && (
+            {selectedSessionId && stream.error && !problem && (
               <NoticeBanner tone="error">
                 {stream.error}{' '}
-                <button type="button" className="link-button" onClick={stream.refresh}>
+                <button
+                  type="button"
+                  className="link-button"
+                  disabled={stream.loading}
+                  onClick={stream.refresh}
+                >
                   {'다시 불러오기'}
                 </button>
               </NoticeBanner>
@@ -1202,6 +1214,30 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       </div>
 
       <div className="helper-composer">
+        {actionError && (
+          <NoticeBanner compact tone="error">
+            {actionError}
+          </NoticeBanner>
+        )}
+        {unsent && (
+          <NoticeBanner compact>
+            {'전송을 확인하지 못한 이전 요청이 있어요. '}
+            <button
+              type="button"
+              className="link-button"
+              disabled={switchingDisabled}
+              onClick={() => {
+                setComposer((current) => ({
+                  draft: [current.unsent, current.draft].filter(Boolean).join('\n\n'),
+                  unsent: '',
+                }));
+                requestAnimationFrame(() => textareaRef.current?.focus());
+              }}
+            >
+              {draft ? '입력 앞에 붙이기' : '입력창에 복원'}
+            </button>
+          </NoticeBanner>
+        )}
         {(attachedEditor || effectiveLiveEditor || attachedSelection || images.length > 0) && (
           <div className="acp-handoff-strip">
             {attachedEditor && (

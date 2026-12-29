@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AcpMessage, AcpSessionDetail, AcpStreamEvent } from '../core/acp.js';
 import * as readingMarkdown from '../core/reading-markdown.js';
 import { AcpMessageList } from '../web/features/helper/AcpMessageList.js';
+import { AcpSidebarList } from '../web/features/helper/AcpSidebarList.js';
 import {
   HelperMessageProse,
   StreamingHelperMessageProse,
@@ -13,6 +14,7 @@ import { createAcpStreamBatcher } from '../web/features/helper/acp-stream-batche
 import { useAcpSessionStream } from '../web/features/helper/useAcpSessionStream.js';
 import * as apiModule from '../web/lib/api.js';
 import * as liveStreamModule from '../web/lib/live-stream.js';
+import * as navigationTime from '../web/lib/navigation-time.js';
 
 type MiniClassList = {
   add: (...tokens: string[]) => void;
@@ -526,6 +528,138 @@ afterEach(() => {
 });
 
 describe('ACP frame-batched streaming and block-level prose', () => {
+  it('keeps helper sidebar rows stable on unrelated renders and updates an approval transition', async () => {
+    const dom = installMiniDom();
+    vi.stubGlobal(
+      'MutationObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    );
+    const container = dom.document.createElement('div');
+    const root = createRoot(container as unknown as HTMLElement);
+    const row = { ...makeSessionDetail('waiting').session, pendingPermissions: 1, running: true };
+    const renderTime = vi.spyOn(navigationTime, 'navigationTimeLabel');
+    const props = {
+      sessions: [row],
+      currentId: null,
+      searchOpen: false,
+      searchQuery: '',
+      searchFocusToken: 0,
+      onSearchQueryChange: vi.fn(),
+      onCloseSearch: vi.fn(),
+      onSelect: vi.fn(),
+      onRename: vi.fn(),
+      onDelete: vi.fn(),
+    };
+    try {
+      await act(async () => root.render(createElement(AcpSidebarList, props)));
+      expect(container.textContent).toContain('승인 대기');
+      expect(renderTime).toHaveBeenCalledTimes(1);
+      for (let i = 0; i < 12; i++)
+        await act(async () => root.render(createElement(AcpSidebarList, props)));
+      expect(renderTime).toHaveBeenCalledTimes(1);
+      await act(async () =>
+        root.render(
+          createElement(AcpSidebarList, { ...props, sessions: [{ ...row, pendingPermissions: 0 }] })
+        )
+      );
+      expect(container.textContent).not.toContain('승인 대기');
+      expect(renderTime).toHaveBeenCalledTimes(2);
+    } finally {
+      await act(async () => root.unmount());
+      vi.unstubAllGlobals();
+      dom.restore();
+    }
+  });
+
+  it.each(['completed', 'failed', 'permission', 'cold'] as const)(
+    'keeps fresh stream state when the initial session read resolves late (%s)',
+    async (kind) => {
+      const dom = installMiniDom();
+      const root = createRoot(dom.document.createElement('div') as unknown as HTMLElement);
+      const queryClient = new QueryClient();
+      const id = 'late-session';
+      const createdAt = '2026-01-01T00:00:00Z';
+      const message: AcpMessage = { id: 'a', role: 'assistant', text: '처음', createdAt };
+      const initial = { ...makeSessionDetail(id, [message]), loadedFromAcp: true, running: true };
+      let resolveRead!: (value: AcpSessionDetail) => void;
+      const read = new Promise<AcpSessionDetail>((resolve) => {
+        resolveRead = resolve;
+      });
+      const endpoint = vi.spyOn(apiModule, 'callEndpoint').mockReturnValue(read);
+      let emit!: (e: AcpStreamEvent) => void;
+      vi.spyOn(liveStreamModule, 'liveStream').mockReturnValue({
+        attachAcp: (_session: string, handler: { message: (raw: string) => void }) => {
+          emit = (e) => handler.message(JSON.stringify(e));
+          return () => {};
+        },
+      } as unknown as ReturnType<typeof liveStreamModule.liveStream>);
+      let state!: ReturnType<typeof useAcpSessionStream>;
+      function Harness() {
+        state = useAcpSessionStream(id, true);
+        return null;
+      }
+      try {
+        await act(async () => {
+          root.render(
+            createElement(QueryClientProvider, { client: queryClient }, createElement(Harness))
+          );
+        });
+        await act(async () => {
+          emit({ type: 'snapshot', detail: kind === 'cold' ? makeSessionDetail(id) : initial });
+          if (kind === 'completed') {
+            emit({
+              type: 'turn.finished',
+              message: { ...message, text: '완료', stopReason: 'end_turn' },
+              stopReason: 'end_turn',
+            });
+          } else if (kind === 'failed') {
+            emit({ type: 'turn.failed', error: '실패' });
+          } else if (kind === 'permission') {
+            emit({
+              type: 'permission.requested',
+              permission: {
+                sessionId: id,
+                requestId: 'ask',
+                toolCallId: 'call',
+                toolName: 'chat_manage',
+                risk: 'delete',
+                title: '채팅 삭제',
+                summary: '선택한 채팅을 삭제해요.',
+                createdAt,
+              },
+            });
+          }
+        });
+        if (kind === 'cold') expect(state.loading).toBe(true);
+        await act(async () => {
+          resolveRead(initial);
+          await read;
+        });
+        expect(endpoint).toHaveBeenCalledTimes(1);
+        expect(state.error).toBeNull();
+        expect(state.loading).toBe(false);
+        if (kind === 'completed') {
+          expect(state.detail?.running).toBe(false);
+          expect(state.detail?.messages.at(-1)?.text).toBe('완료');
+        } else if (kind === 'failed') {
+          expect(state.detail?.running).toBe(false);
+          expect(state.detail?.messages.at(-1)?.error).toBe('실패');
+        } else if (kind === 'permission') {
+          expect(state.detail?.pendingPermissions[0]?.requestId).toBe('ask');
+        } else {
+          expect(state.detail).toEqual(initial);
+        }
+      } finally {
+        await act(async () => root.unmount());
+        queryClient.clear();
+        dom.restore();
+      }
+    }
+  );
+
   it('batches 50 consecutive message.delta events into 1 state commit and flushes immediately on turn.finished', async () => {
     const dom = installMiniDom();
     const container = dom.document.createElement('div');

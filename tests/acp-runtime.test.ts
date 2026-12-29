@@ -52,6 +52,7 @@ const sessions = new Map();
 const activePrompts = new Map();
 const cancelledSessionIds = new Set();
 const closedSessionIds = new Set();
+let replayFailedOnce = false;
 
 function send(msg) {
   process.stdout.write(JSON.stringify(msg) + '\\n');
@@ -150,6 +151,7 @@ async function handlePrompt(id, params) {
   });
 
   try {
+    if (promptText.includes('TEST_UNRESPONSIVE')) return;
     if (promptText.includes('TEST_MCP_BRIDGE')) {
       const server = state.mcpServers[0];
       const modernMeta = {
@@ -285,6 +287,23 @@ async function handlePrompt(id, params) {
           },
         },
       });
+      send({ jsonrpc: '2.0', id, result: { stopReason: 'end_turn' } });
+      return;
+    }
+
+    if (promptText.includes('TEST_TWO_APPROVALS')) {
+      await Promise.all([1, 2].map(index => callClient('session/request_permission', {
+        sessionId,
+        toolCall: {
+          toolCallId: 'pending-' + index,
+          name: 'mcp_uimori_chat_manage',
+          rawInput: { action: 'delete', chatId: 'synthetic-' + index },
+        },
+        options: [{ optionId: 'reject_once', kind: 'reject_once', name: 'Reject' }],
+      })));
+      for (let n = 0; n < 50; n++) {
+        notify('session/update', {sessionId, update: {sessionUpdate:'agent_message_chunk', text:'x'}});
+      }
       send({ jsonrpc: '2.0', id, result: { stopReason: 'end_turn' } });
       return;
     }
@@ -554,6 +573,11 @@ rl.on('line', (line) => {
   }
   if (method === 'session/load') {
     const sessionId = params.sessionId;
+    if (sessionId === 'retry-replay' && !replayFailedOnce) {
+      replayFailedOnce = true;
+      send({ jsonrpc: '2.0', id, error: {code: -32000, message:'History unavailable'} });
+      return;
+    }
     if (String(sessionId).startsWith('slow-replay-')) {
       void (async () => {
         notify('session/update', {
@@ -610,6 +634,14 @@ rl.on('line', (line) => {
   }
   if (method === 'session/set_config_option') {
     const state = sessions.get(params.sessionId) || { model: 'gemini-4-neon', thought: 'medium', mcpServers: [] };
+    if (params.value === 'rejected') {
+      send({ jsonrpc: '2.0', id, error: {code: -32000, message:'Option unavailable'} });
+      return;
+    }
+    if (params.value === 'ignored') {
+      send({ jsonrpc: '2.0', id, result: {configOptions:defaultConfigOptions(state.model, state.thought)} });
+      return;
+    }
     if (params.configId === 'model') state.model = params.value;
     if (params.configId === 'thought_level') state.thought = params.value;
     sessions.set(params.sessionId, state);
@@ -695,10 +727,12 @@ async function startMockAcpApp(options?: {
 
 async function openAcpSse(url: string): Promise<{
   events: AcpStreamEvent[];
+  listChanges: number[];
   close: () => void;
 }> {
   const controller = new AbortController();
   const events: AcpStreamEvent[] = [];
+  const listChanges: number[] = [];
   const res = await fetch(url, { signal: controller.signal });
   expect(res.status).toBe(200);
   const reader = res.body!.getReader();
@@ -719,6 +753,13 @@ async function openAcpSse(url: string): Promise<{
           if (eventLine === 'event: acp' && dataLine) {
             events.push(JSON.parse(dataLine.slice(6)) as AcpStreamEvent);
           }
+          if (
+            eventLine === 'event: invalidate' &&
+            dataLine &&
+            JSON.parse(dataLine.slice(6)).name === 'acp-sessions'
+          ) {
+            listChanges.push(events.length);
+          }
           boundary = buffer.indexOf('\n\n');
         }
       }
@@ -728,11 +769,31 @@ async function openAcpSse(url: string): Promise<{
   })();
   return {
     events,
+    listChanges,
     close: () => {
       controller.abort();
       void pump;
     },
   };
+}
+
+function seedColdSession(store: Store, id: string) {
+  const now = new Date().toISOString();
+  store.db
+    .prepare(
+      'INSERT INTO acp_sessions(id,scope_key,chat_id,scope,title,model_id,thought_level,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)'
+    )
+    .run(
+      id,
+      'library:workspace',
+      null,
+      JSON.stringify({ kind: 'library', workId: 'workspace' }),
+      'Cold',
+      null,
+      null,
+      now,
+      now
+    );
 }
 
 function pauseFirstResume() {
@@ -1371,6 +1432,13 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
         expect(delReq?.type).toBe('permission.requested');
         if (delReq?.type === 'permission.requested') {
           expect(delReq.permission.risk).toBe('delete');
+          const reconnect = await ctx.app.inject({
+            method: 'POST',
+            url: '/api/acp/reconnect',
+            payload: {},
+          });
+          expect(reconnect.statusCode).toBe(409);
+          expect(reconnect.json()).toEqual({ code: 'ACP_RECONNECT_BUSY' });
           const denyRes = await ctx.app.inject({
             method: 'POST',
             url: `/api/acp/sessions/${session.id}/permissions/${delReq.permission.requestId}`,
@@ -2061,24 +2129,9 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
     'owns the turn before session/resume finishes (%s)',
     async (action) => {
       const ctx = await startMockAcpApp();
-      const now = new Date().toISOString();
       const id = 'cold-session';
       const url = `/api/acp/sessions/${id}`;
-      ctx.app.store.db
-        .prepare(
-          'INSERT INTO acp_sessions(id,scope_key,chat_id,scope,title,model_id,thought_level,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)'
-        )
-        .run(
-          id,
-          'library:workspace',
-          null,
-          JSON.stringify({ kind: 'library', workId: 'workspace' }),
-          'Cold',
-          null,
-          null,
-          now,
-          now
-        );
+      seedColdSession(ctx.app.store, id);
       const send = (text: string) =>
         ctx.app.inject({ method: 'POST', url: `${url}/messages`, payload: { text } });
       const barrier = pauseFirstResume();
@@ -2086,6 +2139,12 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
       try {
         await barrier.entered;
         if (action === 'duplicate') {
+          const reconnect = await ctx.app.inject({
+            method: 'POST',
+            url: '/api/acp/reconnect',
+            payload: {},
+          });
+          expect(reconnect.json()).toEqual({ code: 'ACP_RECONNECT_BUSY' });
           const duplicate = await send('duplicate');
           expect(duplicate.statusCode).toBe(409);
           expect(duplicate.json()).toEqual({ code: 'ACP_TURN_BUSY' });
@@ -2136,6 +2195,219 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
       );
     }
   );
+
+  test('does not save a refused or ignored configuration and restores the prior model before sending', async () => {
+    const ctx = await startMockAcpApp();
+    const url = '/api/acp/sessions';
+    const scope = { kind: 'library', workId: 'workspace' };
+    for (const modelId of ['rejected', 'ignored']) {
+      const rejected = await ctx.app.inject({ method: 'POST', url, payload: { scope, modelId } });
+      expect(rejected.statusCode).toBe(409);
+      expect(rejected.json()).toEqual({ code: 'ACP_CONFIG_REJECTED' });
+      expect(
+        (await ctx.app.inject({ method: 'GET', url: '/api/acp/status' })).json().activeSessions
+      ).toBe(0);
+    }
+    expect(ctx.app.store.db.prepare('SELECT id FROM acp_sessions').all()).toHaveLength(0);
+    const selected = { modelId: 'gemini-4-carbon', thoughtLevel: 'high' };
+    const session = (
+      await ctx.app.inject({ method: 'POST', url, payload: { scope, ...selected } })
+    ).json();
+    const target = `${url}/${session.id}`;
+    // Model succeeds but the second RPC fails. The executable now differs from the stored choice.
+    const patch = await ctx.app.inject({
+      method: 'PATCH',
+      url: target,
+      payload: { modelId: 'gemini-4-neon', thoughtLevel: 'rejected' },
+    });
+    expect(patch.json()).toEqual({ code: 'ACP_CONFIG_REJECTED' });
+    expect((await ctx.app.inject({ method: 'GET', url: target })).json().session).toMatchObject(
+      selected
+    );
+    const sent = await ctx.app.inject({
+      method: 'POST',
+      url: `${target}/messages`,
+      payload: { text: 'verify' },
+    });
+    expect(sent.statusCode).toBe(200);
+    await vi.waitFor(async () => {
+      const detail = (
+        await ctx.app.inject({ method: 'GET', url: target })
+      ).json() as AcpSessionDetail;
+      expect(detail.messages.at(-1)?.text).toContain('MODEL=gemini-4-carbon:THOUGHT=high');
+    });
+    expect(ctx.readLog().filter((event) => event.event === 'prompt')).toHaveLength(1);
+  });
+
+  test('refuses every prompt on an unavailable saved model until the user changes it', async () => {
+    const ctx = await startMockAcpApp();
+    const id = 'rejected-on-resume';
+    seedColdSession(ctx.app.store, id);
+    const url = `/api/acp/sessions/${id}`;
+    const idle = await ctx.app.inject({
+      method: 'PATCH',
+      url,
+      payload: { modelId: 'rejected' },
+    });
+    expect(idle.statusCode).toBe(200);
+    expect(idle.json().modelId).toBe('rejected');
+    expect(ctx.readLog().some((event) => event.event === 'rpc')).toBe(false);
+    const send = () =>
+      ctx.app.inject({ method: 'POST', url: `${url}/messages`, payload: { text: 'verify' } });
+    expect((await send()).json()).toEqual({ code: 'ACP_CONFIG_REJECTED' });
+    expect((await send()).json()).toEqual({ code: 'ACP_CONFIG_REJECTED' });
+    expect(ctx.readLog().some((event) => event.event === 'prompt')).toBe(false);
+    const changed = await ctx.app.inject({
+      method: 'PATCH',
+      url,
+      payload: { modelId: 'gemini-4-carbon' },
+    });
+    expect(changed.statusCode).toBe(200);
+    expect((await send()).statusCode).toBe(200);
+    await vi.waitFor(() =>
+      expect(ctx.readLog().filter((event) => event.event === 'prompt')).toHaveLength(1)
+    );
+  });
+
+  test('refreshes other conversations on the first and last pending approval, not on every stream event', async () => {
+    const ctx = await startMockAcpApp();
+    seedColdSession(ctx.app.store, 'approvals');
+    const url = '/api/acp/sessions/approvals';
+    const sse = await openAcpSse(`${ctx.address}/api/events?acp=approvals`);
+    const observer = await openAcpSse(`${ctx.address}/api/events`);
+    try {
+      const sent = await ctx.app.inject({
+        method: 'POST',
+        url: `${url}/messages`,
+        payload: { text: 'TEST_TWO_APPROVALS' },
+      });
+      expect(sent.statusCode).toBe(200);
+      const asks = () => sse.events.filter((event) => event.type === 'permission.requested');
+      await vi.waitFor(() => expect(asks()).toHaveLength(2));
+      expect(sse.listChanges).toHaveLength(1);
+      await vi.waitFor(() => expect(observer.listChanges).toHaveLength(1));
+      const resolve = async (index: number) => {
+        const { permission } = asks()[index]!;
+        const result = await ctx.app.inject({
+          method: 'POST',
+          url: `${url}/permissions/${permission.requestId}`,
+          payload: { decision: 'deny' },
+        });
+        expect(result.statusCode).toBe(200);
+      };
+      await resolve(0);
+      await vi.waitFor(() =>
+        expect(sse.events.some((event) => event.type === 'permission.resolved')).toBe(true)
+      );
+      expect(sse.listChanges).toHaveLength(1);
+      await resolve(1);
+      // Waiting started, waiting ended, and the existing final-turn notification.
+      await vi.waitFor(() => expect(observer.listChanges).toHaveLength(3));
+      await vi.waitFor(() => expect(sse.listChanges).toHaveLength(3));
+      expect(sse.events.filter((event) => event.type === 'message.delta')).toHaveLength(50);
+      expect(observer.events).toHaveLength(0);
+    } finally {
+      sse.close();
+      observer.close();
+    }
+  });
+
+  test('reconnect never interrupts other turns and can recover after an unanswered cancel', async () => {
+    const ctx = await startMockAcpApp();
+    const reconnect = () =>
+      ctx.app.inject({ method: 'POST', url: '/api/acp/reconnect', payload: {} });
+    const cancel = (id: string) =>
+      ctx.app.inject({ method: 'POST', url: `/api/acp/sessions/${id}/cancel`, payload: {} });
+    for (const id of ['stuck', 'other']) {
+      seedColdSession(ctx.app.store, id);
+      const sent = await ctx.app.inject({
+        method: 'POST',
+        url: `/api/acp/sessions/${id}/messages`,
+        payload: { text: 'TEST_UNRESPONSIVE' },
+      });
+      expect(sent.statusCode).toBe(200);
+    }
+    // HTTP admission can finish before the child reads its stdin. Exercise cancellation
+    // with both turns actually running, including when the test suite is under load.
+    await vi.waitFor(() =>
+      expect(ctx.readLog().filter((event) => event.event === 'prompt')).toHaveLength(2)
+    );
+    expect((await cancel('stuck')).json()).toEqual({ cancelled: true });
+    expect((await reconnect()).json()).toEqual({ code: 'ACP_RECONNECT_BUSY' });
+    expect((await cancel('other')).json()).toEqual({ cancelled: true });
+    expect((await reconnect()).statusCode).toBe(200);
+    expect(ctx.readLog().filter((event) => event.event === 'prompt')).toHaveLength(2);
+  });
+
+  test('a failed replay remains retryable instead of accepting new messages into a partial history', async () => {
+    const ctx = await startMockAcpApp();
+    seedColdSession(ctx.app.store, 'retry-replay');
+    const url = '/api/acp/sessions/retry-replay';
+    const read = async () =>
+      (await ctx.app.inject({ method: 'GET', url })).json() as AcpSessionDetail;
+    expect(await read()).toMatchObject({ loadedFromAcp: false, messages: [] });
+    const send = () =>
+      ctx.app.inject({ method: 'POST', url: `${url}/messages`, payload: { text: 'verify' } });
+    expect((await send()).json()).toEqual({ code: 'ACP_HISTORY_UNAVAILABLE' });
+    expect(ctx.readLog().some((event) => event.event === 'prompt')).toBe(false);
+    expect(await read()).toMatchObject({
+      loadedFromAcp: true,
+      messages: [{ text: 'Recovered user prompt' }, { text: 'Recovered assistant reply' }],
+    });
+    expect((await send()).statusCode).toBe(200);
+    await vi.waitFor(async () => {
+      const detail = await read();
+      expect(detail.running).toBe(false);
+      expect(detail.messages).toHaveLength(4);
+    });
+    expect(ctx.readLog().filter((event) => event.event === 'prompt')).toHaveLength(1);
+    expect(
+      (await ctx.app.inject({ method: 'POST', url: '/api/acp/reconnect', payload: {} })).statusCode
+    ).toBe(200);
+  });
+
+  test('builds the chat header from metadata and only includes the latest hash for changed text', async () => {
+    const ctx = await startMockAcpApp();
+    const store = ctx.app.store;
+    const chat = createFixtureChat(store, 'Header metadata');
+    const first = completedSource(store, chat.id, 'First scene.');
+    const last = completedSource(store, chat.id, 'Second scene.');
+    const session = (
+      await ctx.app.inject({
+        method: 'POST',
+        url: '/api/acp/sessions',
+        payload: { scope: { kind: 'chat', chatId: chat.id } },
+      })
+    ).json();
+    const url = `/api/acp/sessions/${session.id}`;
+    const readHeader = async (text: string) => {
+      const history = vi.spyOn(store, 'history');
+      try {
+        expect(
+          (await ctx.app.inject({ method: 'POST', url: `${url}/messages`, payload: { text } }))
+            .statusCode
+        ).toBe(200);
+        expect(history).not.toHaveBeenCalled();
+      } finally {
+        history.mockRestore();
+      }
+      await vi.waitFor(async () =>
+        expect((await ctx.app.inject({ method: 'GET', url })).json().running).toBe(false)
+      );
+      const raw = ctx
+        .readLog()
+        .find((event) => event.event === 'prompt' && event.promptText === text)?.rawText;
+      expect(raw).toContain('sceneCount: 2');
+      expect(raw).toContain(`latestSourceId: ${last.id}`);
+      expect(raw).not.toContain(first.text);
+      return raw;
+    };
+    expect(await readHeader('original')).not.toContain('latestSourceHash:');
+    const edited = store.editSource(last.id, { text: 'Edited scene.' });
+    expect(await readHeader('edited')).toContain(`latestSourceHash: ${edited.hash}`);
+    store.editSource(last.id, { text: last.text });
+    expect(await readHeader('restored')).not.toContain('latestSourceHash:');
+  });
 
   test('replays concurrent readSession calls independently without truncating or crossing messages', async () => {
     const ctx = await startMockAcpApp();

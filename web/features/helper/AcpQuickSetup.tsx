@@ -113,6 +113,9 @@ export function AcpInteractiveLogin({
       const result = await callEndpoint(acpEndpoints.completeLogin, { code: code.trim() });
       queryClient.setQueryData(queryKeys.acpStatus, result.status);
       queryClient.setQueryData(queryKeys.acpStatusQuota, result.status);
+      // A completed attempt consumes the login process even when the code was rejected.
+      setAuthUrl(null);
+      setCode('');
       if (!result.ok) {
         setError(
           result.error ||
@@ -120,8 +123,6 @@ export function AcpInteractiveLogin({
         );
         return;
       }
-      setAuthUrl(null);
-      setCode('');
       onConnected?.(result.status);
     } catch (cause) {
       setError(toUiMessage(cause, 'Google 로그인을 완료하지 못했어요.'));

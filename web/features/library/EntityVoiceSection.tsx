@@ -1,5 +1,5 @@
 import { narrativeEndpoints } from '#contracts';
-import { type Ref, useImperativeHandle, useRef, useState } from 'react';
+import { type Ref, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { type GraphPanelReporter, useGraphPanelStatus } from './graph-panel-status.js';
 import {
   VOICE_SEED_CHANNELS,
@@ -15,13 +15,15 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { Badge } from '../../ui/Badge.js';
 import { Chip } from '../../ui/Chip.js';
 import { DelimitedListInput } from '../../ui/DelimitedListInput.js';
+import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { AddIcon, VoiceIcon } from '../../ui/ui-icons.js';
 import { VISIBILITY_KIND_LABELS, formatVoiceChannelLabel } from '../story/narrative-labels.js';
+import { GraphRowConflictBanner, type GraphRowConflict } from './GraphConflictBanner.js';
+import { diffGraphFields, parseGraphConflictError, stableEqual } from './graph-edit-diff.js';
 import { VisibilityRuleEditor } from './VisibilityRuleEditor.js';
 
 type VoiceSeedDraft = {
-  id: string | null;
   title: string;
   channel: VoiceSeedChannel;
   partnerIds: string[];
@@ -34,7 +36,6 @@ type VoiceSeedDraft = {
 
 function emptyVoiceSeedDraft(): VoiceSeedDraft {
   return {
-    id: null,
     title: '',
     channel: 'dialogue',
     partnerIds: [],
@@ -48,7 +49,6 @@ function emptyVoiceSeedDraft(): VoiceSeedDraft {
 
 function seedDraftFromItem(seed: NarrativeVoiceSeed): VoiceSeedDraft {
   return {
-    id: seed.id,
     title: seed.title,
     channel: seed.channel,
     partnerIds: [...seed.partnerIds],
@@ -98,12 +98,63 @@ export function EntityVoiceSection({
   const [editingSeed, setEditingSeed] = useState<VoiceSeedDraft | null>(null);
   const [seedBusy, setSeedBusy] = useState(false);
   const [seedError, setSeedError] = useState<string | null>(null);
-  const seedGenRef = useRef(0);
+  const [baseSeed, setBaseSeed] = useState<NarrativeVoiceSeed | null>(null);
+  const [conflict, setConflict] = useState<GraphRowConflict<VoiceSeedDraft> | null>(null);
+  const [pendingSwitch, setPendingSwitch] = useState<{ seed: NarrativeVoiceSeed | null } | null>(
+    null
+  );
+  const seedText = useRef<HTMLTextAreaElement>(null);
+  const initialSeed = useMemo(
+    () => (baseSeed ? seedDraftFromItem(baseSeed) : emptyVoiceSeedDraft()),
+    [baseSeed]
+  );
+  const dirty = Boolean(editingSeed && !stableEqual(editingSeed, initialSeed));
 
-  useGraphPanelStatus(onStatusChange, editingSeed !== null, seedBusy);
+  useGraphPanelStatus(onStatusChange, dirty, seedBusy);
+
+  function openSeed(seed: NarrativeVoiceSeed | null) {
+    setSeedError(null);
+    setConflict(null);
+    setBaseSeed(seed);
+    setEditingSeed(seed ? seedDraftFromItem(seed) : emptyVoiceSeedDraft());
+  }
+
+  function requestSeed(seed: NarrativeVoiceSeed | null) {
+    if (editingSeed && seed?.id === baseSeed?.id) {
+      seedText.current?.focus();
+    } else if (dirty) {
+      setPendingSwitch({ seed });
+    } else {
+      openSeed(seed);
+    }
+  }
+
+  function closeSeed() {
+    setEditingSeed(null);
+    setBaseSeed(null);
+    setConflict(null);
+    setSeedError(null);
+  }
+
+  function formatSeedField(field: keyof VoiceSeedDraft, row: VoiceSeedDraft) {
+    const names = (ids: string[]) => ids.map((id) => entityNameById.get(id) ?? id).join(', ');
+    if (field === 'channel') return formatVoiceChannelLabel(row.channel);
+    if (field === 'partnerIds') return names(row.partnerIds);
+    if (field === 'visibility') {
+      const rule = row.visibility;
+      const label = VISIBILITY_KIND_LABELS[rule.kind];
+      if (rule.kind === 'known-by') return `${label} (${names(rule.entityIds)})`;
+      if (rule.kind === 'requires-secret') {
+        return `${label} (${epistemics.find((ep) => ep.id === rule.secretId)?.title ?? rule.secretId})`;
+      }
+      return label;
+    }
+    return String(row[field]);
+  }
 
   const hasVoiceData = Boolean(
-    voiceProfile.baselineMd?.trim() ||
+    editingSeed ||
+      voiceProfile.baselineMd?.trim() ||
       voiceProfile.interiorityMd?.trim() ||
       voiceProfile.addressFormsMd?.trim() ||
       voiceProfile.avoidanceMd?.trim() ||
@@ -129,49 +180,47 @@ export function EntityVoiceSection({
       setSeedError('비밀 연동 가시성을 사용하려면 연동할 비밀을 선택해 주세요.');
       return false;
     }
-    const saveGen = seedGenRef.current;
-    const seedId = editingSeed.id;
+    const candidate = { ...editingSeed, title: editingSeed.title.trim() };
+    const diff = baseSeed ? diffGraphFields(initialSeed, candidate) : null;
+    if (diff && !Object.keys(diff.patch).length) {
+      closeSeed();
+      return true;
+    }
     setSeedBusy(true);
     setSeedError(null);
     try {
-      if (seedId === null) {
-        const res = await callEndpoint(narrativeEndpoints.createVoiceSeed, {
-          id: contentId,
-          entityId,
-          title: editingSeed.title.trim(),
-          channel: editingSeed.channel,
-          partnerIds: editingSeed.partnerIds,
-          situationTags: editingSeed.situationTags,
-          intentTags: editingSeed.intentTags,
-          visibility,
-          textMd: editingSeed.textMd,
-          priority: editingSeed.priority,
-        });
-        const clean = seedGenRef.current === saveGen;
-        if (clean) setEditingSeed(null);
-        await onMutated(res.contentRevision);
-        onNotice('말투 예문을 추가했어요.');
-        return clean;
-      } else {
-        const res = await callEndpoint(narrativeEndpoints.updateVoiceSeed, {
-          id: contentId,
-          seedId,
-          title: editingSeed.title.trim(),
-          channel: editingSeed.channel,
-          partnerIds: editingSeed.partnerIds,
-          situationTags: editingSeed.situationTags,
-          intentTags: editingSeed.intentTags,
-          visibility,
-          textMd: editingSeed.textMd,
-          priority: editingSeed.priority,
-        });
-        const clean = seedGenRef.current === saveGen;
-        if (clean) setEditingSeed(null);
-        await onMutated(res.contentRevision);
-        onNotice('말투 예문을 저장했어요.');
-        return clean;
-      }
+      const res =
+        baseSeed && diff
+          ? await callEndpoint(narrativeEndpoints.updateVoiceSeed, {
+              id: contentId,
+              seedId: baseSeed.id,
+              ...diff.patch,
+              expectedUpdatedAt: baseSeed.updatedAt,
+              baseFields: diff.baseFields,
+            })
+          : await callEndpoint(narrativeEndpoints.createVoiceSeed, {
+              id: contentId,
+              entityId,
+              ...candidate,
+            });
+      closeSeed();
+      await onMutated(res.contentRevision);
+      onNotice(baseSeed ? '말투 예문을 저장했어요.' : '말투 예문을 추가했어요.');
+      return true;
     } catch (caught) {
+      const info = parseGraphConflictError<NarrativeVoiceSeed>(caught, 'voiceSeed');
+      if (info && diff) {
+        const latest = seedDraftFromItem(info.latest);
+        setBaseSeed(info.latest);
+        setEditingSeed({ ...latest, ...diff.patch });
+        setConflict({
+          conflictingFields: info.conflictingFields,
+          latest,
+          local: candidate,
+          choices: {},
+        });
+        return false;
+      }
       setSeedError(toUiMessage(caught, '예문을 저장하지 못했어요.'));
       return false;
     } finally {
@@ -180,7 +229,7 @@ export function EntityVoiceSection({
   }
 
   useImperativeHandle(ref, () => ({
-    saveDirty: () => (editingSeed ? saveVoiceSeed() : Promise.resolve(true)),
+    saveDirty: () => (dirty && !conflict ? saveVoiceSeed() : Promise.resolve(!dirty)),
   }));
 
   async function deleteVoiceSeedItem(seedId: string) {
@@ -192,7 +241,7 @@ export function EntityVoiceSection({
         id: contentId,
         seedId,
       });
-      if (editingSeed?.id === seedId) setEditingSeed(null);
+      if (baseSeed?.id === seedId) closeSeed();
       await onMutated(res.contentRevision);
       onNotice('말투 예문을 삭제했어요.');
     } catch (caught) {
@@ -276,7 +325,7 @@ export function EntityVoiceSection({
           </div>
         </details>
 
-        {entityId ? (
+        {entityId || editingSeed ? (
           <div className="native-form-stack">
             <div className="entity-subcard-head">
               <strong>{'말투와 문체 예문'}</strong>
@@ -284,19 +333,36 @@ export function EntityVoiceSection({
                 type="button"
                 className="secondary"
                 data-testid="voice-seed-add-button"
-                disabled={seedBusy}
-                onClick={() => {
-                  setSeedError(null);
-                  setEditingSeed(emptyVoiceSeedDraft());
-                }}
+                disabled={seedBusy || !entityId}
+                onClick={() => requestSeed(null)}
               >
                 <AddIcon size={16} aria-hidden="true" />
-                {'예문 추가'}
+                {'새 예문'}
               </button>
             </div>
 
             {seedError && <NoticeBanner tone="error">{seedError}</NoticeBanner>}
 
+            {conflict && (
+              <GraphRowConflictBanner
+                conflict={conflict}
+                setConflict={setConflict}
+                busy={seedBusy || !entityId}
+                labels={{
+                  title: '예문 제목',
+                  channel: '채널',
+                  partnerIds: '대화 상대',
+                  situationTags: '상황 태그',
+                  intentTags: '의도 태그',
+                  visibility: '가시성',
+                  priority: '우선순위',
+                  textMd: '예문 원문',
+                }}
+                format={formatSeedField}
+                onChange={(fields) => setEditingSeed((cur) => cur && { ...cur, ...fields })}
+                onSave={() => void saveVoiceSeed()}
+              />
+            )}
             {editingSeed && (
               <fieldset
                 className="entity-subcard native-form-fieldset"
@@ -417,7 +483,7 @@ export function EntityVoiceSection({
 
                 <div className="studio-sub-group">
                   <VisibilityRuleEditor
-                    key={editingSeed.id ?? 'new'}
+                    key={baseSeed?.id ?? 'new'}
                     value={editingSeed.visibility}
                     entities={[
                       ...(entityId
@@ -468,6 +534,7 @@ export function EntityVoiceSection({
                   <span>{'예문 원문'}</span>
                   <textarea
                     rows={4}
+                    ref={seedText}
                     placeholder="실제 대사나 내면 문장을 자연스럽게 적어 보세요."
                     value={editingSeed.textMd}
                     onChange={(event) =>
@@ -480,19 +547,16 @@ export function EntityVoiceSection({
                   <button
                     type="button"
                     className="primary"
-                    disabled={seedBusy || !editingSeed.textMd.trim()}
+                    disabled={seedBusy || !entityId || !editingSeed.textMd.trim()}
                     onClick={() => void saveVoiceSeed()}
                   >
-                    {editingSeed.id === null ? '예문 추가' : '예문 저장'}
+                    {baseSeed ? '예문 저장' : '예문 추가'}
                   </button>
                   <button
                     type="button"
                     className="secondary"
                     disabled={seedBusy}
-                    onClick={() => {
-                      seedGenRef.current += 1;
-                      setEditingSeed(null);
-                    }}
+                    onClick={closeSeed}
                   >
                     {'취소'}
                   </button>
@@ -534,17 +598,14 @@ export function EntityVoiceSection({
                       type="button"
                       className="secondary"
                       disabled={seedBusy}
-                      onClick={() => {
-                        setSeedError(null);
-                        setEditingSeed(seedDraftFromItem(seed));
-                      }}
+                      onClick={() => requestSeed(seed)}
                     >
                       {'편집'}
                     </button>
                     <button
                       type="button"
                       className="ghost"
-                      disabled={seedBusy}
+                      disabled={seedBusy || (dirty && baseSeed?.id === seed.id)}
                       onClick={() => void deleteVoiceSeedItem(seed.id)}
                     >
                       {'삭제'}
@@ -561,6 +622,17 @@ export function EntityVoiceSection({
           </p>
         )}
       </div>
+      <ConfirmDialog
+        open={pendingSwitch !== null}
+        title="저장하지 않은 예문 변경이 있어요"
+        body="다른 예문으로 이동하면 지금 입력 중인 내용이 사라져요."
+        action="저장하지 않고 이동"
+        onCancel={() => setPendingSwitch(null)}
+        onConfirm={() => {
+          if (pendingSwitch) openSeed(pendingSwitch.seed);
+          setPendingSwitch(null);
+        }}
+      />
     </details>
   );
 }

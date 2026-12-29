@@ -262,8 +262,17 @@ export function EntityDetailPanel({
 
   useGraphPanelStatus(onStatusChange, dirty || voiceDirty, saving || deleting || voiceBusy);
 
+  const currentEntity =
+    selectedId && selectedId !== '__new__'
+      ? (entities.find((e) => e.id === selectedId) ?? null)
+      : null;
+  const keepMissing = !currentEntity && (saving || deleting || dirty || voiceDirty || voiceBusy);
+  const deletedElsewhere = Boolean(
+    draft?.id && !currentEntity && !saving && !deleting && (dirty || voiceDirty)
+  );
+
   useEffect(() => {
-    if (selectedId === '__new__') return;
+    if (selectedId === '__new__' || keepMissing) return;
     if (!selectedId && entities.length > 0) {
       const first = entities[0]!;
       setSelectedId(first.id);
@@ -274,7 +283,7 @@ export function EntityDetailPanel({
       return;
     }
     if (selectedId) {
-      const match = entities.find((e) => e.id === selectedId);
+      const match = currentEntity;
       if (!match) {
         const next = entities[0] ?? null;
         setSelectedId(next?.id ?? null);
@@ -288,12 +297,7 @@ export function EntityDetailPanel({
         setConflict(null);
       }
     }
-  }, [entities, selectedId]);
-
-  const currentEntity =
-    selectedId && selectedId !== '__new__'
-      ? (entities.find((e) => e.id === selectedId) ?? null)
-      : null;
+  }, [entities, selectedId, currentEntity, keepMissing]);
 
   const currentSeeds = useMemo(
     () => (currentEntity ? voiceSeeds.filter((s) => s.entityId === currentEntity.id) : []),
@@ -358,7 +362,7 @@ export function EntityDetailPanel({
 
   async function saveEntity(): Promise<boolean> {
     if (!draft) return true;
-    if (saving) return false;
+    if (saving || deletedElsewhere) return false;
     const trimmedName = draft.name.trim();
     if (!trimmedName) {
       setError('항목 이름을 입력해 주세요.');
@@ -568,6 +572,7 @@ export function EntityDetailPanel({
       });
       setConfirmDelete(false);
       setDirty(false);
+      setVoiceStatus(idleGraphPanel);
       await onMutated(res.contentRevision, { deletedEntityId: currentEntity.id });
       setNotice(`${currentEntity.name} 항목을 삭제했어요.`);
     } catch (caught) {
@@ -580,7 +585,7 @@ export function EntityDetailPanel({
   const chooseEntity = useStableHandler(selectEntity);
   const addEntity = useStableHandler(startNewEntity);
 
-  const showIssue = Boolean(error || conflict);
+  const showIssue = Boolean(error || conflict || deletedElsewhere);
   useLayoutEffect(() => {
     if (selectedId || showIssue) detail.current?.scrollTo({ top: 0 });
   }, [selectedId, showIssue]);
@@ -642,6 +647,31 @@ export function EntityDetailPanel({
               onAdoptServerAll={handleAdoptServerAll}
               onDismissKeepEditing={() => setConflict(null)}
             />
+          )}
+          {deletedElsewhere && (
+            <NoticeBanner
+              tone="error"
+              actions={
+                !voiceDirty && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => {
+                      setSelectedId('__new__');
+                      setBaseEntity(null);
+                      setConflict(null);
+                      patchDraft((current) => ({ ...current, id: null }));
+                    }}
+                  >
+                    {'새 항목으로 작성'}
+                  </button>
+                )
+              }
+            >
+              {voiceDirty
+                ? '다른 곳에서 이 항목을 삭제했어요. 예문을 복사한 뒤 예문 편집을 취소해 주세요.'
+                : '다른 곳에서 이 항목을 삭제했어요. 입력한 내용을 복사하거나 새 항목으로 작성할 수 있어요.'}
+            </NoticeBanner>
           )}
           {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
           <TransientNotice content={notice} />
@@ -740,7 +770,12 @@ export function EntityDetailPanel({
                   className="primary"
                   label={draft.id === null ? '항목 추가' : '항목 저장'}
                   text={draft.id === null ? '추가' : '저장'}
-                  disabled={saving || !draft.name.trim() || (draft.id !== null && !dirty)}
+                  disabled={
+                    saving ||
+                    deletedElsewhere ||
+                    !draft.name.trim() ||
+                    (draft.id !== null && !dirty)
+                  }
                   aria-busy={saving}
                   onClick={() => void saveEntity()}
                 />

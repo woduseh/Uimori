@@ -8,7 +8,7 @@ import type {
   AcpToolCallState,
 } from '../../../core/acp.js';
 import { callEndpoint } from '../../lib/api.js';
-import { toUiMessage } from '../../lib/api-errors.js';
+import { appErrorUiMessage, toUiMessage } from '../../lib/api-errors.js';
 import { parseOwnJson } from '../../lib/json.js';
 import { liveStream } from '../../lib/live-stream.js';
 import { queryKeys } from '../../lib/query-client.js';
@@ -19,6 +19,10 @@ import {
 } from './acp-stream-batcher.js';
 
 const STREAMING_MESSAGE_ID = '__acp_streaming__';
+
+function waitingForHistory(detail: AcpSessionDetail): boolean {
+  return !detail.loadedFromAcp && !detail.running && detail.messages.length === 0;
+}
 
 function upsertToolCall(
   toolCalls: AcpToolCallState[] | undefined,
@@ -189,10 +193,18 @@ export function useAcpSessionStream(
   const [disconnected, setDisconnected] = useState(false);
   const activeSessionRef = useRef<string | null>(sessionId);
   activeSessionRef.current = sessionId;
+  const readVersion = useRef(0);
+  const reading = useRef(false);
+  const initialized = useRef(false);
   const depsRef = useRef<AcpStreamBatcherDeps | undefined>(deps);
   depsRef.current = deps;
 
   const reload = useCallback(async (id: string, signal?: AbortSignal) => {
+    if (signal?.aborted || activeSessionRef.current !== id) return;
+    const version = ++readVersion.current;
+    const current = () =>
+      !signal?.aborted && activeSessionRef.current === id && readVersion.current === version;
+    reading.current = true;
     setLoading(true);
     try {
       const next = (await callEndpoint(
@@ -200,14 +212,22 @@ export function useAcpSessionStream(
         { id },
         signal
       )) as AcpSessionDetail;
-      if (activeSessionRef.current !== id) return;
+      if (!current()) return;
+      if (waitingForHistory(next)) {
+        setError(appErrorUiMessage('ACP_HISTORY_UNAVAILABLE'));
+        return;
+      }
+      initialized.current = true;
       setDetail(next);
       setError(null);
     } catch (cause) {
-      if (signal?.aborted || activeSessionRef.current !== id) return;
+      if (!current()) return;
       setError(toUiMessage(cause, '도우미 대화를 불러오지 못했어요.'));
     } finally {
-      if (!signal?.aborted && activeSessionRef.current === id) setLoading(false);
+      if (current()) {
+        reading.current = false;
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -227,22 +247,40 @@ export function useAcpSessionStream(
     setError(null);
     setDisconnected(false);
     void reload(sessionId, controller.signal);
+    let subscribed = false;
 
+    // A cold subscription starts with an empty placeholder while GET replays
+    // history. Once a real snapshot or its deltas arrive, the stream is newer.
+    const acceptStream = () => {
+      readVersion.current++;
+      reading.current = false;
+      setError(null);
+      setDisconnected(false);
+      setLoading(false);
+    };
     const batcher = createAcpStreamBatcher({
       onFlush: (delta) => {
-        if (activeSessionRef.current !== sessionId) return;
-        setDisconnected(false);
+        if (activeSessionRef.current !== sessionId || !initialized.current) return;
+        acceptStream();
         setDetail((current) => applyBufferedDeltas(current, delta));
-        setLoading(false);
       },
       onEvent: (event, pendingDelta) => {
         if (activeSessionRef.current !== sessionId) return;
-        setDisconnected(false);
+        if (event.type === 'snapshot') {
+          const reconnect = subscribed;
+          subscribed = true;
+          if (waitingForHistory(event.detail)) {
+            if (reconnect && !reading.current) void reload(sessionId, controller.signal);
+            return;
+          }
+          initialized.current = true;
+        }
+        if (!initialized.current) return;
+        acceptStream();
         setDetail((current) => {
           const flushed = pendingDelta ? applyBufferedDeltas(current, pendingDelta) : current;
           return applyStreamEvent(flushed, event);
         });
-        setLoading(false);
         if (
           event.type === 'session.updated' ||
           event.type === 'turn.finished' ||
@@ -289,6 +327,9 @@ export function useAcpSessionStream(
     });
 
     return () => {
+      readVersion.current++;
+      reading.current = false;
+      initialized.current = false;
       controller.abort();
       batcher.cancel();
       detach();
