@@ -11,7 +11,10 @@ import { storeMediaBlob } from '../server/library/package-media.js';
 import { Store } from '../server/store.js';
 import { getServerWorkScriptEngine } from '../server/work-scripts/work-script-runtime.js';
 import { runPostCommitWorkScript } from '../server/work-scripts/work-script-turn-runner.js';
-import { buildRenderViewCacheKey } from '../web/features/reader/work-script-client.js';
+import {
+  buildRenderViewCacheKey,
+  subscribeWorkViewRender,
+} from '../web/features/reader/work-script-client.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { completedSource } from './fixtures/story.js';
 import { createTestDirectory } from './fixtures/test-directory.js';
@@ -158,33 +161,97 @@ describe('v0.68.2 targeted hardening', () => {
     expect(cp?.scriptReceipt?.error).toContain('WORK_STATE_TOO_MANY_KEYS');
   });
 
-  test('renderView cache keys include work and audio metadata as well as image and entity contents', () => {
-    const base: ScriptRenderViewPayload = {
-      tag: 'Panel',
-      placement: 'inline',
-      props: {},
-      slots: {},
-      state: {},
-      controls: {},
-      meta: {
-        canChangeOpening: false,
-        openingId: null,
-        openingTitle: null,
-        userName: 'Reader',
-        sceneCount: 1,
-        turnNumber: 1,
-        bgm: null,
-        openings: [],
-      },
-      work: { id: 'w1', title: 'Work', openingIds: [], openings: [] },
-      imageAliases: { hero: '/api/package-image-blobs/aaa' },
-      images: [{ id: 'hero', url: '/api/package-image-blobs/aaa', title: 'A' }],
-      audio: { tracks: [], themes: {} },
-      entities: [{ id: 'e1', slug: 'e1', name: 'Alice', kind: 'character', aliases: [] }],
-      sceneText: 'hello',
-      recentScenes: [{ sourceId: 's1', text: 'hello' }],
-    };
+  const renderPayload: ScriptRenderViewPayload = {
+    tag: 'Panel',
+    placement: 'inline',
+    props: {},
+    slots: {},
+    state: {},
+    controls: {},
+    meta: {
+      canChangeOpening: false,
+      openingId: null,
+      openingTitle: null,
+      userName: 'Reader',
+      sceneCount: 1,
+      turnNumber: 1,
+      bgm: null,
+      openings: [],
+    },
+    work: { id: 'w1', title: 'Work', openingIds: [], openings: [] },
+    imageAliases: { hero: '/api/package-image-blobs/aaa' },
+    images: [{ id: 'hero', url: '/api/package-image-blobs/aaa', title: 'A' }],
+    audio: { tracks: [], themes: {} },
+    entities: [{ id: 'e1', slug: 'e1', name: 'Alice', kind: 'character', aliases: [] }],
+    sceneText: 'hello',
+    recentScenes: [{ sourceId: 's1', text: 'hello' }],
+  };
 
+  test('renderView drops abandoned queued views but shares pending and completed work', () => {
+    const messages: { id: number; payload: ScriptRenderViewPayload }[] = [];
+    let worker!: MockWorker;
+    class MockWorker {
+      onmessage?: (event: MessageEvent) => void;
+      onerror?: (event: { message: string }) => void;
+      terminate = vi.fn();
+      constructor() {
+        worker = this;
+      }
+      postMessage(message: (typeof messages)[number]) {
+        messages.push(message);
+      }
+    }
+    vi.stubGlobal('Worker', MockWorker);
+    const observe = (tag: string, receive: () => void) =>
+      subscribeWorkViewRender(
+        {
+          bundle: {
+            digest: 'render-test',
+            entry: 'main',
+            modules: [],
+            hooks: ['renderView'],
+            auxEnabled: false,
+          },
+          payload: { ...renderPayload, tag },
+          disableBotAssets: false,
+        },
+        receive
+      );
+    const finish = (index: number) =>
+      worker.onmessage?.(
+        new MessageEvent('message', {
+          data: {
+            id: messages[index].id,
+            result: { ok: true, html: 'ok', logs: [], elapsedMs: 1, hasHook: true },
+          },
+        })
+      );
+    const dropped = vi.fn();
+    const received = vi.fn();
+    try {
+      observe('active', dropped)?.();
+      observe('abandoned', dropped)?.();
+      const unsubscribe = observe('shared', dropped);
+      observe('shared', received);
+      unsubscribe?.();
+      observe('current', received);
+      observe('active', received);
+      expect(messages).toHaveLength(1);
+      finish(0);
+      finish(1);
+      finish(2);
+      observe('shared', received);
+      expect(messages.map(({ payload }) => payload.tag)).toEqual(['active', 'shared', 'current']);
+      expect(dropped).not.toHaveBeenCalled();
+      expect(received).toHaveBeenCalledTimes(4);
+    } finally {
+      worker?.onerror?.({ message: 'test complete' });
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test('renderView cache keys include work and audio metadata as well as image and entity contents', () => {
+    const base = renderPayload;
     const keyBase = buildRenderViewCacheKey('digest-1', base, false);
     const keyAliasChanged = buildRenderViewCacheKey(
       'digest-1',

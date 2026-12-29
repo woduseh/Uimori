@@ -17,7 +17,7 @@ import {
 import {
   buildRenderViewCacheKey,
   readCachedWorkViewRender,
-  renderWorkViewInWorker,
+  subscribeWorkViewRender,
 } from './work-script-client.js';
 
 export type CustomViewScriptRuntimeEnv = {
@@ -141,9 +141,7 @@ export function useCustomViewRender({
   const alreadyRendered = useEffectEvent((key: string) => active?.key === key && !active.error);
   useEffect(() => {
     if (!request || alreadyRendered(request.cacheKey)) return;
-    let cancelled = false;
-    void renderWorkViewInWorker(request).then((result) => {
-      if (cancelled) return;
+    return subscribeWorkViewRender(request, (result) => {
       const key = request.cacheKey;
       setRender(
         result.ok
@@ -151,9 +149,6 @@ export function useCustomViewRender({
           : { key, scope, html: null, error: result.message }
       );
     });
-    return () => {
-      cancelled = true;
-    };
   }, [request, scope]);
 
   return {
