@@ -191,8 +191,8 @@ function removeThemeAssets(
   }
   return store.transaction(() => {
     const theme = readTheme(store, targetThemeId);
-    const expectedRevision = explicitRevision ?? theme.revision;
-    if (theme.revision !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
+    if (explicitRevision !== undefined && theme.revision !== explicitRevision)
+      throw new AppError(409, 'REVISION_CONFLICT');
     const model = editableResource('theme', theme) as ThemeDefinition;
     const assets = model.assets ?? [];
     let removedAssets: ThemeAsset[];
@@ -250,7 +250,7 @@ function removeThemeAssets(
     const saved = saveResource(store, {
       kind: 'theme',
       id: targetThemeId,
-      expectedRevision,
+      ...(explicitRevision !== undefined ? { expectedRevision: explicitRevision } : {}),
       model,
     }).saved;
     const unlinked = pruneThemeAssets(
@@ -479,8 +479,8 @@ export function deleteOrPruneHelperAsset(store: Store, args: Record<string, unkn
   const contentId = text(args.contentId ?? args.id, 'content ID', 100);
   return store.transaction(() => {
     const content = readForEdit(store, 'content', contentId) as LibraryContent;
-    const expectedRevision = explicitRevision ?? content.revision;
-    if (content.revision !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
+    if (explicitRevision !== undefined && content.revision !== explicitRevision)
+      throw new AppError(409, 'REVISION_CONFLICT');
     return isNativeWorkContent(content)
       ? removeWorkAssets(store, content, args)
       : removeContentImage(store, content, args);

@@ -166,23 +166,12 @@ export const contextNotesTool: MultiActionToolDef<
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
         const noteBody = args.body !== undefined ? record(args.body) : omitChatAndAction(args);
-        const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () => {
-          const chat = ctx.store.chat(targetChat);
-          const currentNotesRevision = ctx.store.story.notes.revision(targetChat);
-          return ctx.store.story.notes.write(targetChat, {
+        const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
+          ctx.store.story.notes.write(targetChat, {
             author: ctx.mode === 'acp' ? '도우미' : 'MCP 에이전트',
             ...noteBody,
-            expectedRevision:
-              noteBody.expectedRevision !== undefined
-                ? noteBody.expectedRevision
-                : currentNotesRevision,
-            expectedHeadRevision:
-              noteBody.expectedHeadRevision !== undefined
-                ? noteBody.expectedHeadRevision
-                : chat.headRevision,
-            idempotencyKey: `${ctx.mode}:${randomUUID()}`,
-          });
-        });
+          })
+        );
         ctx.effects.chatChanged(targetChat);
         return saved;
       },
@@ -470,12 +459,12 @@ export const contextNotesTool: MultiActionToolDef<
             ...(args.values as Record<string, unknown>),
           } as WorkValues;
           return updateChatWorkControls(ctx.store, targetChat, {
-            expectedRevision:
-              args.expectedRevision !== undefined ? args.expectedRevision : current.revision,
-            expectedHeadRevision:
-              args.expectedHeadRevision !== undefined
-                ? args.expectedHeadRevision
-                : current.headRevision,
+            ...(args.expectedRevision !== undefined
+              ? { expectedRevision: args.expectedRevision }
+              : {}),
+            ...(args.expectedHeadRevision !== undefined
+              ? { expectedHeadRevision: args.expectedHeadRevision }
+              : {}),
             values: mergedValues,
           });
         });

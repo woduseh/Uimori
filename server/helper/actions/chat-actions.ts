@@ -72,7 +72,7 @@ const chatManageSchema = z.strictObject({
   expectedRevision: nonNegInt
     .optional()
     .describe(
-      'CAS revision (titleRevision for rename, profile revision for profile_update, bookmark revision for bookmark).'
+      'Optional revision check (titleRevision for rename, profile revision for profile_update, bookmark revision for bookmark).'
     ),
   sourceId: itemId.optional().describe('Scene source ID for fork or bookmark.'),
   headRevision: itemId
@@ -149,14 +149,12 @@ export const chatManageTool: MultiActionToolDef<
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
         const rest = omitChatAndAction(args);
+        const expectedRevision =
+          rest.expectedRevision === undefined
+            ? undefined
+            : number(rest.expectedRevision, 'title revision', 0);
         return ctx.runMutation('chat_manage', rawArgs, undefined, () =>
-          ctx.store.transaction(() => {
-            const expectedRevision =
-              rest.expectedRevision === undefined
-                ? (ctx.store.chat(targetChat).titleRevision ?? 0)
-                : number(rest.expectedRevision, 'title revision', 0);
-            return ctx.store.renameChat(targetChat, chatTitle(rest.title), expectedRevision);
-          })
+          ctx.store.renameChat(targetChat, chatTitle(rest.title), expectedRevision)
         );
       },
     },

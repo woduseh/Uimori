@@ -106,7 +106,7 @@ function applyPackageImageMetadataUpdate(
 export function updateNativeContentImageMetadataInTransaction(
   store: Store,
   content: AnyNativeContent,
-  expectedRevision: number,
+  expectedRevision: number | undefined,
   rawUpdates: readonly Record<string, unknown>[]
 ) {
   const model = editableResource('content', content) as
@@ -190,7 +190,12 @@ export function updateNativeContentImageMetadataInTransaction(
   if (renames.size && graph) renameProjectionImages(store, content.id, graph, renames);
   return saveResource(
     store,
-    { kind: 'content', id: content.id, expectedRevision, model },
+    {
+      kind: 'content',
+      id: content.id,
+      ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+      model,
+    },
     { previousGraphOverride: graph }
   );
 }

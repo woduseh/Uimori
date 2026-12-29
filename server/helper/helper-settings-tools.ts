@@ -161,18 +161,6 @@ function settingGroup(setting: string) {
   return 'chat.settings';
 }
 
-function currentSettingGroupRevision(store: Store, setting: string, chatId?: string): number {
-  if (setting === 'newChat.loreContext') return loreContextDefaults(store).revision;
-  if (autoTranslationSettings.includes(setting)) return autoTranslationDefaults(store.db).revision;
-  if (promptPresetSettings.includes(setting)) return promptWorkspace(store).revision;
-  if (setting.startsWith('newChat.')) return chatGenerationDefaults(store.db).revision;
-  if (setting.startsWith('global.')) return modelWorkspace(store).revision;
-  if (!chatId) throw new HelperToolError(403, 'CHAT_SCOPE_REQUIRED');
-  if (setting === 'chat.mainModel' || setting === 'chat.mainPromptPreset')
-    return store.profiles.get(chatId).revision;
-  return store.chat(chatId).settingsRevision;
-}
-
 function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId?: string) {
   fields(args, ['setting', 'expectedRevision', 'value']);
   const setting = text(args.setting, 'setting', 100);
@@ -184,14 +172,15 @@ function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId
     );
   const expectedRevision =
     args.expectedRevision === undefined
-      ? currentSettingGroupRevision(store, setting, chatId)
+      ? undefined
       : number(args.expectedRevision, 'settings revision', 0);
+  const revisionArg = expectedRevision !== undefined ? { expectedRevision } : {};
   if (setting === 'newChat.loreContext') {
     const { revision, ...policy } = updateLoreContextDefaults(
       store,
       parseInput(promptOperations.updateLoreContextDefaults.input, {
         ...record(args.value),
-        expectedRevision,
+        ...revisionArg,
       })
     );
     return { setting, revision, value: policy };
@@ -201,7 +190,7 @@ function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId
     const updated = saveAutoTranslationDefaults(
       store,
       parseInput(translationOperations.saveAutoTranslationDefaults.input, {
-        expectedRevision,
+        ...revisionArg,
         autoTranslate: setting === 'global.autoTranslate' ? args.value : current.autoTranslate,
         translationLanguage:
           setting === 'global.translationLanguage' ? args.value : current.translationLanguage,
@@ -218,7 +207,7 @@ function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId
     const updated = applyWorkspacePromptPreset(
       store,
       parseInput(promptOperations.applyPreset.input, {
-        expectedRevision,
+        ...revisionArg,
         role: setting === 'global.mainPromptPreset' ? 'main' : 'translation',
         presetId: args.value,
       })
@@ -241,7 +230,7 @@ function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId
       parseInput(chatOperations.updateGenerationDefaults.input, {
         ...values,
         [key]: args.value,
-        expectedRevision,
+        ...revisionArg,
       })
     );
     return { setting, revision: updated.revision, value: updated[key] };
@@ -262,7 +251,7 @@ function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId
     if (role === 'main' || role === 'translation') routes[role] = ref;
     else optional[`${role}Model`] = ref;
     const updated = updateModelWorkspace(store, {
-      expectedRevision,
+      ...revisionArg,
       routes,
       translationPolicy: current.translationPolicy,
       ...optional,
@@ -290,7 +279,7 @@ function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId
     } else if (id === null) delete pinned.mainPromptPresetId;
     else pinned.mainPromptPresetId = id;
     const updated = store.profiles.update(chatId, {
-      expectedRevision,
+      ...revisionArg,
       pinned,
     });
     return {
@@ -430,12 +419,17 @@ export function deleteHelperModel(store: Store, value: unknown) {
   return store.transaction(() => {
     const expectedRevision =
       args.expectedRevision === undefined
-        ? store.product.writable('model', modelId).revision
+        ? undefined
         : number(args.expectedRevision, 'model revision');
     const model = store.product.editable('model', modelId, expectedRevision);
     const use = modelInUse(store, modelId);
     if (use) throw new HelperToolError(409, 'MODEL_IN_USE', `${use}`);
-    deleteLibraryItem(store, 'model', modelId, { expectedRevision });
+    deleteLibraryItem(
+      store,
+      'model',
+      modelId,
+      expectedRevision !== undefined ? { expectedRevision } : {}
+    );
     return { modelId, title: model.title, revision: model.revision, deleted: true };
   });
 }
@@ -602,7 +596,7 @@ export function applyHelperSettingsUpdate(
         {
           ...item,
           setting,
-          ...(chained
+          ...(chained?.expected !== undefined
             ? { expectedRevision: chained.current }
             : expected !== undefined
               ? { expectedRevision: expected }
@@ -648,13 +642,7 @@ export function applyHelperModelLifecycle(
 }
 
 export function applyHelperIllustrationPresetSelect(store: Store, args: Record<string, unknown>) {
-  return store.transaction(() => {
-    const withRev =
-      args.expectedRevision === undefined
-        ? { ...args, expectedRevision: illustrationPresetPreferences(store).revision }
-        : args;
-    return selectIllustrationPreset(store, withRev);
-  });
+  return selectIllustrationPreset(store, args);
 }
 
 type PreparedIllustrationPresetPreview = {

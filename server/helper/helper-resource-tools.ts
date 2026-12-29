@@ -258,12 +258,12 @@ function parseImageMetadataUpdate(raw: Record<string, unknown>): NativeRisuImage
 
 export function updateImageMetadata(store: Store, args: Record<string, unknown>) {
   const id = text(args.contentId ?? args.id, 'content ID', 100);
-  const explicitRevision =
+  const expectedRevision =
     args.expectedRevision === undefined ? undefined : number(args.expectedRevision, 'revision');
   return store.transaction(() => {
     const content = readForEdit(store, 'content', id) as Content;
-    const expectedRevision = explicitRevision ?? content.revision;
-    if (content.revision !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
+    if (expectedRevision !== undefined && content.revision !== expectedRevision)
+      throw new AppError(409, 'REVISION_CONFLICT');
     const rawUpdates = Array.isArray(args.updates) ? args.updates : [args];
     if (!rawUpdates.length || rawUpdates.length > 200) {
       throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'updates must contain 1 to 200 items');
@@ -300,7 +300,7 @@ export function updateImageMetadata(store: Store, args: Record<string, unknown>)
       saveResource(store, {
         kind: 'content',
         id,
-        expectedRevision,
+        ...(expectedRevision !== undefined ? { expectedRevision } : {}),
         model: {
           ...editableResource('content', content),
           package: result.value,
@@ -455,41 +455,20 @@ export function saveHelperResource(store: Store, args: Record<string, unknown>) 
 }
 
 export function cloneHelperResource(store: Store, args: Record<string, unknown>) {
-  const kind = requireResourceKind(args.kind);
-  return store.transaction(() => {
-    const withRev =
-      args.expectedSourceRevision === undefined && typeof args.sourceId === 'string'
-        ? {
-            ...args,
-            expectedSourceRevision: readForEdit(store, kind, text(args.sourceId, 'source ID', 100))
-              .revision,
-          }
-        : args;
-    const result = cloneResource(
-      store,
-      parseInput(resourceEditorOperations.cloneResource.input, withRev)
-    );
-    return { ...summary(result), source: result.source };
-  });
+  requireResourceKind(args.kind);
+  const result = cloneResource(
+    store,
+    parseInput(resourceEditorOperations.cloneResource.input, args)
+  );
+  return { ...summary(result), source: result.source };
 }
 
 export function undoHelperResource(store: Store, args: Record<string, unknown>) {
   const kind = requireResourceKind(args.kind);
-  return store.transaction(() => {
-    const targetId = kind === 'prompt-workspace' && args.id === undefined ? 'current' : args.id;
-    const withRev =
-      args.expectedRevision === undefined && typeof targetId === 'string'
-        ? {
-            ...args,
-            id: targetId,
-            expectedRevision: readForEdit(store, kind, text(targetId, 'resource ID', 100)).revision,
-          }
-        : targetId !== args.id
-          ? { ...args, id: targetId }
-          : args;
-    const input = parseInput(resourceEditorOperations.undoResource.input, withRev);
-    return summary(undoResource(store, input.kind, input.id, input.expectedRevision));
-  });
+  const targetId = kind === 'prompt-workspace' && args.id === undefined ? 'current' : args.id;
+  const normalized = targetId !== args.id ? { ...args, id: targetId } : args;
+  const input = parseInput(resourceEditorOperations.undoResource.input, normalized);
+  return summary(undoResource(store, input.kind, input.id, input.expectedRevision));
 }
 
 export function checkpointHelperResource(store: Store, args: Record<string, unknown>) {
@@ -546,21 +525,12 @@ export function deleteHelperResource(store: Store, args: Record<string, unknown>
     const { id } = parseInput(appearanceOperations.deleteTheme.input, target);
     return deleteTheme(store, id);
   }
-  return store.transaction(() => {
-    const withRev =
-      target.expectedRevision === undefined && typeof target.id === 'string'
-        ? {
-            ...target,
-            expectedRevision: readForEdit(store, kind, text(target.id, 'resource ID', 100))
-              .revision,
-          }
-        : target;
-    const { id, expectedRevision } = parseInput(
-      deletionOperations.deleteLibraryItem.input,
-      withRev
-    );
-    if (kind === 'illustration-preset')
-      return deleteIllustrationPreset(store, id, expectedRevision);
-    return deleteLibraryItem(store, kind, id, { expectedRevision });
-  });
+  const { id, expectedRevision } = parseInput(deletionOperations.deleteLibraryItem.input, target);
+  if (kind === 'illustration-preset') return deleteIllustrationPreset(store, id, expectedRevision);
+  return deleteLibraryItem(
+    store,
+    kind,
+    id,
+    expectedRevision !== undefined ? { expectedRevision } : {}
+  );
 }

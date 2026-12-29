@@ -69,7 +69,7 @@ export function updateModelParameters(
   return store.transaction(() => {
     const expectedRevision =
       args.expectedRevision === undefined
-        ? store.product.writable('model', modelId).revision
+        ? undefined
         : number(args.expectedRevision, 'model revision', 1);
     const model = store.product.editable('model', modelId, expectedRevision);
     const changes = record(args.changes);
@@ -87,7 +87,8 @@ export function updateModelParameters(
         'MODEL_PARAMETER_REQUIRED',
         'maxOutputTokens cannot be removed.'
       );
-    const input: Record<string, unknown> = { expectedRevision };
+    const input: Record<string, unknown> =
+      expectedRevision !== undefined ? { expectedRevision } : {};
     for (const key of SAVED_MODEL_INPUT_KEYS) {
       const current = (model as Record<string, unknown>)[key];
       if (current !== undefined) input[key] = structuredClone(current);

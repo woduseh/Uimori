@@ -22,8 +22,7 @@ export function saveIllustrationReferenceAssignments(
     throw new HttpError(400, 'Supply an image assignment.');
   return store.transaction(() => {
     const current = illustrationReferences(store, chatId);
-    const expectedRevision = explicitExpected ?? current.revision;
-    if (current.revision !== expectedRevision)
+    if (explicitExpected !== undefined && current.revision !== explicitExpected)
       throw new HttpError(409, 'Illustration references changed. Read them again before saving.');
     const previousRoles = new Map(current.references.map(({ ref, role }) => [ref, role]));
     const previousCrops = new Map(current.references.map(({ ref, crop }) => [ref, crop]));
@@ -106,7 +105,7 @@ export function saveIllustrationReferenceAssignments(
     const changed = results.some((item) => item.changed);
     const revision = changed
       ? updateIllustrationReferences(store, chatId, {
-          expectedRevision,
+          ...(explicitExpected !== undefined ? { expectedRevision: explicitExpected } : {}),
           references: [...roles].map(([ref, role]) => {
             const crop = previousCrops.get(ref);
             return { ref, role, ...(crop ? { crop } : {}) };
