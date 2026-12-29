@@ -1,11 +1,10 @@
 import { sha256Hex } from '../../core/sha256.js';
-import { readLoreRetention } from './lore-retention-state.js';
+import { matchesRetainedHistory, readLoreRetention } from './lore-retention-state.js';
 import { countTextTokens } from '../../core/text-tokens.js';
 import { compiledPackages } from '../../core/package-context.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
   appendLoreReads,
-  resetCompactedLore,
   DEFAULT_LORE_CONTEXT,
   validateLoreContextPolicy,
   type LoreContextSnapshot,
@@ -158,7 +157,7 @@ export function selectLoreContext(
   snapshot: RunSnapshot,
   input: {
     canonHash: string;
-    parent?: LoreContextSnapshot;
+    parent?: Pick<LoreContextSnapshot, 'entries' | 'canonHash'>;
     parentEligible: boolean;
     parentReads: RetainedLore[];
   }
@@ -267,7 +266,7 @@ export function freezeLoreContext(store: Store, snapshot: RunSnapshot): RunSnaps
         original.chatId === snapshot.chatId &&
         retained.sourceHash === original.hash &&
         original.hash === current.hash &&
-        isDeepStrictEqual(retained.context.dependencies, loreDependencies(snapshot).slice(0, -1));
+        matchesRetainedHistory(retained.context, loreDependencies(snapshot).slice(0, -1));
     } catch {}
   }
   const compacted = snapshot.contextPlan?.compacted ?? [];
@@ -294,7 +293,10 @@ export function freezeLoreContext(store: Store, snapshot: RunSnapshot): RunSnaps
       : snapshotWithoutInherited,
     {
       canonHash,
-      parent: advanced && retained ? resetCompactedLore(retained.context) : retained?.context,
+      parent:
+        advanced && retained
+          ? { canonHash: retained.context.canonHash, entries: [] }
+          : retained?.context,
       parentEligible,
       parentReads: retained && parentEligible && !advanced ? retained.reads : [],
     }

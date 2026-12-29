@@ -1,4 +1,6 @@
-import type { LoreContextSnapshot, RetainedLore } from '../../core/lore-context.js';
+import { isDeepStrictEqual } from 'node:util';
+import type { LoreContextSnapshot, LoreDependency, RetainedLore } from '../../core/lore-context.js';
+import { sha256Hex } from '../../core/sha256.js';
 import type { Run, Source } from '../../core/types.js';
 import type { Store } from '../store.js';
 
@@ -7,10 +9,30 @@ export type LoreCompactionRetention = {
   inputTokenLimit: number;
 };
 
+// Older workspaces store the full ordered list. It is only compared, never replayed:
+// the next run builds its own dependencies from the current scene history.
+type RetainedContext = Omit<LoreContextSnapshot, 'dependencies'> &
+  (
+    | { dependencies: LoreDependency[]; dependencyDigest?: never }
+    | { dependencies?: never; dependencyDigest: string }
+  );
+
+function dependencyDigest(history: LoreDependency[]) {
+  return sha256Hex(
+    JSON.stringify(history.map(({ sourceRevision, sourceHash }) => [sourceRevision, sourceHash]))
+  );
+}
+
+export function matchesRetainedHistory(context: RetainedContext, history: LoreDependency[]) {
+  return context.dependencyDigest === undefined
+    ? isDeepStrictEqual(context.dependencies, history)
+    : context.dependencies === undefined && context.dependencyDigest === dependencyDigest(history);
+}
+
 export type LoreRetentionState = {
   sourceId: string;
   sourceHash: string;
-  context: LoreContextSnapshot;
+  context: RetainedContext;
   reads: RetainedLore[];
   compacted?: import('../../core/context-plan.js').ContextPlan['compacted'];
   compaction?: LoreCompactionRetention;
@@ -35,10 +57,11 @@ export function retainCompletedLore(
 ): void {
   if (!run.snapshot.loreContext) return;
   const plan = run.snapshot.contextPlan;
+  const { dependencies, ...context } = run.snapshot.loreContext;
   const body: LoreRetentionState = {
     sourceId: source.id,
     sourceHash: source.hash,
-    context: run.snapshot.loreContext,
+    context: { ...context, dependencyDigest: dependencyDigest(dependencies) },
     reads,
     compacted: structuredClone(plan?.compacted ?? []),
     ...(plan
