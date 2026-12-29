@@ -1,4 +1,5 @@
 import { normalizeProseForAlignment } from './anchor-alignment.js';
+import { withoutStoryUiBlocks } from './story-ui-ranges.js';
 import { splitSource, type AuxiliarySource, type SourceBlock } from './source-blocks.js';
 
 export type StoryboardSegment = {
@@ -19,17 +20,12 @@ const NON_NARRATIVE_SINGLE_BLOCK = new RegExp(
 const STYLE_ONLY_BLOCK = /^<style\b[^>]*>[\s\S]*?<\/style\s*>$/iu;
 const COMMENT_ONLY_BLOCK = /^<!--[\s\S]*?-->$/u;
 const HR_ONLY_BLOCK = /^(?:[-*_]\s*){3,}$/u;
-const STORY_UI_ONLY_BLOCK =
-  /^(?:```uimori-ui\s*\r?\n[\s\S]*?\r?\n```|<story-ui\b[^>]*>[\s\S]*?<\/story-ui\s*>|<a2ui>[\s\S]*?<\/a2ui>)$/iu;
 const HTML_SPLIT_BOUNDARY =
   /(?:<\/(?:p|div|blockquote|section|article|li|h[1-6])>|(?:<br\s*\/?>\s*){2,})/giu;
 const SENTENCE_TERMINATOR = /[.!?。！？…"”'’」』)\]]$/u;
 
 function readableProseText(raw: string): string {
-  let text = raw;
-  text = text.replace(/```uimori-ui\s*\r?\n[\s\S]*?\r?\n```(?=\r?\n|$)/gu, ' ');
-  text = text.replace(/<story-ui\b[^>]*>[\s\S]*?<\/story-ui\s*>/giu, ' ');
-  text = text.replace(/<a2ui>[\s\S]*?<\/a2ui>/gu, ' ');
+  let text = withoutStoryUiBlocks(raw);
   text = text.replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/giu, ' ');
   text = text.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/giu, ' ');
   text = text.replace(/<!--[\s\S]*?-->/gu, ' ');
@@ -64,7 +60,6 @@ export function isNonNarrativeBlock(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return true;
   if (STYLE_ONLY_BLOCK.test(trimmed)) return true;
-  if (STORY_UI_ONLY_BLOCK.test(trimmed)) return true;
   if (COMMENT_ONLY_BLOCK.test(trimmed)) return true;
   if (HR_ONLY_BLOCK.test(trimmed)) return true;
   if (NON_NARRATIVE_SINGLE_BLOCK.test(trimmed)) {

@@ -4,6 +4,7 @@ import {
   type SanitizeWorkCssOptions,
 } from './package-media.js';
 import { ValidationError } from './validation-error.js';
+import { findCustomViewClose, protectedProseRanges, rangeAt } from './story-ui-ranges.js';
 
 export const CUSTOM_VIEW_PLACEMENTS = ['block', 'inline', 'stage'] as const;
 export type CustomViewPlacement = (typeof CUSTOM_VIEW_PLACEMENTS)[number];
@@ -266,79 +267,6 @@ export function validateNativeCustomViews(value: unknown): NativeCustomViewDefin
   });
 }
 
-type Range = readonly [number, number];
-
-function computeCodeAndA2uiRanges(text: string): Range[] {
-  const ranges: Range[] = [];
-  const lines = /^ {0,3}(`{3,}|~{3,})([^\r\n]*)(?:\r?\n|$)/gmu;
-  let opening: { start: number; marker: string } | undefined;
-  for (let match = lines.exec(text); match; match = lines.exec(text)) {
-    if (!opening) {
-      if (match[1]![0] === '`' && match[2]!.includes('`')) continue;
-      opening = { start: match.index, marker: match[1]! };
-    } else if (
-      match[1]![0] === opening.marker[0] &&
-      match[1]!.length >= opening.marker.length &&
-      !match[2]!.trim()
-    ) {
-      ranges.push([opening.start, lines.lastIndex]);
-      opening = undefined;
-    }
-  }
-  if (opening) ranges.push([opening.start, text.length]);
-
-  const fences = [...ranges];
-  const inFence = (pos: number) => fences.find(([s, e]) => pos >= s && pos < e);
-  let pos = 0;
-  while (pos < text.length) {
-    const fence = inFence(pos);
-    if (fence) {
-      pos = fence[1];
-      continue;
-    }
-    if (text[pos] === '\\') {
-      pos += 2;
-      continue;
-    }
-    if (text[pos] !== '`') {
-      pos++;
-      continue;
-    }
-    const start = pos;
-    while (text[pos] === '`') pos++;
-    const tickLen = pos - start;
-    let scan = pos;
-    while (scan < text.length) {
-      if (inFence(scan) || /^\r?\n[ \t]*\r?\n/u.test(text.slice(scan))) break;
-      if (text[scan] !== '`') {
-        scan++;
-        continue;
-      }
-      const endStart = scan;
-      while (text[scan] === '`') scan++;
-      if (scan - endStart === tickLen) {
-        ranges.push([start, scan]);
-        pos = scan;
-        break;
-      }
-    }
-  }
-
-  const storyUiRe = /<(story-ui|a2ui|uimori-ui)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/giu;
-  for (let m = storyUiRe.exec(text); m; m = storyUiRe.exec(text)) {
-    ranges.push([m.index, m.index + m[0].length]);
-  }
-  ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  return ranges;
-}
-
-function isInside(pos: number, ranges: readonly Range[]): boolean {
-  for (const [s, e] of ranges) {
-    if (pos >= s && pos < e) return true;
-  }
-  return false;
-}
-
 function unescapeXmlAttr(raw: string): string {
   return raw
     .replace(/&quot;/gu, '"')
@@ -415,7 +343,7 @@ export function scanCustomViewTags(
   allowedTags?: ReadonlySet<string>
 ): ParsedCustomViewOccurrence[] {
   if (!hasCustomViewTag(text)) return [];
-  const excluded = computeCodeAndA2uiRanges(text);
+  const excluded = protectedProseRanges(text);
   const out: ParsedCustomViewOccurrence[] = [];
   const openRe = /<ui:([a-z][a-z0-9-]{0,31})\b((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/gu;
 
@@ -425,7 +353,7 @@ export function scanCustomViewTags(
     const match = openRe.exec(text);
     if (!match) break;
     const start = match.index;
-    if (isInside(start, excluded)) {
+    if (rangeAt(excluded, start)) {
       cursor = start + match[0].length;
       continue;
     }
@@ -455,31 +383,12 @@ export function scanCustomViewTags(
       continue;
     }
 
-    // Find matching closing `</ui:tag>` accounting for nested same-tag `<ui:tag ...>`
-    const tagTokenRe = new RegExp(
-      `<ui:${tag}\\b(?:[^>"']|"[^"]*"|'[^']*')*?(/?)>|</ui:${tag}\\s*>`,
-      'gu'
-    );
-    tagTokenRe.lastIndex = start + match[0].length;
-    let depth = 1;
-    let closeStart = -1;
-    let closeEnd = -1;
-    for (let tok = tagTokenRe.exec(text); tok; tok = tagTokenRe.exec(text)) {
-      if (tok[0].startsWith('</')) {
-        depth--;
-        if (depth === 0) {
-          closeStart = tok.index;
-          closeEnd = tok.index + tok[0].length;
-          break;
-        }
-      } else if (tok[1] !== '/') {
-        depth++;
-      }
-    }
-    if (closeStart < 0) {
-      cursor = start + match[0].length;
+    const close = findCustomViewClose(text, tag, openRe.lastIndex, excluded);
+    if (!close) {
+      cursor = openRe.lastIndex;
       continue;
     }
+    const { start: closeStart, end: closeEnd } = close;
     const innerBody = text.slice(start + match[0].length, closeStart);
     out.push({
       id: `cv-${out.length}:${start}`,

@@ -1,3 +1,5 @@
+import { findTagClose } from '../../../core/story-ui-ranges.js';
+
 export const STORY_UI_CATALOG_ID = 'urn:uimori:story-ui:2';
 
 export const STORY_UI_MAX_MARKUP_CHARS = 200_000;
@@ -250,34 +252,6 @@ export function parseTagAttributes(raw: string): Record<string, string> {
     }
   }
   return attrs;
-}
-
-/** Finds the end index (`>`) of an opening tag starting at `start` (`<`), respecting quotes and `{...}`. */
-function findTagClose(input: string, start: number): number {
-  const n = input.length;
-  let i = start + 1;
-  let quote: '"' | "'" | null = null;
-  let braceDepth = 0;
-  while (i < n) {
-    const ch = input[i]!;
-    if (quote) {
-      if (ch === '\\') {
-        i += 2;
-        continue;
-      }
-      if (ch === quote) quote = null;
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === '{') {
-      braceDepth++;
-    } else if (ch === '}' && braceDepth > 0) {
-      braceDepth--;
-    } else if (ch === '>' && braceDepth === 0) {
-      return i;
-    }
-    i++;
-  }
-  return -1;
 }
 
 /** Finds matching closing tag for a raw-body element (Canvas, style, svg, dropped raw tags). */
