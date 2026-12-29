@@ -11,7 +11,7 @@ import { createEmptyNativeModule } from '../../core/native-module.js';
 import { createEmptyNativePersona } from '../../core/native-persona.js';
 import { createEmptyNativeWork } from '../../core/native-work.js';
 import { normalizeLegacyWorkPolicy } from '../../core/native-work-policy-compat.js';
-import type { ContentEditModel, ResourceModel } from '../../core/resource-editing.js';
+import type { ContentEditModel } from '../../core/resource-editing.js';
 import { AppError, asAppError, HelperToolError } from '../app-errors.js';
 import {
   exportPortableNarrativeGraph,
@@ -21,8 +21,7 @@ import { readForEdit, saveResource } from '../library/resource-service.js';
 import { fields, record } from '../request-validation.js';
 import type { Store } from '../store.js';
 import {
-  readGraphSections,
-  stripGraphOverlay,
+  readPartialGraphSections,
   UNIFIED_GRAPH_ROOT_KEYS,
   validateAndNormalizeUnifiedWorkOverlay,
   WORK_POLICY_NOTICE,
@@ -71,19 +70,18 @@ export function extractGraphInputFromSaveArgs(
   explicitGraph: unknown
 ): {
   cleanModel: Record<string, unknown>;
-  graphInput: PortableNarrativeGraph | null;
+  graphInput: Partial<PortableNarrativeGraph> | null;
 } {
   const sections = [...UNIFIED_GRAPH_ROOT_KEYS];
   const hasModelOverlay = sections.some((key) => rawModel[key] !== undefined);
   if (!hasModelOverlay && explicitGraph === undefined) {
     return { cleanModel: rawModel, graphInput: null };
   }
-  const { cleanModel, overlayGraph } = stripGraphOverlay(rawModel as unknown as ResourceModel);
+  const cleanModel = structuredClone(rawModel);
+  const overlayGraph = readPartialGraphSections(cleanModel);
+  for (const section of sections) delete cleanModel[section];
   if (explicitGraph === undefined) {
-    return {
-      cleanModel: cleanModel as unknown as Record<string, unknown>,
-      graphInput: overlayGraph,
-    };
+    return { cleanModel, graphInput: overlayGraph };
   }
   const rec = record(explicitGraph);
   fields(rec, [...sections, 'contentId', 'contentRevision']);
@@ -91,12 +89,12 @@ export function extractGraphInputFromSaveArgs(
     throw new HelperToolError(
       400,
       'INVALID_ARGUMENTS',
-      '기존 그래프를 유지하려면 narrativeGraph를 생략하고, 모두 지우려면 { "entities": [] }처럼 빈 배열을 명시해 주세요.'
+      '기존 그래프를 유지하려면 narrativeGraph를 생략하고, 지울 섹션은 빈 배열([])로 명시해 주세요.'
     );
   }
   return {
-    cleanModel: cleanModel as unknown as Record<string, unknown>,
-    graphInput: readGraphSections(rec, overlayGraph),
+    cleanModel,
+    graphInput: readPartialGraphSections(rec, overlayGraph),
   };
 }
 
@@ -106,7 +104,7 @@ export function saveContentWithUnifiedGraph(
     id?: string | null;
     expectedRevision?: number;
     cleanModel: Record<string, unknown>;
-    graphInput: PortableNarrativeGraph;
+    graphInput: Partial<PortableNarrativeGraph>;
   }
 ) {
   return store.transaction(() => {
@@ -123,6 +121,14 @@ export function saveContentWithUnifiedGraph(
       ? (exportPortableNarrativeGraph(store.db, existing.id) ?? null)
       : null;
 
+    // Preserve omitted graph sections on updates; callers clear a section by passing [].
+    const mergedGraphInput: PortableNarrativeGraph = {
+      entities: input.graphInput.entities ?? previousGraph?.entities ?? [],
+      relations: input.graphInput.relations ?? previousGraph?.relations ?? [],
+      voiceSeeds: input.graphInput.voiceSeeds ?? previousGraph?.voiceSeeds ?? [],
+      epistemics: input.graphInput.epistemics ?? previousGraph?.epistemics ?? [],
+    };
+
     let validatedModel: ContentEditModel;
     let validatedGraph: PortableNarrativeGraph;
     try {
@@ -130,7 +136,7 @@ export function saveContentWithUnifiedGraph(
         store,
         existing,
         input.cleanModel as unknown as ContentEditModel,
-        input.graphInput,
+        mergedGraphInput,
         previousGraph,
         true
       );
