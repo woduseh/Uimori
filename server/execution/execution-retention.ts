@@ -68,7 +68,11 @@ const RECOVERABLE_LATEST_CONTINUATION_JOB_PREDICATE = `
   AND status IN ('failed','cancelled','interrupted')
   AND EXISTS (
     SELECT 1 FROM sources s
-    WHERE s.id = jobs.source_revision AND s.hash = jobs.source_hash
+    WHERE s.id = jobs.source_revision
+      AND COALESCE(
+        (SELECT e.hash FROM source_edits e WHERE e.source_id = s.id ORDER BY e.revision DESC LIMIT 1),
+        s.hash
+      ) = jobs.source_hash
   )
   AND EXISTS (
     SELECT 1 FROM job_results r

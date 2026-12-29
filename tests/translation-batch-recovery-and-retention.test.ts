@@ -711,6 +711,82 @@ describe('12-03 expired execution retention preserves translation recovery', () 
     expect(bundle.refusalFallbackModel?.modelId).toBe('mock-fallback');
   });
 
+  test('edited source preserves latest post-edit continuable job across 8d retention while pruning stale pre-edit job', async () => {
+    const {
+      store,
+      source: originalSource,
+      job: staleBeforeEditJob,
+    } = setupFailedTranslation('continue');
+
+    // Edit the scene via Store.editSource so latest hash lives in source_edits rather than sources.hash.
+    const editedSource = store.editSource(originalSource.id, {
+      text: '편집된 이후의 합성 원문입니다.',
+      expectedRevision: 0,
+    });
+    expect(editedSource.hash).not.toBe(originalSource.hash);
+
+    const editedJob = requestTranslation(store, editedSource.id);
+    const activeEdited = store.claimJob(editedJob.id, 'mock-worker', {
+      initial: {
+        role: 'translation',
+        sourceRevision: editedSource.id,
+        sourceHash: editedSource.hash,
+      },
+      inputs: [{ stale: true }],
+      toolEvents: [{ callId: 'c2', name: 'story.search', args: {}, result: {}, denied: false }],
+    })!;
+    store.finishAuxiliary(editedJob.id, activeEdited.generation, 'mock-worker', {
+      status: 'failed',
+      error: 'AUXILIARY_PROVIDER_PARTIAL',
+      result: {
+        sourceRevision: editedSource.id,
+        sourceHash: editedSource.hash,
+        mock: false,
+        partial: true,
+        partialText: '편집 원문의 부분 번역',
+      },
+      diagnostic: { stage: 'translation', code: 'TEST_DIAG_EDITED' },
+    });
+
+    const day8 = Date.now() + (ENDED_EXECUTION_RETENTION_DAYS + 1) * 86_400_000;
+    const firstSweep = store.transaction(() =>
+      pruneExpiredExecutionInputs(store.db, { nowMs: day8 })
+    );
+    expect(firstSweep.jobs).toBe(2);
+
+    // Repeated sweep is idempotent.
+    const secondSweep = store.transaction(() =>
+      pruneExpiredExecutionInputs(store.db, { nowMs: day8 })
+    );
+    expect(secondSweep.jobs).toBe(0);
+
+    // Pre-edit job is stale and has its model/prompt/fallback snapshots fully pruned.
+    const prunedStaleInput = store.job(staleBeforeEditJob.id).input as Record<string, unknown>;
+    expect(prunedStaleInput.translationModelSnapshot).toBeUndefined();
+    expect(prunedStaleInput.refusalFallbackModelSnapshot).toBeUndefined();
+    expect(prunedStaleInput.translationPrompt).toBeUndefined();
+
+    // Post-edit job preserves required continuation snapshots while pruning diagnostics.
+    const currentEditedJob = store.job(editedJob.id);
+    const preservedInput = currentEditedJob.input as Record<string, unknown>;
+    expect(canContinueTranslation(currentEditedJob)).toBe(true);
+    expect(preservedInput.initial).toBeUndefined();
+    expect(preservedInput.inputs).toBeUndefined();
+    expect(preservedInput.toolEvents).toBeUndefined();
+    expect(preservedInput.failureDiagnostic).toBeUndefined();
+    expect(preservedInput.translationModelSnapshot).toBeDefined();
+    expect(preservedInput.refusalFallbackModelSnapshot).toBeDefined();
+    expect(preservedInput.translationPrompt).toBeDefined();
+
+    const runtime = createProviderRuntime(store, { dbPath: store.path, codexRuntime: {} as never });
+    const bridge = auxiliaryBridge(store, new Controls(), new AbortController().signal);
+    const continued = continueTranslation(store, editedJob.id, runtime.requireJobModel);
+    const bundle = await bridge.load(continued.id);
+    expect(bundle.partialContinuation?.text).toBe('편집 원문의 부분 번역');
+    expect(bundle.snapshot.profile?.models.translation?.modelId).toBe('mock-translation');
+    expect(bundle.refusalFallbackModel?.modelId).toBe('mock-fallback');
+  });
+
   test('rejudgeTranslation succeeds after 8d retention sweep and repeated sweeps without invoking any translation model', async () => {
     const { store, job } = setupFailedTranslation('rejudge');
     const day8 = Date.now() + (ENDED_EXECUTION_RETENTION_DAYS + 1) * 86_400_000;
