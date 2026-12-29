@@ -330,7 +330,7 @@ export class JobStore {
     if (options.schedulePlacement !== false) scheduleIllustrationPlacement(this.store, id);
     return job;
   }
-  recordToolEvent(id: string, generation: number, owner: string, event: ToolEvent) {
+  recordToolEvent(id: string, generation: number, owner: string, event: ToolEvent, round = 0) {
     this.store.transaction(() => {
       const row = this.store
         .stmt("SELECT input FROM jobs WHERE id=? AND generation=? AND owner=? AND status='running'")
@@ -338,6 +338,25 @@ export class JobStore {
       if (!row) return;
       const input = parse(row.input);
       if (!input || typeof input !== 'object' || Array.isArray(input)) return;
+      if (round > 0) {
+        const key = String(round);
+        const existingByRound =
+          input.toolEventsByRound &&
+          typeof input.toolEventsByRound === 'object' &&
+          !Array.isArray(input.toolEventsByRound)
+            ? (input.toolEventsByRound as Record<string, unknown>)
+            : {};
+        const priorRound = Array.isArray(existingByRound[key]) ? existingByRound[key] : [];
+        this.store.stmt('UPDATE jobs SET input=?,updated_at=? WHERE id=?').run(
+          json({
+            ...input,
+            toolEventsByRound: { ...existingByRound, [key]: [...priorRound, event] },
+          }),
+          now(),
+          id
+        );
+        return;
+      }
       const prior = Array.isArray(input.toolEvents) ? input.toolEvents : [];
       this.store
         .stmt('UPDATE jobs SET input=?,updated_at=? WHERE id=?')

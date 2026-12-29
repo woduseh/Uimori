@@ -8,6 +8,37 @@ import type {
   WireRecord,
 } from '../../core/transport.js';
 
+export const DEFAULT_BATCH_HTTP_TIMEOUT_MS = 120_000;
+
+export class BatchHttpTimeoutError extends Error {
+  readonly code = 'TIMEOUT';
+  constructor() {
+    super('TIMEOUT');
+    this.name = 'BatchHttpTimeoutError';
+  }
+}
+
+export async function withBatchHttpTimeout<T>(
+  parentSignal: AbortSignal,
+  timeoutMs: number,
+  run: (signal: AbortSignal) => Promise<T>
+): Promise<T> {
+  if (parentSignal.aborted) throw parentSignal.reason;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new BatchHttpTimeoutError()), timeoutMs);
+  timer.unref();
+  const signal = AbortSignal.any([parentSignal, controller.signal]);
+  try {
+    return await run(signal);
+  } catch (error) {
+    if (parentSignal.aborted) throw parentSignal.reason;
+    if (controller.signal.aborted) throw new BatchHttpTimeoutError();
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export const noUsage = () => ({
   inputTokens: null,
   outputTokens: null,
@@ -72,6 +103,7 @@ export type ParsedPollResponse =
 
 export type BatchResultFetchContext = {
   signal: AbortSignal;
+  requestTimeoutMs: number;
   bucketKey: string;
   transientStatuses: ReadonlySet<number>;
   maxTransientFailures: number;

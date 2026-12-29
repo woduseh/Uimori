@@ -241,6 +241,7 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
             ? (connection, request, execution) =>
                 providerBatch.execute(connection, request, execution)
             : undefined,
+          peekRecordedBatch: providerBatch ? () => providerBatch.peekNextBatch() : undefined,
           executeCodex,
           cancelRemoteOnAbort: () => controllerSignal.aborted && !stoppingSignal.aborted,
           preserveOnStop: () =>

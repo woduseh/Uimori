@@ -1,3 +1,4 @@
+import { modelRefSchema } from '#contracts/operations';
 import {
   stageTranslationJudgment,
   translationPartialContinuation,
@@ -5,6 +6,7 @@ import {
 } from '../chat/source-editing.js';
 import { translationPolicy, type TranslationPolicy } from '../../core/translation-settings.js';
 import type { Store } from '../store.js';
+import { parseInput } from '../endpoint.js';
 import { HttpError } from '../request-validation.js';
 import {
   resolveJobPrompt,
@@ -18,9 +20,61 @@ import type { AuxiliaryStoreBridge } from '../library/product-auxiliary.js';
 import type { Controls } from '../controls.js';
 import { captureTranslationReferences } from './translation-context.js';
 import { autoTranslationDefaults } from './auto-translation-defaults.js';
+import { validateModelSnapshot } from '../providers/provider-archive.js';
 import { recoverableBatchJob } from '../providers/provider-batch.js';
 import type { ToolEvent } from '../../core/types.js';
 import type { AuxiliaryInput } from '../../core/auxiliary.js';
+
+function readReplayToolEventsByRound(input: unknown): Record<number, ToolEvent[]> | undefined {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
+  const raw = (input as { toolEventsByRound?: unknown }).toolEventsByRound;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<number, ToolEvent[]> = {};
+  let hasEntries = false;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const round = Number(key);
+    if (!Number.isSafeInteger(round) || round < 1 || !Array.isArray(value)) continue;
+    out[round] = value as ToolEvent[];
+    hasEntries = true;
+  }
+  return hasEntries ? out : undefined;
+}
+
+function resolveRefusalFallbackModel(
+  store: Store,
+  jobInput: unknown,
+  primaryModelId?: string
+): ModelSnapshot | undefined {
+  const inputRecord =
+    jobInput && typeof jobInput === 'object' && !Array.isArray(jobInput)
+      ? (jobInput as Record<string, unknown>)
+      : null;
+  if (inputRecord && Object.hasOwn(inputRecord, 'refusalFallbackModelSelection')) {
+    if (inputRecord.refusalFallbackModelSelection === null) {
+      if (inputRecord.refusalFallbackModelSnapshot != null) {
+        throw new HttpError(400, 'refusal fallback model snapshot requires selection');
+      }
+      return undefined;
+    }
+    const reference = parseInput(modelRefSchema, inputRecord.refusalFallbackModelSelection);
+    if (inputRecord.refusalFallbackModelSnapshot == null) return undefined;
+    const model = validateModelSnapshot(inputRecord.refusalFallbackModelSnapshot);
+    if (model.id !== reference.id) {
+      throw new HttpError(400, 'refusal fallback model snapshot mismatch');
+    }
+    return model.id !== primaryModelId ? model : undefined;
+  }
+  if (inputRecord && Object.hasOwn(inputRecord, 'refusalFallbackModelSnapshot')) {
+    throw new HttpError(400, 'refusal fallback model snapshot requires selection');
+  }
+  const fallbackRef = autoTranslationDefaults(store.db).refusalFallbackModel;
+  if (!fallbackRef || fallbackRef.id === primaryModelId) return undefined;
+  try {
+    return store.product.modelSnapshot(fallbackRef.id, 'translation', true);
+  } catch {
+    return undefined;
+  }
+}
 
 export function auxiliaryBridge(
   store: Store,
@@ -48,15 +102,9 @@ export function auxiliaryBridge(
         : undefined;
       const partialContinuation = translationPartialContinuation(job.input, source.hash);
       onTranslation?.(snapshot.profile?.models.translation, recovery !== undefined);
-      let refusalFallbackModel: ModelSnapshot | undefined;
-      const fallbackRef = autoTranslationDefaults(store.db).refusalFallbackModel;
-      if (fallbackRef && fallbackRef.id !== snapshot.profile?.models.translation?.id) {
-        try {
-          refusalFallbackModel = store.product.modelSnapshot(fallbackRef.id, 'translation', true);
-        } catch {
-          refusalFallbackModel = undefined;
-        }
-      }
+      const refusalFallbackModel = !recovery
+        ? resolveRefusalFallbackModel(store, job.input, snapshot.profile?.models.translation?.id)
+        : undefined;
       const recoverableBatch = recoverableBatchJob(store, id);
       const rawInitial =
         recoverableBatch &&
@@ -75,6 +123,9 @@ export function auxiliaryBridge(
         (rawInitial as { sourceHash?: unknown }).sourceHash === source.hash
           ? (rawInitial as AuxiliaryInput)
           : undefined;
+      const replayToolEventsByRound = recoverableBatch
+        ? readReplayToolEventsByRound(job.input)
+        : undefined;
       return {
         job: { ...job, kind: job.kind },
         source,
@@ -93,24 +144,29 @@ export function auxiliaryBridge(
               replayToolEvents: (job.input as { toolEvents: ToolEvent[] }).toolEvents,
             }
           : {}),
+        ...(replayToolEventsByRound ? { replayToolEventsByRound } : {}),
         ...(policy ? { translationPolicy: policy } : {}),
       };
     },
     async claim(id, owner, prepared) {
       const existing = store.job(id);
+      const recoverable = existing.kind === 'translation' && recoverableBatchJob(store, id);
       const preserveTools =
-        existing.kind === 'translation' &&
-        recoverableBatchJob(store, id) &&
+        recoverable &&
         existing.input &&
         typeof existing.input === 'object' &&
         !Array.isArray(existing.input) &&
         Array.isArray((existing.input as { toolEvents?: unknown }).toolEvents)
           ? (existing.input as { toolEvents: ToolEvent[] }).toolEvents
           : [];
+      const preserveToolsByRound = recoverable
+        ? readReplayToolEventsByRound(existing.input)
+        : undefined;
       const job = store.claimJob(id, owner, {
         initial: prepared.input,
         inputs: [],
         toolEvents: preserveTools,
+        ...(preserveToolsByRound ? { toolEventsByRound: preserveToolsByRound } : {}),
       });
       if (!job) return null;
       if (job.kind !== 'translation') throw new HttpError(409, 'TASK_NOT_RETRYABLE');
@@ -119,8 +175,8 @@ export function auxiliaryBridge(
       controls.fail(job.kind, job.chatId);
       return job.generation;
     },
-    recordToolEvent(id, generation, owner, event) {
-      store.jobs.recordToolEvent(id, generation, owner, event);
+    recordToolEvent(id, generation, owner, event, round = 0) {
+      store.jobs.recordToolEvent(id, generation, owner, event, round);
     },
     finish(id, generation, owner, outcome) {
       store.finishAuxiliary(id, generation, owner, outcome, controls);

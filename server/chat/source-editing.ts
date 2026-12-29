@@ -5,12 +5,13 @@ import {
   TRANSLATION_HISTORY_RETENTION_LIMIT,
 } from './text-retention.js';
 import { readSourceTranslationSelection } from '../execution/run-projections.js';
+import { autoTranslationDefaults } from '../execution/auto-translation-defaults.js';
 import { currentChatTranslationGuide } from '../execution/translation-guide.js';
 import { canContinueTranslation, canRejudgeTranslation } from '../../core/translation-recovery.js';
 import { validateTranslationArtifact } from '../execution/translation-artifacts.js';
 import { HttpError, fields, number, record, text } from '../request-validation.js';
 import { translationPolicy } from '../../core/translation-settings.js';
-import { workspaceModelRef } from '../../core/product.js';
+import { workspaceModelRef, type ModelRef, type ModelSnapshot } from '../../core/product.js';
 import { promptWorkspace } from '../library/prompt-workspace.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Store, Source, Job } from '../store.js';
@@ -224,6 +225,28 @@ export function editSource(store: Store, id: string, value: unknown): Source {
     return store.source(id);
   });
 }
+function captureRefusalFallbackModel(
+  store: Store,
+  primaryModelId?: string | null
+): {
+  refusalFallbackModelSelection: ModelRef | null;
+  refusalFallbackModelSnapshot?: ModelSnapshot;
+} {
+  const fallbackRef = autoTranslationDefaults(store.db).refusalFallbackModel;
+  if (!fallbackRef || fallbackRef.id === primaryModelId) {
+    return { refusalFallbackModelSelection: null };
+  }
+  try {
+    const snapshot = store.product.modelSnapshot(fallbackRef.id, 'translation', true);
+    return {
+      refusalFallbackModelSelection: fallbackRef,
+      refusalFallbackModelSnapshot: snapshot,
+    };
+  } catch {
+    return { refusalFallbackModelSelection: null };
+  }
+}
+
 export function requestTranslation(
   store: Store,
   id: string,
@@ -248,6 +271,7 @@ export function requestTranslation(
     }
     const workspace = promptWorkspace(store);
     const selected = workspaceModelRef(workspace, 'translation');
+    const refusalFallback = captureRefusalFallbackModel(store, selected?.id);
     const input = {
       ...(autoTranslateRunId ? { autoTranslateRunId } : {}),
       translationGuide: currentChatTranslationGuide(store, source.chatId),
@@ -259,6 +283,7 @@ export function requestTranslation(
             translationModelSnapshot: store.product.modelSnapshot(selected.id, 'translation'),
           }
         : {}),
+      ...refusalFallback,
       translationPolicy: translationPolicy(workspace.translationPolicy),
     };
     readSourceTranslationSelection(store, source, input);
@@ -309,6 +334,13 @@ export function rejudgeTranslation(store: Store, id: string): Job {
     delete recoveryInput.initial;
     delete recoveryInput.inputs;
     delete recoveryInput.toolEvents;
+    delete recoveryInput.toolEventsByRound;
+    delete recoveryInput.translationModelSelection;
+    delete recoveryInput.translationModelSnapshot;
+    delete recoveryInput.refusalFallbackModelSelection;
+    delete recoveryInput.refusalFallbackModelSnapshot;
+    delete recoveryInput.translationPrompt;
+    delete recoveryInput.promptWorkspaceRevision;
     store.db
       .prepare(
         "INSERT INTO jobs(id,chat_id,source_revision,source_hash,kind,status,revision,input,created_at,updated_at) VALUES(?,?,?,?,'translation','queued',?,?,?,?)"
@@ -359,9 +391,29 @@ export function continueTranslation(
       latestTranslation(store, source.id)?.id !== id
     )
       throw new HttpError(409, 'Translation continuation unavailable');
+    const expiredModelSnapshot =
+      Object.hasOwn(input, 'translationModelSelection') &&
+      input.translationModelSelection !== null &&
+      input.translationModelSnapshot == null;
+    const expiredPrompt =
+      Object.hasOwn(input, 'promptWorkspaceRevision') && input.translationPrompt == null;
+    if (expiredModelSnapshot || expiredPrompt) {
+      throw new AppError(409, 'TRANSLATION_CONTINUATION_SNAPSHOT_EXPIRED');
+    }
     const time = new Date().toISOString();
+    const primaryModelId =
+      input.translationModelSelection &&
+      typeof input.translationModelSelection === 'object' &&
+      !Array.isArray(input.translationModelSelection) &&
+      typeof (input.translationModelSelection as { id?: unknown }).id === 'string'
+        ? (input.translationModelSelection as { id: string }).id
+        : null;
+    const pinnedFallback = Object.hasOwn(input, 'refusalFallbackModelSelection')
+      ? {}
+      : captureRefusalFallbackModel(store, primaryModelId);
     const continuationInput: Record<string, unknown> = {
       ...input,
+      ...pinnedFallback,
       partialContinuation: {
         text: original.result!.partialText!,
         sourceHash: source.hash,
@@ -374,6 +426,7 @@ export function continueTranslation(
     delete continuationInput.initial;
     delete continuationInput.inputs;
     delete continuationInput.toolEvents;
+    delete continuationInput.toolEventsByRound;
     store.db
       .prepare(
         "INSERT INTO jobs(id,chat_id,source_revision,source_hash,kind,status,revision,input,created_at,updated_at) VALUES(?,?,?,?,'translation','queued',?,?,?,?)"

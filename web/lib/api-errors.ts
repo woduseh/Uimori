@@ -308,6 +308,8 @@ export const appErrorMessages = {
     `표기 ${p.term ?? ''}: 원문과 사용할 표기를 각각 ${formatNumber(Number(p.limit ?? ''))}자 이내로 입력해 주세요.`,
   TRANSLATION_GUIDE_NOTE_TOO_LONG: (p) =>
     `표기 ${p.term ?? ''}: 조건과 설명은 ${formatNumber(Number(p.limit ?? ''))}자 이내로 작성해 주세요.`,
+  TRANSLATION_CONTINUATION_SNAPSHOT_EXPIRED:
+    '이전 부분 번역의 모델과 프롬프트 스냅샷이 만료 정리되어 원래 설정으로 이어서 번역할 수 없어요. 현재 설정으로 새 번역을 요청해 주세요.',
   LORE_PINNED_BUDGET_EXCEEDED:
     '고정 자료가 설정한 토큰 한도를 초과했어요. 자료를 줄이거나 고정 자료 한도를 조정해 주세요.',
   PACKAGE_NATIVE_RISU_INVALID:
