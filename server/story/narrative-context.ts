@@ -75,168 +75,76 @@ import {
   readNarrativeGraph,
   readNarrativeGraphDigest,
 } from '../library/narrative-graph-store.js';
-import { HttpError } from '../request-validation.js';
 import { indexRisuAssetUrls, nativeRisuPackages } from '../risu/risu-native-context.js';
 import type { Store } from '../store.js';
 import { resolveOutfitMapForVisibleEntities } from './outfit-state.js';
 
 export type { FrozenNarrativeInput };
 
-const SOURCE_HASH_PATTERN = /^[a-f0-9]{64}$/u;
-
-type ChatSourceMetaRow = {
-  id: string;
-  chatId: string | null;
-  parentRevision: string | null;
-  hash: string | null;
-  editedHash: string | null;
-};
-
-function compareLedgerEventsInBucket(a: NarrativeLedgerEvent, b: NarrativeLedgerEvent): number {
-  if (a.seq !== b.seq) return a.seq - b.seq;
-  if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-}
-
 export type ReaderPresentationNarrativeCache = {
   getBot(snapshot: RunSnapshot): LibraryContent;
-  hasGraph(botId: string): boolean;
+  hasGraph(): boolean;
   hasNarrativeActivity(): boolean;
-  getGraphAndDigest(botId: string): { graph: NarrativeGraph; graphDigest: string };
+  getGraphAndDigest(): { graph: NarrativeGraph; graphDigest: string };
   getSceneOverrides(): ChatNarrativeDefaults['sceneOverrides'];
   getHistoryMeta(headRevision: string | null): SourceHistoryMeta[];
-  getAncestryEvents(
-    headRevision: string | null,
-    ancestryIds: readonly string[]
-  ): NarrativeLedgerEvent[];
-  getOpeningPackageStart(sourceId: string): Partial<PackageStartSnapshot> | undefined;
+  getAncestryEvents(ancestryIds: readonly string[]): NarrativeLedgerEvent[];
 };
 
 /**
- * Per-batch read cache for `resolveReaderPresentationNarrative` so multi-scene
- * presentation batches share chat-scoped metadata (bot content, narrative graph,
- * turn-frame defaults, source ancestry metadata, and ledger event buckets) while
- * evaluating exact per-scene ancestry, flashback scopes, and reader visibility.
+ * Lightweight per-batch read cache for multi-scene `preparePresentationBatch` calls.
+ * Shares chat-scoped bot/graph/frame/source-meta/ledger reads without altering per-scene replay.
  */
 export function createReaderPresentationNarrativeCache(
   store: Store,
-  chat: ReturnType<Store['chat']>,
-  options: { batchLedgerEvents?: boolean } = {}
+  chat: ReturnType<Store['chat']>
 ): ReaderPresentationNarrativeCache {
-  const batchLedgerEvents = options.batchLedgerEvents !== false;
-  let storedBotLoaded = false;
   let storedBot: LibraryContent | undefined;
-  const hasGraphByBot = new Map<string, boolean>();
-  const graphByBot = new Map<string, { graph: NarrativeGraph; graphDigest: string }>();
-  let activityLoaded = false;
-  let hasActivity = false;
+  let hasGraphValue: boolean | undefined;
+  let graphAndDigest: { graph: NarrativeGraph; graphDigest: string } | undefined;
+  let hasActivity: boolean | undefined;
   let overridesLoaded = false;
   let sceneOverrides: ChatNarrativeDefaults['sceneOverrides'];
-  let sourceMetaMap: Map<string, ChatSourceMetaRow> | undefined;
+  const getHistoryMeta = store.sources.chatHistoryMetaLookup(chat.id);
   let ledgerBuckets:
     | { baseline: NarrativeLedgerEvent[]; bySource: Map<string, NarrativeLedgerEvent[]> }
     | undefined;
-  const openingStartBySource = new Map<string, Partial<PackageStartSnapshot> | undefined>();
 
   return {
-    getBot(snapshot: RunSnapshot): LibraryContent {
-      if (snapshot.profile?.nativeWork && snapshot.profile.nativeWork.id === chat.botId) {
-        return snapshot.profile.nativeWork;
-      }
-      if (!storedBotLoaded) {
-        storedBotLoaded = true;
-        storedBot = store.product.stored('content', chat.botId);
-      }
-      return storedBot!;
+    getBot(snapshot) {
+      if (snapshot.profile?.nativeWork?.id === chat.botId) return snapshot.profile.nativeWork;
+      return (storedBot ??= store.product.stored('content', chat.botId));
     },
-    hasGraph(botId: string): boolean {
-      let cached = hasGraphByBot.get(botId);
-      if (cached === undefined) {
-        cached = hasNarrativeGraph(store.db, botId);
-        hasGraphByBot.set(botId, cached);
-      }
-      return cached;
+    hasGraph() {
+      return (hasGraphValue ??= hasNarrativeGraph(store.db, chat.botId));
     },
-    hasNarrativeActivity(): boolean {
-      if (!activityLoaded) {
-        activityLoaded = true;
-        hasActivity = store.narrativeLedger.hasNarrativeActivity(chat.id);
-      }
-      return hasActivity;
+    hasNarrativeActivity() {
+      return (hasActivity ??= store.narrativeLedger.hasNarrativeActivity(chat.id));
     },
-    getGraphAndDigest(botId: string): { graph: NarrativeGraph; graphDigest: string } {
-      let cached = graphByBot.get(botId);
-      if (!cached) {
-        const graph = readNarrativeGraph(store.db, botId);
-        const graphDigest = readNarrativeGraphDigest(store.db, botId, graph);
-        cached = { graph, graphDigest };
-        graphByBot.set(botId, cached);
-        hasGraphByBot.set(botId, true);
+    getGraphAndDigest() {
+      if (!graphAndDigest) {
+        const graph = readNarrativeGraph(store.db, chat.botId);
+        graphAndDigest = {
+          graph,
+          graphDigest: readNarrativeGraphDigest(store.db, chat.botId, graph),
+        };
+        hasGraphValue = true;
       }
-      return cached;
+      return graphAndDigest;
     },
-    getSceneOverrides(): ChatNarrativeDefaults['sceneOverrides'] {
+    getSceneOverrides() {
       if (!overridesLoaded) {
         overridesLoaded = true;
         sceneOverrides = store.narrativeLedger.peekTurnFrame(chat.id, null).defaults.sceneOverrides;
       }
       return sceneOverrides;
     },
-    getHistoryMeta(headRevision: string | null): SourceHistoryMeta[] {
-      if (!headRevision) return [];
-      if (!sourceMetaMap) {
-        const rows = store
-          .stmt(
-            `SELECT s.id,
-              s.chat_id AS chatId,
-              s.parent_revision AS parentRevision,
-              s.hash,
-              (SELECT e.hash FROM source_edits e WHERE e.source_id = s.id ORDER BY e.revision DESC LIMIT 1) AS editedHash
-            FROM sources s
-            WHERE s.chat_id = ?
-              AND (s.run_id IS NULL OR EXISTS (SELECT 1 FROM runs r WHERE r.id = s.run_id))`
-          )
-          .all(chat.id) as ChatSourceMetaRow[];
-        sourceMetaMap = new Map(rows.map((row) => [row.id, row]));
-      }
-      const chain: SourceHistoryMeta[] = [];
-      const seen = new Set<string>();
-      let cursor: string | null = headRevision;
-      while (cursor !== null) {
-        if (seen.has(cursor)) throw new HttpError(400, 'Source ancestry cycle');
-        const row = sourceMetaMap.get(cursor);
-        if (!row) {
-          // Cross-chat ancestor or missing source: preserve exact SourceStore.historyMeta behavior.
-          return store.historyMeta(headRevision);
-        }
-        if (!row.chatId || !row.hash || !SOURCE_HASH_PATTERN.test(row.hash)) {
-          throw new Error('SOURCE_IDENTITY_INVALID');
-        }
-        if (row.editedHash !== null && !SOURCE_HASH_PATTERN.test(row.editedHash)) {
-          throw new Error('SOURCE_IDENTITY_INVALID');
-        }
-        seen.add(cursor);
-        chain.push({
-          revision: row.id,
-          parentRevision: row.parentRevision,
-          contentHash: row.editedHash ?? row.hash,
-        });
-        cursor = row.parentRevision;
-      }
-      return chain.reverse();
-    },
-    getAncestryEvents(
-      headRevision: string | null,
-      ancestryIds: readonly string[]
-    ): NarrativeLedgerEvent[] {
-      if (!batchLedgerEvents) {
-        return store.narrativeLedger.listAncestryEvents(chat.id, headRevision, ancestryIds);
-      }
+    getHistoryMeta,
+    getAncestryEvents(ancestryIds) {
       if (!ledgerBuckets) {
-        const all = store.narrativeLedger.listAllChatEvents(chat.id);
         const baseline: NarrativeLedgerEvent[] = [];
         const bySource = new Map<string, NarrativeLedgerEvent[]>();
-        for (const event of all) {
+        for (const event of store.narrativeLedger.listAllChatEvents(chat.id)) {
           if (event.sourceId === null) {
             baseline.push(event);
           } else {
@@ -248,36 +156,14 @@ export function createReaderPresentationNarrativeCache(
             bucket.push(event);
           }
         }
-        baseline.sort(compareLedgerEventsInBucket);
-        for (const bucket of bySource.values()) bucket.sort(compareLedgerEventsInBucket);
         ledgerBuckets = { baseline, bySource };
       }
-      const events: NarrativeLedgerEvent[] = [...ledgerBuckets.baseline];
+      const events = [...ledgerBuckets.baseline];
       for (const sourceId of ancestryIds) {
         const bucket = ledgerBuckets.bySource.get(sourceId);
         if (bucket) events.push(...bucket);
       }
       return events;
-    },
-    getOpeningPackageStart(sourceId: string): Partial<PackageStartSnapshot> | undefined {
-      if (openingStartBySource.has(sourceId)) return openingStartBySource.get(sourceId);
-      const row = store
-        .stmt(
-          `SELECT json_extract(r.snapshot,'$.packageStart') AS packageStart
-         FROM sources s JOIN runs r ON r.id=s.run_id WHERE s.id=?`
-        )
-        .get(sourceId);
-      let start: Partial<PackageStartSnapshot> | undefined;
-      if (typeof row?.packageStart === 'string') {
-        try {
-          const saved = JSON.parse(row.packageStart) as Partial<PackageStartSnapshot>;
-          if (saved?.mode === 'authored') start = saved;
-        } catch {
-          // A missing historic start carries no staging.
-        }
-      }
-      openingStartBySource.set(sourceId, start);
-      return start;
     },
   };
 }
@@ -298,31 +184,22 @@ function presetPolicyFromSnapshot(snapshot: RunSnapshot): CreativePolicy | undef
 }
 
 // Resolve the opening once. Its placement and visual preset have the same lifetime.
-function resolveOpeningStaging(
-  store: Store,
-  bot: LibraryContent,
-  snapshot: RunSnapshot,
-  batchCache?: ReaderPresentationNarrativeCache
-) {
+function resolveOpeningStaging(store: Store, bot: LibraryContent, snapshot: RunSnapshot) {
   let start: Partial<PackageStartSnapshot> | undefined;
   if (!snapshot.history.length) start = snapshot.packageStart;
   else if (snapshot.history.length === 1) {
-    if (batchCache) {
-      start = batchCache.getOpeningPackageStart(snapshot.history[0]!.revision);
-    } else {
-      const row = store
-        .stmt(
-          `SELECT json_extract(r.snapshot,'$.packageStart') AS packageStart
+    const row = store
+      .stmt(
+        `SELECT json_extract(r.snapshot,'$.packageStart') AS packageStart
          FROM sources s JOIN runs r ON r.id=s.run_id WHERE s.id=?`
-        )
-        .get(snapshot.history[0]!.revision);
-      if (typeof row?.packageStart === 'string') {
-        try {
-          const saved = JSON.parse(row.packageStart) as Partial<PackageStartSnapshot>;
-          if (saved?.mode === 'authored') start = saved;
-        } catch {
-          // A missing historic start carries no staging.
-        }
+      )
+      .get(snapshot.history[0]!.revision);
+    if (typeof row?.packageStart === 'string') {
+      try {
+        const saved = JSON.parse(row.packageStart) as Partial<PackageStartSnapshot>;
+        if (saved?.mode === 'authored') start = saved;
+      } catch {
+        // A missing historic start carries no staging.
       }
     }
   }
@@ -538,7 +415,7 @@ function replayForSnapshot(
   }));
   const ancestryIds = ancestry.map((entry) => entry.revision);
   const events = batchCache
-    ? batchCache.getAncestryEvents(narrativeReadHead(snapshot), ancestryIds)
+    ? batchCache.getAncestryEvents(ancestryIds)
     : store.narrativeLedger.listAncestryEvents(
         snapshot.chatId,
         narrativeReadHead(snapshot),
@@ -1135,7 +1012,7 @@ export function resolveReaderPresentationNarrative(
   if (
     !isNative &&
     snapshot.readScope?.mode !== 'flashback' &&
-    !(batchCache ? batchCache.hasGraph(bot.id) : hasNarrativeGraph(store.db, bot.id)) &&
+    !(batchCache ? batchCache.hasGraph() : hasNarrativeGraph(store.db, bot.id)) &&
     !(batchCache
       ? batchCache.hasNarrativeActivity()
       : store.narrativeLedger.hasNarrativeActivity(snapshot.chatId))
@@ -1144,7 +1021,7 @@ export function resolveReaderPresentationNarrative(
   }
 
   const { graph, graphDigest } = batchCache
-    ? batchCache.getGraphAndDigest(bot.id)
+    ? batchCache.getGraphAndDigest()
     : (() => {
         const g = readNarrativeGraph(store.db, bot.id);
         return { graph: g, graphDigest: readNarrativeGraphDigest(store.db, bot.id, g) };
@@ -1162,7 +1039,7 @@ export function resolveReaderPresentationNarrative(
     activeTimeAnchor,
   } = resolveSceneRead(store, snapshot, needsVisualSelection ? 'full' : 'metadata', batchCache);
   const replayed = replayForSnapshot(store, bot, graph, snapshotForResolution, batchCache);
-  const opening = resolveOpeningStaging(store, bot, snapshotForResolution, batchCache);
+  const opening = resolveOpeningStaging(store, bot, snapshotForResolution);
   const openingStaging = opening.staging;
   const { effectivePolicy, narration } = resolveEffectivePolicyAndPerspective({
     bot,

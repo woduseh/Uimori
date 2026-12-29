@@ -286,9 +286,9 @@ function preparePresentationBatchItems(
 
   let narrativeBatchCache: ReaderPresentationNarrativeCache | undefined;
   const getNarrativeBatchCache = () =>
-    (narrativeBatchCache ??= createReaderPresentationNarrativeCache(store, chat, {
-      batchLedgerEvents: validSourceIds.length > 1,
-    }));
+    validSourceIds.length > 1
+      ? (narrativeBatchCache ??= createReaderPresentationNarrativeCache(store, chat))
+      : undefined;
 
   let nativeShared:
     | {

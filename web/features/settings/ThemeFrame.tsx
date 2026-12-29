@@ -7,23 +7,11 @@ import { DEFAULT_THEME_TEMPLATE, THEME_SLOTS, type Theme } from '../../../core/t
 import { ThemeContext } from './ThemeContext.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 
-type CachedThemeTemplate = {
-  fragment: DocumentFragment;
-  strippedCount: number;
-  hasPortrait: boolean;
-  hasRequestPersona: boolean;
-};
-
-const TEMPLATE_CACHE_LIMIT = 32;
-const STYLESHEET_CACHE_LIMIT = 32;
 const BASE_SHADOW_CSS =
   ':host{display:block;min-width:0}slot{display:contents}::slotted(*){min-width:0}';
 const FALLBACK_SHADOW_CSS = ':host{display:block;min-width:0}slot{display:contents}';
 
-const templateCache = new Map<string, CachedThemeTemplate>();
-const sheetCache = new Map<string, CSSStyleSheet>();
-
-function buildDefaultTemplate(): CachedThemeTemplate {
+function createDefaultTemplateFragment(): DocumentFragment {
   const fragment = document.createDocumentFragment();
   for (const name of THEME_SLOTS) {
     const slot = document.createElement('slot');
@@ -31,113 +19,54 @@ function buildDefaultTemplate(): CachedThemeTemplate {
     fragment.append(slot);
   }
   fragment.append(document.createElement('slot'));
-  return {
-    fragment,
-    strippedCount: 0,
-    hasPortrait: false,
-    hasRequestPersona: false,
-  };
-}
-
-function getCachedTemplate(html: string): CachedThemeTemplate {
-  const key = html || DEFAULT_THEME_TEMPLATE;
-  const cached = templateCache.get(key);
-  if (cached) {
-    templateCache.delete(key);
-    templateCache.set(key, cached);
-    return cached;
-  }
-  const built: CachedThemeTemplate =
-    key === DEFAULT_THEME_TEMPLATE
-      ? buildDefaultTemplate()
-      : (() => {
-          const template = document.createElement('template');
-          template.innerHTML = key;
-          const fragment = DOMPurify.sanitize(template.content, {
-            RETURN_DOM_FRAGMENT: true,
-            SANITIZE_DOM: false,
-            ADD_TAGS: ['slot', 'style'],
-            ADD_ATTR: ['name'],
-            ALLOW_DATA_ATTR: true,
-            FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'link', 'base', 'meta', 'form'],
-          });
-          const strippedCount = DOMPurify.removed.length;
-          const slots = [...fragment.querySelectorAll('slot')];
-          for (const name of THEME_SLOTS) {
-            if (slots.filter((slot) => slot.name === name).length !== 1)
-              throw new UiError(
-                `레이아웃에 ${`<slot name="${name}"></slot>`} 요소가 정확히 하나 필요해요.`
-              );
-          }
-          if (
-            slots.some(
-              (slot) =>
-                slot.name &&
-                slot.name !== 'portrait' &&
-                slot.name !== 'request-persona' &&
-                !THEME_SLOTS.includes(slot.name as (typeof THEME_SLOTS)[number])
-            )
-          )
-            throw new UiError('알 수 없는 레이아웃 슬롯이 있어요.');
-          if (
-            ['portrait', 'request-persona'].some(
-              (name) => slots.filter((slot) => slot.name === name).length > 1
-            )
-          )
-            throw new UiError('등장인물 슬롯은 하나만 사용할 수 있어요.');
-          if (slots.filter((slot) => !slot.name).length > 1)
-            throw new UiError('기본 슬롯은 하나만 사용할 수 있어요.');
-          if (!slots.some((slot) => !slot.name)) fragment.append(document.createElement('slot'));
-          return {
-            fragment,
-            strippedCount,
-            hasPortrait: slots.some((slot) => slot.name === 'portrait'),
-            hasRequestPersona: slots.some((slot) => slot.name === 'request-persona'),
-          };
-        })();
-  templateCache.set(key, built);
-  if (templateCache.size > TEMPLATE_CACHE_LIMIT) {
-    templateCache.delete(templateCache.keys().next().value!);
-  }
-  return built;
-}
-
-function getSharedStyleSheet(cssText: string): CSSStyleSheet | null {
-  if (
-    typeof CSSStyleSheet !== 'function' ||
-    typeof CSSStyleSheet.prototype.replaceSync !== 'function' ||
-    /@import\b/iu.test(cssText)
-  ) {
-    return null;
-  }
-  const cached = sheetCache.get(cssText);
-  if (cached) {
-    sheetCache.delete(cssText);
-    sheetCache.set(cssText, cached);
-    return cached;
-  }
-  try {
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(cssText);
-    sheetCache.set(cssText, sheet);
-    if (sheetCache.size > STYLESHEET_CACHE_LIMIT) {
-      sheetCache.delete(sheetCache.keys().next().value!);
-    }
-    return sheet;
-  } catch {
-    return null;
-  }
+  return fragment;
 }
 
 export function parseThemeTemplate(html: string): {
   fragment: DocumentFragment;
   strippedCount: number;
 } {
-  const cached = getCachedTemplate(html);
-  return {
-    fragment: cached.fragment.cloneNode(true) as DocumentFragment,
-    strippedCount: cached.strippedCount,
-  };
+  if (!html || html === DEFAULT_THEME_TEMPLATE) {
+    return { fragment: createDefaultTemplateFragment(), strippedCount: 0 };
+  }
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const fragment = DOMPurify.sanitize(template.content, {
+    RETURN_DOM_FRAGMENT: true,
+    SANITIZE_DOM: false,
+    ADD_TAGS: ['slot', 'style'],
+    ADD_ATTR: ['name'],
+    ALLOW_DATA_ATTR: true,
+    FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'link', 'base', 'meta', 'form'],
+  });
+  const strippedCount = DOMPurify.removed.length;
+  const slots = [...fragment.querySelectorAll('slot')];
+  for (const name of THEME_SLOTS) {
+    if (slots.filter((slot) => slot.name === name).length !== 1)
+      throw new UiError(
+        `레이아웃에 ${`<slot name="${name}"></slot>`} 요소가 정확히 하나 필요해요.`
+      );
+  }
+  if (
+    slots.some(
+      (slot) =>
+        slot.name &&
+        slot.name !== 'portrait' &&
+        slot.name !== 'request-persona' &&
+        !THEME_SLOTS.includes(slot.name as (typeof THEME_SLOTS)[number])
+    )
+  )
+    throw new UiError('알 수 없는 레이아웃 슬롯이 있어요.');
+  if (
+    ['portrait', 'request-persona'].some(
+      (name) => slots.filter((slot) => slot.name === name).length > 1
+    )
+  )
+    throw new UiError('등장인물 슬롯은 하나만 사용할 수 있어요.');
+  if (slots.filter((slot) => !slot.name).length > 1)
+    throw new UiError('기본 슬롯은 하나만 사용할 수 있어요.');
+  if (!slots.some((slot) => !slot.name)) fragment.append(document.createElement('slot'));
+  return { fragment, strippedCount };
 }
 
 export function themeTemplate(html: string): DocumentFragment {
@@ -165,11 +94,11 @@ export function ThemeFrame({
   const css = theme?.templateCss ?? '';
   const resolved = useMemo(() => {
     try {
-      const parsed = getCachedTemplate(html);
+      const parsed = parseThemeTemplate(html);
       return {
-        parsed,
-        hasPortrait: parsed.hasPortrait,
-        hasRequestPersona: parsed.hasRequestPersona,
+        fragment: parsed.fragment,
+        hasPortrait: !!parsed.fragment.querySelector('slot[name="portrait"]'),
+        hasRequestPersona: !!parsed.fragment.querySelector('slot[name="request-persona"]'),
         error: null as string | null,
         warning:
           parsed.strippedCount > 0
@@ -178,7 +107,7 @@ export function ThemeFrame({
       };
     } catch (cause) {
       return {
-        parsed: null as CachedThemeTemplate | null,
+        fragment: null as DocumentFragment | null,
         hasPortrait: false,
         hasRequestPersona: false,
         error: toUiMessage(cause),
@@ -191,24 +120,16 @@ export function ThemeFrame({
   useLayoutEffect(() => {
     if (!host.current) return;
     const root = host.current.shadowRoot ?? host.current.attachShadow({ mode: 'open' });
-    const cssText = resolved.parsed
+    const style = document.createElement('style');
+    style.textContent = resolved.fragment
       ? css
         ? `${BASE_SHADOW_CSS}\n${css}`
         : BASE_SHADOW_CSS
       : FALLBACK_SHADOW_CSS;
-    const fragment = resolved.parsed
-      ? (resolved.parsed.fragment.cloneNode(true) as DocumentFragment)
-      : themeTemplate('');
-    const sharedSheet = 'adoptedStyleSheets' in root ? getSharedStyleSheet(cssText) : null;
-    if (sharedSheet) {
-      root.adoptedStyleSheets = [sharedSheet];
-      root.replaceChildren(fragment);
-    } else {
-      if ('adoptedStyleSheets' in root) root.adoptedStyleSheets = [];
-      const style = document.createElement('style');
-      style.textContent = cssText;
-      root.replaceChildren(style, fragment);
-    }
+    const fragment = resolved.fragment
+      ? (resolved.fragment.cloneNode(true) as DocumentFragment)
+      : createDefaultTemplateFragment();
+    root.replaceChildren(style, fragment);
     const body = host.current.querySelector<HTMLElement>('[slot="body"]');
     if (body && root.querySelector('slot[name="body"][data-uimori-body-scroll]')) {
       const previous = ['tabindex', 'role', 'aria-label'].map(

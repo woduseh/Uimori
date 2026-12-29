@@ -114,8 +114,8 @@ afterEach(() => {
   }
 });
 
-describe('ThemeFrame template caching and sanitization', () => {
-  test('fast-paths DEFAULT_THEME_TEMPLATE without invoking DOMPurify and returns fresh clones', () => {
+describe('ThemeFrame template parsing and default fast-path', () => {
+  test('fast-paths DEFAULT_THEME_TEMPLATE without invoking DOMPurify and returns fresh fragments', () => {
     const first = parseThemeTemplate('');
     const second = parseThemeTemplate(DEFAULT_THEME_TEMPLATE);
 
@@ -129,29 +129,25 @@ describe('ThemeFrame template caching and sanitization', () => {
     expect(slotNames(first.fragment)).toEqual(['request', 'heading', 'body', 'actions', '']);
     expect(slotNames(second.fragment)).toEqual(['request', 'heading', 'body', 'actions', '']);
 
-    // Mutating the returned clone does not affect cached clones
     (first.fragment as unknown as StubFragment).children.length = 0;
     const third = themeTemplate('');
     expect(slotNames(third)).toEqual(['request', 'heading', 'body', 'actions', '']);
   });
 
-  test('caches custom sanitized templates, preserves strippedCount, and validates slots', () => {
+  test('sanitizes custom templates, preserves strippedCount, and validates slots', () => {
     const customHtml =
       '<article class="card"><script>alert(1)</script><slot name="portrait"></slot><slot name="request"></slot><slot name="heading"></slot><slot name="body"></slot><slot name="actions"></slot></article>';
 
-    const first = parseThemeTemplate(customHtml);
-    const second = parseThemeTemplate(customHtml);
+    const parsed = parseThemeTemplate(customHtml);
 
     expect(mockDomPurify.sanitize).toHaveBeenCalledTimes(1);
-    expect(first.strippedCount).toBe(1);
-    expect(second.strippedCount).toBe(1);
-    const names = [...second.fragment.querySelectorAll('slot')].map((s) => s.name);
+    expect(parsed.strippedCount).toBe(1);
+    const names = [...parsed.fragment.querySelectorAll('slot')].map((s) => s.name);
     expect(names).toContain('portrait');
     expect(names).toContain('');
-    expect(first.fragment).not.toBe(second.fragment);
   });
 
-  test('throws on invalid slot templates without polluting cache', () => {
+  test('throws on invalid slot templates', () => {
     expect(() => parseThemeTemplate('<div><slot name="heading"></slot></div>')).toThrow(
       /slot name="request"/
     );

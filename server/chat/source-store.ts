@@ -22,6 +22,27 @@ export type SourceHistoryMeta = {
   parentRevision: string | null;
   contentHash: string;
 };
+type SourceMetaRow = {
+  id: string;
+  chatId: string | null;
+  parentRevision: string | null;
+  hash: string | null;
+  editedHash: string | null;
+};
+
+function toSourceHistoryMeta(source: SourceMetaRow): SourceHistoryMeta {
+  if (!source.chatId || !source.hash || !SOURCE_HASH_PATTERN.test(source.hash)) {
+    throw new Error('SOURCE_IDENTITY_INVALID');
+  }
+  if (source.editedHash !== null && !SOURCE_HASH_PATTERN.test(source.editedHash)) {
+    throw new Error('SOURCE_IDENTITY_INVALID');
+  }
+  return {
+    revision: source.id,
+    parentRevision: source.parentRevision,
+    contentHash: source.editedHash ?? source.hash,
+  };
+}
 export type PinCandidateScene = {
   id: string;
   text: string;
@@ -231,31 +252,46 @@ export class SourceStore {
         (SELECT e.hash FROM source_edits e WHERE e.source_id = s.id ORDER BY e.revision DESC LIMIT 1) AS editedHash
       FROM sources s
       WHERE s.id IN (SELECT value FROM json_each(?))`)
-      .all(JSON.stringify(orderedIds)) as {
-      id: string;
-      chatId: string | null;
-      parentRevision: string | null;
-      hash: string | null;
-      editedHash: string | null;
-    }[];
+      .all(JSON.stringify(orderedIds)) as SourceMetaRow[];
     const rowById = new Map(rows.map((row) => [row.id, row]));
     const history: SourceHistoryMeta[] = [];
     for (const id of orderedIds) {
       const source = rowById.get(id);
       if (!source) throw new HttpError(404, 'Source not found');
-      if (!source.chatId || !source.hash || !SOURCE_HASH_PATTERN.test(source.hash)) {
-        throw new Error('SOURCE_IDENTITY_INVALID');
-      }
-      if (source.editedHash !== null && !SOURCE_HASH_PATTERN.test(source.editedHash)) {
-        throw new Error('SOURCE_IDENTITY_INVALID');
-      }
-      history.push({
-        revision: source.id,
-        parentRevision: source.parentRevision,
-        contentHash: source.editedHash ?? source.hash,
-      });
+      history.push(toSourceHistoryMeta(source));
     }
     return history;
+  }
+  chatHistoryMetaLookup(chatId: string): (head: string | null) => SourceHistoryMeta[] {
+    let byId: Map<string, SourceMetaRow> | undefined;
+    return (head) => {
+      if (!head) return [];
+      if (!byId) {
+        const rows = this.store
+          .stmt(`SELECT s.id,
+            s.chat_id AS chatId,
+            s.parent_revision AS parentRevision,
+            s.hash,
+            (SELECT e.hash FROM source_edits e WHERE e.source_id = s.id ORDER BY e.revision DESC LIMIT 1) AS editedHash
+          FROM sources s
+          WHERE s.chat_id = ?
+            AND (s.run_id IS NULL OR EXISTS (SELECT 1 FROM runs r WHERE r.id = s.run_id))`)
+          .all(chatId) as SourceMetaRow[];
+        byId = new Map(rows.map((row) => [row.id, row]));
+      }
+      const chain: SourceHistoryMeta[] = [];
+      const seen = new Set<string>();
+      let cursor: string | null = head;
+      while (cursor !== null) {
+        if (seen.has(cursor)) throw new HttpError(400, 'Source ancestry cycle');
+        const row = byId.get(cursor);
+        if (!row) return this.historyMeta(head);
+        seen.add(cursor);
+        chain.push(toSourceHistoryMeta(row));
+        cursor = row.parentRevision;
+      }
+      return chain.reverse();
+    };
   }
   pinCandidates(head: string | null): PinCandidateScene[] {
     if (!head) return [];
