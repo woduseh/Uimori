@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -56,11 +56,12 @@ function createStore() {
   return { dir, dbPath, store };
 }
 
-function tinyPng(): { bytes: Buffer; hash: string } {
-  const bytes = Buffer.from(
+function tinyPng(salt?: number): { bytes: Buffer; hash: string } {
+  const base = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQImWNIK1/1HwAFVQKH+f6iOwAAAABJRU5ErkJggg==',
     'base64'
   );
+  const bytes = salt === undefined ? base : Buffer.concat([base, Buffer.from([salt])]);
   return { bytes, hash: createHash('sha256').update(bytes).digest('hex') };
 }
 
@@ -244,6 +245,126 @@ describe('backup media completeness, SHA-256 integrity, and self-healing import'
     );
     expect(receipt.created).toBe(true);
     expect(sha256Hex(readImage(dst.db, hash).bytes)).toBe(hash);
+  });
+
+  test('10-03: failed import and rolled-back savepoints reclaim newly written unreferenced blobs while preserving existing blobs and active backup holds', () => {
+    const { store: src } = createStore();
+    const img1 = tinyPng(1);
+    const img2 = tinyPng(2);
+    storeImage(src.db, { hash: img1.hash, mime: 'image/png', bytes: img1.bytes });
+    storeImage(src.db, { hash: img2.hash, mime: 'image/png', bytes: img2.bytes });
+
+    const work = createEmptyNativeWork();
+    work.images = [
+      {
+        id: 'img-1',
+        title: '첫째',
+        description: '',
+        blobHash: img1.hash,
+        mime: 'image/png',
+        allowedUse: 'both',
+      },
+      {
+        id: 'img-2',
+        title: '둘째',
+        description: '',
+        blobHash: img2.hash,
+        mime: 'image/png',
+        allowedUse: 'both',
+      },
+    ];
+    const bot = src.product.content({
+      kind: 'bot',
+      format: NATIVE_WORK_FORMAT,
+      title: '실패 롤백 고아 회수 테스트',
+      description: '',
+      work,
+    });
+    const bundle = captureResourceBundle(src, [{ kind: 'content', id: bot.id }], 'preserve');
+
+    const { dir: dstDir, dbPath: dstDbPath, store: dst } = createStore();
+    const p1 = join(dstDir, 'img1.png');
+    const p2 = join(dstDir, 'img2.png');
+    writeFileSync(p1, img1.bytes);
+    const broken2 = Buffer.from(img2.bytes);
+    broken2[broken2.length - 1] ^= 0xff;
+    writeFileSync(p2, broken2);
+
+    const blob1 = blobFilePath(blobStoreDir(dstDbPath), img1.hash);
+    const blob2 = blobFilePath(blobStoreDir(dstDbPath), img2.hash);
+
+    // 1. Failed bundle import reclaims newly created first blob
+    expect(() =>
+      importPreparedResourceBundle(
+        dst,
+        bundle,
+        [
+          { hash: img1.hash, mime: 'image/png', bytes: img1.bytes.length, path: p1 },
+          { hash: img2.hash, mime: 'image/png', bytes: img2.bytes.length, path: p2 },
+        ],
+        { idempotencyKey: `fail-orphan-${randomUUID()}` }
+      )
+    ).toThrow(/NATIVE_TRANSFER_FILE_INVALID/u);
+    expect(existsSync(blob1)).toBe(false);
+    expect(existsSync(blob2)).toBe(false);
+
+    // 2. Fixing second file and retrying succeeds cleanly
+    writeFileSync(p2, img2.bytes);
+    const retryReceipt = importPreparedResourceBundle(
+      dst,
+      bundle,
+      [
+        { hash: img1.hash, mime: 'image/png', bytes: img1.bytes.length, path: p1 },
+        { hash: img2.hash, mime: 'image/png', bytes: img2.bytes.length, path: p2 },
+      ],
+      { idempotencyKey: `retry-orphan-${randomUUID()}` }
+    );
+    expect(retryReceipt.created).toBe(true);
+    expect(existsSync(blob1)).toBe(true);
+    expect(existsSync(blob2)).toBe(true);
+
+    // 3. Reusing an already-existing blob in a failed transaction never deletes it
+    const img3 = tinyPng(3);
+    const blob3 = blobFilePath(blobStoreDir(dstDbPath), img3.hash);
+    expect(() =>
+      dst.transaction(() => {
+        storeImage(dst.db, { hash: img1.hash, mime: 'image/png', bytes: img1.bytes });
+        storeImage(dst.db, { hash: img3.hash, mime: 'image/png', bytes: img3.bytes });
+        throw new Error('force-rollback');
+      })
+    ).toThrow('force-rollback');
+    expect(existsSync(blob1)).toBe(true);
+    expect(existsSync(blob3)).toBe(false);
+
+    // 4. Nested SAVEPOINT rollback reclaims newly created blob on outer commit
+    const img4 = tinyPng(4);
+    const blob4 = blobFilePath(blobStoreDir(dstDbPath), img4.hash);
+    dst.transaction(() => {
+      expect(() =>
+        dst.transaction(() => {
+          storeImage(dst.db, { hash: img4.hash, mime: 'image/png', bytes: img4.bytes });
+          throw new Error('savepoint-abort');
+        })
+      ).toThrow('savepoint-abort');
+    });
+    expect(existsSync(blob4)).toBe(false);
+
+    // 5. Active backup hold defers unlink until hold releases
+    const img5 = tinyPng(5);
+    const blob5 = blobFilePath(blobStoreDir(dstDbPath), img5.hash);
+    const releaseHold = dst.holdBlobUnlinks();
+    try {
+      expect(() =>
+        dst.transaction(() => {
+          storeImage(dst.db, { hash: img5.hash, mime: 'image/png', bytes: img5.bytes });
+          throw new Error('rollback-during-backup');
+        })
+      ).toThrow('rollback-during-backup');
+      expect(existsSync(blob5)).toBe(true);
+    } finally {
+      releaseHold();
+    }
+    expect(existsSync(blob5)).toBe(false);
   });
 
   test('chat archive export includes chat-only media blobs referenced in rootWorkState and restores them cleanly', async () => {

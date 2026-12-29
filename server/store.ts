@@ -28,7 +28,7 @@ import { deferredChatTitles } from './chat/chat-title.js';
 import { ChatOrganizationStore } from './chat/chat-organization.js';
 import { type SourceHistoryMeta, SourceStore } from './chat/source-store.js';
 import type { Controls } from './controls.js';
-import { deleteExternalBlobs } from './db/blob-store.js';
+import { deleteExternalBlobs, setCreatedBlobTracker } from './db/blob-store.js';
 import { databaseSchemaVersion, initializeDatabaseSchema } from './db/database-schema.js';
 import { initMaintenance } from './db/maintenance.js';
 import { consumeWorkspaceBackup } from './db/workspace-backup.js';
@@ -112,6 +112,8 @@ export class Store {
   private pendingInvalidations: Set<VolatileChange> | null = null;
   private pendingChanges: Set<string | null> | null = null;
   private pendingBlobUnlinks: Set<string> | null = null;
+  private pendingCreatedBlobs: Set<string> | null = null;
+  private pendingRollbackBlobUnlinks: Set<string> | null = null;
   private blobUnlinkHoldCount = 0;
   private activeBackupReads = 0;
   private readonly deferredBlobUnlinks = new Set<string>();
@@ -373,6 +375,9 @@ export class Store {
       const beforeChanges = changes ? new Set(changes) : null;
       const blobUnlinks = this.pendingBlobUnlinks;
       const beforeBlobs = blobUnlinks ? new Set(blobUnlinks) : null;
+      const createdBlobs = this.pendingCreatedBlobs;
+      const beforeCreated = createdBlobs ? new Set(createdBlobs) : null;
+      const rollbackBlobUnlinks = this.pendingRollbackBlobUnlinks;
       const beforeCleanup = this.pendingImageCleanup;
       this.db.exec(`SAVEPOINT ${savepoint}`);
       try {
@@ -393,6 +398,15 @@ export class Store {
           blobUnlinks.clear();
           for (const hash of beforeBlobs) blobUnlinks.add(hash);
         }
+        if (createdBlobs && beforeCreated) {
+          for (const hash of [...createdBlobs]) {
+            if (!beforeCreated.has(hash)) {
+              createdBlobs.delete(hash);
+              blobUnlinks?.add(hash);
+              rollbackBlobUnlinks?.add(hash);
+            }
+          }
+        }
         this.pendingImageCleanup = beforeCleanup;
         throw error;
       }
@@ -401,24 +415,37 @@ export class Store {
     const pending = new Set<VolatileChange>();
     const changes = new Set<string | null>();
     const blobUnlinks = new Set<string>();
+    const createdBlobs = new Set<string>();
+    const rollbackBlobUnlinks = new Set<string>();
     this.pendingInvalidations = pending;
     this.pendingChanges = changes;
     this.pendingBlobUnlinks = blobUnlinks;
+    this.pendingCreatedBlobs = createdBlobs;
+    this.pendingRollbackBlobUnlinks = rollbackBlobUnlinks;
+    setCreatedBlobTracker(this.db, createdBlobs);
     this.pendingImageCleanup = false;
     let value: SynchronousResult<T>;
     let shouldCleanup = false;
+    let rolledBack = false;
     try {
       value = fn();
       this.db.exec('COMMIT');
       shouldCleanup = this.pendingImageCleanup;
     } catch (error) {
       this.db.exec('ROLLBACK');
+      rolledBack = true;
       throw error;
     } finally {
+      setCreatedBlobTracker(this.db, null);
       this.pendingInvalidations = null;
       this.pendingChanges = null;
       this.pendingBlobUnlinks = null;
+      this.pendingCreatedBlobs = null;
+      this.pendingRollbackBlobUnlinks = null;
       this.pendingImageCleanup = false;
+      if (rolledBack && (createdBlobs.size || rollbackBlobUnlinks.size)) {
+        this.flushOrDeferBlobUnlinks([...createdBlobs, ...rollbackBlobUnlinks]);
+      }
     }
     if (blobUnlinks.size) this.flushOrDeferBlobUnlinks(blobUnlinks);
     for (const chatId of changes) this.changeListener?.(chatId);

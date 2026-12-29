@@ -52,16 +52,24 @@ export function blobFilePath(blobDir: string, hash: string): string {
   return join(blobDir, 'sha256', hash.slice(0, 2), hash);
 }
 
+const createdBlobTrackers = new WeakMap<DatabaseSync, Set<string>>();
+
+export function setCreatedBlobTracker(db: DatabaseSync, tracker: Set<string> | null): void {
+  if (tracker) createdBlobTrackers.set(db, tracker);
+  else createdBlobTrackers.delete(db);
+}
+
 export function writeBlobToDir(
   blobDir: string,
   hash: string,
   bytes: Uint8Array,
   options: { overwrite?: boolean } = {}
-): void {
+): 'created' | 'existing' {
   const target = blobFilePath(blobDir, hash);
-  if (!options.overwrite && existsSync(target)) {
+  const existedBefore = existsSync(target);
+  if (!options.overwrite && existedBefore) {
     try {
-      if (statSync(target).size === bytes.byteLength) return;
+      if (statSync(target).size === bytes.byteLength) return 'existing';
     } catch {}
   }
   mkdirSync(dirname(target), { recursive: true });
@@ -70,10 +78,11 @@ export function writeBlobToDir(
     writeFileSync(tmp, bytes);
     try {
       renameSync(tmp, target);
+      return existedBefore ? 'existing' : 'created';
     } catch (error) {
       if (!options.overwrite && existsSync(target) && statSync(target).size === bytes.byteLength) {
         rmSync(tmp, { force: true });
-        return;
+        return 'existing';
       }
       throw error;
     }
@@ -91,7 +100,10 @@ export function writeExternalBlob(
 ): boolean {
   const dbPath = resolveDatabasePath(db);
   if (!dbPath) return false;
-  writeBlobToDir(blobStoreDir(dbPath), hash, bytes, options);
+  const outcome = writeBlobToDir(blobStoreDir(dbPath), hash, bytes, options);
+  if (outcome === 'created') {
+    createdBlobTrackers.get(db)?.add(hash);
+  }
   return true;
 }
 

@@ -94,21 +94,6 @@ export type LoreContextSnapshot = {
     reasons: string[];
   };
 };
-export function resetCompactedLore(context: LoreContextSnapshot): LoreContextSnapshot {
-  return {
-    ...context,
-    entries: [],
-    stats: {
-      ...context.stats,
-      retainedChars: 0,
-      retainedTokens: 0,
-      retainedEntries: 0,
-      appendedChars: 0,
-      droppedEntries: context.stats.droppedEntries + context.entries.length,
-      reasons: [...new Set([...context.stats.reasons, 'context-compacted'])],
-    },
-  };
-}
 const sameResource = (
   a: Pick<RetainedLore, 'id' | 'revision' | 'hash'>,
   b: Pick<RetainedLore, 'id' | 'revision' | 'hash'>
