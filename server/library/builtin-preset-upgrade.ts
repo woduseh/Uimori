@@ -14,35 +14,44 @@ import { builtinPromptTemplate } from './builtin-prompts.js';
 import { saveResource } from './resource-service.js';
 
 const HERMENEIA_V2_UPGRADE_METADATA_KEY = 'builtin_hermeneia_v2_upgraded';
+const HERMENEIA_V21_UPGRADE_METADATA_KEY = 'builtin_hermeneia_v21_upgraded';
+const STOCK_HERMENEIA_V2_CONTENT_SHA256 =
+  '8b9b2169e0b7d70de4f335e573bf932cb29c0d1dc4920ef2960fe715f3034eab';
 const STOCK_HERMENEIA_V1_3_0_CONTENT_SHA256 =
   'fe1730edefb569191cdd75677d90f7cae3bb2d76ddd7b2da45c282e803687f05';
 
 const sha256Json = (value: unknown) =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
-export function isUnmodifiedStockHermeneiaV130(preset: PromptPreset): boolean {
+function isStockCandidate(preset: PromptPreset, includeLegacy: boolean): boolean {
   if (preset.role !== 'translation' || !isNativeTranslationProgram(preset.program)) return false;
-  if (preset.program.origin?.family !== 'hermeneia' || preset.program.origin.edition !== 'v1.3.0') {
-    return false;
-  }
+  if (preset.program.origin?.family !== 'hermeneia') return false;
+  const edition = preset.program.origin.edition;
   const digest = sha256Json({
     constitution: preset.program.constitution,
     direction: preset.program.direction,
     controls: preset.program.controls,
   });
-  return digest === STOCK_HERMENEIA_V1_3_0_CONTENT_SHA256;
+  return (
+    (edition === 'v2.0.0' && digest === STOCK_HERMENEIA_V2_CONTENT_SHA256) ||
+    (includeLegacy && edition === 'v1.3.0' && digest === STOCK_HERMENEIA_V1_3_0_CONTENT_SHA256)
+  );
 }
 
 /**
- * Upgrades unmodified stock Hermēneía v1.3.0 saved prompt presets once to v2.0.0 on startup,
+ * Upgrades unmodified stock Hermēneía saved prompt presets once to v2.1.0 on startup,
  * recording a standard `resource_undo_entries` undo snapshot so the upgrade remains reversible
  * in Studio while leaving any user-edited preset completely untouched.
  */
 export function upgradeUnmodifiedBuiltinHermeneiaPresets(store: Store): void {
   const already = store.db
     .prepare('SELECT value FROM app_metadata WHERE key = ?')
-    .get(HERMENEIA_V2_UPGRADE_METADATA_KEY) as { value: string } | undefined;
+    .get(HERMENEIA_V21_UPGRADE_METADATA_KEY) as { value: string } | undefined;
   if (already?.value === '1') return;
+  // An earlier migration may have been deliberately undone in Studio.
+  const includeLegacy = !store.db
+    .prepare("SELECT 1 FROM app_metadata WHERE key = ? AND value = '1'")
+    .get(HERMENEIA_V2_UPGRADE_METADATA_KEY);
 
   const rows = store.db
     .prepare(
@@ -67,14 +76,14 @@ export function upgradeUnmodifiedBuiltinHermeneiaPresets(store: Store): void {
       continue;
     }
     if (!parsed || typeof parsed !== 'object') continue;
-    if (!isUnmodifiedStockHermeneiaV130(parsed)) continue;
+    if (!isStockCandidate(parsed, includeLegacy)) continue;
     targets.push({ ...parsed, id: row.id, revision: Number(row.revision) });
   }
 
   store.transaction(() => {
     const upgradedIds = new Set<string>();
     for (const previous of targets) {
-      const nextTitle = previous.title.replace(/\bv1\.3\.0\b/iu, 'v2.0.0');
+      const nextTitle = previous.title.replace(/\bv(?:1\.3|2\.0)\.0\b/iu, 'v2.1.0');
       const nextValues = resolvePromptValues(v2Program, previous.values ?? {});
       saveResource(store, {
         kind: 'prompt-preset',
@@ -202,6 +211,6 @@ export function upgradeUnmodifiedBuiltinHermeneiaPresets(store: Store): void {
         `INSERT INTO app_metadata(key, value) VALUES(?, '1')
          ON CONFLICT(key) DO UPDATE SET value = excluded.value`
       )
-      .run(HERMENEIA_V2_UPGRADE_METADATA_KEY);
+      .run(HERMENEIA_V21_UPGRADE_METADATA_KEY);
   });
 }

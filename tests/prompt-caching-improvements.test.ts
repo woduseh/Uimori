@@ -41,6 +41,7 @@ import { providerPromptFromCompilation } from '../core/provider-prompt.js';
 import type { Json, ProviderRequest } from '../core/transport.js';
 import type { Run, RunSnapshot, Source } from '../core/types.js';
 import { prepareStoryUiTranslation } from '#story-ui';
+import stockV200 from './fixtures/hermeneia-v200.json' with { type: 'json' };
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
 import { undoResource } from '../server/library/resource-service.js';
 import {
@@ -347,7 +348,7 @@ describe('GPT-6.3 Astra registration and default automatic cache propagation', (
   });
 });
 
-describe('Hermēneía v2.0.0 and translation wire prefix stability', () => {
+describe('Hermēneía v2.1.0 and translation wire prefix stability', () => {
   test.each([
     ['anthropic-messages-v1', 'claude-fable-5-2'],
     ['openai-responses-v1', 'gpt-6.3-astra'],
@@ -1057,6 +1058,58 @@ describe('Unmodified stock Hermēneía v1.3.0 startup upgrade and Studio Undo pr
     ],
   };
 
+  test('upgrades stock v2 once, retaining preferences, previous undo and edited controls', () => {
+    let store = createTestStore();
+    const values = {
+      context_integrity: false,
+      adult_context: true,
+      prose_tone: 'classical',
+      translation_preference: '호칭 유지',
+    };
+    const program = stockV200 as unknown as typeof stockV130Program;
+    const stock = store.product.promptPreset({
+      title: '내 번역 v2.0.0',
+      role: 'translation',
+      program,
+      values,
+    });
+    const edited = structuredClone(program);
+    edited.controls[0]!.label = 'Custom';
+    const custom = store.product.promptPreset({
+      title: 'Custom',
+      role: 'translation',
+      program: edited,
+      values,
+    });
+    const legacy = store.product.promptPreset({
+      title: 'Undo',
+      role: 'translation',
+      program: stockV130Program,
+    });
+    store.db
+      .prepare(
+        "INSERT OR REPLACE INTO app_metadata(key,value) VALUES('builtin_hermeneia_v2_upgraded','1')"
+      )
+      .run();
+    store.db.prepare("DELETE FROM app_metadata WHERE key = 'builtin_hermeneia_v21_upgraded'").run();
+    store = reopenTestStore(store);
+    const updated = store.product.available('prompt-preset', stock.id);
+    expect(updated).toMatchObject({
+      title: '내 번역 v2.1.0',
+      revision: stock.revision + 1,
+      values,
+      program: builtinPromptTemplate('hermeneia')!.program,
+    });
+    for (const untouched of [custom, legacy])
+      expect(store.product.available('prompt-preset', untouched.id)).toMatchObject({
+        revision: untouched.revision,
+        program: untouched.program,
+      });
+    undoResource(store, 'prompt-preset', stock.id, updated.revision);
+    store = reopenTestStore(store);
+    expect(store.product.available('prompt-preset', stock.id)).toMatchObject({ program, values });
+  });
+
   test('upgrades unmodified stock v1.3.0 once with Studio Undo support, preserves toggle overrides, and leaves customized copies untouched', () => {
     let store = createTestStore();
     const stockSaved = store.product.promptPreset({
@@ -1079,16 +1132,20 @@ describe('Unmodified stock Hermēneía v1.3.0 startup upgrade and Studio Undo pr
     });
 
     // Simulate pre-v1.5.6 workspace before the one-shot upgrade ran
-    store.db.prepare("DELETE FROM app_metadata WHERE key = 'builtin_hermeneia_v2_upgraded'").run();
+    store.db
+      .prepare(
+        "DELETE FROM app_metadata WHERE key IN ('builtin_hermeneia_v2_upgraded','builtin_hermeneia_v21_upgraded')"
+      )
+      .run();
 
     store = reopenTestStore(store);
 
     const upgraded = store.product.available('prompt-preset', stockSaved.id);
-    expect(upgraded.title).toBe('Hermēneía Prompt v2.0.0');
+    expect(upgraded.title).toBe('Hermēneía Prompt v2.1.0');
     expect(upgraded.revision).toBe(stockSaved.revision + 1);
     expect(upgraded.program).toMatchObject({
       kind: 'native-translation-v1',
-      origin: { family: 'hermeneia', edition: 'v2.0.0' },
+      origin: { family: 'hermeneia', edition: 'v2.1.0' },
     });
     expect(upgraded.values).toEqual({
       context_integrity: true,

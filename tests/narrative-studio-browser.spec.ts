@@ -1183,7 +1183,7 @@ test('NARRUI06 canonical native creative and translation preset Studio editors a
   await editor.getByRole('button', { name: '프롬프트 목록', exact: true }).click();
   await promptLibrary.locator('.library-open-content', { hasText: hermTitle }).first().click();
   await expect(editor.getByTestId('native-translation-preset-editor')).toBeVisible();
-  await expect(editor.getByTestId('native-preset-origin')).toContainText('Hermēneía v2.0.0 기반');
+  await expect(editor.getByTestId('native-preset-origin')).toContainText('Hermēneía v2.1.0 기반');
   expect(createdHerm.id).toBeTruthy();
 });
 
