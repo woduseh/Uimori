@@ -26,11 +26,24 @@ import './features/workspace/product.css';
 import './features/workspace/sidebar.css';
 import './ui/side-panel.css';
 
+// Start draft storage hydration immediately so it runs in parallel with SessionGate's /api/session fetch.
+let draftStorageSettled = false;
+const draftStorageReady = initializeDraftStorage().then(() => {
+  draftStorageSettled = true;
+});
+
 function App() {
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(() => draftStorageSettled);
   useEffect(() => {
-    void initializeDraftStorage().then(() => setReady(true));
-  }, []);
+    if (ready) return;
+    let active = true;
+    void draftStorageReady.then(() => {
+      if (active) setReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [ready]);
   if (!ready) return <LoadingState />;
   return (
     <PresentationProvider>

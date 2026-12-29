@@ -407,3 +407,36 @@ test('feature and UI CSS files do not reopen app-wide cascade layers outside web
     'Only web/style.css and web/styles/*.css may use the app-wide @layer tokens|base|shell|components layers; otherwise Vite bundle order can invert the cascade.'
   ).toEqual([]);
 });
+
+test('CSS var(--*) references resolve to defined custom properties', () => {
+  const allCssFiles = (directory: string): string[] =>
+    readdirSync(join(root, directory), { withFileTypes: true }).flatMap((entry) => {
+      const path = `${directory}/${entry.name}`;
+      if (entry.isDirectory()) return allCssFiles(path);
+      return entry.name.endsWith('.css') ? [path] : [];
+    });
+  const defined = new Set<string>();
+  for (const file of allCssFiles('web')) {
+    const css = readFileSync(join(root, file), 'utf8');
+    for (const match of css.matchAll(/(--[a-zA-Z0-9_-]+)\s*:/gu)) defined.add(match[1]!);
+  }
+  for (const file of [...scripts, ...sourceFiles(root, 'core')]) {
+    const code = readFileSync(join(root, file), 'utf8');
+    for (const match of code.matchAll(/['"](--[a-zA-Z0-9_-]+)['"]/gu)) defined.add(match[1]!);
+    for (const match of code.matchAll(/(--[a-zA-Z0-9_-]+)\s*:/gu)) defined.add(match[1]!);
+  }
+  const unknown = styles
+    .filter((item) => item.file !== 'web/features/reader/custom-view-reset.css')
+    .flatMap((item) =>
+      [...item.value.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)/gu)]
+        .filter(([, name]) => !defined.has(name!))
+        .map(
+          ([, name]) =>
+            `${item.file}:${item.line} ${item.selector} { ${item.property}: var(${name}) }`
+        )
+    );
+  expect(
+    unknown,
+    'Use defined tokens from web/styles/tokens.css (e.g. --text, --warning, --success, --error, --font-heading) instead of undefined custom properties.'
+  ).toEqual([]);
+});

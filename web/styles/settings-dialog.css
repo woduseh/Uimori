@@ -209,7 +209,7 @@
     background: var(--accent);
   }
   .settings-nav-dirty-dot {
-    background: var(--warn, var(--accent));
+    background: var(--warning);
   }
   .settings-mobile-all-button {
     flex-shrink: 0;
@@ -222,7 +222,7 @@
     font-weight: var(--weight-medium);
   }
   @media (prefers-reduced-motion: no-preference) {
-    .settings-navigation-list > button,
+    .settings-navigation-list button,
     .settings-search-results > button {
       transition:
         background-color var(--motion-fast) var(--motion-ease-out),
@@ -338,17 +338,17 @@
       background: var(--settings-surface);
       word-break: keep-all;
     }
-    .settings-navigation-list > button[aria-current="page"] {
+    .settings-navigation-list button[aria-current="page"] {
       background: var(--accent-soft);
       border-color: var(--accent-line);
       font-weight: var(--weight-semibold);
     }
-    .settings-navigation-list > button[aria-current="page"] > svg {
+    .settings-navigation-list button[aria-current="page"] > svg {
       color: var(--accent-text);
     }
     @media (hover: hover) {
       .settings-navigation-list
-        > button:hover:not(:disabled):not([aria-selected="true"]):not([aria-current="page"]) {
+        button:hover:not(:disabled):not([aria-selected="true"]):not([aria-current="page"]) {
         border-color: var(--border-hover);
       }
     }
