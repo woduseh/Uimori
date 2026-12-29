@@ -38,17 +38,11 @@ import type { GraphMutationOptions } from './EntityGraphEditor.js';
 import { type GraphPanelReporter, useGraphPanelStatus } from './graph-panel-status.js';
 import { EntityPicker } from './EntityPicker.js';
 import { EpistemicDirectory } from './EpistemicDirectory.js';
-import { GraphConflictBanner } from './GraphConflictBanner.js';
 import {
-  diffEpistemicPatch,
   diffGraphFields,
   stableEqual,
-  EPISTEMIC_FIELD_LABELS,
-  formatEpistemicFieldValue,
-  parseGraphConflictError,
   upsertGraphItem,
   type EpistemicPatchCandidate,
-  type EpistemicPatchFieldKey,
 } from './graph-edit-diff.js';
 
 type EpistemicDraft = {
@@ -62,36 +56,6 @@ type EpistemicDraft = {
   disclosurePolicy: DisclosurePolicy;
   defaultRevealed: boolean;
 };
-
-type EpistemicConflictState = {
-  conflictingFields: EpistemicPatchFieldKey[];
-  latest: NarrativeEpistemic;
-  localCandidate: EpistemicPatchCandidate;
-  choices: Record<string, 'local' | 'server'>;
-};
-
-function applyEpistemicFieldToDraft(
-  draft: EpistemicDraft,
-  field: EpistemicPatchFieldKey,
-  source: EpistemicPatchCandidate | NarrativeEpistemic
-): EpistemicDraft {
-  switch (field) {
-    case 'slug':
-      return { ...draft, slug: source.slug, slugTouched: true };
-    case 'subjectEntityId':
-      return { ...draft, subjectEntityId: source.subjectEntityId ?? '' };
-    case 'title':
-      return { ...draft, title: source.title };
-    case 'truthMd':
-      return { ...draft, truthMd: source.truthMd };
-    case 'revealConditionMd':
-      return { ...draft, revealConditionMd: source.revealConditionMd };
-    case 'disclosurePolicy':
-      return { ...draft, disclosurePolicy: source.disclosurePolicy };
-    case 'defaultRevealed':
-      return { ...draft, defaultRevealed: source.defaultRevealed };
-  }
-}
 
 function holderFields(holder: NarrativeEpistemicHolder) {
   const { state, perceivedMd, observableBehaviorMd, coverStoryMd, permittedCluesMd } = holder;
@@ -399,7 +363,6 @@ export function EntityEpistemicsPanel({
   const [baseEpistemic, setBaseEpistemic] = useState<NarrativeEpistemic | null>(
     () => epistemics[0] ?? null
   );
-  const [conflict, setConflict] = useState<EpistemicConflictState | null>(null);
   const [dirty, setDirty] = useState(false);
   const [dirtyHolders, setDirtyHolders] = useState<Map<string, NarrativeEpistemicHolder>>(
     () => new Map()
@@ -457,7 +420,6 @@ export function EntityEpistemicsPanel({
       setSelectedId(first.id);
       setDraft(draftFromEpistemic(first));
       setBaseEpistemic(first);
-      setConflict(null);
       setDirty(false);
       return;
     }
@@ -468,12 +430,10 @@ export function EntityEpistemicsPanel({
         setSelectedId(next?.id ?? null);
         setDraft(next ? draftFromEpistemic(next) : null);
         setBaseEpistemic(next);
-        setConflict(null);
         setDirty(false);
       } else if (!dirtyRef.current) {
         setDraft(draftFromEpistemic(match));
         setBaseEpistemic(match);
-        setConflict(null);
       }
     }
   }, [epistemics, selectedId, currentEpistemic, keepMissing]);
@@ -497,7 +457,6 @@ export function EntityEpistemicsPanel({
     setSelectedId('__new__');
     setDraft(emptyEpistemicDraft(takenSlugs));
     setBaseEpistemic(null);
-    setConflict(null);
     setDirty(false);
     setDirtyHolders(new Map());
     setError(null);
@@ -518,7 +477,6 @@ export function EntityEpistemicsPanel({
     setSelectedId(ep.id);
     setDraft(draftFromEpistemic(ep));
     setBaseEpistemic(ep);
-    setConflict(null);
     setDirty(false);
     setDirtyHolders(new Map());
     setError(null);
@@ -584,11 +542,10 @@ export function EntityEpistemicsPanel({
           setSelectedId(res.epistemic.id);
           setDraft(draftFromEpistemic(res.epistemic));
           setBaseEpistemic(res.epistemic);
-          setConflict(null);
           setDirty(false);
         } else {
           setSelectedId(res.epistemic.id);
-          setBaseEpistemic(res.epistemic);
+          setBaseEpistemic({ ...res.epistemic, ...candidate });
           setDraft((cur) => (cur ? { ...cur, id: res.epistemic.id } : cur));
         }
         await onMutated(res.contentRevision, {
@@ -602,15 +559,8 @@ export function EntityEpistemicsPanel({
       } else {
         const base =
           baseEpistemic && baseEpistemic.id === targetId ? baseEpistemic : currentEpistemic;
-        const diff = base
-          ? diffEpistemicPatch(base, candidate)
-          : {
-              patch: candidate,
-              baseFields: {} as Partial<EpistemicPatchCandidate>,
-              dirtyKeys: Object.keys(candidate) as EpistemicPatchFieldKey[],
-            };
-        if (diff.dirtyKeys.length === 0) {
-          setConflict(null);
+        const patch = base ? diffGraphFields<EpistemicPatchCandidate>(base, candidate) : candidate;
+        if (!Object.keys(patch).length) {
           setDirty(false);
           setNotice('변경된 내용이 없어요.');
           return true;
@@ -618,17 +568,15 @@ export function EntityEpistemicsPanel({
         const res = await callEndpoint(narrativeEndpoints.updateEpistemic, {
           id: contentId,
           epistemicId: targetId,
-          ...diff.patch,
-          ...(base ? { expectedUpdatedAt: base.updatedAt, baseFields: diff.baseFields } : {}),
+          ...patch,
         });
         const clean = editGenRef.current === saveGen;
         if (clean) {
           setDraft(draftFromEpistemic(res.epistemic));
           setBaseEpistemic(res.epistemic);
-          setConflict(null);
           setDirty(false);
         } else {
-          setBaseEpistemic(res.epistemic);
+          setBaseEpistemic({ ...res.epistemic, ...candidate });
         }
         await onMutated(res.contentRevision, {
           patchGraph: (graph) => ({
@@ -640,64 +588,11 @@ export function EntityEpistemicsPanel({
         return clean;
       }
     } catch (caught) {
-      const conflictInfo = parseGraphConflictError<NarrativeEpistemic>(caught, 'epistemic');
-      if (conflictInfo && targetId !== null) {
-        const latest = conflictInfo.latest;
-        const base =
-          baseEpistemic && baseEpistemic.id === targetId ? baseEpistemic : currentEpistemic;
-        const dirtySet = new Set(
-          base ? diffEpistemicPatch(base, candidate).dirtyKeys : Object.keys(candidate)
-        );
-        setDraft((cur) => {
-          if (!cur || cur.id !== targetId) return cur;
-          let merged: EpistemicDraft = { ...cur };
-          for (const key of Object.keys(candidate) as EpistemicPatchFieldKey[]) {
-            if (!dirtySet.has(key)) {
-              merged = applyEpistemicFieldToDraft(merged, key, latest);
-            }
-          }
-          return merged;
-        });
-        setBaseEpistemic(latest);
-        const fields = conflictInfo.conflictingFields as EpistemicPatchFieldKey[];
-        setConflict({
-          conflictingFields: fields,
-          latest,
-          localCandidate: candidate,
-          choices: Object.fromEntries(fields.map((field) => [field, 'local' as const])),
-        });
-        setDirty(true);
-        if (conflictInfo.contentRevision > 0) {
-          void onMutated(conflictInfo.contentRevision);
-        }
-      } else {
-        setError(toUiMessage(caught, '비밀을 저장하지 못했어요.'));
-      }
+      setError(toUiMessage(caught, '비밀을 저장하지 못했어요.'));
       return false;
     } finally {
       setSaving(false);
     }
-  }
-
-  function handleChooseConflictField(field: string, choice: 'local' | 'server') {
-    if (!conflict) return;
-    const key = field as EpistemicPatchFieldKey;
-    const source = choice === 'local' ? conflict.localCandidate : conflict.latest;
-    editGenRef.current += 1;
-    setDraft((cur) => (cur ? applyEpistemicFieldToDraft(cur, key, source) : cur));
-    setConflict((cur) => (cur ? { ...cur, choices: { ...cur.choices, [field]: choice } } : cur));
-    setDirty(true);
-  }
-
-  function handleAdoptServerAll() {
-    if (!conflict) return;
-    editGenRef.current += 1;
-    setDraft(draftFromEpistemic(conflict.latest));
-    setBaseEpistemic(conflict.latest);
-    setConflict(null);
-    setDirty(false);
-    setError(null);
-    setNotice('서버 최신본으로 불러왔어요.');
   }
 
   async function deleteCurrentEpistemic() {
@@ -802,7 +697,7 @@ export function EntityEpistemicsPanel({
 
   const chooseEpistemic = useStableHandler(selectEpistemic);
   const addEpistemic = useStableHandler(startNew);
-  const showIssue = Boolean(error || conflict || deletedElsewhere);
+  const showIssue = Boolean(error || deletedElsewhere);
   useLayoutEffect(() => {
     if (selectedId || showIssue) detail.current?.scrollTo({ top: 0 });
   }, [selectedId, showIssue]);
@@ -857,30 +752,6 @@ export function EntityEpistemicsPanel({
             className="native-item-detail studio-detail-sheet"
             data-testid="epistemic-detail-form"
           >
-            {conflict && (
-              <GraphConflictBanner
-                entries={conflict.conflictingFields.map((field) => ({
-                  field,
-                  label: EPISTEMIC_FIELD_LABELS[field] ?? field,
-                  localDisplay: formatEpistemicFieldValue(
-                    field,
-                    conflict.localCandidate[field],
-                    entityNameById
-                  ),
-                  serverDisplay: formatEpistemicFieldValue(
-                    field,
-                    conflict.latest[field],
-                    entityNameById
-                  ),
-                  selected: conflict.choices[field] ?? 'local',
-                }))}
-                busy={saving}
-                onChooseField={handleChooseConflictField}
-                onSaveMerged={() => void saveEpistemic()}
-                onAdoptServerAll={handleAdoptServerAll}
-                onDismissKeepEditing={() => setConflict(null)}
-              />
-            )}
             {deletedElsewhere && (
               <NoticeBanner
                 tone="error"
@@ -892,7 +763,6 @@ export function EntityEpistemicsPanel({
                       onClick={() => {
                         setSelectedId('__new__');
                         setBaseEpistemic(null);
-                        setConflict(null);
                         patchDraft((current) => ({ ...current, id: null }));
                       }}
                     >

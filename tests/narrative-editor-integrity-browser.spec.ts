@@ -293,7 +293,11 @@ test('NARREDIT05 a manuscript draft remains saveable after a graph save and relo
   await titleInput.fill(draftTitle);
   await expect.poll(recoveryRevision).toBe(initialRevision);
   await graph.getByRole('textbox', { name: '핵심 요약', exact: true }).fill('골목의 단골손님');
+  const saving = page.waitForRequest(
+    (request) => request.method() === 'PATCH' && request.url().includes('/narrative-entities/')
+  );
   await graph.getByRole('button', { name: '항목 저장', exact: true }).click();
+  expect((await saving).postDataJSON()).toEqual({ summaryMd: '골목의 단골손님' });
   await expect.poll(recoveryRevision).toBeGreaterThan(initialRevision);
   expect((await current()).title).toBe(title);
   page.on('dialog', (dialog) => void dialog.accept());

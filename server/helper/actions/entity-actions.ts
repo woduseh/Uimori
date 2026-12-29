@@ -149,18 +149,6 @@ const entityManageSchema = z.strictObject({
     .describe(
       'Defaults to false on graph_read/entity_read (omits truthMd/revealConditionMd) and true on epistemic_read; pass true for explicit secret authoring inspection.'
     ),
-  expectedUpdatedAt: z
-    .string()
-    .max(64)
-    .optional()
-    .describe(
-      'Optional optimistic concurrency timestamp from a prior read; enables 3-way field merge with baseFields.'
-    ),
-  baseFields: openObject
-    .optional()
-    .describe(
-      'Optional baseline field values read at expectedUpdatedAt for automatic 3-way field merging.'
-    ),
 });
 
 function requireField<T>(value: T | null | undefined, name: string): T {
@@ -510,10 +498,6 @@ export const entityManageTool: MultiActionToolDef<
                   : {}),
                 ...(args.sortOrder !== undefined ? { sortOrder: args.sortOrder } : {}),
                 ...(args.archived !== undefined ? { archived: args.archived } : {}),
-                ...(args.expectedUpdatedAt !== undefined
-                  ? { expectedUpdatedAt: args.expectedUpdatedAt }
-                  : {}),
-                ...(args.baseFields !== undefined ? { baseFields: args.baseFields } : {}),
               })
             : createEntity(ctx.store, args.contentId, {
                 slug:
@@ -533,10 +517,6 @@ export const entityManageTool: MultiActionToolDef<
                   : {}),
                 ...(args.sortOrder !== undefined ? { sortOrder: args.sortOrder } : {}),
                 ...(args.archived !== undefined ? { archived: args.archived } : {}),
-                ...(args.expectedUpdatedAt !== undefined
-                  ? { expectedUpdatedAt: args.expectedUpdatedAt }
-                  : {}),
-                ...(args.baseFields !== undefined ? { baseFields: args.baseFields } : {}),
               })
         ),
     },
@@ -573,10 +553,6 @@ export const entityManageTool: MultiActionToolDef<
                   ? { visibility: args.relationVisibility as RelationVisibility }
                   : {}),
                 ...(args.epistemicId !== undefined ? { epistemicId: args.epistemicId } : {}),
-                ...(args.expectedUpdatedAt !== undefined
-                  ? { expectedUpdatedAt: args.expectedUpdatedAt }
-                  : {}),
-                ...(args.baseFields !== undefined ? { baseFields: args.baseFields } : {}),
               })
             : createRelation(ctx.store, args.contentId, {
                 fromEntityId: requireField(args.fromEntityId, 'fromEntityId'),
@@ -591,10 +567,6 @@ export const entityManageTool: MultiActionToolDef<
                   ? { visibility: args.relationVisibility as RelationVisibility }
                   : {}),
                 ...(args.epistemicId !== undefined ? { epistemicId: args.epistemicId } : {}),
-                ...(args.expectedUpdatedAt !== undefined
-                  ? { expectedUpdatedAt: args.expectedUpdatedAt }
-                  : {}),
-                ...(args.baseFields !== undefined ? { baseFields: args.baseFields } : {}),
               })
         ),
     },
@@ -686,10 +658,6 @@ export const entityManageTool: MultiActionToolDef<
                 ...(args.defaultRevealed !== undefined
                   ? { defaultRevealed: args.defaultRevealed }
                   : {}),
-                ...(args.expectedUpdatedAt !== undefined
-                  ? { expectedUpdatedAt: args.expectedUpdatedAt }
-                  : {}),
-                ...(args.baseFields !== undefined ? { baseFields: args.baseFields } : {}),
               })
             : createEpistemic(ctx.store, args.contentId, {
                 slug:
@@ -709,10 +677,6 @@ export const entityManageTool: MultiActionToolDef<
                 ...(args.defaultRevealed !== undefined
                   ? { defaultRevealed: args.defaultRevealed }
                   : {}),
-                ...(args.expectedUpdatedAt !== undefined
-                  ? { expectedUpdatedAt: args.expectedUpdatedAt }
-                  : {}),
-                ...(args.baseFields !== undefined ? { baseFields: args.baseFields } : {}),
               })
         ),
     },

@@ -42,18 +42,7 @@ import {
 } from './graph-panel-status.js';
 import { EntityProjectionSection } from './EntityProjectionSection.js';
 import { EntityVoiceSection, type EntityVoiceSectionHandle } from './EntityVoiceSection.js';
-import { GraphConflictBanner } from './GraphConflictBanner.js';
-import {
-  diffEntityPatch,
-  ENTITY_FIELD_LABELS,
-  formatEntityFieldValue,
-  mergeVoiceProfileConflict,
-  parseGraphConflictError,
-  resolveEntityConflictVoiceProfile,
-  upsertGraphItem,
-  type EntityPatchCandidate,
-  type EntityPatchFieldKey,
-} from './graph-edit-diff.js';
+import { diffEntityPatch, upsertGraphItem, type EntityPatchCandidate } from './graph-edit-diff.js';
 
 type EntityDraft = {
   id: string | null;
@@ -169,42 +158,6 @@ function cleanProjection(projection: EntityProjectionConfig): EntityProjectionCo
   return out;
 }
 
-type EntityConflictState = {
-  conflictingFields: EntityPatchFieldKey[];
-  latest: NarrativeEntity;
-  localCandidate: EntityPatchCandidate;
-  choices: Record<string, 'local' | 'server'>;
-};
-
-function applyEntityFieldToDraft(
-  draft: EntityDraft,
-  field: EntityPatchFieldKey,
-  source: EntityPatchCandidate | NarrativeEntity
-): EntityDraft {
-  switch (field) {
-    case 'slug':
-      return { ...draft, slug: source.slug, slugTouched: true };
-    case 'kind':
-      return { ...draft, kind: source.kind };
-    case 'name':
-      return { ...draft, name: source.name };
-    case 'aliases':
-      return { ...draft, aliases: [...source.aliases] };
-    case 'summaryMd':
-      return { ...draft, summaryMd: source.summaryMd };
-    case 'sceneBriefMd':
-      return { ...draft, sceneBriefMd: source.sceneBriefMd };
-    case 'canonDetailMd':
-      return { ...draft, canonDetailMd: source.canonDetailMd };
-    case 'voiceProfile':
-      return { ...draft, voiceProfile: structuredClone(source.voiceProfile ?? {}) };
-    case 'projection':
-      return { ...draft, projection: structuredClone(source.projection ?? {}) };
-    case 'archived':
-      return { ...draft, archived: source.archived };
-  }
-}
-
 export type EntityDetailPanelHandle = {
   saveDirty: () => Promise<boolean>;
 };
@@ -237,7 +190,6 @@ export function EntityDetailPanel({
     entities[0] ? draftFromEntity(entities[0]) : null
   );
   const [baseEntity, setBaseEntity] = useState<NarrativeEntity | null>(() => entities[0] ?? null);
-  const [conflict, setConflict] = useState<EntityConflictState | null>(null);
   const [dirty, setDirty] = useState(false);
   const [{ dirty: voiceDirty, busy: voiceBusy }, setVoiceStatus] = useState(idleGraphPanel);
   const [pendingSwitch, setPendingSwitch] = useState<
@@ -278,7 +230,6 @@ export function EntityDetailPanel({
       setSelectedId(first.id);
       setDraft(draftFromEntity(first));
       setBaseEntity(first);
-      setConflict(null);
       setDirty(false);
       return;
     }
@@ -289,12 +240,10 @@ export function EntityDetailPanel({
         setSelectedId(next?.id ?? null);
         setDraft(next ? draftFromEntity(next) : null);
         setBaseEntity(next);
-        setConflict(null);
         setDirty(false);
       } else if (!dirtyRef.current) {
         setDraft(draftFromEntity(match));
         setBaseEntity(match);
-        setConflict(null);
       }
     }
   }, [entities, selectedId, currentEntity, keepMissing]);
@@ -315,7 +264,6 @@ export function EntityDetailPanel({
     setCustomKindMode(false);
     setDraft(draftFromEntity(entity));
     setBaseEntity(entity);
-    setConflict(null);
     setDirty(false);
     setVoiceStatus(idleGraphPanel);
     setError(null);
@@ -337,7 +285,6 @@ export function EntityDetailPanel({
     setCustomKindMode(false);
     setDraft(emptyEntityDraft(takenSlugs));
     setBaseEntity(null);
-    setConflict(null);
     setDirty(false);
     setVoiceStatus(idleGraphPanel);
     setError(null);
@@ -402,11 +349,10 @@ export function EntityDetailPanel({
           setSelectedId(res.entity.id);
           setDraft(draftFromEntity(res.entity));
           setBaseEntity(res.entity);
-          setConflict(null);
           setDirty(false);
         } else {
           setSelectedId(res.entity.id);
-          setBaseEntity(res.entity);
+          setBaseEntity({ ...res.entity, ...candidate });
           setDraft((cur) => (cur ? { ...cur, id: res.entity.id } : cur));
         }
         await onMutated(res.contentRevision, {
@@ -419,15 +365,8 @@ export function EntityDetailPanel({
         return clean;
       } else {
         const base = baseEntity && baseEntity.id === targetId ? baseEntity : currentEntity;
-        const diff = base
-          ? diffEntityPatch(base, candidate)
-          : {
-              patch: candidate,
-              baseFields: {} as Partial<EntityPatchCandidate>,
-              dirtyKeys: Object.keys(candidate) as EntityPatchFieldKey[],
-            };
-        if (diff.dirtyKeys.length === 0) {
-          setConflict(null);
+        const patch = base ? diffEntityPatch(base, candidate) : candidate;
+        if (!Object.keys(patch).length) {
           setDirty(false);
           setNotice('변경된 내용이 없어요.');
           return true;
@@ -435,17 +374,15 @@ export function EntityDetailPanel({
         const res = await callEndpoint(narrativeEndpoints.updateEntity, {
           id: contentId,
           entityId: targetId,
-          ...diff.patch,
-          ...(base ? { expectedUpdatedAt: base.updatedAt, baseFields: diff.baseFields } : {}),
+          ...patch,
         });
         const clean = editGenRef.current === saveGen;
         if (clean) {
           setDraft(draftFromEntity(res.entity));
           setBaseEntity(res.entity);
-          setConflict(null);
           setDirty(false);
         } else {
-          setBaseEntity(res.entity);
+          setBaseEntity({ ...res.entity, ...candidate });
         }
         await onMutated(res.contentRevision, {
           patchGraph: (graph) => ({
@@ -457,76 +394,7 @@ export function EntityDetailPanel({
         return clean;
       }
     } catch (caught) {
-      const conflictInfo = parseGraphConflictError<NarrativeEntity>(caught, 'entity');
-      if (conflictInfo && targetId !== null) {
-        const latest = conflictInfo.latest;
-        const base = baseEntity && baseEntity.id === targetId ? baseEntity : currentEntity;
-        const localCandidate: EntityPatchCandidate = {
-          slug: resolvedSlug,
-          kind: draft.kind,
-          name: trimmedName,
-          aliases: [...new Set(draft.aliases.map((a) => a.trim()).filter(Boolean))],
-          summaryMd: draft.summaryMd,
-          sceneBriefMd: draft.sceneBriefMd,
-          canonDetailMd: draft.canonDetailMd,
-          voiceProfile: cleanVoiceProfile(draft.voiceProfile),
-          projection: cleanProjection(draft.projection),
-          archived: draft.archived,
-        };
-        const dirtySet = new Set(
-          base ? diffEntityPatch(base, localCandidate).dirtyKeys : Object.keys(localCandidate)
-        );
-        const mergedVoiceProfile = dirtySet.has('voiceProfile')
-          ? resolveEntityConflictVoiceProfile(
-              base?.voiceProfile,
-              latest.voiceProfile,
-              localCandidate.voiceProfile,
-              conflictInfo.mergedFields
-            )
-          : structuredClone(latest.voiceProfile ?? {});
-        const resolvedLocalCandidate: EntityPatchCandidate = {
-          ...localCandidate,
-          voiceProfile: mergedVoiceProfile,
-        };
-        // Adopt non-dirty fields from server latest and 3-way merge voiceProfile sub-fields
-        // so non-conflicting sub-field edits from another tab survive conflict re-save.
-        setDraft((cur) => {
-          if (!cur || cur.id !== targetId) return cur;
-          let merged: EntityDraft = { ...cur };
-          for (const key of Object.keys(localCandidate) as EntityPatchFieldKey[]) {
-            if (key === 'voiceProfile') {
-              const curClean = cleanVoiceProfile(cur.voiceProfile);
-              const nextVoiceProfile = dirtySet.has('voiceProfile')
-                ? mergeVoiceProfileConflict(base?.voiceProfile, latest.voiceProfile, curClean)
-                : structuredClone(latest.voiceProfile ?? {});
-              merged = {
-                ...merged,
-                voiceProfile:
-                  !base && dirtySet.has('voiceProfile')
-                    ? structuredClone(mergedVoiceProfile)
-                    : nextVoiceProfile,
-              };
-            } else if (!dirtySet.has(key)) {
-              merged = applyEntityFieldToDraft(merged, key, latest);
-            }
-          }
-          return merged;
-        });
-        setBaseEntity(latest);
-        const fields = conflictInfo.conflictingFields as EntityPatchFieldKey[];
-        setConflict({
-          conflictingFields: fields,
-          latest,
-          localCandidate: resolvedLocalCandidate,
-          choices: Object.fromEntries(fields.map((field) => [field, 'local' as const])),
-        });
-        setDirty(true);
-        if (conflictInfo.contentRevision > 0) {
-          void onMutated(conflictInfo.contentRevision);
-        }
-      } else {
-        setError(toUiMessage(caught, '항목을 저장하지 못했어요.'));
-      }
+      setError(toUiMessage(caught, '항목을 저장하지 못했어요.'));
       return false;
     } finally {
       setSaving(false);
@@ -539,27 +407,6 @@ export function EntityDetailPanel({
       return voiceSectionRef.current ? voiceSectionRef.current.saveDirty() : !voiceDirty;
     },
   }));
-
-  function handleChooseConflictField(field: string, choice: 'local' | 'server') {
-    if (!conflict) return;
-    const key = field as EntityPatchFieldKey;
-    const source = choice === 'local' ? conflict.localCandidate : conflict.latest;
-    editGenRef.current += 1;
-    setDraft((cur) => (cur ? applyEntityFieldToDraft(cur, key, source) : cur));
-    setConflict((cur) => (cur ? { ...cur, choices: { ...cur.choices, [field]: choice } } : cur));
-    setDirty(true);
-  }
-
-  function handleAdoptServerAll() {
-    if (!conflict) return;
-    editGenRef.current += 1;
-    setDraft(draftFromEntity(conflict.latest));
-    setBaseEntity(conflict.latest);
-    setConflict(null);
-    setDirty(false);
-    setError(null);
-    setNotice('서버 최신본으로 불러왔어요.');
-  }
 
   async function deleteCurrentEntity() {
     if (!currentEntity || deleting) return;
@@ -585,7 +432,7 @@ export function EntityDetailPanel({
   const chooseEntity = useStableHandler(selectEntity);
   const addEntity = useStableHandler(startNewEntity);
 
-  const showIssue = Boolean(error || conflict || deletedElsewhere);
+  const showIssue = Boolean(error || deletedElsewhere);
   useLayoutEffect(() => {
     if (selectedId || showIssue) detail.current?.scrollTo({ top: 0 });
   }, [selectedId, showIssue]);
@@ -632,22 +479,6 @@ export function EntityDetailPanel({
           className="native-item-detail studio-detail-sheet"
           data-testid="entity-detail-form"
         >
-          {conflict && (
-            <GraphConflictBanner
-              entries={conflict.conflictingFields.map((field) => ({
-                field,
-                label: ENTITY_FIELD_LABELS[field] ?? field,
-                localDisplay: formatEntityFieldValue(field, conflict.localCandidate[field]),
-                serverDisplay: formatEntityFieldValue(field, conflict.latest[field]),
-                selected: conflict.choices[field] ?? 'local',
-              }))}
-              busy={saving}
-              onChooseField={handleChooseConflictField}
-              onSaveMerged={() => void saveEntity()}
-              onAdoptServerAll={handleAdoptServerAll}
-              onDismissKeepEditing={() => setConflict(null)}
-            />
-          )}
           {deletedElsewhere && (
             <NoticeBanner
               tone="error"
@@ -659,7 +490,6 @@ export function EntityDetailPanel({
                     onClick={() => {
                       setSelectedId('__new__');
                       setBaseEntity(null);
-                      setConflict(null);
                       patchDraft((current) => ({ ...current, id: null }));
                     }}
                   >
