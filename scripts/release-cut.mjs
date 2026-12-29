@@ -296,6 +296,24 @@ function remoteRefs(tag, exec = run) {
   return { main: refs.get('refs/heads/main'), tag: refs.get(`${ref}^{}`) ?? refs.get(ref) };
 }
 
+// Re-publishing an older release is valid even after main has advanced.
+export function verifyManualPublication(env = process.env, deps = {}) {
+  const tag = env.RELEASE_TAG;
+  const sha = env.GITHUB_SHA;
+  const version = deps.version ?? JSON.parse(readUtf8('package.json')).version;
+  if (!SEMVER_RELEASE_RE.test(version) || tag !== `v${version}`) {
+    throw new Error(`수동 게시 태그가 빌드한 패키지 버전(v${version})과 일치해야 해요.`);
+  }
+  const exec = deps.run ?? run;
+  if (
+    !sha ||
+    capture(exec, 'git', 'rev-parse', 'HEAD') !== sha ||
+    remoteRefs(tag, exec).tag !== sha
+  ) {
+    throw new Error(`원격 태그 ${tag}와 빌드한 커밋(${sha})이 일치하는지 확인할 수 없어요.`);
+  }
+}
+
 export function verifyReleaseTarget(tag, sha, deps = {}) {
   const exec = deps.run ?? run;
   const remote = remoteRefs(tag, exec);

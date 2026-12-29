@@ -5,6 +5,7 @@ import {
   mergeRelease,
   rewriteReadmeVersionRefs,
   SEMVER_RELEASE_RE,
+  verifyManualPublication,
   verifyReleaseTarget,
   verifyResumedMerge,
   waitForMainQuality,
@@ -141,6 +142,35 @@ describe('publication target', () => {
     };
   it('uses the peeled annotated tag commit on resume', () => {
     expect(verifyReleaseTarget(nextTag, 'squash', { run: refs() }).remote).toBe('squash');
+  });
+  it('allows manual publication from either tag type after main advances', () => {
+    const env = { RELEASE_TAG: nextTag, GITHUB_SHA: 'squash' };
+    const version = '1.2.3';
+    const lightweight = (command: string, args: string[]) =>
+      args[0] === 'ls-remote' ? `squash\trefs/tags/${nextTag}\n` : refs()(command, args);
+    for (const run of [refs('newer-main'), lightweight]) {
+      expect(() => verifyManualPublication(env, { run, version })).not.toThrow();
+    }
+  });
+  it('rejects missing, moved or mismatched manual publication targets', () => {
+    const env = { RELEASE_TAG: nextTag, GITHUB_SHA: 'squash' };
+    const version = '1.2.3';
+    const missing = (command: string, args: string[]) =>
+      args[0] === 'ls-remote' ? 'squash\trefs/heads/main\n' : refs()(command, args);
+    for (const run of [missing, refs('squash', 'moved')]) {
+      expect(() => verifyManualPublication(env, { version, run })).toThrow(/v1\.2\.3/u);
+    }
+    expect(() =>
+      verifyManualPublication(
+        { ...env, GITHUB_SHA: 'other' },
+        { version, run: refs('main', 'other') }
+      )
+    ).toThrow(/v1\.2\.3/u);
+    for (const tag of ['', 'v1.2.4', 'latest']) {
+      expect(() =>
+        verifyManualPublication({ ...env, RELEASE_TAG: tag }, { version, run: refs() })
+      ).toThrow(/v1\.2\.3/u);
+    }
   });
   it('stops publication after a concurrent main update or divergent tags', () => {
     expect(() => verifyReleaseTarget(nextTag, 'squash', { run: refs('other') })).toThrow(/main/u);

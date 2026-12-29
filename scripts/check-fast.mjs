@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { changedFiles, checkTargets } from './change-set.mjs';
-import { browserSpecs, readFeatureMap } from './feature-map.mjs';
+import { readFeatureMap, suggestedBrowserChecks } from './feature-map.mjs';
 import path from 'node:path';
 import {
   startChecks,
@@ -45,20 +45,10 @@ const { env, totalStarted, results, steps } = await startChecks('check:fast');
 const { base, files } = changedFiles();
 const { inputs: changed, browser } = checkTargets(files);
 console.log(`[check:fast] ${files.length} changed vs ${base} · browser tests not run`);
-if (browser.length) {
-  const specs = browserSpecs(readFeatureMap());
-  const runnable = browser.filter((file) => {
-    const entry = specs.get(file);
-    return (
-      entry &&
-      !entry.launch?.privateMaterials &&
-      (!entry.launch?.runner || entry.launch.runner === 'browser-harness')
-    );
-  });
+if (files.length && existsSync(path.join(root, 'tests/feature-map.json'))) {
+  const { runnable, selfHost } = suggestedBrowserChecks(files, browser, readFeatureMap());
   if (runnable.length) console.log(`  npm run verify -- ${runnable.join(' ')}`);
-  if (browser.some((file) => specs.get(file)?.launch?.runner === 'self-host')) {
-    console.log('  npm run verify -- self-host');
-  }
+  if (selfHost) console.log('  npm run verify -- self-host');
 }
 warnOversizedFiles(changed);
 

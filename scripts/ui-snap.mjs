@@ -309,7 +309,26 @@ async function seedData(api, seed) {
   return seeded;
 }
 
-async function inspectPageLayout(page) {
+export function summarizeSnapDiagnostics({
+  pageErrors,
+  consoleErrors,
+  failedRequests,
+  overflows,
+  brokenImages,
+}) {
+  const counts = {
+    pageErrors: pageErrors.length,
+    consoleErrors: consoleErrors.length,
+    failedRequests: failedRequests.length,
+    overflowScreenshots: overflows.length,
+    brokenImageScreenshots: brokenImages.length,
+  };
+  // A scenario may deliberately exercise an HTTP error. Only page exceptions fail the run.
+  const status = counts.pageErrors ? 'FAIL' : Object.values(counts).some(Boolean) ? 'WARN' : 'PASS';
+  return { status, counts };
+}
+
+export async function inspectPageLayout(page) {
   return page.evaluate(() => {
     const doc = globalThis.document;
     const win = globalThis.window;
@@ -336,9 +355,10 @@ async function inspectPageLayout(page) {
     }
     const brokenImages = [];
     for (const img of doc.querySelectorAll('img')) {
-      if (img.complete && img.naturalWidth === 0) {
+      const src = img.currentSrc || img.getAttribute('src')?.trim();
+      if (src && img.complete && img.naturalWidth === 0) {
         brokenImages.push({
-          src: (img.currentSrc || img.getAttribute('src') || '').slice(0, 120),
+          src: src.slice(0, 120),
           alt: (img.getAttribute('alt') || '').slice(0, 40),
         });
         if (brokenImages.length >= 10) break;
@@ -609,20 +629,18 @@ export async function runUiSnap(options) {
       }
     }
 
-    const status = pageErrors.length > 0 ? 'FAIL' : consoleErrors.length > 0 ? 'WARN' : 'PASS';
+    const diagnostics = { consoleErrors, pageErrors, failedRequests, overflows, brokenImages };
+    const { status, counts } = summarizeSnapDiagnostics(diagnostics);
     const report = {
       status,
+      counts,
       runId,
       outDir,
       seed: options.seed,
       prodUi: options.prodUi,
       defaultPath,
       screenshots,
-      consoleErrors,
-      pageErrors,
-      failedRequests,
-      overflows,
-      brokenImages,
+      ...diagnostics,
       ...(scenarioResult !== null ? { scenarioResult } : {}),
       ...(options.keepRuntime ? { runtimeDir, dbPath } : {}),
       elapsedMs: Date.now() - started,

@@ -1,5 +1,70 @@
-import { describe, expect, it } from 'vitest';
-import { parseSnapArgs, parseViewportSpec, VIEWPORT_PRESETS } from '../scripts/ui-snap.mjs';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  inspectPageLayout,
+  parseSnapArgs,
+  parseViewportSpec,
+  summarizeSnapDiagnostics,
+  VIEWPORT_PRESETS,
+} from '../scripts/ui-snap.mjs';
+
+describe('ui-snap diagnostics', () => {
+  const clean = {
+    pageErrors: [],
+    consoleErrors: [],
+    failedRequests: [],
+    overflows: [],
+    brokenImages: [],
+  };
+  it('warns about individual diagnostics and still fails on a page exception', () => {
+    expect(summarizeSnapDiagnostics(clean).status).toBe('PASS');
+    for (const field of ['consoleErrors', 'failedRequests', 'overflows', 'brokenImages']) {
+      expect(summarizeSnapDiagnostics({ ...clean, [field]: ['issue'] }).status).toBe('WARN');
+    }
+    expect(
+      summarizeSnapDiagnostics({ ...clean, pageErrors: ['exception'], failedRequests: ['404'] })
+        .status
+    ).toBe('FAIL');
+  });
+
+  it('counts affected screenshots and ignores pending images and empty placeholders', async () => {
+    const image = {
+      complete: true,
+      naturalWidth: 0,
+      currentSrc: '/missing.webp',
+      getAttribute: () => null,
+    };
+    vi.stubGlobal('window', { innerWidth: 360, innerHeight: 780 });
+    vi.stubGlobal('document', {
+      documentElement: { scrollWidth: 620 },
+      querySelectorAll: (selector: string) =>
+        selector === 'img'
+          ? [
+              image,
+              { ...image, complete: false },
+              { ...image, currentSrc: '' },
+              { ...image, naturalWidth: 100 },
+            ]
+          : [],
+    });
+    try {
+      const layout = await inspectPageLayout({ evaluate: (run: () => unknown) => run() });
+      expect(layout.horizontalOverflow).toBe(true);
+      expect(layout.brokenImages).toEqual([{ src: '/missing.webp', alt: '' }]);
+      expect(
+        summarizeSnapDiagnostics({
+          ...clean,
+          overflows: [layout],
+          brokenImages: [{ images: layout.brokenImages }],
+        })
+      ).toMatchObject({
+        status: 'WARN',
+        counts: { overflowScreenshots: 1, brokenImageScreenshots: 1, pageErrors: 0 },
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
 
 describe('ui-snap CLI argument and viewport parsing', () => {
   it('parses preset and WxH viewport specs and rejects malformed values', () => {
