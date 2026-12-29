@@ -68,14 +68,50 @@ type RawActivityRow = Omit<
   executionUncertain: number;
 };
 
+// Older judgment-only commands stored the original runId without retryOf. Resolve just those
+// commands by primary key, leaving indexed retryOf lookups and stored receipts unchanged.
+const READER_RETRY_OF = `COALESCE(json_extract(command,'$.retryOf'),
+  CASE WHEN json_type(command,'$.judgmentOnly')='true' AND json_type(command,'$.runId')='text'
+    THEN (SELECT original.id FROM runs original
+      WHERE original.id=json_extract(runs.command,'$.runId') AND original.chat_id=runs.chat_id
+        AND original.rowid < runs.rowid AND original.parent_revision IS runs.parent_revision
+        AND original.source_revision IS NULL AND (
+          (original.status='failed' AND (substr(original.error,1,4)='JEV_' OR substr(original.error,1,9)='JUDGMENT_'))
+          OR (original.status='interrupted' AND json_extract(original.snapshot,'$.mainJudgmentPending')=1)
+        ))
+  END)`;
+
+type RetryLink = { id: string; retryOf: string | null };
+
+function latestRetries(rows: readonly RetryLink[]) {
+  // All readers order by created_at, id ascending, so the last child wins.
+  const children = new Map<string, string>();
+  for (const row of rows) if (row.retryOf) children.set(row.retryOf, row.id);
+  return children;
+}
+
+function chatRetries(store: Store, chatId: string) {
+  const links = store.db
+    .prepare(`SELECT id, ${READER_RETRY_OF} AS retryOf FROM runs
+      WHERE chat_id=? AND (json_extract(command,'$.retryOf') IS NOT NULL OR json_type(command,'$.judgmentOnly')='true')
+      ORDER BY created_at,id`)
+    .all(chatId) as RetryLink[];
+  return latestRetries(links);
+}
+
+const ILLUSTRATION_ACTIVITY = `SELECT j.id, 'illustration' AS kind, j.status,
+    j.created_at AS createdAt, j.updated_at AS updatedAt, j.source_revision AS sourceRevision,
+    j.generation, j.source_hash AS sourceHash, 0 AS superseded,
+    (j.status='interrupted') AS executionUncertain, j.error FROM illustration_jobs j
+    WHERE j.chat_id=?`;
+
 const ACTIVITY_CTE = `WITH activity AS (
     SELECT id,'main' AS kind,status,created_at AS createdAt,updated_at AS updatedAt,source_revision AS sourceRevision,0 AS generation,NULL AS sourceHash,CASE WHEN source_revision IS NULL THEN EXISTS(SELECT 1 FROM runs newer WHERE newer.chat_id=runs.chat_id AND json_extract(newer.command,'$.retryOf')=runs.id) ELSE 0 END AS superseded,(status='interrupted' OR COALESCE(error,'') LIKE '%PROVIDER_UNCERTAIN%') AS executionUncertain,error FROM runs WHERE chat_id=?
     UNION ALL
     SELECT j.id,j.kind,j.status,j.created_at,j.updated_at,j.source_revision,j.generation,j.source_hash,CASE WHEN j.kind='translation' AND j.status IN ('failed','partial','stale') AND COALESCE(j.error,'') NOT LIKE '%PROVIDER_UNCERTAIN%' THEN EXISTS(SELECT 1 FROM jobs newer WHERE newer.chat_id=j.chat_id AND newer.source_revision=j.source_revision AND newer.source_hash=j.source_hash AND newer.kind='translation' AND newer.status='completed' AND (newer.revision,newer.created_at,newer.id) > (j.revision,j.created_at,j.id)) ELSE 0 END,(j.status='interrupted' OR COALESCE(j.error,'') LIKE '%PROVIDER_UNCERTAIN%'),j.error FROM jobs j JOIN sources s ON s.id=j.source_revision
       WHERE j.chat_id=? AND j.kind!='status' AND j.source_hash=COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash)
     UNION ALL
-    SELECT j.id,'illustration',j.status,j.created_at,j.updated_at,j.source_revision,j.generation,j.source_hash,0,(j.status='interrupted'),j.error FROM illustration_jobs j
-      WHERE j.chat_id=?
+    ${ILLUSTRATION_ACTIVITY}
   )`;
 
 function compactSnippet(value: unknown, maxChars: number): string | undefined {
@@ -265,9 +301,23 @@ function hydrateActivitySummaries(
 function hydrateActivityRows(
   store: Store,
   chatId: string,
-  rows: RawActivityRow[]
+  rows: RawActivityRow[],
+  retries?: ReadonlyMap<string, string>
 ): ReaderActivity[] {
   if (!rows.length) return [];
+  // Standalone activity pages lack the reader index. Only unresolved judgments need a fallback.
+  if (
+    !retries &&
+    rows.some(
+      (row) =>
+        row.kind === 'main' &&
+        !row.superseded &&
+        !row.sourceRevision &&
+        (row.status === 'interrupted' ||
+          (row.status === 'failed' && /^(JEV_|JUDGMENT_)/u.test(row.error ?? '')))
+    )
+  )
+    retries = chatRetries(store, chatId);
   const eventTimes = new Map<string, string>();
   const uniqueIds = [...new Set(rows.map((row) => row.id))];
   const timeline = store.db
@@ -291,7 +341,8 @@ function hydrateActivityRows(
     const summary = summaries.get(`${row.kind}:${row.id}`);
     return {
       ...row,
-      superseded: !!row.superseded,
+      superseded:
+        !!row.superseded || (row.kind === 'main' && !row.sourceRevision && !!retries?.has(row.id)),
       executionUncertain: !!row.executionUncertain,
       ...(row.error ? { error: row.error } : { error: null }),
       ...(summary ? { summary } : {}),
@@ -301,39 +352,17 @@ function hydrateActivityRows(
   });
 }
 
-function readerActivity(
-  store: Store,
-  chatId: string,
-  sourceIds?: string[],
-  page?: { before: [string, string] | null; limit: number }
-): ReaderActivity[] {
-  const selection = page
-    ? `SELECT * FROM activity ${page.before ? 'WHERE (updatedAt,id) < (?,?)' : ''} ORDER BY updatedAt DESC,id DESC LIMIT ?`
-    : sourceIds
-      ? 'SELECT * FROM activity WHERE sourceRevision IN (SELECT value FROM json_each(?)) ORDER BY createdAt,id'
-      : "SELECT * FROM activity WHERE status IN ('queued','running') UNION ALL SELECT * FROM recent ORDER BY createdAt,id";
-  const rows = store.db
-    .prepare(
-      `${ACTIVITY_CTE}, recent AS (SELECT * FROM activity WHERE status NOT IN ('queued','running') ORDER BY updatedAt DESC,id DESC LIMIT 30)
-  ${selection}`
-    )
-    .all(
-      chatId,
-      chatId,
-      chatId,
-      ...(page
-        ? [...(page.before ?? []), page.limit]
-        : sourceIds
-          ? [JSON.stringify(sourceIds)]
-          : [])
-    ) as RawActivityRow[];
-  return hydrateActivityRows(store, chatId, rows);
-}
+const ILLUSTRATION_FILTERS = {
+  all: '1',
+  running: "status IN ('queued','running')",
+  issue: "status NOT IN ('queued','running','completed','cancelled')",
+};
 
 function readerActivityDual(
   store: Store,
   chatId: string,
-  order: string[]
+  order: string[],
+  retries: ReadonlyMap<string, string>
 ): { activity: ReaderActivity[]; responseActivity: ReaderActivity[] } {
   const rows = store.db
     .prepare(
@@ -351,7 +380,7 @@ function readerActivityDual(
     .all(chatId, chatId, chatId, JSON.stringify(order)) as (RawActivityRow & {
     bucket: 'global' | 'page';
   })[];
-  const hydrated = hydrateActivityRows(store, chatId, rows);
+  const hydrated = hydrateActivityRows(store, chatId, rows, retries);
   const activity: ReaderActivity[] = [];
   const responseActivity: ReaderActivity[] = [];
   for (let i = 0; i < rows.length; i++) {
@@ -371,13 +400,17 @@ export function readerActivities(
   const limit = query.limit === undefined ? 100 : Number(query.limit);
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
     throw new HttpError(400, 'Invalid activity limit');
+  const filter = query.illustrationFilter;
+  if (filter !== undefined && filter !== 'all' && filter !== 'running' && filter !== 'issue')
+    throw new HttpError(400, 'Invalid illustration filter');
   let before: [string, string] | null = null;
   if (query.before !== undefined) {
     try {
       const parsed: unknown = JSON.parse(Buffer.from(query.before, 'base64url').toString('utf8'));
       if (
         !Array.isArray(parsed) ||
-        parsed.length !== 3 ||
+        parsed.length !== (filter ? 4 : 3) ||
+        parsed[3] !== filter ||
         parsed[0] !== id ||
         typeof parsed[1] !== 'string' ||
         !parsed[1] ||
@@ -390,14 +423,33 @@ export function readerActivities(
       throw new HttpError(400, 'Invalid activity cursor');
     }
   }
-  const rows = readerActivity(store, id, undefined, { before, limit: limit + 1 });
-  const items = rows.slice(0, limit);
+  // Task history already has runs and translations. Page illustrations separately
+  // so newer writing runs cannot displace old failures from the issue filter.
+  const cte = filter ? `WITH activity AS (${ILLUSTRATION_ACTIVITY})` : ACTIVITY_CTE;
+  const rows = store.db
+    .prepare(`${cte} SELECT * FROM activity
+      WHERE ${filter ? ILLUSTRATION_FILTERS[filter] : '1'}
+      ${before ? 'AND (updatedAt,id) < (?,?)' : ''}
+      ORDER BY updatedAt DESC,id DESC LIMIT ?`)
+    .all(...(filter ? [id] : [id, id, id]), ...(before ?? []), limit + 1) as RawActivityRow[];
+  const illustrationCounts = filter
+    ? (store.db
+        .prepare(`SELECT COUNT(*) AS "all",
+        COUNT(*) FILTER (WHERE ${ILLUSTRATION_FILTERS.running}) AS running,
+        COUNT(*) FILTER (WHERE ${ILLUSTRATION_FILTERS.issue}) AS issue
+        FROM illustration_jobs WHERE chat_id=?`)
+        .get(id) as Record<keyof typeof ILLUSTRATION_FILTERS, number>)
+    : undefined;
+  const items = hydrateActivityRows(store, id, rows.slice(0, limit));
   const last = items.at(-1);
   return {
     items,
+    ...(illustrationCounts ? { illustrationCounts } : {}),
     nextCursor:
       rows.length > limit && last
-        ? Buffer.from(JSON.stringify([id, last.updatedAt, last.id])).toString('base64url')
+        ? Buffer.from(
+            JSON.stringify([id, last.updatedAt, last.id, ...(filter ? [filter] : [])])
+          ).toString('base64url')
         : null,
   };
 }
@@ -452,7 +504,11 @@ export function readerRuns(
   id: string,
   scope?: string[],
   chat?: ReturnType<Store['chat']>,
-  options?: { profile?: ChatProfile; chatHasPackages?: boolean }
+  options?: {
+    profile?: ChatProfile;
+    chatHasPackages?: boolean;
+    retries?: ReadonlyMap<string, string>;
+  }
 ) {
   const resolvedChat = chat ?? store.chat(id);
   const allowBotAssets = botAssetsEnabled(resolveRunSettings(store.db, resolvedChat.settings));
@@ -494,10 +550,18 @@ export function readerRuns(
     ])
   );
   const costs = sceneCosts(store, id, scope);
-  const runs = (
-    store.db
-      .prepare(`SELECT id,chat_id AS chatId,parent_revision AS parentRevision,status,request,source_revision AS sourceRevision,error,usage,created_at AS createdAt,updated_at AS updatedAt,
+  // Probe a single checkpoint by its composite key, only if this page contains the head.
+  const head = resolvedChat.headRevision;
+  const rows = store.db
+    .prepare(`SELECT id,chat_id AS chatId,parent_revision AS parentRevision,status,request,source_revision AS sourceRevision,error,usage,created_at AS createdAt,updated_at AS updatedAt,
     CASE WHEN status IN ('queued','running') THEN '' ELSE partial_text END AS partialText,
+    CASE WHEN source_revision=? THEN EXISTS(
+      SELECT 1 FROM scene_checkpoints c
+      WHERE c.chat_id=runs.chat_id AND c.checkpoint_id=runs.source_revision
+        AND CASE WHEN instr(c.body,'"writerWriteback"')>0 AND json_valid(c.body)
+          THEN json_type(c.body,'$.writerWriteback')='object'
+            AND json_extract(c.body,'$.writerWriteback.undoneAt') IS NULL END
+    ) END AS hasWriterWriteback,
     COALESCE(json_extract(snapshot,'$.invalidatedBySceneDeletion'),0) AS invalidatedBySceneDeletion,
     (((status='failed' AND (substr(error,1,4)='JEV_' OR substr(error,1,9)='JUDGMENT_'))
       OR (status='interrupted' AND json_extract(snapshot,'$.mainJudgmentPending')=1)) AND source_revision IS NULL
@@ -506,9 +570,8 @@ export function readerRuns(
       AND json_type(snapshot,'$.mainJudgment')='object'
       AND partial_text=json_extract(snapshot,'$.mainJudgment.response')
       AND json_type(snapshot,'$.nativeRisuExecution.output') IS NULL) AS canRejudge,
-    json_extract(command,'$.retryOf') AS retryOf,
+    ${READER_RETRY_OF} AS retryOf,
     EXISTS(SELECT 1 FROM dismissed_reader_runs d WHERE d.run_id=runs.id) AS readerDismissed,
-    CASE WHEN source_revision IS NULL THEN (SELECT newer.id FROM runs newer WHERE newer.chat_id=runs.chat_id AND json_extract(newer.command,'$.retryOf')=runs.id ORDER BY newer.created_at DESC,newer.id DESC LIMIT 1) END AS supersededBy,
     json_extract(snapshot,'$.settingsRevision') AS settingsRevision,${authoredOpeningSql('snapshot')} AS opening,CASE WHEN ${authoredOpeningSql('snapshot')} THEN NULL ELSE COALESCE(json_extract(snapshot,'$.displayModelTitle'),json_extract(snapshot,'$.profile.models.main.title')) END AS modelTitle,json_extract(snapshot,'$.profile.models.main.executionMode') AS executionMode,CASE WHEN json_extract(snapshot,'$.profile.models.main.executionMode')='batch' THEN json_extract(snapshot,'$.profile.models.main.connection.protocol') END AS executionProtocol,(COALESCE(json_array_length(snapshot,'$.profile.packageAttachments'),0)>0) AS hasAttachments,(instr(snapshot,'"nativeRisuPreset"')>0 OR instr(snapshot,'"nativeRisu"')>0 OR instr(snapshot,'"nativeWork"')>0 OR instr(snapshot,'"visualReceipt"')>0) AS snapshotHasPackages,
     CASE WHEN json_type(snapshot,'$.packageStart') IS NOT NULL THEN json_object('mode',json_extract(snapshot,'$.packageStart.mode'),'title',json_extract(snapshot,'$.packageStart.title'),'startId',json_extract(snapshot,'$.packageStart.startId'),'packageId',json_extract(snapshot,'$.packageStart.packageId'),'packageRevision',json_extract(snapshot,'$.packageStart.packageRevision')) END AS packageStart,
     CASE WHEN json_type(snapshot,'$.contextPlan')='object' THEN json_object('status',json_extract(snapshot,'$.contextPlan.status'),'inputTokenLimit',json_extract(snapshot,'$.contextPlan.budget.inputTokenLimit'),'estimatedInputTokens',json_extract(snapshot,'$.contextPlan.estimatedInputTokens'),'compactedSources',json_array_length(snapshot,'$.contextPlan.compacted'),'summaryCalls',json_extract(snapshot,'$.contextPlan.summaryCalls'),'error',json_extract(snapshot,'$.contextPlan.error')) END AS contextSummary,
@@ -518,22 +581,23 @@ export function readerRuns(
     json_object('loreContextReset',json_extract(snapshot,'$.loreContextReset'),'requestImages',json_extract(snapshot,'$.requestImages'),'replacement',json_extract(snapshot,'$.replacement'),'readScope',json_extract(snapshot,'$.readScope')) AS snapshot
     FROM runs
     WHERE runs.chat_id=? ${scope ? 'AND runs.id IN (SELECT value FROM json_each(?))' : ''} ORDER BY runs.created_at,runs.id`)
-      .all(id, ...(scope ? [JSON.stringify(scope)] : [])) as (Record<string, any> & {
-      id: string;
-      chatId: string;
-      request: string;
-      parentRevision: string | null;
-      settingsRevision: number;
-      createdAt: string;
-      updatedAt: string;
-      status: ReaderRun['status'];
-      error: string | null;
-      retryOf: string | null;
-      supersededBy: string | null;
-      sourceRevision: string | null;
-    })[]
-  ).map(
+    .all(head, id, ...(scope ? [JSON.stringify(scope)] : [])) as (Record<string, any> & {
+    id: string;
+    chatId: string;
+    request: string;
+    parentRevision: string | null;
+    settingsRevision: number;
+    createdAt: string;
+    updatedAt: string;
+    status: ReaderRun['status'];
+    error: string | null;
+    retryOf: string | null;
+    sourceRevision: string | null;
+  })[];
+  const retries = options?.retries ?? (scope ? chatRetries(store, id) : latestRetries(rows));
+  const runs = rows.map(
     ({
+      hasWriterWriteback,
       invalidatedBySceneDeletion,
       streamingImageAliases,
       revealAuthorizations,
@@ -601,6 +665,8 @@ export function readerRuns(
       }
       return {
         ...row,
+        ...(hasWriterWriteback !== null ? { hasWriterWriteback: !!hasWriterWriteback } : {}),
+        supersededBy: row.sourceRevision === null ? (retries.get(row.id) ?? null) : null,
         hasPackages: Boolean(snapshotHasPackages || (hasAttachments && chatNeedsPresentation())),
         ...(row.status === 'running' && { phase: runPhase(readStoredRunSnapshot(store, row.id)) }),
         ...(runImageAliases !== undefined ? { imageAliases: runImageAliases } : {}),
@@ -795,7 +861,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       });
   });
   const indexRows = store.db
-    .prepare(`SELECT id,rowid AS admissionOrder,parent_revision AS parentRevision,json_extract(command,'$.retryOf') AS retryOf,source_revision AS sourceRevision,status,
+    .prepare(`SELECT id,rowid AS admissionOrder,parent_revision AS parentRevision,${READER_RETRY_OF} AS retryOf,source_revision AS sourceRevision,status,
     ${
       navigationUnchanged
         ? 'NULL AS request,NULL AS opening'
@@ -827,7 +893,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
   const requestRows = new Map(indexRows.map((run) => [run.id, run]));
   const orderCache = new Map<string, number>();
   const requestOrder = (id: string) => readerRequestOrder(requestRows, id, orderCache);
-  const superseded = new Set(indexRows.flatMap((run) => (run.retryOf ? [run.retryOf] : [])));
+  const superseded = latestRetries(indexRows);
   const sourceOrderAt = (chainIndex: number, fallback: number): number => {
     for (let i = chainIndex; i >= 0; i--) {
       const rId = byId.get(chain[i]!)?.runId;
@@ -874,7 +940,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       )
       .map((run) => run.id),
     chat,
-    { profile, chatHasPackages }
+    { profile, chatHasPackages, retries: superseded }
   );
   for (const run of runs) Object.assign(run, { requestOrder: requestOrder(run.id) });
   const pendingRunIds = runs
@@ -934,7 +1000,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
         event.kind.startsWith('job.') ||
         event.kind.startsWith('source.')
     );
-  const { activity, responseActivity } = readerActivityDual(store, id, order);
+  const { activity, responseActivity } = readerActivityDual(store, id, order, superseded);
   const allowReaderBotAssets = botAssetsEnabled(resolveRunSettings(store.db, chat.settings));
   let workPresentation: ReturnType<typeof toReaderWorkPresentation> | undefined;
   let imageAliases: Record<string, string> = {};

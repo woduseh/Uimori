@@ -44,18 +44,33 @@ export function isSceneOnActiveBranch(store: Store, chatId: string, sourceId: st
 // Keep the enabled-scene ordinal used by agent_messages. The reader also numbers excluded
 // scenes and does not advance on an authored opening. Older copies only mark it on the run.
 export function helperSceneIndex(store: Store, chatId: string, head: string | null) {
-  const openings = new Set(
-    store.db
-      .prepare(`SELECT s.id FROM sources s LEFT JOIN runs r ON r.id=s.run_id
-        WHERE s.chat_id=? AND (s.is_opening=1 OR ${authoredOpeningSql('r.snapshot')})`)
-      .all(chatId)
-      .map((row) => String(row.id))
-  );
+  // Page the index before fetching prose. Both callers use the same lightweight
+  // rows, including the flags needed to number scenes on a non-current branch.
+  const treeRows = store.db
+    .prepare(`SELECT s.id,s.parent_revision AS parentRevision,s.created_at AS createdAt,
+      s.hash AS originalHash, t.title, c.revision AS contextRevision,
+      c.scene_enabled AS sceneEnabled, c.request_enabled AS requestEnabled,
+      (s.is_opening=1 OR ${authoredOpeningSql('r.snapshot')}) AS opening
+      FROM sources s LEFT JOIN runs r ON r.id=s.run_id
+      LEFT JOIN scene_context c ON c.source_id=s.id
+      LEFT JOIN scene_titles t ON t.source_id=s.id
+      WHERE s.chat_id=?`)
+    .all(chatId) as (SceneTreeRow & {
+    originalHash: string;
+    title: string | null;
+    contextRevision: number | null;
+    sceneEnabled: number | null;
+    requestEnabled: number | null;
+    opening: number;
+  })[];
+  const metadata = new Map(treeRows.map((row) => [row.id, row]));
   let visible = 0;
   let readerNumber = 0;
-  const numbered = store.history(head).map((item) => {
-    const sceneEnabled = item.sceneContext?.sceneEnabled !== false;
-    const isOpening = openings.has(item.revision);
+  const numbered = store.historyMeta(head).map(({ revision }) => {
+    const item = metadata.get(revision);
+    if (!item) throw new HttpError(404, 'Scene is not in this chat');
+    const sceneEnabled = item.sceneEnabled !== 0;
+    const isOpening = !!item.opening;
     if (sceneEnabled) visible++;
     if (!isOpening) readerNumber++;
     return {
@@ -66,7 +81,7 @@ export function helperSceneIndex(store: Store, chatId: string, head: string | nu
       readerNumber,
     };
   });
-  return { openings, numbered };
+  return { treeRows, metadata, numbered };
 }
 
 export function inspectSceneBranchTree(
@@ -87,27 +102,9 @@ export function inspectSceneBranchTree(
     assertSceneOwnedByChat(store, chatId, rootSourceId);
   }
 
-  const allSources = store.sources.listForChat(chatId);
-  const sourceById = new Map(allSources.map((src) => [src.id, src]));
-  const treeRows: SceneTreeRow[] = allSources.map((src) => ({
-    id: src.id,
-    parentRevision: src.parentRevision,
-    createdAt: src.createdAt,
-  }));
-  const { byId, childrenByParent, latestLeaf } = indexSceneTree(treeRows);
-
-  const { openings, numbered } = helperSceneIndex(store, chatId, chat.headRevision);
-  const activeIndexById = new Map(numbered.map((entry) => [entry.item.revision, entry]));
-
-  const titles = sceneTitles(store, chatId);
-  const ledgerCounts = new Map<string, number>();
-  for (const row of store.db
-    .prepare(
-      'SELECT source_id AS sourceId, COUNT(*) AS cnt FROM narrative_ledger_events WHERE chat_id=? AND source_id IS NOT NULL GROUP BY source_id'
-    )
-    .all(chatId) as { sourceId: string; cnt: number }[]) {
-    ledgerCounts.set(String(row.sourceId), Number(row.cnt));
-  }
+  const { treeRows, metadata, numbered } = helperSceneIndex(store, chatId, chat.headRevision);
+  const { childrenByParent, latestLeaf } = indexSceneTree(treeRows);
+  const activeIndexById = new Map(numbered.map((entry) => [entry.item.id, entry]));
 
   const orderedIds: string[] = [];
   const depthById = new Map<string, number>();
@@ -147,17 +144,23 @@ export function inspectSceneBranchTree(
   }
 
   const pagedIds = orderedIds.slice(offset, offset + limit);
+  const ledgerCounts = new Map(
+    store.db
+      .prepare(`SELECT source_id, COUNT(*) AS cnt FROM narrative_ledger_events
+        WHERE chat_id=? AND source_id IN (SELECT value FROM json_each(?)) GROUP BY source_id`)
+      .all(chatId, JSON.stringify(pagedIds))
+      .map((row) => [String(row.source_id), Number(row.cnt)])
+  );
   const requests = readEnabledSceneRequests(store, includePreviews ? pagedIds : []);
-  const nodes = pagedIds.map((id) => {
-    const src = sourceById.get(id)!;
-    const row = byId.get(id)!;
+  const nodes = store.sourcesBatch(pagedIds).map((src) => {
+    const id = src.id;
+    const row = metadata.get(id)!;
     const siblings = childrenByParent.get(row.parentRevision) ?? [row];
     const children = childrenByParent.get(id) ?? [];
     const isLeaf = children.length === 0;
     const takeIndex = Math.max(1, siblings.findIndex((s) => s.id === id) + 1);
     const active = activeIndexById.get(id);
     const request = requests.get(id);
-    const title = titles.get(id) ?? null;
     return {
       sourceId: id,
       parentRevision: src.parentRevision,
@@ -166,13 +169,13 @@ export function inspectSceneBranchTree(
       activeBranch: Boolean(active),
       isHead: chat.headRevision === id,
       isLeaf,
-      isOpening: openings.has(id),
+      isOpening: !!row.opening,
       sceneNumber: active?.sceneNumber ?? null,
       readerNumber: active?.readerNumber ?? null,
       takeIndex,
       takeCount: siblings.length,
       branchLeafRevision: latestLeaf(id),
-      title,
+      title: row.title,
       createdAt: src.createdAt,
       charCount: src.text.length,
       editRevision: src.editRevision ?? 0,
@@ -192,7 +195,7 @@ export function inspectSceneBranchTree(
     chatId,
     headRevision: chat.headRevision,
     rootSourceId,
-    totalScenes: allSources.length,
+    totalScenes: treeRows.length,
     subtreeSceneCount: orderedIds.length,
     activeSceneCount: numbered.length,
     branchPointCount,

@@ -13,11 +13,10 @@ import {
   illustrationPresetPreferences,
   updateIllustrationPresetOrganization,
 } from '../illustration/illustration-presets.js';
-import { sceneTranslationState } from './helper-scene-tools.js';
+import { sceneTranslationState, sceneTranslations } from './helper-scene-tools.js';
 import { choice, fields, HttpError, number, record, text } from '../request-validation.js';
 import { readEnabledSceneRequests } from '../chat/scene-context.js';
 import { helperSceneIndex } from '../chat/scene-branch-ops.js';
-import { sceneTitle } from '../chat/scene-titles.js';
 import type { Store } from '../store.js';
 
 const CHAT_READ_REQUEST_TOKENS = 200;
@@ -75,38 +74,31 @@ export function readHelperChatIndex(store: Store, chatId: string, args: Record<s
       targetHead = requestedHead;
     }
   }
-  const { numbered } = helperSceneIndex(store, chatId, targetHead);
-  const totalAllBranches = Number(
-    (
-      store.db.prepare('SELECT COUNT(*) AS cnt FROM sources WHERE chat_id=?').get(chatId) as {
-        cnt: number;
-      }
-    ).cnt
-  );
+  const { numbered, treeRows } = helperSceneIndex(store, chatId, targetHead);
+  const totalAllBranches = treeRows.length;
   const ordered = order === 'newest' ? numbered.reverse() : numbered;
   const page = ordered.slice(offset, offset + limit);
-  const requests = readEnabledSceneRequests(
-    store,
-    args.includeRequest ? page.map(({ item }) => item.revision) : []
-  );
-  const messages = page.map(({ item, sceneEnabled, sceneNumber, readerNumber, isOpening }) => {
-    const source = store.source(item.revision);
-    const title = sceneTitle(store, item.revision);
-    const requestText = requests.get(item.revision);
+  const ids = page.map(({ item }) => item.id);
+  const requests = readEnabledSceneRequests(store, args.includeRequest ? ids : []);
+  const sources = store.sourcesBatch(ids);
+  const translations = sceneTranslations(store, sources);
+  const messages = sources.map((source, index) => {
+    const { item, sceneEnabled, sceneNumber, readerNumber, isOpening } = page[index]!;
+    const requestText = requests.get(item.id);
     return {
-      id: item.revision,
-      hash: item.contentHash,
+      id: item.id,
+      hash: source.hash === item.originalHash ? undefined : source.hash,
       sceneNumber,
       readerNumber,
       isOpening,
       sceneEnabled,
-      requestEnabled: item.sceneContext?.requestEnabled !== false,
-      contextRevision: item.sceneContext?.revision ?? 0,
+      requestEnabled: item.requestEnabled !== 0,
+      contextRevision: item.contextRevision ?? 0,
       editRevision: source.editRevision ?? 0,
-      translation: sceneTranslationState(store, source),
-      originalLength: item.text.length,
-      ...(title ? { title } : {}),
-      ...(args.includePreview ? { preview: textTokenExcerpt(item.text, 60).text } : {}),
+      translation: sceneTranslationState(source, translations.get(item.id)),
+      originalLength: source.text.length,
+      ...(item.title ? { title: item.title } : {}),
+      ...(args.includePreview ? { preview: textTokenExcerpt(source.text, 60).text } : {}),
       ...(args.includeRequest
         ? {
             request:

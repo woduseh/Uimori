@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { readerRuns } from '../server/chat/reader.js';
 import { selectActiveCast } from '../core/cast-selection.js';
 import { NATIVE_WORK_FORMAT } from '../core/content-model.js';
 import {
@@ -713,6 +714,8 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
       })
     );
     expect(committed.parentRevision).toBe(opening.id);
+    const headHasWriteback = () => readerRuns(store, chat.id, [run.id])[0]?.hasWriterWriteback;
+    expect(headHasWriteback()).toBe(true);
 
     // Verify ledger state updated atomically with origin: 'writer' & status: 'confirmed'
     const ledger = store.narrativeLedger.readReplayedState(chat.id);
@@ -783,6 +786,7 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
     expect(afterUndo.state.openThreads).toHaveLength(0);
     expect(afterUndo.state.epistemicStates[secret.id]?.[jonah.id]?.state).toBe('unaware');
     expect(afterUndo.headWriteback?.undoneAt).toBeTruthy();
+    expect(headHasWriteback()).toBe(false);
     expect(resolveWorkControlsAtRevision(store, chat.id, committed.id)).toEqual({
       alert: false,
       weather: 'calm',
