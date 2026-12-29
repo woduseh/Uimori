@@ -35,6 +35,7 @@ import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
+import { useStableHandler } from '../../ui/useStableHandler.js';
 import { AddIcon, WorkIcon } from '../../ui/ui-icons.js';
 import { LibraryCatalogView } from './LibraryCatalogView.js';
 import { ContentEditor } from './LibraryContentEditor.js';
@@ -73,6 +74,17 @@ import {
 } from './library-list-preferences.js';
 import './library.css';
 import { DestinationHeader } from '../../ui/DestinationHeader.js';
+
+type LibraryEditor = { kind: ContentKind; item: Content | null; fresh?: boolean };
+
+function catalogButton(panel: HTMLElement, id: string) {
+  return panel.querySelector<HTMLButtonElement>(
+    `[data-library-item-id="${CSS.escape(id)}"] .library-open-content`
+  );
+}
+type LibraryNavigation =
+  | { tab: PrimaryLibraryTab; closeOnly?: boolean }
+  | { editor: LibraryEditor };
 
 export function LibraryPanel({
   library,
@@ -154,10 +166,7 @@ export function LibraryPanel({
   const [importRequest, setImportRequest] = useState(0);
   const [dirty, setDirty] = useState(false);
   const [savingNavigation, setSavingNavigation] = useState(false);
-  const [pendingNavigation, setPendingNavigation] = useState<{
-    tab: PrimaryLibraryTab;
-    closeOnly?: boolean;
-  } | null>(null);
+  const [pendingNavigation, setPendingNavigation] = useState<LibraryNavigation | null>(null);
   const [query, setQuery] = useState('');
   const [sortByTab, setSortByTab] = useState(savedLibrarySorts);
   const [manualOrderByTab, setManualOrderByTab] = useState(savedLibraryManualOrders);
@@ -167,14 +176,17 @@ export function LibraryPanel({
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [moving, setMoving] = useState<LibraryItemKey[] | null>(null);
-  const [editing, setEditing] = useState<{
-    kind: ContentKind;
-    item: Content | null;
-    fresh?: boolean;
-  } | null>(null);
+  const [editing, setEditing] = useState<LibraryEditor | null>(null);
   const [creatingWork, setCreatingWork] = useState(false);
   const [loading, setLoading] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
+  const catalogReturn = useRef<{
+    id: string;
+    tab: PrimaryLibraryTab;
+    folder: FolderFilter;
+    query: string;
+    offset: number;
+  } | null>(null);
   const selectionExit = useRef<HTMLButtonElement>(null);
   const wasSelecting = useRef(false);
   const opening = useRef(0);
@@ -243,10 +255,49 @@ export function LibraryPanel({
     disabled: selecting,
     onReorder: moveManualItem,
   });
+  function rememberCatalogPosition(id: string) {
+    const panel = panelRef.current;
+    const scroll = panel?.closest<HTMLElement>('.destination-scroll');
+    const button = panel && catalogButton(panel, id);
+    if (!scroll || !button) return;
+    catalogReturn.current = {
+      id,
+      tab,
+      folder,
+      query,
+      offset: button.getBoundingClientRect().top - scroll.getBoundingClientRect().top,
+    };
+  }
   useLayoutEffect(() => {
-    if (editing)
-      panelRef.current?.closest<HTMLElement>('.destination-scroll')?.scrollTo({ top: 0 });
-  }, [editing]);
+    const panel = panelRef.current;
+    const scroll = panel?.closest<HTMLElement>('.destination-scroll');
+    const origin = catalogReturn.current;
+    if (editing) {
+      if (origin?.id !== editing.item?.id) catalogReturn.current = null;
+      scroll?.scrollTo({ top: 0 });
+      return;
+    }
+    catalogReturn.current = null;
+    if (
+      !origin ||
+      !panel ||
+      !scroll ||
+      tab !== origin.tab ||
+      folder !== origin.folder ||
+      query !== origin.query
+    )
+      return;
+    const button = catalogButton(panel, origin.id);
+    if (!button) {
+      panel.querySelector<HTMLInputElement>('.library-search-field input')?.focus();
+      return;
+    }
+    // An edit can change sort order, so restore the item, not a frozen scrollTop.
+    const rect = button.getBoundingClientRect();
+    const offset = Math.max(0, Math.min(origin.offset, scroll.clientHeight - rect.height));
+    scroll.scrollTop += rect.top - scroll.getBoundingClientRect().top - offset;
+    button.focus({ preventScroll: true });
+  }, [editing, tab, folder, query]);
   useEffect(() => {
     if (selecting) selectionExit.current?.focus();
     else if (wasSelecting.current)
@@ -352,9 +403,20 @@ export function LibraryPanel({
   }
   function navigate(next: PrimaryLibraryTab, closeOnly = false) {
     if (next === tab && !closeOnly && !editing) return;
-    if (dirty) setPendingNavigation({ tab: next, closeOnly });
-    else switchTab(next, closeOnly);
+    requestNavigation({ tab: next, closeOnly });
   }
+  function commitNavigation(destination: LibraryNavigation) {
+    if ('tab' in destination) return switchTab(destination.tab, destination.closeOnly);
+    const { editor } = destination;
+    if (returnToChat && editor.item?.id !== returnToChat.contentId) onClearReturnToChat?.();
+    setDirty(false);
+    setEditing(editor);
+  }
+  // A palette or helper request can finish after the user has started another draft.
+  const requestNavigation = useStableHandler((destination: LibraryNavigation) => {
+    if (dirty) setPendingNavigation(destination);
+    else commitNavigation(destination);
+  });
   function continueEditing() {
     setPendingNavigation(null);
     externalTab.current = tab;
@@ -418,8 +480,7 @@ export function LibraryPanel({
       )
         return;
       if (action === 'edit') {
-        if (returnToChat && full.id !== returnToChat.contentId) onClearReturnToChat?.();
-        setEditing({ kind: full.kind, item: full, fresh: needsBody });
+        requestNavigation({ editor: { kind: full.kind, item: full, fresh: needsBody } });
       } else if (action === 'clone') {
         const result = await callEndpoint(resourceEditorEndpoints.cloneResource, {
           kind: 'content',
@@ -440,8 +501,7 @@ export function LibraryPanel({
           warnings.push(`자료는 복제됐지만 목록을 다시 불러오지 못했어요. ${toUiMessage(error)}`);
         }
         if (request === opening.current) {
-          onClearReturnToChat?.();
-          setEditing({ kind: copy.kind, item: copy });
+          requestNavigation({ editor: { kind: copy.kind, item: copy } });
           if (warnings.length)
             onError(
               warnings.length === 1
@@ -571,23 +631,27 @@ ${warnings[1]}`
         <ResourceEditorLeaveWarning />
         <DraftDiscardActions
           open={!!pendingNavigation}
+          disabled={savingNavigation}
           onSavingChange={setSavingNavigation}
           onContinue={continueEditing}
           onSave={async () => {
             const destination = pendingNavigation;
             if (!destination || !(await saveActiveEditor())) return false;
-            switchTab(destination.tab, destination.closeOnly);
+            commitNavigation(destination);
             setPendingNavigation(null);
             return true;
           }}
           onDiscard={async () => {
             if (!pendingNavigation) return;
+            setSavingNavigation(true);
             try {
               await discardActiveEditor();
-              switchTab(pendingNavigation.tab, pendingNavigation.closeOnly);
+              commitNavigation(pendingNavigation);
               setPendingNavigation(null);
             } catch (error) {
               onError(toUiMessage(error));
+            } finally {
+              setSavingNavigation(false);
             }
           }}
           discardLabel={'초안 버리고 이동'}
@@ -618,7 +682,7 @@ ${warnings[1]}`
           if (mode === 'start-chat') {
             applyRole(created, 'bot');
           } else {
-            setEditing({ kind: 'bot', item: created });
+            requestNavigation({ editor: { kind: 'bot', item: created } });
           }
         }}
       />
@@ -723,7 +787,10 @@ ${warnings[1]}`
           mainAvailable={mainAvailable}
           chatCount={chatCount}
           onNavigateTab={(next) => navigate(next)}
-          onOpenContent={openContent}
+          onOpenContent={(item, action = 'edit') => {
+            if (action === 'edit') rememberCatalogPosition(item.id);
+            return openContent(item, action);
+          }}
           chatsByBot={chatsByBot}
           onContinueChat={onContinueChat}
           onOpenNew={openNew}

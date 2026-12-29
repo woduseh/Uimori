@@ -8,6 +8,61 @@ export type ConflictFieldEntry = {
   selected: 'local' | 'server';
 };
 
+export type GraphRowConflict<T> = {
+  conflictingFields: string[];
+  local: T;
+  latest: T;
+  choices: Record<string, 'local' | 'server'>;
+};
+
+export function GraphRowConflictBanner<T extends object>({
+  conflict,
+  setConflict,
+  busy,
+  labels,
+  format,
+  onChange,
+  onSave,
+}: {
+  conflict: GraphRowConflict<T>;
+  setConflict: (value: GraphRowConflict<T> | null) => void;
+  busy: boolean;
+  labels: Record<keyof T, string>;
+  format: (field: keyof T, row: T) => string;
+  onChange: (fields: Partial<T>) => void;
+  onSave: () => void;
+}) {
+  return (
+    <GraphConflictBanner
+      entries={conflict.conflictingFields.map((field) => {
+        const key = field as keyof T;
+        return {
+          field,
+          label: labels[key] ?? field,
+          localDisplay: format(key, conflict.local),
+          serverDisplay: format(key, conflict.latest),
+          selected: conflict.choices[field] ?? 'local',
+        };
+      })}
+      busy={busy}
+      onChooseField={(field, choice) => {
+        const source = choice === 'local' ? conflict.local : conflict.latest;
+        const key = field as keyof T;
+        const next: Partial<T> = {};
+        next[key] = source[key];
+        onChange(next);
+        setConflict({ ...conflict, choices: { ...conflict.choices, [field]: choice } });
+      }}
+      onSaveMerged={onSave}
+      onAdoptServerAll={() => {
+        onChange(conflict.latest);
+        setConflict(null);
+      }}
+      onDismissKeepEditing={() => setConflict(null)}
+    />
+  );
+}
+
 export function GraphConflictBanner({
   entries,
   busy,

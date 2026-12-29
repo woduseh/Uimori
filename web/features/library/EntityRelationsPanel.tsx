@@ -127,6 +127,13 @@ export function EntityRelationsPanel({
     [epistemics]
   );
 
+  const missingSecret = Boolean(
+    draft &&
+      draft.visibility !== 'public' &&
+      draft.epistemicId &&
+      !epistemicTitleById.has(draft.epistemicId)
+  );
+
   const visibleRelations = useMemo(
     () =>
       filterEntityId === 'all'
@@ -194,7 +201,7 @@ export function EntityRelationsPanel({
 
   async function saveRelation(): Promise<boolean> {
     if (!draft) return true;
-    if (busy) return false;
+    if (busy || missingSecret) return false;
     if (draft.fromEntityId === draft.toEntityId) {
       setError('서로 다른 두 항목을 선택해 주세요.');
       return false;
@@ -515,6 +522,7 @@ export function EntityRelationsPanel({
                 </span>
                 <select
                   value={draft.epistemicId}
+                  aria-invalid={missingSecret}
                   onChange={(event) =>
                     setDraft((cur) => (cur ? { ...cur, epistemicId: event.target.value } : cur))
                   }
@@ -524,12 +532,22 @@ export function EntityRelationsPanel({
                       ? '지정 안 함 (관계 당사자만 앎)'
                       : '지정 안 함 (전지적 시점 전용)'}
                   </option>
+                  {missingSecret && (
+                    <option disabled value={draft.epistemicId}>
+                      {'삭제된 비밀 (다시 선택해 주세요)'}
+                    </option>
+                  )}
                   {epistemics.map((ep) => (
                     <option key={ep.id} value={ep.id}>
                       {ep.title}
                     </option>
                   ))}
                 </select>
+                {missingSecret && (
+                  <span role="alert">
+                    {'연동한 비밀이 삭제됐어요. 다른 비밀이나 ‘지정 안 함’을 선택해 주세요.'}
+                  </span>
+                )}
                 <small className="muted">
                   {draft.visibility === 'known-by'
                     ? '비밀을 연동하지 않으면 주체와 대상 인물이 시점 인물일 때만 노출되고, 제3자 시점에서는 숨겨져요.'
@@ -568,7 +586,10 @@ export function EntityRelationsPanel({
               type="button"
               className="primary"
               disabled={
-                busy || !draft.relationKind.trim() || draft.fromEntityId === draft.toEntityId
+                busy ||
+                missingSecret ||
+                !draft.relationKind.trim() ||
+                draft.fromEntityId === draft.toEntityId
               }
               onClick={() => void saveRelation()}
             >

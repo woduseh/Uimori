@@ -278,7 +278,7 @@ export function useResourceEditor<Model extends ResourceModel>(session: Resource
 }
 
 const EditorContextValue = createContext<ResourceEditorValue | null>(null);
-function SavedResourcePreview({ model }: { model: ResourceModel }) {
+function savedResourceSections(model: ResourceModel) {
   const promptText = (program: PromptProgram) => {
     if (isNativeCreativeProgram(program)) {
       return [
@@ -315,46 +315,56 @@ function SavedResourcePreview({ model }: { model: ResourceModel }) {
           .join('\n\n')
       : '';
   };
-  const sections =
-    'program' in model
-      ? [{ title: model.title, text: promptText(model.program) }]
-      : 'main' in model && 'translation' in model
-        ? [
-            {
-              title: `창작: ${model.main.title}`,
-              text: promptText(model.main.program),
-            },
-            {
-              title: `번역: ${model.translation.title}`,
-              text: promptText(model.translation.program),
-            },
-          ]
-        : 'work' in model
-          ? [
-              {
-                title: model.title,
-                text: [model.description, model.work.premiseMd, model.work.worldMd]
-                  .filter(Boolean)
-                  .join('\n\n'),
-              },
-            ]
-          : 'text' in model
-            ? [
-                {
-                  title: model.title,
-                  text: [model.description, model.text || model.package.body]
-                    .filter(Boolean)
-                    .join('\n\n'),
-                },
-              ]
-            : [];
+  if ('program' in model) return [{ title: model.title, text: promptText(model.program) }];
+  if ('main' in model && 'translation' in model)
+    return [
+      { title: `창작: ${model.main.title}`, text: promptText(model.main.program) },
+      { title: `번역: ${model.translation.title}`, text: promptText(model.translation.program) },
+    ];
+  if ('work' in model)
+    return [
+      {
+        title: model.title,
+        text: [model.description, model.work.premiseMd, model.work.worldMd]
+          .filter(Boolean)
+          .join('\n\n'),
+      },
+    ];
+  if ('persona' in model || 'module' in model) {
+    const persona = 'persona' in model ? model.persona : undefined;
+    const documents = 'module' in model ? model.module.documents : (model.persona.documents ?? []);
+    return [
+      {
+        title: model.title,
+        text: [model.description, persona?.profileMd].filter(Boolean).join('\n\n'),
+      },
+      ...(persona?.note ? [{ title: '구분 메모', text: persona.note }] : []),
+      ...documents.map((document) => ({ title: document.title, text: document.textMd })),
+    ];
+  }
+  if ('text' in model)
+    return [
+      {
+        title: model.title,
+        text: [model.description, model.text || model.package.body].filter(Boolean).join('\n\n'),
+      },
+    ];
+  return [];
+}
+
+function SavedResourcePreview({ model }: { model: ResourceModel }) {
+  const sections = savedResourceSections(model);
   return (
     <section aria-label={'제목과 본문 미리보기'} className="resource-saved-preview">
       <h3>{'제목과 본문 미리보기'}</h3>
       {sections.map((section, index) => (
         <section key={index}>
           <h4>{section.title}</h4>
-          <p>{section.text || '저장된 본문이 없어요.'}</p>
+          {section.text.trim() ? (
+            <p>{section.text}</p>
+          ) : index > 0 || sections.length === 1 || 'main' in model ? (
+            <p className="muted">{'저장된 본문이 없어요.'}</p>
+          ) : null}
         </section>
       ))}
     </section>

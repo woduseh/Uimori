@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import type { AcpSessionSummary } from '../../../core/acp.js';
 import { navigationTimeLabel } from '../../lib/navigation-time.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { CloseIcon, DeleteIcon, EditIcon, FilterIcon, RunningIcon } from '../../ui/ui-icons.js';
 
-export function AcpSidebarList({
+export const AcpSidebarList = memo(function AcpSidebarList({
   sessions,
   currentId,
   searchOpen,
@@ -105,8 +105,12 @@ export function AcpSidebarList({
                   onClick={() => onSelect(session)}
                 >
                   <span className="acp-sidebar-title">
-                    {session.running && (
-                      <RunningIcon size={14} className="acp-spin" aria-hidden="true" />
+                    {session.pendingPermissions > 0 ? (
+                      <strong className="acp-sidebar-waiting">{'승인 대기'}</strong>
+                    ) : (
+                      session.running && (
+                        <RunningIcon size={14} className="acp-spin" aria-hidden="true" />
+                      )
                     )}
                     <span>{session.title}</span>
                   </span>
@@ -140,4 +144,4 @@ export function AcpSidebarList({
       </div>
     </div>
   );
-}
+});

@@ -1142,23 +1142,6 @@
   padding: 0 20px 0 8px;
 }
 
-/* Status dots */
-.helper-status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: var(--muted);
-}
-
-.helper-status-dot.is-ready {
-  background: var(--success);
-}
-
-.helper-status-dot.is-issue {
-  background: var(--warning);
-}
-
 /* Unified composer model trigger */
 .acp-model-trigger {
   display: inline-flex;
@@ -1218,25 +1201,6 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.helper-picker-session-note {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 12px;
-  border-radius: var(--radius-control);
-  border: var(--hairline) solid var(--line);
-  background: var(--settings-surface-subtle);
-  font-size: var(--font-small);
-}
-
-.helper-picker-session-note > p {
-  margin: 0;
-  line-height: var(--leading-snug);
-  word-break: keep-all;
 }
 
 .helper-picker-search {
@@ -1611,6 +1575,11 @@ button.helper-picker-choice[aria-pressed="true"]:hover:not(:disabled) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.acp-sidebar-waiting {
+  flex-shrink: 0;
+  color: var(--accent-text);
 }
 
 .acp-sidebar-meta {

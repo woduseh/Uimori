@@ -183,6 +183,12 @@ export const appErrorMessages = {
   ACP_LOGIN_REQUIRED:
     '선택한 실행기에 로그인이 필요해요. 설정의 에이전트와 구독에서 로그인 안내를 확인해 주세요.',
   ACP_TURN_BUSY: '이 도우미 대화에서 이미 응답을 생성하고 있어요. 끝난 뒤 다시 보내 주세요.',
+  ACP_CONFIG_REJECTED:
+    '도우미가 선택한 모델이나 사고 수준을 적용하지 못했어요. 설정을 다시 선택해 주세요.',
+  ACP_RECONNECT_BUSY:
+    '진행 중인 도우미 작업이 있어요. 작업을 마치거나 중단한 뒤 다시 연결해 주세요.',
+  ACP_HISTORY_UNAVAILABLE:
+    '이전 도우미 대화를 불러오지 못했어요. 다시 불러오거나 새 대화를 시작해 주세요.',
   ACP_TURN_CANCELLED: '도우미에게 메시지를 보내기 전에 요청이 취소됐어요.',
   ACP_SESSION_NOT_FOUND: '도우미 대화를 찾을 수 없어요. 다른 곳에서 삭제됐을 수 있어요.',
   ACP_SESSION_EXPIRED: '이 도우미 대화를 이어서 불러오지 못했어요. 새 대화를 시작해 주세요.',

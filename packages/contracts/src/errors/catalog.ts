@@ -127,6 +127,9 @@ export type AppErrorParams = {
   ACP_UNAVAILABLE: undefined;
   ACP_LOGIN_REQUIRED: undefined;
   ACP_TURN_BUSY: undefined;
+  ACP_CONFIG_REJECTED: undefined;
+  ACP_RECONNECT_BUSY: undefined;
+  ACP_HISTORY_UNAVAILABLE: undefined;
   ACP_TURN_CANCELLED: undefined;
   ACP_SESSION_NOT_FOUND: undefined;
   ACP_SESSION_EXPIRED: undefined;
@@ -240,7 +243,7 @@ export type AppErrorParams = {
   NARRATIVE_LEDGER_INVALID: undefined;
   NARRATIVE_LEDGER_EVENT_NOT_FOUND: undefined;
   NARRATIVE_GRAPH_CONFLICT: {
-    kind: 'entity' | 'relation' | 'epistemic';
+    kind: 'entity' | 'relation' | 'epistemic' | 'voiceSeed' | 'holder';
     conflictingFields: string[];
     latest: Record<string, unknown>;
     contentRevision: number;
@@ -391,6 +394,9 @@ const takesParams = {
   ACP_UNAVAILABLE: false,
   ACP_LOGIN_REQUIRED: false,
   ACP_TURN_BUSY: false,
+  ACP_CONFIG_REJECTED: false,
+  ACP_RECONNECT_BUSY: false,
+  ACP_HISTORY_UNAVAILABLE: false,
   ACP_TURN_CANCELLED: false,
   ACP_SESSION_NOT_FOUND: false,
   ACP_SESSION_EXPIRED: false,
