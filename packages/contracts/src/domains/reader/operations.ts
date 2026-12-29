@@ -107,8 +107,8 @@ const selectionRevisionCommon = {
   start: revision,
   end: z.int().positive(),
   instruction: nonBlank(REQUEST_TEXT_MAX_CHARS),
-  expectedSourceHash: hash,
-  expectedRevision: revision,
+  expectedSourceHash: hash.optional(),
+  expectedRevision: revision.optional(),
   context: z.enum(REVISION_CONTEXTS).optional(),
 };
 export const selectionRevisionInput = z.discriminatedUnion('target', [
@@ -121,7 +121,7 @@ export const selectionRevisionInput = z.discriminatedUnion('target', [
     ...selectionRevisionCommon,
     target: z.literal('translation'),
     draft: nonBlank(TRANSLATION_TEXT_MAX_CHARS),
-    expectedTextHash: hash,
+    expectedTextHash: hash.optional(),
   }),
 ]);
 export type SelectionRevisionInput = z.infer<typeof selectionRevisionInput>;

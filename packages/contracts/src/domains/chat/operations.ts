@@ -100,7 +100,7 @@ export const forkChatInput = z.strictObject({
   fromRevision: id.nullable(),
   title: nonBlank(Number.MAX_SAFE_INTEGER).optional(),
   titleLocale: z.string().max(20).optional(),
-  idempotencyKey: id,
+  idempotencyKey: id.optional(),
 });
 export type ForkChat = z.infer<typeof forkChatInput>;
 

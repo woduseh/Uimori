@@ -51,12 +51,16 @@ export function selectionRevisionRoutes(app: FastifyInstance, store: Store, opti
       const checkSource = () => {
         const current = store.writableSource(source.id);
         if (
-          current.hash !== expectedHash ||
-          (!translation && (current.editRevision ?? 0) !== expectedRevision)
+          (expectedHash !== undefined && current.hash !== expectedHash) ||
+          (!translation &&
+            expectedRevision !== undefined &&
+            (current.editRevision ?? 0) !== expectedRevision)
         )
           throw new AppError(409, 'SELECTION_REVISION_STALE');
         if (
           translation &&
+          expectedHash !== undefined &&
+          expectedRevision !== undefined &&
           shownTranslationChanged(store, source.id, {
             sourceHash: expectedHash,
             revision: expectedRevision,
