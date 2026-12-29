@@ -285,7 +285,6 @@ export function DirectingPanel({
     try {
       await callEndpoint(chatEndpoints.updateProfile, {
         chatId,
-        expectedRevision: profileRevision,
         authorNote: nextNote,
       });
       syncedAuthorNoteRef.current = nextNote;

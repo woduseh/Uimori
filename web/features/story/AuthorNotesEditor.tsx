@@ -11,15 +11,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { AuthorNote, ImportedMemoryOrigin } from '../../../core/notes.js';
 import { ApiError } from '../../lib/api.js';
 import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
-import { SaveConflictDialog } from '../../ui/SaveConflictDialog.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { useAction } from '../../lib/useAction.js';
 import './context.css';
 
 type AuthorNoteCommand = {
   expectedHeadRevision: string | null;
-  expectedRevision: number;
-  idempotencyKey: string;
   author: string;
   text: string;
   replacesId?: string;
@@ -29,7 +26,6 @@ type AuthorNoteCommand = {
 };
 type NoteDraft = {
   originalId: string | null;
-  revision: number;
   headRevision: string | null;
   initialText: string;
   text: string;
@@ -41,7 +37,6 @@ type NoteDraft = {
 export function AuthorNotesEditor({
   headRevision,
   notes,
-  revision,
   onSave,
   onRefresh,
   onError,
@@ -52,7 +47,6 @@ export function AuthorNotesEditor({
 }: {
   headRevision: string | null;
   notes: AuthorNote[];
-  revision: number;
   onSave: (command: AuthorNoteCommand) => Promise<void>;
   onRefresh: () => Promise<void>;
   onError: (error: string | null) => void;
@@ -79,34 +73,23 @@ export function AuthorNotesEditor({
   }, [revealRequest]);
   const [draft, setDraft] = useState<NoteDraft | null>(null);
   const [retiring, setRetiring] = useState<NoteDraft | null>(null);
-  const [conflictOpen, setConflictOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
-  const reviewed = useRef<{
-    revision: number;
-    headRevision: string | null;
-    originalExists: boolean;
-  } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const saveAction = useAction({
     fallbackError: '메모를 저장하지 못했어요.',
     onError: (text) => onError(text),
   });
   const { busy, error } = saveAction;
-  const commandKey = useRef({ fingerprint: '', key: crypto.randomUUID() });
   const editing = draft ?? retiring;
   const originalExists =
     !editing?.originalId || notes.some((note) => note.id === editing.originalId);
-  const conflict = Boolean(
-    editing &&
-      (editing.revision !== revision || editing.headRevision !== headRevision || !originalExists)
-  );
+  const targetChanged = editing && (editing.headRevision !== headRevision || !originalExists);
   useEffect(() => {
     onDirtyChange(draft !== null || retiring !== null || busy);
   }, [draft, retiring, busy, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   const fromNote = (note?: AuthorNote): NoteDraft => ({
     originalId: note?.id ?? null,
-    revision,
     headRevision,
     initialText: note?.text ?? '',
     text: note?.text ?? '',
@@ -133,13 +116,9 @@ export function AuthorNotesEditor({
   }
   async function save(value: NoteDraft, retired = false) {
     if (saveAction.isRunning() || disabled) return false;
-    if (conflict) {
-      setConflictOpen(true);
-      return false;
-    }
+    if (targetChanged) return false;
     if (!retired && (!value.text.trim() || value.text.length > 32000)) return false;
     const command = {
-      expectedRevision: value.revision,
       expectedHeadRevision: value.headRevision,
       text: retired ? '' : value.text,
       author: value.author,
@@ -147,24 +126,18 @@ export function AuthorNotesEditor({
       ...(value.originalId ? { replacesId: value.originalId } : {}),
       ...(retired ? { retired: true as const } : {}),
     };
-    const fingerprint = JSON.stringify(command);
-    if (commandKey.current.fingerprint !== fingerprint)
-      commandKey.current = { fingerprint, key: crypto.randomUUID() };
     const ok = await saveAction.run(async () => {
       setMessage(null);
       try {
-        await onSave({ ...command, idempotencyKey: commandKey.current.key });
+        await onSave(command);
       } catch (caught) {
-        if (saveAction.isMounted() && caught instanceof ApiError && caught.status === 409) {
-          setConflictOpen(true);
+        if (saveAction.isMounted() && caught instanceof ApiError && caught.status === 409)
           await refresh();
-        }
         throw caught;
       }
       if (!saveAction.isMounted()) return false;
       setDraft(null);
       setRetiring(null);
-      commandKey.current = { fingerprint: '', key: crypto.randomUUID() };
       setMessage(
         retired
           ? '이 채팅의 이후 요청에서 이 메모를 사용하지 않아요.'
@@ -248,17 +221,30 @@ export function AuthorNotesEditor({
             ))}
           </ul>
         )}
-        {conflict && (
+        {targetChanged && (
           <div className="context-conflict" role="alert">
-            <p>{'저장된 메모나 대상 장면이 바뀌었어요. 위의 최신 메모를 확인해 주세요.'}</p>
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy || disabled}
-              onClick={() => setConflictOpen(true)}
-            >
-              {'저장 충돌 확인'}
-            </button>
+            <p>
+              {originalExists ? '메모를 쓰던 장면이 바뀌었어요.' : '이 메모는 현재 장면에 없어요.'}
+            </p>
+            {(draft || originalExists) && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy || disabled}
+                onClick={() => {
+                  const next = {
+                    ...editing,
+                    headRevision,
+                    originalId: originalExists ? editing.originalId : null,
+                  };
+                  if (draft) setDraft(next);
+                  else setRetiring(next);
+                  saveAction.reset();
+                }}
+              >
+                {originalExists ? '현재 장면에서 계속하기' : '새 메모로 계속 쓰기'}
+              </button>
+            )}
           </div>
         )}
         {draft && (
@@ -302,7 +288,7 @@ export function AuthorNotesEditor({
                 className="primary"
                 label={draft.originalId ? '메모 수정 저장' : '새 메모 저장'}
                 aria-busy={busy}
-                disabled={busy || disabled || !draft.text.trim()}
+                disabled={busy || disabled || !!targetChanged || !draft.text.trim()}
               />
             </div>
           </form>
@@ -319,48 +305,6 @@ export function AuthorNotesEditor({
             saveAction.reset();
           }}
         />
-        <SaveConflictDialog
-          open={conflictOpen}
-          title={'메모 저장 충돌'}
-          onClose={() => {
-            setConflictOpen(false);
-            reviewed.current = null;
-          }}
-          readSaved={async () => {
-            reviewed.current = { revision, headRevision, originalExists };
-            return () => ({
-              content: (
-                <>
-                  {notes.length ? (
-                    notes.map((note) => <blockquote key={note.id}>{note.text}</blockquote>)
-                  ) : (
-                    <p>{'저장된 메모가 없어요.'}</p>
-                  )}
-                </>
-              ),
-            });
-          }}
-          onAcceptSaved={
-            draft || originalExists
-              ? () => {
-                  const saved = reviewed.current;
-                  if (!saved) return;
-                  const update = (current: NoteDraft | null) =>
-                    current
-                      ? {
-                          ...current,
-                          revision: saved.revision,
-                          headRevision: saved.headRevision,
-                          ...(!saved.originalExists ? { originalId: null } : {}),
-                        }
-                      : null;
-                  setDraft(update);
-                  if (saved.originalExists) setRetiring(update);
-                  saveAction.reset();
-                }
-              : undefined
-          }
-        />
         {retiring && (
           <div role="group" aria-label={'메모 사용 중단 확인'}>
             <p>{'이 채팅의 이후 요청에서 이 메모를 제외해요.'}</p>
@@ -369,7 +313,7 @@ export function AuthorNotesEditor({
               <button
                 type="button"
                 className="secondary"
-                disabled={busy || disabled}
+                disabled={busy || disabled || !!targetChanged}
                 onClick={() => void save(retiring, true)}
               >
                 {'사용 중지'}

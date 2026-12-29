@@ -59,9 +59,12 @@ export function SettingsEditor({
   disabled?: boolean;
 }) {
   const form = useRef<HTMLFormElement>(null);
-  const [value, setValue] = useState<Settings>(chat.settings);
-  const [revision, setRevision] = useState(chat.settingsRevision);
-  const [dirty, setDirty] = useState(false);
+  const [accepted, setAccepted] = useState<Chat | null>(null);
+  const [changes, setChanges] = useState<Partial<Settings>>({});
+  const current =
+    accepted?.id === chat.id && accepted.settingsRevision > chat.settingsRevision ? accepted : chat;
+  const value = { ...current.settings, ...changes };
+  const dirty = Object.keys(changes).length > 0;
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -119,21 +122,12 @@ export function SettingsEditor({
     discard();
     return true;
   });
-  useEffect(() => {
-    if (!dirty && chat.settingsRevision >= revision) {
-      setValue(chat.settings);
-      setRevision(chat.settingsRevision);
-    }
-  }, [chat.settings, chat.settingsRevision, dirty, revision]);
   function update<K extends keyof Settings>(key: K, next: Settings[K]) {
-    setDirty(true);
     setNotice(null);
-    setValue((old) => ({ ...old, [key]: next }));
+    setChanges((old) => ({ ...old, [key]: next }));
   }
   function discard() {
-    setValue(chat.settings);
-    setRevision(chat.settingsRevision);
-    setDirty(false);
+    setChanges({});
     setLocalError(null);
     setNotice(null);
     onError(null);
@@ -165,11 +159,9 @@ export function SettingsEditor({
       const saved = (await callEndpoint(chatEndpoints.updateSettings, {
         chatId: chat.id,
         ...value,
-        expectedSettingsRevision: revision,
       })) as Chat;
-      setValue(saved.settings);
-      setRevision(saved.settingsRevision);
-      setDirty(false);
+      setAccepted(saved);
+      setChanges({});
       setNotice('실행 설정을 저장했어요.');
       onError(null);
       setSaving(false);
@@ -474,24 +466,15 @@ export function SettingsEditor({
                       { value: 'off', label: '끄기' },
                     ]}
                     onChange={(choice) => {
-                      setDirty(true);
-                      setNotice(null);
-                      setValue(
-                        ({
-                          autoRefusalRetryEnabled: _enabled,
-                          autoRefusalMaxRetries: _max,
-                          ...rest
-                        }) =>
-                          choice === 'inherit'
-                            ? rest
-                            : choice === 'on'
-                              ? {
-                                  ...rest,
-                                  autoRefusalRetryEnabled: true,
-                                  autoRefusalMaxRetries:
-                                    generationDefaults?.autoRefusalMaxRetries ?? 2,
-                                }
-                              : { ...rest, autoRefusalRetryEnabled: false }
+                      update(
+                        'autoRefusalRetryEnabled',
+                        choice === 'inherit' ? undefined : choice === 'on'
+                      );
+                      update(
+                        'autoRefusalMaxRetries',
+                        choice === 'on'
+                          ? (generationDefaults?.autoRefusalMaxRetries ?? 2)
+                          : undefined
                       );
                     }}
                   />

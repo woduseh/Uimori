@@ -592,11 +592,18 @@ export class ProductStore {
     return saveConnection(this, value, id);
   }
   prepareModel(value: unknown, id?: string, validationConnection?: Connection) {
-    const b = record(value);
+    let b = record(value);
     fields(b, [...SAVED_MODEL_INPUT_KEYS, 'displayOrder', 'expectedRevision']);
     const expectedRevision =
       id && b.expectedRevision !== undefined ? number(b.expectedRevision, 'revision') : undefined;
     const current = id ? this.editable('model', id, expectedRevision) : undefined;
+    if (
+      current &&
+      b.enabled !== undefined &&
+      Object.keys(b).every((key) => key === 'enabled' || key === 'expectedRevision')
+    ) {
+      b = { ...current, enabled: b.enabled };
+    }
     const displayOrder = current ? current.displayOrder : b.displayOrder;
     const connectionId = text(b.connectionId, 'connection ID', 100);
     if (validationConnection && validationConnection.id !== connectionId)

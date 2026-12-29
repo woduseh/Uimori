@@ -10,7 +10,7 @@ import {
   resolveEffectiveIllustrationPreset,
   resolveInheritedIllustrationPreset,
 } from '../../../core/illustration-presets.js';
-import { ApiError, callEndpoint } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { illustrationPresetTitle } from '../library/builtin-labels.js';
 import { Dialog } from '../../ui/Dialog.js';
@@ -255,19 +255,11 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
       return;
     }
     const ok = await mutation.run(async () => {
-      try {
-        await callEndpoint(illustrationEndpoints.selectPreset, {
-          scope: target,
-          targetId: target === 'bot' ? scope.botId : target === 'chat' ? scope.chatId : undefined,
-          presetId,
-          expectedRevision: preferences.revision,
-        });
-      } catch (cause) {
-        if (cause instanceof ApiError && cause.status === 409) {
-          await refreshCatalog();
-        }
-        throw cause;
-      }
+      await callEndpoint(illustrationEndpoints.selectPreset, {
+        scope: target,
+        targetId: target === 'bot' ? scope.botId : target === 'chat' ? scope.chatId : undefined,
+        presetId,
+      });
       await refreshCatalog();
       return true;
     });

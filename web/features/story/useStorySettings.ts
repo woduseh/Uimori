@@ -81,7 +81,6 @@ export function useStorySettings(session: StorySession, promptWorkspace: PromptW
         const { mainModel: _mainModel, ...pinned } = profile.pinned ?? {};
         await callEndpoint(chatEndpoints.updateProfile, {
           chatId,
-          expectedRevision: profile.revision,
           pinned: model ? { ...pinned, mainModel: { id: model.id } } : pinned,
         });
         if (navigation.current.chat !== chatId || navigation.current.epoch !== epoch) return false;
@@ -102,7 +101,6 @@ export function useStorySettings(session: StorySession, promptWorkspace: PromptW
           })) as ChatOptionState;
           await callEndpoint(chatSettingsEndpoints.fixOptions, {
             chatId,
-            expectedRevision: state.revision,
             operationId: crypto.randomUUID(),
             binding: state.binding,
             values: mergePromptCombinationFixedValues(state.program, state.fixedValues, {}),
@@ -139,7 +137,6 @@ export function useStorySettings(session: StorySession, promptWorkspace: PromptW
             );
           await callEndpoint(chatSettingsEndpoints.fixOptions, {
             chatId,
-            expectedRevision: state.revision,
             operationId: crypto.randomUUID(),
             binding: state.binding,
             values: mergePromptCombinationFixedValues(
@@ -196,7 +193,6 @@ export function useStorySettings(session: StorySession, promptWorkspace: PromptW
           packageAttachments.push({ id: persona.id, revision: persona.revision, role: 'persona' });
         await callEndpoint(chatEndpoints.updateProfile, {
           chatId,
-          expectedRevision: profile.revision,
           packageAttachments,
         });
       }
@@ -222,7 +218,6 @@ export function useStorySettings(session: StorySession, promptWorkspace: PromptW
       if (navigation.current.chat !== chatId || navigation.current.epoch !== epoch) return false;
       await callEndpoint(chatEndpoints.updateProfile, {
         chatId,
-        expectedRevision: profile.revision,
         packageAttachments: nextAttachments,
       });
       appQueryClient.setQueryData(

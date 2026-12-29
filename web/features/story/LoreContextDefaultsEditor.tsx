@@ -70,7 +70,7 @@ export function LoreContextDefaultsEditor({
       setMessage(null);
       const accepted: LoreContextDefaults = await callEndpoint(
         promptEndpoints.updateLoreContextDefaults,
-        { expectedRevision: draft.revision, ...policyOf(draft) }
+        policyOf(draft)
       );
       queryClient.setQueryData(queryKeys.loreContextDefaults, accepted);
       setDraft(structuredClone(accepted));

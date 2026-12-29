@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useState, type MouseEvent } from 'react';
 import { Copy, LoaderCircle, PinOff } from 'lucide-react';
 import type { Chat } from '../../../core/types.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
@@ -140,34 +140,16 @@ function ChatTitleEditor({
   onChatsChanged: () => Promise<void>;
   onClose: () => void;
 }) {
-  const [draft, setDraft] = useState(chat.title);
-  const [baseTitle, setBaseTitle] = useState(chat.title);
-  const [baseTitleRevision, setBaseTitleRevision] = useState(chat.titleRevision ?? 0);
+  const [title, setTitle] = useState<string | null>(null);
+  const draft = title ?? chat.title;
   const saveAction = useAction({ fallbackError: '채팅 제목을 저장하지 못했어요.' });
   const saving = saveAction.busy;
   const error = saveAction.error;
-  const observedTitleRevision = useRef(chat.titleRevision ?? 0);
-  const dirty = draft !== baseTitle;
-  useEffect(() => {
-    const changed = observedTitleRevision.current !== (chat.titleRevision ?? 0);
-    observedTitleRevision.current = chat.titleRevision ?? 0;
-    if (changed && !dirty && !saving) {
-      setDraft(chat.title);
-      setBaseTitle(chat.title);
-      setBaseTitleRevision(chat.titleRevision ?? 0);
-    }
-  }, [chat.title, chat.titleRevision, dirty, saving]);
+  const dirty = draft !== chat.title;
   async function save() {
     if (!draft.trim()) return;
     await saveAction.run(async () => {
-      const updated = (await callEndpoint(chatEndpoints.renameChat, {
-        chatId: chat.id,
-        title: draft.trim(),
-        expectedTitleRevision: baseTitleRevision,
-      })) as Chat;
-      setDraft(updated.title);
-      setBaseTitle(updated.title);
-      setBaseTitleRevision(updated.titleRevision ?? 0);
+      await callEndpoint(chatEndpoints.renameChat, { chatId: chat.id, title: draft.trim() });
       await onChatsChanged();
       onClose();
     });
@@ -187,7 +169,7 @@ function ChatTitleEditor({
           value={draft}
           required
           disabled={disabled || saving}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => setTitle(event.target.value)}
         />
       </label>
       <div className="form-actions">
@@ -196,9 +178,7 @@ function ChatTitleEditor({
           className="secondary"
           disabled={saving}
           onClick={() => {
-            setDraft(chat.title);
-            setBaseTitle(chat.title);
-            setBaseTitleRevision(chat.titleRevision ?? 0);
+            setTitle(null);
             saveAction.reset();
             onClose();
           }}
@@ -212,9 +192,6 @@ function ChatTitleEditor({
           aria-busy={saving}
         />
       </div>
-      {dirty && (chat.titleRevision ?? 0) !== baseTitleRevision && (
-        <small>{'제목이 다른 곳에서 변경됐어요. 취소하면 최신 제목을 불러와요.'}</small>
-      )}
       {error && (
         <p className="error" role="alert">
           {error}

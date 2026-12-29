@@ -33,8 +33,22 @@ export const connectionDraft = (item: LibraryConnection): ConnectionDraft => ({
   credentialRef: item.credentialRef ?? '',
   enabled: item.enabled,
 });
-export function connectionPayload(value: ConnectionDraft) {
+export function connectionPayload(value: ConnectionDraft, saved?: LibraryConnection) {
+  if (
+    saved &&
+    value.apiKey === undefined &&
+    !value.vertexAccount &&
+    value.protocol === saved.protocol &&
+    value.endpoint === saved.endpoint &&
+    value.credentialRef === (saved.credentialRef ?? '')
+  ) {
+    return {
+      ...(value.title !== saved.title ? { title: value.title } : {}),
+      ...(value.enabled !== saved.enabled ? { enabled: value.enabled } : {}),
+    };
+  }
   return {
+    ...(saved ? { expectedRevision: saved.revision } : {}),
     title: value.title,
     protocol: value.protocol,
     endpoint: value.protocol === 'codex-app-server-v1' ? 'codex://local' : value.endpoint,
@@ -58,7 +72,6 @@ type Draft<Value, Saved> = {
 export type ProviderEditorState = {
   connection: Draft<ConnectionDraft, LibraryConnection>;
   model: Draft<ModelDraft, ModelPreset> & { assignRoles?: boolean };
-  conflict: 'connection' | 'model' | null;
 };
 function open<Value, Saved>(
   value: Value,
@@ -82,7 +95,6 @@ export const initialProviderEditorState = (): ProviderEditorState => ({
     false
   ),
   model: open<ModelDraft, ModelPreset>(initialModel(), undefined, false, false),
-  conflict: null,
 });
 type Action =
   | { type: 'connection.open'; value: ConnectionDraft; editing?: LibraryConnection; copy?: boolean }
@@ -91,8 +103,7 @@ type Action =
   | { type: 'model.change'; update: SetStateAction<ModelDraft> }
   | { type: 'model.assignRoles'; checked: boolean }
   | { type: 'connection.deleted'; id: string }
-  | { type: 'model.deleted'; id: string }
-  | { type: 'conflict'; kind: ProviderEditorState['conflict'] };
+  | { type: 'model.deleted'; id: string };
 
 export function providerEditorReducer(
   state: ProviderEditorState,
@@ -103,10 +114,9 @@ export function providerEditorReducer(
       return {
         ...state,
         connection: open(action.value, action.editing, action.copy),
-        conflict: null,
       };
     case 'model.open':
-      return { ...state, model: open(action.value, action.editing, action.copy), conflict: null };
+      return { ...state, model: open(action.value, action.editing, action.copy) };
     case 'model.assignRoles':
       return { ...state, model: { ...state.model, assignRoles: action.checked } };
     case 'connection.change': {
@@ -124,7 +134,6 @@ export function providerEditorReducer(
     case 'connection.deleted':
       return {
         ...state,
-        conflict: null,
         connection:
           state.connection.editing?.id === action.id
             ? open<ConnectionDraft, LibraryConnection>(initialConnection(), undefined, false, false)
@@ -144,14 +153,11 @@ export function providerEditorReducer(
     case 'model.deleted':
       return {
         ...state,
-        conflict: null,
         model:
           state.model.editing?.id === action.id
             ? open<ModelDraft, ModelPreset>(initialModel(), undefined, false, false)
             : state.model,
       };
-    case 'conflict':
-      return state.conflict === action.kind ? state : { ...state, conflict: action.kind };
   }
 }
 
@@ -203,9 +209,4 @@ export function filterProviderCatalog(
     modelGroups,
     filteredModelsCount,
   };
-}
-
-export function editableModelBody(item: ModelPreset, changes: Record<string, unknown> = {}) {
-  const { id: _id, revision, source: _source, capabilityProtocol: _protocol, ...body } = item;
-  return { ...body, ...changes, expectedRevision: revision };
 }

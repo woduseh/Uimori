@@ -388,7 +388,6 @@ ${warnings[1]}`;
               <DeleteButton
                 endpoint={deletionEndpoints.deletePromptPreset}
                 params={{ id: draft.base.id }}
-                revision={draft.base.revision}
                 title={draft.base.title}
                 label={'프롬프트 삭제'}
                 disabled={busy}

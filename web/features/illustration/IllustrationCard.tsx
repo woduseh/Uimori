@@ -276,7 +276,6 @@ export function IllustrationCard({
                         callEndpoint(illustrationEndpoints.updateSourcePresentation, {
                           id: job.sourceRevision,
                           expectedSourceHash: job.sourceHash,
-                          expectedRevision: job.display!.revision,
                           heroTargetId: hero ? null : job.target!.id,
                         })
                       )

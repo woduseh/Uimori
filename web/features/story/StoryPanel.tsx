@@ -105,7 +105,6 @@ function StoryPanelEditor({
         headRevision={headRevision}
         notes={detail?.notes ?? []}
         revealRequest={active ? revealNotes : undefined}
-        revision={detail?.notesRevision ?? 0}
         disabled={!detail}
         onSave={async (command) => {
           await callEndpoint(storyEndpoints.writeNote, { chatId, ...command });

@@ -49,7 +49,6 @@ import {
   filterProviderCatalog,
   connectionDraft,
   connectionPayload,
-  editableModelBody,
   initialConnection,
   initialProviderEditorState,
   providerEditorReducer,
@@ -179,8 +178,6 @@ export function ConnectionEditor({
     dispatchDraft({ type: 'connection.change', update });
   const setModel = (update: SetStateAction<ModelDraft>) =>
     dispatchDraft({ type: 'model.change', update });
-  const conflict = drafts.conflict;
-  const setConflict = (kind: typeof conflict) => dispatchDraft({ type: 'conflict', kind });
   const [discard, setDiscard] = useState<{ kind: 'connection' | 'model'; proceed: () => void }>();
   function replaceDraft(kind: 'connection' | 'model', proceed: () => void) {
     if (kind === 'connection' ? connectionDirty : modelDirty) setDiscard({ kind, proceed });
@@ -275,7 +272,6 @@ export function ConnectionEditor({
   async function deletedModel(item: ModelPreset) {
     if (editingModel?.id === item.id && screen === 'model') navigate('models');
     dispatchDraft({ type: 'model.deleted', id: item.id });
-    setConflict(null);
     setError(null);
     onError(null);
     setMessage(`${item.title} 모델 프리셋을 삭제했어요.`);
@@ -285,7 +281,6 @@ export function ConnectionEditor({
     <DeleteButton
       endpoint={deletionEndpoints.deleteConnection}
       params={{ id: item.id }}
-      revision={item.revision}
       title={item.title}
       label={'프로바이더 삭제'}
       description={
@@ -300,7 +295,6 @@ export function ConnectionEditor({
     <DeleteButton
       endpoint={deletionEndpoints.deleteModelPreset}
       params={{ id: item.id }}
-      revision={item.revision}
       title={item.title}
       label={'모델 삭제'}
       iconOnly={iconOnly}
@@ -339,7 +333,6 @@ export function ConnectionEditor({
     } catch (caught) {
       let detail = toUiMessage(caught, '작업을 완료하지 못했어요.');
       if (caught instanceof ApiError && caught.code === 'REVISION_CONFLICT' && scope !== 'status') {
-        setConflict(scope);
         if (saveAttempt && scope === 'connection' && editingConnection) {
           const current = await savedOrDeleted(
             callEndpoint(providerEndpoints.readConnection, {
@@ -438,9 +431,7 @@ export function ConnectionEditor({
         replaceDraft('model', () => startModelFor(saved));
       }
     }
-    setMessage(
-      `${saved.title} ${String(id ? 'updated' : 'created') === 'updated' ? '프로바이더 변경 저장됨' : '프로바이더 등록됨'}`
-    );
+    setMessage(`${saved.title} ${id ? '프로바이더 변경 저장됨' : '프로바이더 등록됨'}`);
   }
   async function saveModel(
     body: Record<string, unknown>,
@@ -493,47 +484,17 @@ export function ConnectionEditor({
     setMessage('모델 목록 조회 완료');
   }
   function statusConnection(item: LibraryConnection) {
-    const body = {
-      ...connectionPayload(connectionDraft(item)),
-      enabled: !item.enabled,
-      expectedRevision: item.revision,
-    };
-    void perform(() => saveConnection(body, item.id, false));
+    void perform(() => saveConnection({ enabled: !item.enabled }, item.id, false));
   }
   function moveVertexLocation(item: ModelPreset, location: string) {
     const target = library.connections.find((candidate) => candidate.id === item.connectionId);
     const endpoint = target && parseVertexEndpoint(target.endpoint);
     if (!target || !endpoint) return;
-    const body = {
-      ...connectionPayload({
-        ...connectionDraft(target),
-        endpoint: vertexModelsEndpoint(endpoint.projectId, location),
-      }),
-      expectedRevision: target.revision,
-    };
+    const body = { endpoint: vertexModelsEndpoint(endpoint.projectId, location) };
     void perform(() => saveConnection(body, target.id, false));
   }
   function statusModel(item: ModelPreset) {
-    void perform(() =>
-      saveModel(editableModelBody(item, { enabled: item.enabled === false }), item.id, false)
-    );
-  }
-  async function latest(kind: 'connection' | 'model') {
-    if (kind === 'connection' && editingConnection) {
-      const value = (await callEndpoint(providerEndpoints.readConnection, {
-        id: editingConnection.id,
-      })) as Connection;
-      if (!value) throw new UiError('프로바이더를 찾지 못했어요.');
-      showConnection(value, false, true);
-    }
-    if (kind === 'model' && editingModel) {
-      const value = (await callEndpoint(providerEndpoints.readModel, {
-        id: editingModel.id,
-      })) as ModelPreset;
-      if (!value) throw new UiError('모델을 찾지 못했어요.');
-      await showModel(value, false, true);
-    }
-    setMessage('최신 저장 내용으로 편집 초안을 교체했어요.');
+    void perform(() => saveModel({ enabled: item.enabled === false }, item.id, false));
   }
   function newConnection() {
     navigate('providers');
@@ -578,10 +539,7 @@ export function ConnectionEditor({
       requestAnimationFrame(() => connectionForm.current?.reportValidity());
       return false;
     }
-    const body = {
-      ...connectionPayload(connection),
-      ...(editingConnection ? { expectedRevision: editingConnection.revision } : {}),
-    };
+    const body = connectionPayload(connection, editingConnection);
     return perform(
       () => saveConnection(body, editingConnection?.id, true, leave),
       'connection',
@@ -623,10 +581,7 @@ export function ConnectionEditor({
       );
       return false;
     }
-    const body = {
-      ...modelPayload(model, chosen),
-      ...(editingModel ? { expectedRevision: editingModel.revision } : {}),
-    };
+    const body = modelPayload(model, chosen);
     const assignRoles =
       !editingModel && assignPrimaryRolesChecked ? { translation: assignTranslationToo } : null;
     return perform(
@@ -818,10 +773,8 @@ export function ConnectionEditor({
         onConnectionChange={setConnection}
         onUploadBusy={setUploadingCredential}
         onSubmitConnection={submitConnection}
-        onReloadConnection={() => void perform(() => latest('connection'), 'connection')}
         onModelChange={setModel}
         onSubmitModel={submitModel}
-        onReloadModel={() => void perform(() => latest('model'), 'model')}
         onRefreshCatalog={(item) => void perform(() => catalog(item))}
         connectionDeleteAction={
           editingConnection && !connectionDeleted && deleteConnection(editingConnection)

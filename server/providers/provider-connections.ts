@@ -13,7 +13,7 @@ import type { ProductStore } from '../library/product-store.js';
 import { sameVertexProject } from '../../core/vertex-location.js';
 
 function prepareConnection(product: ProductStore, value: unknown, id?: string) {
-  const body = record(value);
+  let body = record(value);
   fields(body, [
     'title',
     'protocol',
@@ -25,6 +25,34 @@ function prepareConnection(product: ProductStore, value: unknown, id?: string) {
     'displayOrder',
     'expectedRevision',
   ]);
+  const expectedRevision =
+    id && body.expectedRevision !== undefined
+      ? number(body.expectedRevision, 'revision')
+      : undefined;
+  const prior = id ? product.editable('connection', id, expectedRevision) : undefined;
+  // Ordinary edits reuse the current connection. Never rebind a credential
+  // to another project or host through a location change.
+  if (
+    prior &&
+    body.protocol === undefined &&
+    (body.enabled !== undefined || body.title !== undefined || body.endpoint !== undefined)
+  ) {
+    fields(body, ['title', 'enabled', 'endpoint', 'expectedRevision']);
+    if (
+      body.endpoint !== undefined &&
+      (prior.protocol !== 'vertex-gemini-v1' ||
+        typeof body.endpoint !== 'string' ||
+        !sameVertexProject(prior.endpoint, body.endpoint))
+    )
+      throw new AppError(400, 'PROVIDER_ENDPOINT_INVALID');
+    body = {
+      title: prior.title,
+      protocol: prior.protocol,
+      endpoint: prior.endpoint,
+      enabled: prior.enabled,
+      ...body,
+    };
+  }
   const protocol = choice(body.protocol, [...PROVIDER_PROTOCOLS], 'protocol');
   const rawEndpoint = text(body.endpoint, 'endpoint', 2048);
   let endpoint: string;
@@ -34,11 +62,6 @@ function prepareConnection(product: ProductStore, value: unknown, id?: string) {
     throw new AppError(400, 'PROVIDER_ENDPOINT_INVALID');
   }
 
-  const expectedRevision =
-    id && body.expectedRevision !== undefined
-      ? number(body.expectedRevision, 'revision')
-      : undefined;
-  const prior = id ? product.editable('connection', id, expectedRevision) : undefined;
   const writes: { reference: string; value: string }[] = [];
   const keyReference = (field: 'apiKey', previous: unknown): string | undefined => {
     if (Object.hasOwn(body, field) && body[field] !== '') {

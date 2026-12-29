@@ -42,7 +42,7 @@ import {
   type NovelAIUcPreset,
 } from '../../../core/novelai-settings.js';
 import { ILLUSTRATION_MAX_PER_SOURCE } from '../../../core/illustration-cuts.js';
-import { ApiError, callEndpoint } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { Switch } from '../../ui/BooleanControls.js';
@@ -206,7 +206,6 @@ function IllustrationEnvironmentEditor({
         onRetry={() => void load()}
       />
     );
-  const conflict = !!saved && saved.revision > draft.revision;
   const change = (next: Draft) => {
     setDraft(next);
     setDirty(true);
@@ -353,10 +352,11 @@ function IllustrationEnvironmentEditor({
       async () => {
         setMessage(null);
         const accepted = (await callEndpoint(illustrationEndpoints.updateSettings, {
-          expectedRevision: revision,
           ...body,
           novelai: { ...body.novelai, model: body.novelai.model.trim() },
-          ...(token === undefined ? {} : { novelaiToken: token === null ? null : token.trim() }),
+          ...(token === undefined
+            ? {}
+            : { expectedRevision: revision, novelaiToken: token === null ? null : token.trim() }),
         })) as unknown as IllustrationSettingsView;
         setSaved(accepted);
         setDraft(structuredClone(accepted));
@@ -373,12 +373,7 @@ function IllustrationEnvironmentEditor({
         setMessage('삽화 설정을 저장했어요. 이후 예약하는 삽화 작업부터 적용해요.');
         return true;
       },
-      {
-        formatError: (caught) =>
-          caught instanceof ApiError && caught.status === 409
-            ? '설정이 바뀌었어요. 최신 설정을 불러와 주세요.'
-            : toUiMessage(caught),
-      }
+      { formatError: (caught) => toUiMessage(caught) }
     );
     return ok === true;
   };
@@ -1231,17 +1226,17 @@ function IllustrationEnvironmentEditor({
           </details>
         </div>
         <div
-          className={`form-actions settings-save-actions settings-sticky-bar full${!dirty && !conflict ? ' is-clean' : ''}`}
+          className={`form-actions settings-save-actions settings-sticky-bar full${!dirty ? ' is-clean' : ''}`}
         >
           {dirty && (
             <span className="settings-sticky-status">{'저장하지 않은 변경이 있어요.'}</span>
           )}
-          {(dirty || conflict) && (
+          {dirty && (
             <button
               type="button"
               className="secondary"
               aria-busy={operation === 'reload'}
-              onClick={() => (dirty ? setConfirmReload(true) : void reload())}
+              onClick={() => setConfirmReload(true)}
             >
               <RefreshIcon size={18} aria-hidden="true" />
               {'저장된 설정 다시 불러오기'}
@@ -1275,11 +1270,7 @@ function IllustrationEnvironmentEditor({
           discardLabel={'초안 버리고 불러오기'}
         />
       </Dialog>
-      {conflict && dirty ? (
-        <NoticeBanner tone="error">{'설정이 바뀌었어요. 최신 설정을 불러와 주세요.'}</NoticeBanner>
-      ) : saveError ? (
-        <NoticeBanner tone="error">{saveError}</NoticeBanner>
-      ) : null}
+      {saveError && <NoticeBanner tone="error">{saveError}</NoticeBanner>}
       <TransientNotice content={message} />
       {loadError && !confirmReload && (
         <NoticeBanner

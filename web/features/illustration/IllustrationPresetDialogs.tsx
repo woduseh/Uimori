@@ -345,7 +345,6 @@ export function IllustrationPresetDialogs({
                 void onRunAction(async () => {
                   await callEndpoint(illustrationEndpoints.deletePreset, {
                     id: deleting.id,
-                    expectedRevision: deleting.revision,
                   });
                   if (activeDraftId === deleting.id) onClearActiveDraft();
                   onDeletingChange(null);

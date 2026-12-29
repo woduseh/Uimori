@@ -271,15 +271,8 @@ export function IllustrationPresetSettings({
     const ok = await presetAction.run(async () => {
       setNotice(null);
       setImportNotice(null);
-      try {
-        await work();
-        return true;
-      } catch (cause) {
-        if (cause instanceof ApiError && cause.status === 409) {
-          await refresh();
-        }
-        throw cause;
-      }
+      await work();
+      return true;
     });
     return ok === true;
   }
@@ -342,7 +335,6 @@ export function IllustrationPresetSettings({
         const result = await callEndpoint(resourceEditorEndpoints.saveResource, {
           kind: 'illustration-preset',
           id: asCopy ? null : draft.id,
-          expectedRevision: asCopy ? undefined : draft.revision,
           model,
         });
         const saved = result.saved as IllustrationPreset;
@@ -639,9 +631,6 @@ export function IllustrationPresetSettings({
         : p.chatPresets[scope.chatId ?? ''];
   const effective = resolveEffectiveIllustrationPreset(catalog, scope);
   const readiness = presetReadinessMessage(effective.preset, library, environment);
-  const conflict =
-    !!draft?.id &&
-    !!catalog.presets.find((item) => item.id === draft.id && item.revision !== draft.revision);
   const deleted = !!draft?.id && !catalog.presets.some((item) => item.id === draft.id);
 
   const choose = (presetId: string | null) =>
@@ -650,7 +639,6 @@ export function IllustrationPresetSettings({
         scope: target,
         targetId: target === 'bot' ? scope.botId : target === 'chat' ? scope.chatId : undefined,
         presetId,
-        expectedRevision: p.revision,
       });
       const updated = await refresh();
       const applied = resolveEffectiveIllustrationPreset(updated, scope);
@@ -716,7 +704,6 @@ export function IllustrationPresetSettings({
           dirty={dirty}
           busy={busy}
           saving={operation === 'save'}
-          conflict={conflict}
           deleted={deleted}
           workflowError={workflowError}
           onClearWorkflowError={() => setWorkflowError(null)}
