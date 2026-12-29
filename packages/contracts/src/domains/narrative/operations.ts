@@ -372,36 +372,10 @@ const createEntityInput = z.strictObject({
   archived: z.boolean().optional(),
 });
 
-const updateEntityBaseFieldsSchema = z.strictObject({
-  slug: slug.optional(),
-  kind: narrativeEntityKindSchema.optional(),
-  name: z.string().max(200).optional(),
-  aliases: z.array(z.string().max(100)).max(50).optional(),
-  summaryMd: z.string().max(8_000).optional(),
-  sceneBriefMd: z.string().max(32_000).optional(),
-  canonDetailMd: z.string().max(200_000).optional(),
-  voiceProfile: voiceProfileSchema.optional(),
-  projection: entityProjectionConfigSchema.optional(),
-  sortOrder: z.int().optional(),
-  archived: z.boolean().optional(),
-});
-
-const updateEntityInput = z.strictObject({
+const updateEntityInput = createEntityInput.partial().extend({
   id: contentId,
   entityId: safeId,
-  slug: slug.optional(),
-  kind: narrativeEntityKindSchema.optional(),
-  name: nonBlank(200).optional(),
-  aliases: z.array(nonBlank(100)).max(50).optional(),
-  summaryMd: z.string().max(8_000).optional(),
-  sceneBriefMd: z.string().max(32_000).optional(),
-  canonDetailMd: z.string().max(200_000).optional(),
-  voiceProfile: voiceProfileSchema.optional(),
   projection: entityProjectionPatchSchema.optional(),
-  sortOrder: z.int().optional(),
-  archived: z.boolean().optional(),
-  expectedUpdatedAt: z.string().max(64).optional(),
-  baseFields: updateEntityBaseFieldsSchema.optional(),
 });
 
 const createRelationInput = z.strictObject({
@@ -416,30 +390,9 @@ const createRelationInput = z.strictObject({
   epistemicId: safeId.nullable().optional(),
 });
 
-const updateRelationBaseFieldsSchema = z.strictObject({
-  fromEntityId: safeId.optional(),
-  toEntityId: safeId.optional(),
-  relationKind: z.string().max(100).optional(),
-  direction: z.enum(['directed', 'mutual']).optional(),
-  summaryMd: z.string().max(8_000).optional(),
-  voiceHintMd: z.string().max(8_000).optional(),
-  visibility: z.enum(['public', 'secret', 'known-by']).optional(),
-  epistemicId: safeId.nullable().optional(),
-});
-
-const updateRelationInput = z.strictObject({
+const updateRelationInput = createRelationInput.partial().extend({
   id: contentId,
   relationId: safeId,
-  fromEntityId: safeId.optional(),
-  toEntityId: safeId.optional(),
-  relationKind: nonBlank(100).optional(),
-  direction: z.enum(['directed', 'mutual']).optional(),
-  summaryMd: z.string().max(8_000).optional(),
-  voiceHintMd: z.string().max(8_000).optional(),
-  visibility: z.enum(['public', 'secret', 'known-by']).optional(),
-  epistemicId: safeId.nullable().optional(),
-  expectedUpdatedAt: z.string().max(64).optional(),
-  baseFields: updateRelationBaseFieldsSchema.optional(),
 });
 
 const createVoiceSeedInput = z.strictObject({
@@ -480,28 +433,9 @@ const createEpistemicInput = z.strictObject({
   defaultRevealed: z.boolean().optional(),
 });
 
-const updateEpistemicBaseFieldsSchema = z.strictObject({
-  slug: slug.optional(),
-  subjectEntityId: safeId.nullable().optional(),
-  title: z.string().max(200).optional(),
-  truthMd: z.string().max(64_000).optional(),
-  revealConditionMd: z.string().max(16_000).optional(),
-  disclosurePolicy: z.enum(['strict', 'hint_only', 'dramatic_irony']).optional(),
-  defaultRevealed: z.boolean().optional(),
-});
-
-const updateEpistemicInput = z.strictObject({
+const updateEpistemicInput = createEpistemicInput.partial().extend({
   id: contentId,
   epistemicId: safeId,
-  slug: slug.optional(),
-  subjectEntityId: safeId.nullable().optional(),
-  title: nonBlank(200).optional(),
-  truthMd: nonBlank(64_000).optional(),
-  revealConditionMd: z.string().max(16_000).optional(),
-  disclosurePolicy: z.enum(['strict', 'hint_only', 'dramatic_irony']).optional(),
-  defaultRevealed: z.boolean().optional(),
-  expectedUpdatedAt: z.string().max(64).optional(),
-  baseFields: updateEpistemicBaseFieldsSchema.optional(),
 });
 
 const upsertEpistemicHolderInput = z.strictObject({

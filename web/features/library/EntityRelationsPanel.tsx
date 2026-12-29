@@ -27,15 +27,10 @@ import {
 import { EntityAvatar } from './EntityAvatar.js';
 import type { GraphMutationOptions } from './EntityGraphEditor.js';
 import { EntityPicker } from './EntityPicker.js';
-import { GraphConflictBanner } from './GraphConflictBanner.js';
 import {
-  diffRelationPatch,
-  formatRelationFieldValue,
-  parseGraphConflictError,
-  RELATION_FIELD_LABELS,
+  diffGraphFields,
   upsertGraphItem,
   type RelationPatchCandidate,
-  type RelationPatchFieldKey,
 } from './graph-edit-diff.js';
 
 type RelationDraft = {
@@ -49,38 +44,6 @@ type RelationDraft = {
   visibility: RelationVisibility;
   epistemicId: string;
 };
-
-type RelationConflictState = {
-  conflictingFields: RelationPatchFieldKey[];
-  latest: NarrativeRelation;
-  localCandidate: RelationPatchCandidate;
-  choices: Record<string, 'local' | 'server'>;
-};
-
-function applyRelationFieldToDraft(
-  draft: RelationDraft,
-  field: RelationPatchFieldKey,
-  source: RelationPatchCandidate | NarrativeRelation
-): RelationDraft {
-  switch (field) {
-    case 'fromEntityId':
-      return { ...draft, fromEntityId: source.fromEntityId };
-    case 'toEntityId':
-      return { ...draft, toEntityId: source.toEntityId };
-    case 'relationKind':
-      return { ...draft, relationKind: source.relationKind };
-    case 'direction':
-      return { ...draft, direction: source.direction };
-    case 'summaryMd':
-      return { ...draft, summaryMd: source.summaryMd };
-    case 'voiceHintMd':
-      return { ...draft, voiceHintMd: source.voiceHintMd };
-    case 'visibility':
-      return { ...draft, visibility: source.visibility };
-    case 'epistemicId':
-      return { ...draft, epistemicId: source.epistemicId ?? '' };
-  }
-}
 
 export type EntityRelationsPanelHandle = {
   saveDirty: () => Promise<boolean>;
@@ -108,7 +71,6 @@ export function EntityRelationsPanel({
   const [filterEntityId, setFilterEntityId] = useState('all');
   const [draft, setDraft] = useState<RelationDraft | null>(null);
   const [baseRelation, setBaseRelation] = useState<NarrativeRelation | null>(null);
-  const [conflict, setConflict] = useState<RelationConflictState | null>(null);
   const [pendingSwitch, setPendingSwitch] = useState<
     { kind: 'new' } | { kind: 'edit'; relation: NarrativeRelation } | null
   >(null);
@@ -120,7 +82,6 @@ export function EntityRelationsPanel({
 
   const activeEntities = useMemo(() => entities.filter((e) => !e.archived), [entities]);
   const entityById = useMemo(() => new Map(entities.map((e) => [e.id, e])), [entities]);
-  const entityNameById = useMemo(() => new Map(entities.map((e) => [e.id, e.name])), [entities]);
   const imagesById = useMemo(() => new Map(images.map((img) => [img.id, img])), [images]);
   const epistemicTitleById = useMemo(
     () => new Map(epistemics.map((e) => [e.id, e.title])),
@@ -149,7 +110,6 @@ export function EntityRelationsPanel({
     setError(null);
     setNotice(null);
     setBaseRelation(null);
-    setConflict(null);
     setDraft({
       id: null,
       fromEntityId: activeEntities[0]!.id,
@@ -176,7 +136,6 @@ export function EntityRelationsPanel({
     setError(null);
     setNotice(null);
     setBaseRelation(rel);
-    setConflict(null);
     setDraft({
       id: rel.id,
       fromEntityId: rel.fromEntityId,
@@ -232,7 +191,6 @@ export function EntityRelationsPanel({
         });
         setDraft(null);
         setBaseRelation(null);
-        setConflict(null);
         await onMutated(res.contentRevision, {
           patchGraph: (graph) => ({
             ...graph,
@@ -246,29 +204,20 @@ export function EntityRelationsPanel({
           baseRelation && baseRelation.id === draft.id
             ? baseRelation
             : (relations.find((r) => r.id === draft.id) ?? null);
-        const diff = base
-          ? diffRelationPatch(base, candidate)
-          : {
-              patch: candidate,
-              baseFields: {} as Partial<RelationPatchCandidate>,
-              dirtyKeys: Object.keys(candidate) as RelationPatchFieldKey[],
-            };
-        if (diff.dirtyKeys.length === 0) {
+        const patch = base ? diffGraphFields<RelationPatchCandidate>(base, candidate) : candidate;
+        if (!Object.keys(patch).length) {
           setDraft(null);
           setBaseRelation(null);
-          setConflict(null);
           setNotice('변경된 내용이 없어요.');
           return true;
         }
         const res = await callEndpoint(narrativeEndpoints.updateRelation, {
           id: contentId,
           relationId: draft.id,
-          ...diff.patch,
-          ...(base ? { expectedUpdatedAt: base.updatedAt, baseFields: diff.baseFields } : {}),
+          ...patch,
         });
         setDraft(null);
         setBaseRelation(null);
-        setConflict(null);
         await onMutated(res.contentRevision, {
           patchGraph: (graph) => ({
             ...graph,
@@ -279,40 +228,7 @@ export function EntityRelationsPanel({
         return true;
       }
     } catch (caught) {
-      const conflictInfo = parseGraphConflictError<NarrativeRelation>(caught, 'relation');
-      if (conflictInfo && draft.id !== null) {
-        const latest = conflictInfo.latest;
-        const base =
-          baseRelation && baseRelation.id === draft.id
-            ? baseRelation
-            : (relations.find((r) => r.id === draft.id) ?? null);
-        const dirtySet = new Set(
-          base ? diffRelationPatch(base, candidate).dirtyKeys : Object.keys(candidate)
-        );
-        setDraft((cur) => {
-          if (!cur || cur.id !== draft.id) return cur;
-          let merged: RelationDraft = { ...cur };
-          for (const key of Object.keys(candidate) as RelationPatchFieldKey[]) {
-            if (!dirtySet.has(key)) {
-              merged = applyRelationFieldToDraft(merged, key, latest);
-            }
-          }
-          return merged;
-        });
-        setBaseRelation(latest);
-        const fields = conflictInfo.conflictingFields as RelationPatchFieldKey[];
-        setConflict({
-          conflictingFields: fields,
-          latest,
-          localCandidate: candidate,
-          choices: Object.fromEntries(fields.map((field) => [field, 'local' as const])),
-        });
-        if (conflictInfo.contentRevision > 0) {
-          void onMutated(conflictInfo.contentRevision);
-        }
-      } else {
-        setError(toUiMessage(caught, '관계를 저장하지 못했어요.'));
-      }
+      setError(toUiMessage(caught, '관계를 저장하지 못했어요.'));
       return false;
     } finally {
       setBusy(false);
@@ -322,34 +238,6 @@ export function EntityRelationsPanel({
   useImperativeHandle(ref, () => ({
     saveDirty: () => (draft ? saveRelation() : Promise.resolve(true)),
   }));
-
-  function handleChooseConflictField(field: string, choice: 'local' | 'server') {
-    if (!conflict) return;
-    const key = field as RelationPatchFieldKey;
-    const source = choice === 'local' ? conflict.localCandidate : conflict.latest;
-    setDraft((cur) => (cur ? applyRelationFieldToDraft(cur, key, source) : cur));
-    setConflict((cur) => (cur ? { ...cur, choices: { ...cur.choices, [field]: choice } } : cur));
-  }
-
-  function handleAdoptServerAll() {
-    if (!conflict) return;
-    const latest = conflict.latest;
-    setBaseRelation(latest);
-    setConflict(null);
-    setDraft({
-      id: latest.id,
-      fromEntityId: latest.fromEntityId,
-      toEntityId: latest.toEntityId,
-      relationKind: latest.relationKind,
-      direction: latest.direction,
-      summaryMd: latest.summaryMd,
-      voiceHintMd: latest.voiceHintMd,
-      visibility: latest.visibility,
-      epistemicId: latest.epistemicId ?? '',
-    });
-    setError(null);
-    setNotice('서버 최신본으로 불러왔어요.');
-  }
 
   async function deleteRelationItem(relationId: string) {
     if (busy) return;
@@ -411,28 +299,6 @@ export function EntityRelationsPanel({
         </button>
       </div>
 
-      {conflict && (
-        <GraphConflictBanner
-          entries={conflict.conflictingFields.map((field) => ({
-            field,
-            label: RELATION_FIELD_LABELS[field] ?? field,
-            localDisplay: formatRelationFieldValue(field, conflict.localCandidate[field], {
-              entityNameById,
-              epistemicTitleById,
-            }),
-            serverDisplay: formatRelationFieldValue(field, conflict.latest[field], {
-              entityNameById,
-              epistemicTitleById,
-            }),
-            selected: conflict.choices[field] ?? 'local',
-          }))}
-          busy={busy}
-          onChooseField={handleChooseConflictField}
-          onSaveMerged={() => void saveRelation()}
-          onAdoptServerAll={handleAdoptServerAll}
-          onDismissKeepEditing={() => setConflict(null)}
-        />
-      )}
       {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
       <TransientNotice content={notice} />
 
@@ -602,7 +468,6 @@ export function EntityRelationsPanel({
               onClick={() => {
                 setDraft(null);
                 setBaseRelation(null);
-                setConflict(null);
               }}
             >
               {'취소'}

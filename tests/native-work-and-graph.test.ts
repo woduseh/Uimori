@@ -258,7 +258,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
     return { work, hero, image, outfit };
   }
 
-  test('entity PATCH clears only explicit illustration IDs and preserves other data and conflict checks', async () => {
+  test('entity PATCH clears only explicit illustration IDs and preserves the latest appearance and other data', async () => {
     const { app, store } = await createTestApp();
     const { work, hero, image, outfit } = createIllustratedHero(store);
     const url = `/api/content/${work.id}/narrative-entities/${hero.id}`;
@@ -278,25 +278,17 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
       illustration: { appearanceMd: 'Brown hair', outfits: [outfit] },
     };
     const diff = diffEntityPatch(current, { ...current, projection: next });
-    expect(diff.patch.projection?.illustration).toEqual({
-      ...next.illustration,
-      activeOutfitId: null,
-    });
-    expect(diff.baseFields.projection).toEqual(current.projection);
+    expect(diff).toEqual({ projection: { illustration: { activeOutfitId: null } } });
     expect(next.illustration).not.toHaveProperty('activeOutfitId');
-    const stale = await patch({
-      ...diff.patch,
-      expectedUpdatedAt: hero.updatedAt,
-      baseFields: { projection: hero.projection },
-    });
-    expect(stale.statusCode).toBe(409);
-    const saved = await patch({
-      ...diff.patch,
-      expectedUpdatedAt: current.updatedAt,
-      baseFields: diff.baseFields,
-    });
+    expect(
+      (await patch({ projection: { illustration: { appearanceMd: 'New hair' } } })).statusCode
+    ).toBe(200);
+    const saved = await patch(diff);
     expect(saved.statusCode).toBe(200);
-    expect(saved.json().entity.projection).toEqual(next);
+    expect(saved.json().entity.projection).toEqual({
+      ...next,
+      illustration: { ...next.illustration, appearanceMd: 'New hair' },
+    });
     expect(store.product.stored('content', work.id)).toMatchObject({ work: { images: [image] } });
     expect(
       (await patch({ projection: { illustration: { activeOutfitId: 'missing' } } })).statusCode
@@ -304,7 +296,6 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
     expect(
       (await patch({ projection: { illustration: { referenceImageId: 'missing' } } })).statusCode
     ).toBe(400);
-    expect((await patch({ baseFields: clearImage })).statusCode).toBe(400);
     expect(entityProjectionConfigSchema.safeParse(clearImage.projection).success).toBe(false);
     const create = await app.inject({
       method: 'POST',
@@ -317,7 +308,13 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
   test('clearing the last image and outfit is safe to repeat', () => {
     const store = createTestStore();
     const { work, hero: base } = createIllustratedHero(store);
-    const { patch } = diffEntityPatch(base, { ...base, projection: {} });
+    const patch = diffEntityPatch(base, {
+      ...base,
+      projection: {
+        translation: base.projection.translation,
+        illustration: { appearanceMd: 'Brown hair' },
+      },
+    });
     expect(patch.projection).toEqual({
       illustration: { referenceImageId: null, activeOutfitId: null, outfits: [] },
     });

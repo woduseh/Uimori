@@ -37,9 +37,9 @@ import {
 import type { Store } from '../server/store.js';
 import {
   diffEntityPatch,
-  diffEpistemicPatch,
-  diffRelationPatch,
-  parseGraphConflictError,
+  diffGraphFields,
+  type EpistemicPatchCandidate,
+  type RelationPatchCandidate,
   upsertGraphItem,
 } from '../web/features/library/graph-edit-diff.js';
 import {
@@ -49,7 +49,6 @@ import {
 } from '../web/features/reader/scene-ledger-strip-model.js';
 import { SceneNarrativeSection } from '../web/features/reader/SceneNarrativeSection.js';
 import { RequestPreviewSemanticSection } from '../web/features/story/RequestPreviewSemanticSection.js';
-import { ApiError } from '../web/lib/api.js';
 import { queryKeys } from '../web/lib/query-client.js';
 import { forgetChatStorage, forgetMissingChats, storageKeys } from '../web/lib/storage-keys.js';
 import { createFixtureChat } from './fixtures/chat.js';
@@ -402,8 +401,8 @@ describe('v0.61 PR 2 — Part 2: Confirmed ledger staleness, scene deletion rean
   });
 });
 
-describe('v0.61 PR 2 — Part 3: Dirty-field PATCH, conflict auto-merge/409, and work restore alignment', () => {
-  test('dirty-field diff helpers emit only modified fields and matching baselines', () => {
+describe('v0.61 PR 2 — Part 3: Field patches and work restore alignment', () => {
+  test('graph edits send only fields changed by the author', () => {
     const store = makeStore();
     const { seoha, relation, secret } = seedWorkAndChat(store);
 
@@ -419,11 +418,9 @@ describe('v0.61 PR 2 — Part 3: Dirty-field PATCH, conflict auto-merge/409, and
       projection: { ...seoha.projection },
       archived: seoha.archived,
     });
-    expect(entityDiff.dirtyKeys).toEqual(['canonDetailMd']);
-    expect(entityDiff.patch).toEqual({ canonDetailMd: '수정된 상세 설정' });
-    expect(entityDiff.baseFields).toEqual({ canonDetailMd: '초기 상세 설정' });
+    expect(entityDiff).toEqual({ canonDetailMd: '수정된 상세 설정' });
 
-    const relDiff = diffRelationPatch(relation, {
+    const relDiff = diffGraphFields<RelationPatchCandidate>(relation, {
       fromEntityId: relation.fromEntityId,
       toEntityId: relation.toEntityId,
       relationKind: relation.relationKind,
@@ -433,11 +430,9 @@ describe('v0.61 PR 2 — Part 3: Dirty-field PATCH, conflict auto-merge/409, and
       visibility: relation.visibility,
       epistemicId: relation.epistemicId,
     });
-    expect(relDiff.dirtyKeys).toEqual(['summaryMd']);
-    expect(relDiff.patch).toEqual({ summaryMd: '수정된 관계 설명' });
-    expect(relDiff.baseFields).toEqual({ summaryMd: '초기 관계 설명' });
+    expect(relDiff).toEqual({ summaryMd: '수정된 관계 설명' });
 
-    const epDiff = diffEpistemicPatch(secret, {
+    const epDiff = diffGraphFields<EpistemicPatchCandidate>(secret, {
       slug: secret.slug,
       subjectEntityId: secret.subjectEntityId,
       title: secret.title,
@@ -446,158 +441,45 @@ describe('v0.61 PR 2 — Part 3: Dirty-field PATCH, conflict auto-merge/409, and
       disclosurePolicy: secret.disclosurePolicy,
       defaultRevealed: secret.defaultRevealed,
     });
-    expect(epDiff.dirtyKeys).toEqual(['revealConditionMd']);
-    expect(epDiff.patch).toEqual({ revealConditionMd: '수정된 공개 조건' });
-    expect(epDiff.baseFields).toEqual({ revealConditionMd: '초기 공개 조건' });
+    expect(epDiff).toEqual({ revealConditionMd: '수정된 공개 조건' });
   });
 
-  test('entity, relation, and epistemic PATCH auto-merge disjoint fields and return 409 + latest on same-field conflict', async () => {
+  test('PATCH preserves other edits and uses the latest write to the same field', async () => {
     const { app, store } = await makeApp();
     const { work, seoha, relation, secret } = seedWorkAndChat(store);
+    const patch = async (path: string, payload: Record<string, unknown>) => {
+      const response = await app.inject({
+        method: 'PATCH',
+        url: `/api/content/${work.id}/narrative-${path}`,
+        payload,
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json();
+    };
+    updateEntity(store, work.id, seoha.id, { summaryMd: '새 요약', canonDetailMd: '첫 상세' });
+    const { entity } = await patch(`entities/${seoha.id}`, { canonDetailMd: '다음 상세' });
+    expect(entity).toMatchObject({ summaryMd: '새 요약', canonDetailMd: '다음 상세' });
 
-    // 1. Entity: Tab A updates summaryMd, Tab B updates canonDetailMd -> auto-merge (200)
-    const tabAEntity = await app.inject({
-      method: 'PATCH',
-      url: `/api/content/${work.id}/narrative-entities/${seoha.id}`,
-      payload: {
-        summaryMd: '탭 A 요약',
-        expectedUpdatedAt: seoha.updatedAt,
-        baseFields: { summaryMd: seoha.summaryMd },
-      },
+    updateRelation(store, work.id, relation.id, { summaryMd: '첫 관계', voiceHintMd: '새 어조' });
+    const linked = await patch(`relations/${relation.id}`, { summaryMd: '다음 관계' });
+    expect(linked.relation).toMatchObject({
+      summaryMd: '다음 관계',
+      voiceHintMd: '새 어조',
+      visibility: relation.visibility,
+      epistemicId: relation.epistemicId,
     });
-    expect(tabAEntity.statusCode, tabAEntity.body).toBe(200);
-    const afterTabA = tabAEntity.json().entity;
-    expect(afterTabA.updatedAt).not.toBe(seoha.updatedAt);
 
-    const tabBEntityMerge = await app.inject({
-      method: 'PATCH',
-      url: `/api/content/${work.id}/narrative-entities/${seoha.id}`,
-      payload: {
-        canonDetailMd: '탭 B 상세 설정',
-        expectedUpdatedAt: seoha.updatedAt,
-        baseFields: { canonDetailMd: seoha.canonDetailMd },
-      },
+    updateEpistemic(store, work.id, secret.id, {
+      truthMd: '첫 진실',
+      revealConditionMd: '새 공개 조건',
     });
-    expect(tabBEntityMerge.statusCode, tabBEntityMerge.body).toBe(200);
-    const mergedEntity = tabBEntityMerge.json().entity;
-    expect(mergedEntity.summaryMd).toBe('탭 A 요약');
-    expect(mergedEntity.canonDetailMd).toBe('탭 B 상세 설정');
-
-    // Entity voiceProfile sub-field auto-merge (baselineMd vs avoidanceMd)
-    const vpA = updateEntity(store, work.id, seoha.id, {
-      voiceProfile: { ...mergedEntity.voiceProfile, baselineMd: '탭 A 말투' },
-      expectedUpdatedAt: mergedEntity.updatedAt,
-      baseFields: { voiceProfile: mergedEntity.voiceProfile },
-    }).entity;
-    const vpB = updateEntity(store, work.id, seoha.id, {
-      voiceProfile: { ...mergedEntity.voiceProfile, avoidanceMd: '탭 B 회피 표현' },
-      expectedUpdatedAt: mergedEntity.updatedAt,
-      baseFields: { voiceProfile: mergedEntity.voiceProfile },
-    }).entity;
-    expect(vpB.voiceProfile.baselineMd).toBe('탭 A 말투');
-    expect(vpB.voiceProfile.avoidanceMd).toBe('탭 B 회피 표현');
-    expect(vpA.updatedAt).not.toBe(vpB.updatedAt);
-
-    // Entity: same-field conflict -> HTTP 409 NARRATIVE_GRAPH_CONFLICT with latest server state
-    const tabCConflict = await app.inject({
-      method: 'PATCH',
-      url: `/api/content/${work.id}/narrative-entities/${seoha.id}`,
-      payload: {
-        canonDetailMd: '탭 C 충돌 상세',
-        expectedUpdatedAt: seoha.updatedAt,
-        baseFields: { canonDetailMd: seoha.canonDetailMd },
-      },
+    const result = await patch(`epistemics/${secret.id}`, { truthMd: '다음 진실' });
+    expect(result.epistemic).toMatchObject({
+      truthMd: '다음 진실',
+      revealConditionMd: '새 공개 조건',
+      disclosurePolicy: secret.disclosurePolicy,
     });
-    expect(tabCConflict.statusCode).toBe(409);
-    const conflictBody = tabCConflict.json();
-    expect(conflictBody.code).toBe('NARRATIVE_GRAPH_CONFLICT');
-    expect(conflictBody.params.kind).toBe('entity');
-    expect(conflictBody.params.conflictingFields).toEqual(['canonDetailMd']);
-    expect(conflictBody.params.latest.canonDetailMd).toBe('탭 B 상세 설정');
-    expect(conflictBody.params.latest.updatedAt).toBe(vpB.updatedAt);
-
-    // Client parser handles the 409 wire payload cleanly
-    const parsedClientConflict = parseGraphConflictError<{ canonDetailMd: string }>(
-      new ApiError('conflict', 409, conflictBody.code, conflictBody.params),
-      'entity'
-    );
-    expect(parsedClientConflict?.conflictingFields).toEqual(['canonDetailMd']);
-    expect(parsedClientConflict?.latest.canonDetailMd).toBe('탭 B 상세 설정');
-
-    // Retrying with latest updatedAt resolves cleanly
-    const resolvedEntity = await app.inject({
-      method: 'PATCH',
-      url: `/api/content/${work.id}/narrative-entities/${seoha.id}`,
-      payload: {
-        canonDetailMd: '탭 B + 탭 C 병합본',
-        expectedUpdatedAt: conflictBody.params.latest.updatedAt,
-        baseFields: { canonDetailMd: conflictBody.params.latest.canonDetailMd },
-      },
-    });
-    expect(resolvedEntity.statusCode, resolvedEntity.body).toBe(200);
-    expect(resolvedEntity.json().entity.canonDetailMd).toBe('탭 B + 탭 C 병합본');
-
-    // 2. Relation: disjoint auto-merge + same-field 409
-    const relA = updateRelation(store, work.id, relation.id, {
-      summaryMd: '관계 요약 A',
-      expectedUpdatedAt: relation.updatedAt,
-      baseFields: { summaryMd: relation.summaryMd },
-    }).relation;
-    const relB = updateRelation(store, work.id, relation.id, {
-      voiceHintMd: '어조 힌트 B',
-      expectedUpdatedAt: relation.updatedAt,
-      baseFields: { voiceHintMd: relation.voiceHintMd },
-    }).relation;
-    expect(relB.summaryMd).toBe('관계 요약 A');
-    expect(relB.voiceHintMd).toBe('어조 힌트 B');
-    expect(relA.updatedAt).not.toBe(relB.updatedAt);
-
-    const relConflict = await app.inject({
-      method: 'PATCH',
-      url: `/api/content/${work.id}/narrative-relations/${relation.id}`,
-      payload: {
-        summaryMd: '충돌 관계 요약',
-        expectedUpdatedAt: relation.updatedAt,
-        baseFields: { summaryMd: relation.summaryMd },
-      },
-    });
-    expect(relConflict.statusCode).toBe(409);
-    expect(relConflict.json().code).toBe('NARRATIVE_GRAPH_CONFLICT');
-    expect(relConflict.json().params.kind).toBe('relation');
-    expect(relConflict.json().params.conflictingFields).toEqual(['summaryMd']);
-    expect(relConflict.json().params.latest.summaryMd).toBe('관계 요약 A');
-
-    // 3. Epistemic: disjoint auto-merge + same-field 409 (with holders preserved in latest)
-    const epA = updateEpistemic(store, work.id, secret.id, {
-      truthMd: '진실 수정 A',
-      expectedUpdatedAt: secret.updatedAt,
-      baseFields: { truthMd: secret.truthMd },
-    }).epistemic;
-    const epB = updateEpistemic(store, work.id, secret.id, {
-      revealConditionMd: '공개 조건 B',
-      expectedUpdatedAt: secret.updatedAt,
-      baseFields: { revealConditionMd: secret.revealConditionMd },
-    }).epistemic;
-    expect(epB.truthMd).toBe('진실 수정 A');
-    expect(epB.revealConditionMd).toBe('공개 조건 B');
-    expect(epA.updatedAt).not.toBe(epB.updatedAt);
-
-    const epConflict = await app.inject({
-      method: 'PATCH',
-      url: `/api/content/${work.id}/narrative-epistemics/${secret.id}`,
-      payload: {
-        truthMd: '충돌 진실 C',
-        expectedUpdatedAt: secret.updatedAt,
-        baseFields: { truthMd: secret.truthMd },
-      },
-    });
-    expect(epConflict.statusCode).toBe(409);
-    const epConflictJson = epConflict.json();
-    expect(epConflictJson.code).toBe('NARRATIVE_GRAPH_CONFLICT');
-    expect(epConflictJson.params.kind).toBe('epistemic');
-    expect(epConflictJson.params.conflictingFields).toEqual(['truthMd']);
-    expect(epConflictJson.params.latest.truthMd).toBe('진실 수정 A');
-    expect(epConflictJson.params.latest.holders).toHaveLength(2);
+    expect(result.epistemic.holders).toHaveLength(2);
   });
 
   test('saving work body then editing entity/relation/epistemic or deleting referenced entity preserves safe work body restore', () => {

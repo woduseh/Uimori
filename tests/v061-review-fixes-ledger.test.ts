@@ -19,12 +19,7 @@ import {
 } from '../server/library/narrative-graph-store.js';
 import { saveResource, undoResource } from '../server/library/resource-service.js';
 import type { Store } from '../server/store.js';
-import {
-  diffEntityPatch,
-  parseGraphConflictError,
-  resolveEntityConflictVoiceProfile,
-} from '../web/features/library/graph-edit-diff.js';
-import { ApiError } from '../web/lib/api.js';
+import { diffEntityPatch } from '../web/features/library/graph-edit-diff.js';
 import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
 import { nativeContent } from './fixtures/native-content.js';
 import { completedSource, createTestStore } from './fixtures/story.js';
@@ -103,7 +98,7 @@ function seedWorkAndChat(store: Store) {
 }
 
 describe('v0.61 review fixes — Graph & Reader', () => {
-  test('entity conflict resolution re-save preserves merged voiceProfile sub-fields from the other tab', async () => {
+  test('entity PATCH edits individual voice and translation fields without replacing a concurrent edit', async () => {
     const { app, store } = await makeApp();
     const { work, seoha } = seedWorkAndChat(store);
 
@@ -113,12 +108,10 @@ describe('v0.61 review fixes — Graph & Reader', () => {
       payload: {
         summaryMd: 'B 탭 요약',
         voiceProfile: { avoidanceMd: 'B 탭 피할 표현' },
-        expectedUpdatedAt: seoha.updatedAt,
-        baseFields: { summaryMd: seoha.summaryMd, voiceProfile: seoha.voiceProfile },
+        projection: { translation: { note: '새 번역 지침' } },
       },
     });
     expect(tabBRes.statusCode, tabBRes.body).toBe(200);
-    const serverAfterB = tabBRes.json().entity as NarrativeEntity;
 
     const tabALocalCandidate = {
       slug: seoha.slug,
@@ -129,67 +122,35 @@ describe('v0.61 review fixes — Graph & Reader', () => {
       sceneBriefMd: seoha.sceneBriefMd,
       canonDetailMd: seoha.canonDetailMd,
       voiceProfile: { baselineMd: 'A 탭 기본 말투' },
-      projection: seoha.projection,
+      projection: { translation: { targetTerm: '서하' } },
       archived: seoha.archived,
     };
     const initialDiff = diffEntityPatch(seoha, tabALocalCandidate);
-    const tabAConflictRes = await app.inject({
-      method: 'PATCH',
-      url: `/api/content/${work.id}/narrative-entities/${seoha.id}`,
-      payload: {
-        ...initialDiff.patch,
-        expectedUpdatedAt: seoha.updatedAt,
-        baseFields: initialDiff.baseFields,
-      },
+    const url = `/api/content/${work.id}/narrative-entities/${seoha.id}`;
+    const saved = await app.inject({ method: 'PATCH', url, payload: initialDiff });
+    expect(saved.statusCode, saved.body).toBe(200);
+    const finalEntity = saved.json().entity as NarrativeEntity;
+    expect(finalEntity.summaryMd).toBe('A 탭 요약');
+    expect(finalEntity.projection.translation).toEqual({
+      note: '새 번역 지침',
+      targetTerm: '서하',
     });
-    expect(tabAConflictRes.statusCode).toBe(409);
-    const conflictJson = tabAConflictRes.json();
-    expect(conflictJson.code).toBe('NARRATIVE_GRAPH_CONFLICT');
-    expect(conflictJson.params.conflictingFields).toEqual(['summaryMd']);
-    expect(conflictJson.params.mergedFields?.voiceProfile).toEqual({
-      baselineMd: 'A 탭 기본 말투',
-      avoidanceMd: 'B 탭 피할 표현',
-    });
-
-    const parsedConflict = parseGraphConflictError<NarrativeEntity>(
-      new ApiError('conflict', 409, conflictJson.code, conflictJson.params),
-      'entity'
-    );
-    expect(parsedConflict).not.toBeNull();
-    const mergedVoice = resolveEntityConflictVoiceProfile(
-      seoha.voiceProfile,
-      parsedConflict!.latest.voiceProfile,
-      tabALocalCandidate.voiceProfile,
-      parsedConflict!.mergedFields
-    );
-    expect(mergedVoice).toEqual({
-      baselineMd: 'A 탭 기본 말투',
-      avoidanceMd: 'B 탭 피할 표현',
-    });
-
-    const resolvedCandidate = {
-      ...tabALocalCandidate,
-      summaryMd: 'A + B 통합 요약',
-      voiceProfile: mergedVoice,
-    };
-    const retryDiff = diffEntityPatch(parsedConflict!.latest, resolvedCandidate);
-    const retryRes = await app.inject({
-      method: 'PATCH',
-      url: `/api/content/${work.id}/narrative-entities/${seoha.id}`,
-      payload: {
-        ...retryDiff.patch,
-        expectedUpdatedAt: parsedConflict!.latest.updatedAt,
-        baseFields: retryDiff.baseFields,
-      },
-    });
-    expect(retryRes.statusCode, retryRes.body).toBe(200);
-    const finalEntity = retryRes.json().entity as NarrativeEntity;
-    expect(finalEntity.summaryMd).toBe('A + B 통합 요약');
     expect(finalEntity.voiceProfile).toEqual({
       baselineMd: 'A 탭 기본 말투',
       avoidanceMd: 'B 탭 피할 표현',
     });
-    expect(serverAfterB.updatedAt).not.toBe(finalEntity.updatedAt);
+    const cleared = diffEntityPatch(finalEntity, {
+      ...finalEntity,
+      voiceProfile: { avoidanceMd: 'B 탭 피할 표현' },
+      projection: { translation: { note: '새 번역 지침' } },
+    });
+    expect(cleared).toEqual({
+      voiceProfile: { baselineMd: '' },
+      projection: { translation: { targetTerm: '' } },
+    });
+    const result = await app.inject({ method: 'PATCH', url, payload: cleared });
+    expect(result.statusCode, result.body).toBe(200);
+    expect(result.json().entity.voiceProfile).toEqual({ avoidanceMd: 'B 탭 피할 표현' });
   });
 
   test('deleting an entity or epistemic prunes its ID from ALL resource_undo_entries snapshots even when current work no longer references it', () => {
