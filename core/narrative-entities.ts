@@ -723,6 +723,66 @@ export function validateVisibilityRule(value: unknown): VisibilityRule {
   }
 }
 
+// Helper edits may be sparse or use slugs, but may only name fields that survive export.
+export const PORTABLE_NARRATIVE_FIELDS = {
+  entities: [
+    'id',
+    'slug',
+    'kind',
+    'name',
+    'aliases',
+    'summaryMd',
+    'sceneBriefMd',
+    'canonDetailMd',
+    'voiceProfile',
+    'projection',
+    'sortOrder',
+    'archived',
+  ],
+  relations: [
+    'id',
+    'fromEntityId',
+    'toEntityId',
+    'relationKind',
+    'direction',
+    'summaryMd',
+    'voiceHintMd',
+    'visibility',
+    'epistemicId',
+  ],
+  voiceSeeds: [
+    'id',
+    'entityId',
+    'title',
+    'channel',
+    'partnerIds',
+    'situationTags',
+    'intentTags',
+    'visibility',
+    'textMd',
+    'priority',
+  ],
+  epistemics: [
+    'id',
+    'slug',
+    'subjectEntityId',
+    'title',
+    'truthMd',
+    'revealConditionMd',
+    'disclosurePolicy',
+    'defaultRevealed',
+    'holders',
+  ],
+  holders: [
+    'holderEntityId',
+    'state',
+    'perceivedMd',
+    'observableBehaviorMd',
+    'coverStoryMd',
+    'permittedCluesMd',
+  ],
+} as const;
+
 export function validatePortableNarrativeGraph(value: unknown): PortableNarrativeGraph {
   const raw = plainObject(
     value,
@@ -743,20 +803,7 @@ export function validatePortableNarrativeGraph(value: unknown): PortableNarrativ
   const entities: PortableNarrativeEntity[] = raw.entities.map((item) => {
     const e = plainObject(
       item,
-      [
-        'id',
-        'slug',
-        'kind',
-        'name',
-        'aliases',
-        'summaryMd',
-        'sceneBriefMd',
-        'canonDetailMd',
-        'voiceProfile',
-        'projection',
-        'sortOrder',
-        'archived',
-      ],
+      PORTABLE_NARRATIVE_FIELDS.entities,
       'NARRATIVE_PORTABLE_ENTITY_FIELDS'
     );
     const id = validateNarrativeId(e.id, 'NARRATIVE_ENTITY_ID');
@@ -785,17 +832,7 @@ export function validatePortableNarrativeGraph(value: unknown): PortableNarrativ
   const epistemics: PortableNarrativeEpistemic[] = raw.epistemics.map((item) => {
     const ep = plainObject(
       item,
-      [
-        'id',
-        'slug',
-        'subjectEntityId',
-        'title',
-        'truthMd',
-        'revealConditionMd',
-        'disclosurePolicy',
-        'defaultRevealed',
-        'holders',
-      ],
+      PORTABLE_NARRATIVE_FIELDS.epistemics,
       'NARRATIVE_PORTABLE_EPISTEMIC_FIELDS'
     );
     const id = validateNarrativeId(ep.id, 'NARRATIVE_EPISTEMIC_ID');
@@ -820,14 +857,7 @@ export function validatePortableNarrativeGraph(value: unknown): PortableNarrativ
     const holders: PortableNarrativeEpistemicHolder[] = ep.holders.map((hItem) => {
       const h = plainObject(
         hItem,
-        [
-          'holderEntityId',
-          'state',
-          'perceivedMd',
-          'observableBehaviorMd',
-          'coverStoryMd',
-          'permittedCluesMd',
-        ],
+        PORTABLE_NARRATIVE_FIELDS.holders,
         'NARRATIVE_PORTABLE_HOLDER_FIELDS'
       );
       const holderEntityId = validateNarrativeId(h.holderEntityId, 'NARRATIVE_HOLDER_ENTITY_ID');
@@ -850,17 +880,7 @@ export function validatePortableNarrativeGraph(value: unknown): PortableNarrativ
   const relations: PortableNarrativeRelation[] = raw.relations.map((item) => {
     const r = plainObject(
       item,
-      [
-        'id',
-        'fromEntityId',
-        'toEntityId',
-        'relationKind',
-        'direction',
-        'summaryMd',
-        'voiceHintMd',
-        'visibility',
-        'epistemicId',
-      ],
+      PORTABLE_NARRATIVE_FIELDS.relations,
       'NARRATIVE_PORTABLE_RELATION_FIELDS'
     );
     const id = validateNarrativeId(r.id, 'NARRATIVE_RELATION_ID');
@@ -887,18 +907,7 @@ export function validatePortableNarrativeGraph(value: unknown): PortableNarrativ
   const voiceSeeds: PortableNarrativeVoiceSeed[] = raw.voiceSeeds.map((item) => {
     const s = plainObject(
       item,
-      [
-        'id',
-        'entityId',
-        'title',
-        'channel',
-        'partnerIds',
-        'situationTags',
-        'intentTags',
-        'visibility',
-        'textMd',
-        'priority',
-      ],
+      PORTABLE_NARRATIVE_FIELDS.voiceSeeds,
       'NARRATIVE_PORTABLE_VOICE_SEED_FIELDS'
     );
     const id = validateNarrativeId(s.id, 'NARRATIVE_VOICE_SEED_ID');

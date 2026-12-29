@@ -6,22 +6,22 @@ import {
   type LibraryContent,
 } from '../../core/content-model.js';
 import type { NativeWorkPolicy } from '../../core/creative-policy.js';
-import { normalizeEntitySlug, type PortableNarrativeGraph } from '../../core/narrative-entities.js';
+import type { PortableNarrativeGraph } from '../../core/narrative-entities.js';
 import { createEmptyNativeModule } from '../../core/native-module.js';
 import { createEmptyNativePersona } from '../../core/native-persona.js';
 import { createEmptyNativeWork } from '../../core/native-work.js';
 import { normalizeLegacyWorkPolicy } from '../../core/native-work-policy-compat.js';
 import type { ContentEditModel, ResourceModel } from '../../core/resource-editing.js';
-import { AppError, asAppError } from '../app-errors.js';
+import { AppError, asAppError, HelperToolError } from '../app-errors.js';
 import {
   exportPortableNarrativeGraph,
   replaceNarrativeGraphInTransaction,
 } from '../library/narrative-graph-store.js';
 import { readForEdit, saveResource } from '../library/resource-service.js';
-import { record } from '../request-validation.js';
+import { fields, record } from '../request-validation.js';
 import type { Store } from '../store.js';
 import {
-  emptyPortableGraph,
+  readGraphSections,
   stripGraphOverlay,
   UNIFIED_GRAPH_ROOT_KEYS,
   validateAndNormalizeUnifiedWorkOverlay,
@@ -54,7 +54,7 @@ export function normalizeNativeContentForSave(
   const raw = rawModel[key];
   const detail: Record<string, unknown> = {
     ...defaults,
-    ...(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}),
+    ...(raw === undefined ? {} : record(raw)),
   };
   if (detail.portraitImageId === null) delete detail.portraitImageId;
   if (key === 'work' && detail.defaultLocationId === null) delete detail.defaultLocationId;
@@ -73,7 +73,8 @@ export function extractGraphInputFromSaveArgs(
   cleanModel: Record<string, unknown>;
   graphInput: PortableNarrativeGraph | null;
 } {
-  const hasModelOverlay = [...UNIFIED_GRAPH_ROOT_KEYS].some((k) => rawModel[k] !== undefined);
+  const sections = [...UNIFIED_GRAPH_ROOT_KEYS];
+  const hasModelOverlay = sections.some((key) => rawModel[key] !== undefined);
   if (!hasModelOverlay && explicitGraph === undefined) {
     return { cleanModel: rawModel, graphInput: null };
   }
@@ -85,44 +86,18 @@ export function extractGraphInputFromSaveArgs(
     };
   }
   const rec = record(explicitGraph);
-  const graph: PortableNarrativeGraph = {
-    entities: Array.isArray(rec.entities)
-      ? (rec.entities as PortableNarrativeGraph['entities'])
-      : overlayGraph.entities,
-    relations: Array.isArray(rec.relations)
-      ? (rec.relations as PortableNarrativeGraph['relations'])
-      : overlayGraph.relations,
-    voiceSeeds: Array.isArray(rec.voiceSeeds)
-      ? (rec.voiceSeeds as PortableNarrativeGraph['voiceSeeds'])
-      : overlayGraph.voiceSeeds,
-    epistemics: Array.isArray(rec.epistemics)
-      ? (rec.epistemics as PortableNarrativeGraph['epistemics'])
-      : overlayGraph.epistemics,
+  fields(rec, [...sections, 'contentId', 'contentRevision']);
+  if (!hasModelOverlay && !sections.some((key) => rec[key] !== undefined)) {
+    throw new HelperToolError(
+      400,
+      'INVALID_ARGUMENTS',
+      '기존 그래프를 유지하려면 narrativeGraph를 생략하고, 모두 지우려면 { "entities": [] }처럼 빈 배열을 명시해 주세요.'
+    );
+  }
+  return {
+    cleanModel: cleanModel as unknown as Record<string, unknown>,
+    graphInput: readGraphSections(rec, overlayGraph),
   };
-  return { cleanModel: cleanModel as unknown as Record<string, unknown>, graphInput: graph };
-}
-
-// Full saves may address existing graph rows by slug instead of UUID. Preserve the
-// IDs before validation so references in the manuscript and existing chats stay valid.
-function inheritGraphIds<T extends { id: string; slug: string }>(
-  incoming: T[],
-  previous: T[],
-  label: 'name' | 'title'
-) {
-  const ids = new Map(previous.map((row) => [row.slug, row.id]));
-  return incoming.map((row) => {
-    if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
-    if (typeof row.id === 'string' && row.id.trim()) return row;
-    const name = (row as Record<string, unknown>)[label];
-    const slug =
-      typeof row.slug === 'string' && row.slug.trim()
-        ? row.slug.trim()
-        : typeof name === 'string' && name
-          ? normalizeEntitySlug(name, label === 'name' ? 'entity' : 'secret')
-          : '';
-    const id = slug ? ids.get(slug) : undefined;
-    return id ? { ...row, id } : row;
-  });
 }
 
 export function saveContentWithUnifiedGraph(
@@ -145,21 +120,8 @@ export function saveContentWithUnifiedGraph(
     }
 
     const previousGraph = existing
-      ? (exportPortableNarrativeGraph(store.db, existing.id) ?? emptyPortableGraph())
+      ? (exportPortableNarrativeGraph(store.db, existing.id) ?? null)
       : null;
-    const hydratedGraphInput = previousGraph
-      ? {
-          ...input.graphInput,
-          entities: inheritGraphIds(input.graphInput.entities, previousGraph.entities, 'name'),
-          epistemics: inheritGraphIds(
-            input.graphInput.epistemics,
-            previousGraph.epistemics,
-            'title'
-          ),
-        }
-      : input.graphInput;
-    const removedEntityIds = new Set<string>((previousGraph?.entities ?? []).map((e) => e.id));
-    const removedEpistemicIds = new Set<string>((previousGraph?.epistemics ?? []).map((e) => e.id));
 
     let validatedModel: ContentEditModel;
     let validatedGraph: PortableNarrativeGraph;
@@ -168,9 +130,8 @@ export function saveContentWithUnifiedGraph(
         store,
         existing,
         input.cleanModel as unknown as ContentEditModel,
-        hydratedGraphInput,
-        removedEntityIds,
-        removedEpistemicIds,
+        input.graphInput,
+        previousGraph,
         true
       );
       validatedModel = normalized.validatedModel;
