@@ -6,6 +6,7 @@ import {
 } from '../../../core/risu-prompt.js';
 
 export type OptionScope = 'fixed' | 'oneoff';
+export type OptionEditState = 'clean' | 'draft' | 'recovery';
 export type OptionDraft = Record<string, { value: PromptValue } | { inherit: true }>;
 
 export function reviewOptionDraft(
@@ -17,7 +18,6 @@ export function reviewOptionDraft(
   const controls = saved.controls ?? promptControls(saved.program);
   const sameOwner = base.binding.owner === saved.binding.owner;
   const discarded: {
-    scope: OptionScope;
     id: string;
     label: string;
     value: PromptValue;
@@ -33,7 +33,6 @@ export function reviewOptionDraft(
     if (sameOwner && previous && control && previous.type === control.type) retainedUnsets.push(id);
     else
       discarded.push({
-        scope: 'fixed',
         id,
         label: previous?.label ?? id,
         value: null,
@@ -63,7 +62,6 @@ export function reviewOptionDraft(
     }
     if (reason)
       discarded.push({
-        scope: 'oneoff',
         id,
         label: previous?.label ?? control?.label ?? id,
         value,

@@ -1,6 +1,22 @@
-import { expect, type APIRequestContext } from '@playwright/test';
+import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import type { UpdateUserPreferences, UserPreferences } from '#contracts';
 import { fixtureTranscript, postFixtureChat } from './chat.js';
 import type { Chat, ChatDetail } from '../../core/types.js';
+
+// A layout fixture can seed the shared server via the first local-preferences sync.
+// Keep its style choices within this page. Sync itself has a multi-browser suite.
+export async function isolateReadingPreferences(page: Page) {
+  let preferences: UserPreferences = { revision: 0 };
+  await page.route('**/api/user-preferences', (route) => {
+    if (route.request().method() === 'PUT') {
+      const { expectedRevision: _base, ...patch } = route
+        .request()
+        .postDataJSON() as UpdateUserPreferences;
+      preferences = { ...preferences, ...patch, revision: preferences.revision + 1 };
+    }
+    return route.fulfill({ json: preferences });
+  });
+}
 
 export async function createReadingChat(request: APIRequestContext, title: string, count = 8) {
   const owner = await postFixtureChat(request, { data: { title: `${title} 자료` } });

@@ -72,7 +72,7 @@ export function WorkspaceNavigation({
       onLibrary={actions.showLibrary}
       onEditBot={actions.editLibraryContent}
       onChatsChanged={loadChats}
-      onCopyChat={copyChat}
+      onCopyChat={(id) => void copyChat(id, actions.selectChat)}
       copyingChats={copyingChats}
       onLibraryChanged={retryLibrary}
       onError={setError}

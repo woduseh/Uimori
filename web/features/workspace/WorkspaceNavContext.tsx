@@ -1,5 +1,6 @@
 import type { SettingScope, SettingTarget } from '../settings/settings-categories.js';
 import { libraryEndpoints } from '#contracts';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   createContext,
   type ReactNode,
@@ -17,7 +18,7 @@ import {
 import type { AcpScope } from '../../../core/acp.js';
 import type { BulkReplacePrefill } from '../../../core/bulk-replace.js';
 import type { EditorFocus } from '../../../core/editor-focus.js';
-import type { Content } from '../../../core/product.js';
+import type { Content, Library } from '../../../core/product.js';
 import type { NotificationIntent } from '../../../core/push.js';
 import type { ReaderNavigationTarget } from '../reader/reader-navigation.js';
 import type { ContentRole } from '../../../core/risu-content.js';
@@ -25,6 +26,8 @@ import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { subscribeAppHistory } from '../../lib/app-history.js';
 import { useDirtyGuard, useHasAnyDirtyWork } from '../../lib/dirty-registry.js';
+import { queryKeys } from '../../lib/query-client.js';
+import { UiError } from '../../lib/ui-error.js';
 import type { Section as ChatSettingsSection } from '../story/ChatSettingsPanel.js';
 import type { DirectingSection } from '../story/DirectingPanel.js';
 import { EditorHelperContext } from '../helper/editor-helper.js';
@@ -110,7 +113,7 @@ export type WorkspaceActions = {
   openBotThemeSettings: (bot: Pick<Content, 'id' | 'title'>) => void;
   openConnectionsSettings: () => void;
   openModelSettings: () => void;
-  openNewStoryModelSettings: () => void;
+  openNewStoryModelSettings: (tab: 'models' | 'connections') => void;
   openOnboardingGuide: () => void;
   openModelPicker: () => void;
   openModulePicker: () => void;
@@ -175,6 +178,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   const { focus, setFocus } = useFocusReading();
   const story = useStoryContext();
   const { s } = story;
+  const queryClient = useQueryClient();
 
   const [restoredPanel] = useState<WorkspacePanelState>(() =>
     computeRestoredPanel(presentation.compact)
@@ -334,7 +338,18 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     return () => cancelAnimationFrame(frame);
   }, [state.modal.kind]);
 
-  useEffect(() => subscribeAppHistory(() => dispatch({ type: 'HISTORY_POP' })), []);
+  // The destination may finish loading long after the user began navigating.
+  const leaveLibrary = useStableHandler((proceed: () => void, cancel?: () => void) => {
+    if (s.destination === 'library' && state.library.dirty) {
+      dispatch({ type: 'SET_PENDING_NAVIGATION', proceed, cancel, closeModal: true });
+    } else proceed();
+  });
+  const restoreHistory = useEffectEvent(() => {
+    helperResultNavigation.current++;
+    dispatch({ type: 'HISTORY_POP' });
+    s.restoreHistory(leaveLibrary);
+  });
+  useEffect(() => subscribeAppHistory(restoreHistory), []);
 
   const openedChat = s.destination === 'story' ? s.detail?.chat.id : undefined;
   useEffect(() => {
@@ -442,14 +457,11 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
 
   const selectImpl = (id: string, target?: ReaderNavigationTarget) => {
     helperResultNavigation.current++;
-    const go = () => {
+    leaveLibrary(() => {
       const commit = () => dispatch({ type: 'SELECT_STORY_CHAT' });
       if (target) s.openTarget(target, false, commit);
       else s.select(id, commit);
-    };
-    if (state.library.dirty && s.destination === 'library') {
-      dispatch({ type: 'SET_PENDING_NAVIGATION', proceed: go, closeModal: true });
-    } else go();
+    });
   };
 
   const handleNotificationNavigation = useEffectEvent((intent: NotificationIntent) => {
@@ -467,13 +479,10 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'SHOW_LIBRARY', tab, illustrationChatFilter });
       s.showLibrary();
     };
-    if (
-      state.library.dirty &&
-      s.destination === 'library' &&
-      (tab === 'prompts') !== (state.library.tab === 'prompts')
-    ) {
-      dispatch({ type: 'SET_PENDING_NAVIGATION', proceed: go, closeModal: true });
-    } else go();
+    // LibraryPanel and PromptLibrary handle their own list navigation while mounted.
+    if (tab === 'illustrations' || (tab === 'prompts') !== (state.library.tab === 'prompts'))
+      leaveLibrary(go);
+    else go();
   };
 
   const openNewNativeWorkImpl = () => {
@@ -482,9 +491,8 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'OPEN_NEW_NATIVE_WORK' });
       s.showLibrary();
     };
-    if (state.library.dirty && s.destination === 'library' && state.library.tab === 'prompts') {
-      dispatch({ type: 'SET_PENDING_NAVIGATION', proceed: go, closeModal: true });
-    } else go();
+    if (state.library.tab === 'prompts') leaveLibrary(go);
+    else go();
   };
 
   const openRisuImportImpl = () => {
@@ -493,9 +501,8 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'OPEN_RISU_IMPORT' });
       s.showLibrary();
     };
-    if (state.library.dirty && s.destination === 'library' && state.library.tab === 'prompts') {
-      dispatch({ type: 'SET_PENDING_NAVIGATION', proceed: go, closeModal: true });
-    } else go();
+    if (state.library.tab === 'prompts') leaveLibrary(go);
+    else go();
   };
 
   const starterWorkInstalling = useRef(false);
@@ -520,26 +527,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const openResourceDestination = async (navigation: number, target: WorkspaceResourceRef) => {
-    if (target.kind === 'content') {
-      const content = (await callEndpoint(libraryEndpoints.readContent, {
-        id: target.id,
-      })) as Content;
-      await s.loadLibrary();
-      if (navigation !== helperResultNavigation.current) return;
-      const tab: LibraryTab =
-        content.kind === 'persona' || content.kind === 'module' ? content.kind : 'bot';
-      dispatch({ type: 'OPEN_LIBRARY_CONTENT', tab, contentId: content.id });
-      s.showLibrary();
-    } else {
-      await s.loadLibrary();
-      if (navigation !== helperResultNavigation.current) return;
-      dispatch({ type: 'OPEN_LIBRARY_PROMPT', presetId: target.id });
-      s.showLibrary();
-    }
-    dispatch({ type: 'COLLAPSE_HELPER_EXPANDED' });
-  };
-
   const openWorkspaceResourceImpl = async (
     target: WorkspaceResourceRef,
     anchor?: ResourceAnchor
@@ -556,21 +543,28 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'COLLAPSE_HELPER_EXPANDED' });
       return;
     }
-    const go = async () => {
+    // The refreshed summary identifies the editor. Only LibraryPanel needs the full body.
+    await s.loadLibrary();
+    if (navigation !== helperResultNavigation.current) return;
+    const library = queryClient.getQueryData<Library>(queryKeys.library);
+    const content =
+      target.kind === 'content'
+        ? library?.contents.find((item) => item.id === target.id)
+        : undefined;
+    if (target.kind === 'content' && !content)
+      throw new UiError('선택한 서재 자료를 찾을 수 없어요.');
+    leaveLibrary(() => {
+      if (navigation !== helperResultNavigation.current) return;
       if (anchor) dispatch({ type: 'SET_RESOURCE_ANCHOR', anchor });
-      try {
-        await openResourceDestination(navigation, target);
-      } catch (error) {
-        if (anchor) dispatch({ type: 'CONSUME_RESOURCE_ANCHOR', epoch: anchor.epoch });
-        throw error;
+      if (content) {
+        const tab = content.kind === 'persona' || content.kind === 'module' ? content.kind : 'bot';
+        dispatch({ type: 'OPEN_LIBRARY_CONTENT', tab, contentId: content.id });
+      } else {
+        dispatch({ type: 'OPEN_LIBRARY_PROMPT', presetId: target.id });
       }
-    };
-    if (state.library.dirty && s.destination === 'library')
-      dispatch({
-        type: 'SET_PENDING_NAVIGATION',
-        proceed: () => void go().catch((error) => s.setError(error)),
-      });
-    else await go();
+      s.showLibrary();
+      dispatch({ type: 'COLLAPSE_HELPER_EXPANDED' });
+    });
   };
 
   const editLibraryContentImpl = (target: Pick<Content, 'id' | 'kind'>) => {
@@ -588,7 +582,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'COLLAPSE_HELPER_EXPANDED' });
       return;
     }
-    const go = () => {
+    leaveLibrary(() => {
       dispatch({
         type: 'OPEN_LIBRARY_CONTENT',
         tab,
@@ -596,12 +590,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
         returnToChatId,
       });
       s.showLibrary();
-    };
-    if (state.library.dirty && s.destination === 'library') {
-      dispatch({ type: 'SET_PENDING_NAVIGATION', proceed: go, closeModal: true });
-    } else {
-      go();
-    }
+    });
   };
 
   const toggleSidebarImpl = () => {
@@ -689,13 +678,10 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   );
   const showSidePanel = useStableHandler(showSidePanelImpl);
   const openChatWorkspace = useStableHandler(() => {
-    const go = () => {
+    leaveLibrary(() => {
       dispatch({ type: 'OPEN_CHAT_WORKSPACE' });
       if (s.destination !== 'story') s.select(s.selected);
-    };
-    if (s.destination === 'library' && state.library.dirty)
-      dispatch({ type: 'SET_PENDING_NAVIGATION', proceed: go });
-    else go();
+    });
   });
   const openWorkspaceResource = useStableHandler(openWorkspaceResourceImpl);
   const askEditorHelper = useStableHandler((editorFocus: EditorFocus) => {
@@ -779,13 +765,10 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     return story.generate();
   });
   const editPromptFromSettings = useStableHandler((presetId?: string) => {
-    const go = () => {
+    leaveLibrary(() => {
       dispatch({ type: 'OPEN_LIBRARY_PROMPT', presetId: presetId ?? null });
       s.showLibrary();
-    };
-    if (state.library.dirty && s.destination === 'library') {
-      dispatch({ type: 'SET_PENDING_NAVIGATION', proceed: go, closeModal: true });
-    } else go();
+    });
   });
 
   useShortcut('navigation.toggle', () => {
@@ -806,6 +789,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
 
   const stopShortcutLabel = useShortcutLabel('run.stop');
   useShortcut('run.stop', () => void s.cancelActive(), {
+    confirmTarget: s.active?.id,
     ready: () =>
       s.destination === 'story' &&
       !helperWorkspaceOpen &&
@@ -867,8 +851,8 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
         }),
       openConnectionsSettings: () => dispatch({ type: 'OPEN_SETTINGS', tab: 'connections' }),
       openModelSettings: () => dispatch({ type: 'OPEN_SETTINGS', tab: 'models' }),
-      openNewStoryModelSettings: () =>
-        dispatch({ type: 'OPEN_SETTINGS', tab: 'models', fromNewStory: true }),
+      openNewStoryModelSettings: (tab) =>
+        dispatch({ type: 'OPEN_SETTINGS', tab, fromNewStory: true }),
       openOnboardingGuide: () => dispatch({ type: 'OPEN_GUIDE' }),
       openModelPicker,
       openModulePicker,

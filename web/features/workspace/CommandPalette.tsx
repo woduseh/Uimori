@@ -108,7 +108,8 @@ export function CommandPalette({
                   (!needle ||
                     searchable(
                       `${entry.label} ${entry.detail ?? ''} ${entry.terms ?? ''}`
-                    ).includes(needle))
+                    ).includes(needle) ||
+                    entry.aliases?.some((alias) => searchable(alias).includes(needle)))
               )
               .slice(0, needle ? searchLimit : browseLimits[group]),
     })),

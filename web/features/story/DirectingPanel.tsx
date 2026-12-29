@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { StoryUiStyleSetting } from '#story-ui/scan';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReaderTarget } from '../../../core/reader-target.js';
-import type { RunReceipt } from '../../../core/types.js';
+import type { ReaderNavigationItem, RunReceipt } from '../../../core/types.js';
 import type { WorkSession } from '../../../core/work-fields.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -16,6 +16,7 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { SegmentedTabs } from '../../ui/SegmentedControl.js';
 import { SidePanelHost } from '../../ui/SidePanelHost.js';
+import { revealTextareaCaret } from '../../ui/textarea-position.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import {
   BackIcon,
@@ -48,7 +49,7 @@ export function DirectingPanel({
   botId,
   headRevision,
   headSourceHash,
-  sceneCount,
+  navigation,
   board,
   storyUiStyle,
   storyUiEnabled = true,
@@ -80,7 +81,7 @@ export function DirectingPanel({
   botId?: string;
   headRevision: string | null;
   headSourceHash?: string | null;
-  sceneCount?: number;
+  navigation: readonly ReaderNavigationItem[];
   board: ReturnType<typeof useStoryBoard>;
   storyUiStyle?: StoryUiStyleSetting;
   storyUiEnabled?: boolean;
@@ -160,8 +161,18 @@ export function DirectingPanel({
   }, [chatId, authorNote]);
 
   useEffect(() => {
-    if (open && !tabs) closeButton.current?.focus();
-  }, [open, tabs]);
+    if (open) closeButton.current?.focus();
+  }, [open]);
+
+  useEffect(() => {
+    const field = noteTextareaRef.current;
+    if (!open || section !== 'notes' || !field) return;
+    const observer = new ResizeObserver(() => {
+      if (field === field.ownerDocument.activeElement) revealTextareaCaret(field);
+    });
+    observer.observe(field);
+    return () => observer.disconnect();
+  }, [open, section]);
 
   const noteDirty = noteDraft !== authorNote;
 
@@ -481,7 +492,7 @@ export function DirectingPanel({
               chatId={chatId}
               botId={botId}
               headRevision={narrativeHead}
-              sceneCount={previousDraft ? undefined : sceneCount}
+              navigation={navigation}
               state={
                 previousDraft?.state ?? ledgerState ?? narrativeDraft.existingScope?.state ?? null
               }

@@ -4,6 +4,7 @@ import { createEmptyNativeWork } from '../core/native-work.js';
 import { NATIVE_WORK_FORMAT, type Content } from '../core/product.js';
 import type { Chat } from '../core/types.js';
 import { DESKTOP_WIDTH, MOBILE_WIDTH } from './fixtures/browser-viewports.js';
+import { isolateReadingPreferences } from './fixtures/personal-workspace.js';
 
 async function apiJson<T>(
   request: APIRequestContext,
@@ -535,6 +536,42 @@ test('VN Stage renders sticky backdrop + 3 fixed-slot cutouts, tracks scroll bea
     () => document.documentElement.scrollWidth > window.innerWidth + 1
   );
   expect(mobileOverflow).toBe(false);
+
+  // A landscape phone can use either side of the stage and workspace breakpoints.
+  const composer = page.getByRole('textbox', { name: '다음 장면 요청', exact: true });
+  for (const [width, height] of [
+    [640, 375],
+    [641, 375],
+    [844, 390],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(stage).toBeVisible();
+    await expect.poll(() => scrollport.evaluate((node) => node.clientHeight)).toBeGreaterThan(90);
+    await composer.click({ trial: true });
+  }
+  // An active prompt preset adds another row above the composer, even in landscape.
+  const availableHeight = await page.addStyleTag({
+    content: '.reader-stage { max-height: 208px; }',
+  });
+  await expect(stage).toBeVisible();
+  await expect.poll(() => scrollport.evaluate((node) => node.clientHeight)).toBeGreaterThan(90);
+  await expect
+    .poll(() => stage.locator('.scene-stage-viewport').evaluate((node) => node.clientHeight))
+    .toBeGreaterThan(74);
+  await availableHeight.evaluate((node) => {
+    node.parentNode?.removeChild(node);
+  });
+  await stage.getByRole('radio', { name: '대', exact: true }).click();
+  await expect(stage).toHaveAttribute('data-size', 'lg');
+  await composer.fill('문예부실에 남아 편지를 읽는다.\n'.repeat(20));
+  await expect(stageDock).toBeHidden();
+  await expect(composer).toBeInViewport({ ratio: 1 });
+  await composer.fill('');
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
+  await expect(stage).toBeVisible();
+  await expect(stage).toHaveAttribute('data-size', 'lg');
+  await stage.getByRole('radio', { name: '중', exact: true }).click();
+  expect(runPostCount).toBe(0);
   expect(pageErrors).toEqual([]);
 });
 
@@ -542,6 +579,7 @@ test('Work prose design (stationery/polaroid), native lightbox, reader explicit 
   page,
   request,
 }) => {
+  await isolateReadingPreferences(page);
   const pageErrors: string[] = [];
   page.on('pageerror', (err) => pageErrors.push(err.message));
 

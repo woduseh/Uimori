@@ -99,10 +99,11 @@ export type SearchModalState =
   | { open: false }
   | { open: true; keyboardQuery: string | null; bulkReplace?: BulkReplacePrefill };
 
+type NavigationIntent = { proceed: () => void; cancel?: () => void };
 export type PendingNavigationState =
   | { status: 'idle' }
-  | { status: 'confirming'; proceed: () => void; error: string | null }
-  | { status: 'working'; proceed: () => void };
+  | (NavigationIntent & { status: 'confirming'; error: string | null })
+  | (NavigationIntent & { status: 'working' });
 
 export type LibraryOpenIntent =
   | { kind: 'content'; id: string }
@@ -245,9 +246,9 @@ export type WorkspaceNavAction =
   | { type: 'SET_IMPORT_BOT'; bot: Content | null; closeModal?: boolean }
   | { type: 'OPEN_REQUEST_DECISION'; scope: string }
   | { type: 'CLEAR_REQUEST_DECISION' }
-  | { type: 'SET_PENDING_NAVIGATION'; proceed: () => void; closeModal?: boolean }
+  | (NavigationIntent & { type: 'SET_PENDING_NAVIGATION'; closeModal?: boolean })
   | { type: 'START_PENDING_NAVIGATION_WORK' }
-  | { type: 'FAIL_PENDING_NAVIGATION'; error: string }
+  | { type: 'FAIL_PENDING_NAVIGATION'; error: string | null }
   | { type: 'CANCEL_PENDING_NAVIGATION' }
   | { type: 'RESOLVE_PENDING_NAVIGATION' }
   | { type: 'SET_PENDING_NOTIFICATION'; intent: NotificationIntent | null }
@@ -727,7 +728,8 @@ export function workspaceNavReducer(
     case 'OPEN_GUIDE':
       return {
         ...state,
-        modal: { kind: 'none' },
+        // Closing model settings may just have restored the suspended new-chat form.
+        modal: state.modal.kind === 'new' ? state.modal : { kind: 'none' },
         guide: { open: true, mounted: true },
       };
 
@@ -754,7 +756,12 @@ export function workspaceNavReducer(
       return {
         ...state,
         modal: action.closeModal ? { kind: 'none' } : state.modal,
-        pendingNavigation: { status: 'confirming', proceed: action.proceed, error: null },
+        pendingNavigation: {
+          status: 'confirming',
+          proceed: action.proceed,
+          cancel: action.cancel,
+          error: null,
+        },
       };
 
     case 'START_PENDING_NAVIGATION_WORK':
@@ -762,7 +769,11 @@ export function workspaceNavReducer(
         ? state
         : {
             ...state,
-            pendingNavigation: { status: 'working', proceed: state.pendingNavigation.proceed },
+            pendingNavigation: {
+              status: 'working',
+              proceed: state.pendingNavigation.proceed,
+              cancel: state.pendingNavigation.cancel,
+            },
           };
 
     case 'FAIL_PENDING_NAVIGATION':
@@ -773,6 +784,7 @@ export function workspaceNavReducer(
             pendingNavigation: {
               status: 'confirming',
               proceed: state.pendingNavigation.proceed,
+              cancel: state.pendingNavigation.cancel,
               error: action.error,
             },
           };

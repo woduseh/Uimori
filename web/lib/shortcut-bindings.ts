@@ -1,4 +1,5 @@
 import { tryParseJson } from './json.js';
+import { isEnterCode } from './keyboard-submit.js';
 
 export type ShortcutKey = {
   code: string;
@@ -158,9 +159,24 @@ export function isBrowserReservedShortcut(key: ShortcutKey) {
   return false;
 }
 
+type ShortcutKeyError =
+  | 'modifier-only'
+  | 'modifier-required'
+  | 'browser-reserved'
+  | 'submit-reserved';
+
+function shortcutKeyError(key: ShortcutKey): ShortcutKeyError | null {
+  if (!key.code || isModifierCode(key.code)) return 'modifier-only';
+  if (!key.mod && !key.alt && key.code !== 'Escape' && !FUNCTION_KEY.test(key.code))
+    return 'modifier-required';
+  if (isBrowserReservedShortcut(key)) return 'browser-reserved';
+  if (key.mod && !key.shift && !key.alt && isEnterCode(key.code)) return 'submit-reserved';
+  return null;
+}
+
 export type ShortcutValidation =
   | { ok: true }
-  | { ok: false; reason: 'fixed' | 'modifier-only' | 'modifier-required' | 'browser-reserved' }
+  | { ok: false; reason: 'fixed' | ShortcutKeyError }
   | { ok: false; reason: 'conflict'; conflictWith: ShortcutAction };
 
 export function validateShortcutBinding(
@@ -170,10 +186,8 @@ export function validateShortcutBinding(
 ): ShortcutValidation {
   if (!shortcutActions[action].when.rebindable) return { ok: false, reason: 'fixed' };
   const key = normalizeShortcutKey(rawKey);
-  if (!key.code || isModifierCode(key.code)) return { ok: false, reason: 'modifier-only' };
-  if (!key.mod && !key.alt && key.code !== 'Escape' && !FUNCTION_KEY.test(key.code))
-    return { ok: false, reason: 'modifier-required' };
-  if (isBrowserReservedShortcut(key)) return { ok: false, reason: 'browser-reserved' };
+  const reason = shortcutKeyError(key);
+  if (reason) return { ok: false, reason };
   for (const other of shortcutActionIds) {
     if (other !== action && sameShortcutKey(bindings[other], key))
       return { ok: false, reason: 'conflict', conflictWith: other };
@@ -218,17 +232,20 @@ export function parseShortcutOverrides(raw: string | null): ShortcutBindings {
   for (const action of shortcutActionIds) {
     if (!shortcutActions[action].when.rebindable || !Object.hasOwn(input, action)) continue;
     const key = validStoredKey(input[action]);
-    if (!key) continue;
-    if (!key.mod && !key.alt && key.code !== 'Escape' && !FUNCTION_KEY.test(key.code)) continue;
-    if (isModifierCode(key.code) || isBrowserReservedShortcut(key)) continue;
+    if (!key || shortcutKeyError(key)) continue;
     candidate[action] = key;
     overridden.add(action);
   }
-  for (const action of overridden) {
-    const collides = shortcutActionIds.some(
-      (other) => other !== action && sameShortcutKey(candidate[other], candidate[action])
+  // A rejected legacy binding can reclaim a default key used by another override.
+  while (overridden.size) {
+    const conflict = [...overridden].find((action) =>
+      shortcutActionIds.some(
+        (other) => other !== action && sameShortcutKey(candidate[other], candidate[action])
+      )
     );
-    if (collides) candidate[action] = defaults[action];
+    if (!conflict) break;
+    candidate[conflict] = defaults[conflict];
+    overridden.delete(conflict);
   }
   return candidate;
 }

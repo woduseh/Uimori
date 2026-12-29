@@ -8,7 +8,7 @@ import type {
   NarrativeReadScope,
   NarrativeReceipt,
 } from '../../../core/narrative-ledger.js';
-import { mergeTurnDirections } from '../../../core/narrative-ledger-validation.js';
+import { activeFlashback, changeFlashback } from '../story/flashback.js';
 import type { Source } from '../../../core/types.js';
 import {
   isWorkSelectCustomValue,
@@ -31,7 +31,6 @@ import {
   formatCastReference,
   formatLedgerEventOpLabel,
   formatPerspectiveSummary,
-  hasTurnFrameHeadChanged,
 } from '../story/narrative-labels.js';
 
 type SceneOverrideMode = 'verbatim' | 'omitted';
@@ -86,10 +85,7 @@ export function SceneNarrativeSection({
   const [notice, setNotice] = useState<string | null>(null);
 
   const controlsDisabled = busy || !frameLoaded || !frame;
-  const activeTimeAnchor =
-    frame?.directionActiveForHead && frame.direction?.timeAnchor
-      ? frame.direction.timeAnchor
-      : null;
+  const activeTimeAnchor = activeFlashback(frame);
   const isAnchoredHere = Boolean(source && activeTimeAnchor?.sourceId === source.id);
 
   async function toggleFlashbackAnchorHere() {
@@ -97,66 +93,14 @@ export function SceneNarrativeSection({
     setBusy(true);
     setError(null);
     setNotice(null);
-    const originalHeadRevision = frame.chatHeadRevision;
-    const submitOnce = async (latest: ChatTurnFrameState): Promise<ChatTurnFrameState> => {
-      const current = latest.directionActiveForHead ? latest.direction : null;
-      const nextDirection = mergeTurnDirections(current, {
-        timeAnchor:
-          current?.timeAnchor?.sourceId === source.id
-            ? null
-            : { sourceId: source.id, sourceHash: source.hash },
-      });
-      return (await callEndpoint(narrativeEndpoints.updateTurnFrame, {
-        chatId,
-        direction: nextDirection,
-        expectedFrameRevision: latest.revision,
-        ...(latest.chatHeadRevision !== undefined
-          ? { expectedHeadRevision: latest.chatHeadRevision }
-          : {}),
-      })) as ChatTurnFrameState;
-    };
+    const next = isAnchoredHere ? null : { sourceId: source.id, sourceHash: source.hash };
     try {
-      let latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
-        chatId,
-      })) as ChatTurnFrameState;
-      const targetHeadRevision =
-        originalHeadRevision !== undefined ? originalHeadRevision : latest.chatHeadRevision;
-      if (hasTurnFrameHeadChanged(originalHeadRevision, latest.chatHeadRevision)) {
-        queryClient.setQueryData(queryKeys.narrativeFrame(chatId), latest);
-        setError(
-          '현재 장면이나 분기가 바뀌어 저장을 중단했어요. 최신 상태를 확인한 뒤 다시 설정해 주세요.'
-        );
+      if (!(await changeFlashback(queryClient, chatId, frame, next))) {
+        setError('회상 기준이나 현재 장면이 바뀌어 저장하지 않았어요. 최신 상태를 확인해 주세요.');
         return;
       }
-      let updated: ChatTurnFrameState;
-      try {
-        updated = await submitOnce(latest);
-      } catch (caught) {
-        if (
-          caught instanceof ApiError &&
-          caught.status === 409 &&
-          caught.code === 'REVISION_CONFLICT'
-        ) {
-          latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
-            chatId,
-          })) as ChatTurnFrameState;
-          if (hasTurnFrameHeadChanged(targetHeadRevision, latest.chatHeadRevision)) {
-            queryClient.setQueryData(queryKeys.narrativeFrame(chatId), latest);
-            setError(
-              '현재 장면이나 분기가 바뀌어 저장을 중단했어요. 최신 상태를 확인한 뒤 다시 설정해 주세요.'
-            );
-            return;
-          }
-          updated = await submitOnce(latest);
-        } else {
-          throw caught;
-        }
-      }
-      queryClient.setQueryData(queryKeys.narrativeFrame(chatId), updated);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.narrativeEyesPrefix(chatId) });
       setNotice(
-        updated.direction?.timeAnchor?.sourceId === source.id
+        next
           ? '이 장면 직후 시점을 회상 기준으로 잡았어요. 입력창에서 회상 장면을 이어 써 보세요.'
           : '회상 시점 설정을 해제하고 현재 시점으로 되돌렸어요.'
       );

@@ -265,6 +265,17 @@
     max-width: calc(var(--reading-width) + 56px);
     margin: 0 auto;
   }
+  /* With little room above a keyboard, shrink the writing row before the
+     controls. The header, notices and attachments can all vary in height. */
+  .composer-dock:has(> .composer.grown:not([hidden])) {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 1;
+    min-height: 0;
+  }
+  .composer-dock > :not(.composer) {
+    flex-shrink: 0;
+  }
   .composer-dock::before {
     content: "";
     position: absolute;
@@ -379,7 +390,8 @@
       margin-right: 2px;
     }
     .composer-dock {
-      padding: 8px 8px max(8px, env(safe-area-inset-bottom));
+      padding: 8px max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom))
+        max(8px, env(safe-area-inset-left));
     }
     .composer-dock:has(.composer[hidden]) {
       padding: 0;

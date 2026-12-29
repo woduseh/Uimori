@@ -30,12 +30,16 @@ export function taskHistoryRows(
   jobs: readonly ChatJob[],
   illustrations: readonly ReaderActivity[],
   filter: TaskHistoryFilter,
-  inspectedRun: string | null
+  inspectedRun: string | null,
+  illustrationCounts?: Record<TaskHistoryFilter, number>
 ) {
   // listChatJobs returns the latest translation per source. A standalone
   // scene has no writing run, so its translation gets its own row.
   const bySource = new Map(jobs.map((job) => [job.sourceRevision, job]));
-  const counts = { all: 0, running: 0, issue: 0 };
+  const counts =
+    !inspectedRun && illustrationCounts
+      ? { ...illustrationCounts }
+      : { all: 0, running: 0, issue: 0 };
   function include(status: string, translation?: ChatJob) {
     const tone = taskStatusTone(status);
     const translationTone = translation && taskStatusTone(translation.status);
@@ -59,7 +63,11 @@ export function taskHistoryRows(
     : [...bySource.values()].reverse().filter((job) => include(job.status));
   const visibleIllustrations = inspectedRun
     ? []
-    : illustrations.filter((item) => include(item.status));
+    : illustrations.filter((item) =>
+        illustrationCounts
+          ? matchesTaskHistoryFilter(taskStatusTone(item.status), filter)
+          : include(item.status)
+      );
   return { counts, runs: rows, translations, illustrations: visibleIllustrations };
 }
 

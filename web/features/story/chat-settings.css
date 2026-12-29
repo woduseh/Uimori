@@ -42,7 +42,6 @@
 
 .chat-settings-panel .profile-fields > div[hidden],
 .chat-settings-panel .settings-inherited[hidden],
-.chat-settings-panel .chat-settings-memory[hidden],
 .chat-settings-panel .chat-settings-images[hidden] {
   display: none;
 }
@@ -248,7 +247,6 @@ button.chat-user-notes {
 }
 .chat-settings-panel .profile-savebar,
 .chat-settings-panel .settings-inherited,
-.chat-settings-panel .chat-settings-memory,
 .chat-settings-panel .chat-settings-images,
 .chat-settings-panel .context-panel,
 .chat-settings-panel .illustration-references {
@@ -455,7 +453,6 @@ button.chat-user-notes {
   .chat-settings-panel .settings-inherited > dl > div > dd {
     text-align: start;
   }
-  .chat-settings-panel .chat-settings-memory,
   .chat-settings-panel .chat-settings-images {
     margin-top: 20px;
   }

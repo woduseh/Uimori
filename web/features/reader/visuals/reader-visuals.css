@@ -82,7 +82,7 @@
 }
 
 .reader-stage.has-scenes > .scene-stage-dock {
-  padding-inline: calc(58px + var(--reader-shift, 0px) * 2) 58px;
+  padding-inline: calc(var(--scene-gutter) + var(--reader-shift, 0px) * 2) var(--scene-gutter);
 }
 
 .scene-stage-collapsed-bar {
@@ -190,16 +190,35 @@
   box-shadow: var(--shadow-float);
 }
 
-.scene-stage.is-dock[data-size="sm"] .scene-stage-viewport {
-  max-height: 186px;
+/* Reserve room for the controls and the manuscript inside the actual reader.
+   A keyboard or a long request can leave very little height even on a wide screen. */
+.scene-stage.is-dock .scene-stage-viewport {
+  max-height: min(var(--dock-height, 272px), calc(100cqh - 160px));
 }
 
-.scene-stage.is-dock[data-size="md"] .scene-stage-viewport {
-  max-height: 272px;
+/* On wide stages the controls overlay the picture. Their row no longer needs
+   a separate allowance when a prompt preset is visible above the composer. */
+@media (min-width: 641px) {
+  @container (width > 500px) {
+    .scene-stage.is-dock .scene-stage-viewport {
+      max-height: min(var(--dock-height, 272px), calc(100cqh - 120px));
+    }
+  }
+}
+
+.scene-stage.is-dock[data-size="sm"] .scene-stage-viewport {
+  --dock-height: 186px;
 }
 
 .scene-stage.is-dock[data-size="lg"] .scene-stage-viewport {
-  max-height: 376px;
+  --dock-height: 376px;
+}
+
+/* This is temporary. Never change the user's saved size or collapse preference. */
+@container reader-stage (height < 200px) or ((width <= 640px) and (height < 228px)) {
+  .scene-stage-dock {
+    display: none;
+  }
 }
 
 .scene-stage.is-embedded .scene-stage-viewport {
@@ -1692,26 +1711,20 @@
     max-width: 48%;
   }
 
-  .scene-stage.is-dock .scene-stage-viewport,
-  .scene-stage.is-dock[data-size="sm"] .scene-stage-viewport,
-  .scene-stage.is-dock[data-size="md"] .scene-stage-viewport,
-  .scene-stage.is-dock[data-size="lg"] .scene-stage-viewport {
-    max-height: min(calc(var(--app-height, 100dvh) * 0.3), 210px);
+  .scene-stage.is-dock .scene-stage-viewport {
+    --dock-height: min(calc(var(--app-height, 100dvh) * 0.3), 210px);
   }
 
   .scene-stage.is-dock[data-size="sm"] .scene-stage-viewport {
-    max-height: min(calc(var(--app-height, 100dvh) * 0.22), 148px);
+    --dock-height: min(calc(var(--app-height, 100dvh) * 0.22), 148px);
   }
 
   .scene-stage.is-dock[data-size="lg"] .scene-stage-viewport {
-    max-height: min(calc(var(--app-height, 100dvh) * 0.34), 236px);
+    --dock-height: min(calc(var(--app-height, 100dvh) * 0.34), 236px);
   }
 
-  :root[data-keyboard-open="true"] .scene-stage.is-dock .scene-stage-viewport,
-  :root[data-keyboard-open="true"] .scene-stage.is-dock[data-size="sm"] .scene-stage-viewport,
-  :root[data-keyboard-open="true"] .scene-stage.is-dock[data-size="md"] .scene-stage-viewport,
-  :root[data-keyboard-open="true"] .scene-stage.is-dock[data-size="lg"] .scene-stage-viewport {
-    max-height: min(calc(var(--app-height, 100dvh) * 0.2), 112px);
+  :root[data-keyboard-open="true"] .scene-stage.is-dock .scene-stage-viewport {
+    --dock-height: min(calc(var(--app-height, 100dvh) * 0.2), 112px);
   }
 
   .inline-beat-cut.is-inline {

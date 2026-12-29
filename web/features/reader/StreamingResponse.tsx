@@ -362,33 +362,39 @@ export function StreamingResponse({
       </div>
     ) : null;
   if (!hasText) {
-    if (quietUntilText) return null;
-    if (thinking) return thinking;
+    if (quietUntilText && connectionState !== 'halted') return null;
     if (connectionState === 'halted')
       return (
-        <div className="streaming-status" role="status">
-          <small>
-            {haltReason === 'auth'
-              ? settled
-                ? '인증 확인이 필요해 일부 응답을 불러오지 못했어요.'
-                : '인증 확인이 필요해 실시간 업데이트가 멈췄어요.'
-              : settled
-                ? '일부 응답을 불러오다 연결이 멈췄어요.'
-                : '연결 오류로 실시간 업데이트가 멈췄어요.'}
-          </small>
-          <button type="button" className="secondary" onClick={() => store.reconnect()}>
-            {'다시 연결'}
-          </button>
-        </div>
+        <>
+          <div className="streaming-status" role="status">
+            <small>
+              {haltReason === 'auth'
+                ? settled
+                  ? '인증 확인이 필요해 일부 응답을 불러오지 못했어요.'
+                  : '인증 확인이 필요해 실시간 업데이트가 멈췄어요.'
+                : settled
+                  ? '일부 응답을 불러오다 연결이 멈췄어요.'
+                  : '연결 오류로 실시간 업데이트가 멈췄어요.'}
+            </small>
+            <button type="button" className="secondary" onClick={() => store.reconnect()}>
+              {'다시 연결'}
+            </button>
+          </div>
+          {!quietUntilText && thinking}
+        </>
       );
     if (connectionState === 'reconnecting')
       return (
-        <small role="status">
-          {settled
-            ? '일부 응답 연결을 다시 확인하고 있어요…'
-            : '연결이 잠시 끊겨 자동으로 다시 연결하고 있어요…'}
-        </small>
+        <>
+          <small role="status">
+            {settled
+              ? '일부 응답 연결을 다시 확인하고 있어요…'
+              : '연결이 잠시 끊겨 자동으로 다시 연결하고 있어요…'}
+          </small>
+          {thinking}
+        </>
       );
+    if (thinking) return thinking;
     if (!loaded)
       return (
         <LoadingState

@@ -14,14 +14,15 @@ import { CheckIcon } from './ui-icons.js';
 import './notices.css';
 
 type Notice = { id: string; content: string; identity: string };
-const NoticeContext = createContext<(id: string, content: string) => void>(() => {});
+type ShowNotice = (id: string, content: string, durationMs?: number) => () => void;
+const NoticeContext = createContext<ShowNotice>(() => () => {});
 const identityOf = (content: string) => JSON.stringify(content);
 
 export function TransientNoticeProvider({ children }: { children: ReactNode }) {
   const [notices, setNotices] = useState<Notice[]>([]);
   const host = useRef<HTMLDivElement>(null);
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  const show = useCallback((id: string, content: string) => {
+  const show = useCallback<ShowNotice>((id, content, durationMs = 4000) => {
     const notice = { id, content, identity: identityOf(content) };
     clearTimeout(timers.current.get(notice.identity));
     setNotices((old) => {
@@ -30,13 +31,15 @@ export function TransientNoticeProvider({ children }: { children: ReactNode }) {
         ? kept.map((item) => (item.identity === notice.identity ? notice : item))
         : [...kept, notice];
     });
-    timers.current.set(
-      notice.identity,
-      setTimeout(() => {
-        timers.current.delete(notice.identity);
-        setNotices((old) => old.filter((item) => item.identity !== notice.identity));
-      }, 4000)
-    );
+    const dismiss = () => {
+      if (timers.current.get(notice.identity) !== timer) return;
+      clearTimeout(timer);
+      timers.current.delete(notice.identity);
+      setNotices((old) => old.filter((item) => item.identity !== notice.identity));
+    };
+    const timer = setTimeout(dismiss, durationMs);
+    timers.current.set(notice.identity, timer);
+    return dismiss;
   }, []);
   useEffect(() => {
     const pending = timers.current;
@@ -69,7 +72,10 @@ export function TransientNoticeProvider({ children }: { children: ReactNode }) {
 export function useTransientNotice() {
   const id = useId();
   const show = useContext(NoticeContext);
-  return useCallback((content: string) => show(id, content), [id, show]);
+  return useCallback(
+    (content: string, durationMs?: number) => show(id, content, durationMs),
+    [id, show]
+  );
 }
 
 export function TransientNotice({ content }: { content: string | null | undefined }) {

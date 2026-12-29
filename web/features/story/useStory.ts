@@ -7,7 +7,6 @@ import { applySceneContext } from './reader-page-cache.js';
 import type { RunReceipt, Source } from '../../../core/types.js';
 import { ApiError } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
-import { subscribeAppHistory } from '../../lib/app-history.js';
 import { hasDirtyWork } from '../../lib/dirty-registry.js';
 import { useReaderLoader } from './useReaderLoader.js';
 import { useStoryDraft } from './useStoryDraft.js';
@@ -369,8 +368,8 @@ export function useStory() {
     const last = detail?.reader.navigation.at(-1);
     if (last) chooseSource(last.id, true);
   };
-  useEffect(() => {
-    const onPop = () => {
+  const restoreHistory = useStableHandler(
+    (leaveLibrary: (proceed: () => void, cancel: () => void) => void) => {
       const next = initialView();
       const target = semanticReaderTarget(location.search);
       // Returning to library keeps the active chat mounted, matching showLibrary().
@@ -381,20 +380,24 @@ export function useStory() {
         navigate({ kind: 'library' });
         return;
       }
-      changeChat(
-        next.chat,
-        () => {
-          loader.savePosition();
-          draft.rememberCursor();
-          setReaderTarget(target);
-          navigate({ kind: 'restore', view: next });
-        },
-        // popstate fires after the address changes. Keep the destination in back history.
-        () => history.pushState(null, '', readerUrl.current)
+      // popstate fires after the address changes. Both editors must be able to cancel.
+      const cancel = () => history.pushState(null, '', readerUrl.current);
+      leaveLibrary(
+        () =>
+          changeChat(
+            next.chat,
+            () => {
+              loader.savePosition();
+              draft.rememberCursor();
+              setReaderTarget(target);
+              navigate({ kind: 'restore', view: next });
+            },
+            cancel
+          ),
+        cancel
       );
-    };
-    return subscribeAppHistory(onPop);
-  }, [loader.savePosition, draft.rememberCursor, navigate, changeChat]);
+    }
+  );
   function showLibrary() {
     loader.savePosition();
     draft.rememberCursor();
@@ -490,6 +493,7 @@ export function useStory() {
     editDraft: draft.editDraft,
     editLoreContextReset: draft.editLoreContextReset,
     select: useStableHandler(select),
+    restoreHistory,
     pendingDirectingLeave,
     cancelDirectingLeave: () => {
       pendingDirectingLeave?.cancel?.();

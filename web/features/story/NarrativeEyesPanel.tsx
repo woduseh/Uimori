@@ -21,13 +21,13 @@ export function NarrativeEyesPanel({
   botId,
   defaultEntityId,
   anchorSourceId,
-  anchorLabel,
+  anchorPoint,
 }: {
   chatId: string;
   botId?: string;
   defaultEntityId?: string;
   anchorSourceId?: string | null;
-  anchorLabel?: string;
+  anchorPoint?: string | null;
 }) {
   const graphQuery = useQuery({
     queryKey: queryKeys.narrativeGraph(botId ?? ''),
@@ -102,7 +102,11 @@ export function NarrativeEyesPanel({
             onClick={() => setFollowAnchor((cur) => !cur)}
           >
             <Badge tone={followAnchor ? 'info' : 'outline'}>
-              {followAnchor ? (anchorLabel ?? '회상 시점 기준') : '현재 시점 기준'}
+              {followAnchor
+                ? anchorPoint
+                  ? `회상: ${anchorPoint}`
+                  : '회상 시점 기준'
+                : '현재 시점 기준'}
             </Badge>
           </button>
         )}
@@ -135,9 +139,11 @@ export function NarrativeEyesPanel({
         <div className="narrative-eyes-body" data-testid="narrative-eyes-body">
           <div className="narrative-eyes-summary">
             <Badge tone="outline">{DISCLOSURE_POLICY_LABELS[data.epistemicMode]}</Badge>
-            {data.mode === 'flashback' && data.anchorSceneNumber !== null && (
-              <Badge tone="info">{`${formatNumber(data.anchorSceneNumber)}장 직후 시점`}</Badge>
-            )}
+            {data.mode === 'flashback' &&
+              anchorPoint &&
+              data.anchorSourceId === effectiveAnchorId && (
+                <Badge tone="info">{`${anchorPoint} 시점`}</Badge>
+              )}
             <Badge
               tone={data.hiddenSecretCount > 0 ? 'warning' : 'outline'}
               data-testid="narrative-eyes-hidden-count"

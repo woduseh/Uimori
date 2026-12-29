@@ -71,7 +71,7 @@ export function PackageStartPicker({
     if (open) captureReviewed();
   }, [open]);
   const contentQuery = useQuery<Content>({
-    queryKey: queryKeys.contentRevision(selection.packageId, selection.packageRevision),
+    queryKey: queryKeys.contentSnapshot(selection.packageId, selection.packageRevision),
     queryFn: ({ signal }) =>
       callEndpoint(
         libraryEndpoints.readRevision,

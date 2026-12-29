@@ -14,7 +14,7 @@ import {
   MOBILE_WIDTH,
 } from './fixtures/browser-viewports.js';
 import { fixtureTranscript, postFixtureChat } from './fixtures/chat.js';
-import { createReadingChat } from './fixtures/personal-workspace.js';
+import { createReadingChat, isolateReadingPreferences } from './fixtures/personal-workspace.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import type { ChatOptionState } from '../core/chat-options.js';
 import { activityAcknowledgementKey } from '../core/activity-feed.js';
@@ -2867,6 +2867,7 @@ test('helper collapses tool and thought activity cleanly and preserves upward sc
 test('mobile reader keeps long ruby bases and annotations inside the paragraph on resize', async ({
   page,
 }) => {
+  await isolateReadingPreferences(page);
   const base = '바람이 잦아들고 달이 떠오르면 작은 배들은 다시 강을 따라 집으로 돌아온다';
   const saying = '아는 자는 좋아하는 자만 못하고, 좋아하는 자는 즐기는 자만 못하다';
   const classical = '知之者不如好之者 好之者不如樂之者';

@@ -138,14 +138,3 @@
 .model-setup-prompt .settings-row-control {
   justify-content: flex-end;
 }
-.model-workspace-settings .task-behavior-settings-body {
-  display: grid;
-  gap: 0;
-}
-.refusal-role {
-  display: grid;
-  gap: 0;
-}
-.refusal-role + .refusal-role {
-  border-top: var(--hairline) solid var(--line);
-}

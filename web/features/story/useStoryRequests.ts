@@ -146,8 +146,7 @@ export function useStoryRequests(
     acceptedSuggestion: draft.acceptedSuggestion,
     editDraft: draft.editDraft,
     editLoreContextReset: draft.editLoreContextReset,
-    acceptInputTranslation: (key) =>
-      draft.inputTranslation.accepted(key, draft.inputTranslation.beginSend()),
+    inputTranslation: draft.inputTranslation,
     setNotice,
   });
 
@@ -272,10 +271,7 @@ export function useStoryRequests(
         }
         if (!plan.preserveDraft && plan.sentDraftRevision !== null)
           pendingDraftRevisions.current.set(idempotencyKey, plan.sentDraftRevision);
-        if (queued) {
-          clearParkedQueue(chat.id);
-          queued.state = 'committed';
-        }
+        if (queued) queued.state = 'committed';
       } catch (cause) {
         if (loader.currentView.current === sentView && navigation.current.epoch === sentEpoch)
           setError(
@@ -309,6 +305,8 @@ export function useStoryRequests(
         track('accepted', resolved.phase.runId);
         accepted = true;
         void appQueryClient.invalidateQueries({ queryKey: queryKeys.narrativeFrame(chat.id) });
+        // Keep the local queue (including the untranslated draft) through uncertain admission.
+        if (payload.expectedQueueOptions) clearParkedQueue(chat.id);
         if (resolved.clearSavedCommand) clearCommand(commandKey, idempotencyKey);
         if (resolved.clearInputTranslation)
           draft.inputTranslation.accepted(sentKey, sentTranslationId);
@@ -349,6 +347,7 @@ export function useStoryRequests(
           isReplay: plan.isReplay,
           definiteRejection: definiteRejection(error),
           httpStatus: error instanceof ApiError ? error.status : null,
+          errorCode: error instanceof ApiError ? error.code : null,
         });
         if (failure.phase.status === 'failed') {
           setRequestActivities((old) => {
@@ -463,6 +462,7 @@ export function useStoryRequests(
     const key = storageKeys.command(selected);
     try {
       if (!clearCommand(key, expectedId)) return false;
+      queue.restoreParked(selected);
     } catch {
       setError('이전 요청 기록을 지우지 못했어요. 브라우저 저장 공간을 확인해 주세요.');
       return false;

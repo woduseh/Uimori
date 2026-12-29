@@ -5,6 +5,8 @@ import type { ReaderDetail } from '../../../core/types.js';
 import { callEndpoint } from '../../lib/api.js';
 import { draftValue, subscribeDraftStorage } from '../../lib/draft-recovery.js';
 import type { ComposerDraft } from './composer-draft.js';
+import type { InputTranslationState } from './useInputTranslation.js';
+import { useStableHandler } from '../../ui/useStableHandler.js';
 import { recordSuggestionEvent } from './input-suggestion-settings.js';
 import { tryParseJson } from '../../lib/json.js';
 import type { ReaderNavigation } from '../reader/reader-navigation.js';
@@ -16,11 +18,15 @@ import {
 } from '../../lib/optional-storage.js';
 import { readPersistentDraft, removeRecentStorage, storageKeys } from '../../lib/storage-keys.js';
 
-type QueuedRequest = {
-  id: string;
-  chatId: string;
+type ParkedQueue = {
   text: string;
   loreContextReset: boolean;
+  translationOriginal?: string;
+};
+
+type QueuedRequest = ParkedQueue & {
+  id: string;
+  chatId: string;
   runId: string;
   revisions: QueuedRevisions;
   // This comparison stays in this tab. parkQueue only persists the editable request.
@@ -39,7 +45,6 @@ export type QueuedHandoff = QueuedRequest & {
     | 'head-changed';
 };
 
-type ParkedQueue = { text: string; loreContextReset: boolean };
 type RestoringQueue = { session: string | null; legacy: string | null };
 
 function mergeReturnedText(current: string, queuedText: string): string {
@@ -57,16 +62,20 @@ function readParkedQueue(raw: string | null): ParkedQueue | null {
   return value &&
     typeof value.text === 'string' &&
     value.text.trim() &&
+    (value.translationOriginal === undefined || typeof value.translationOriginal === 'string') &&
     typeof value.loreContextReset === 'boolean'
     ? value
     : null;
 }
 
-function parkQueue(chatId: string, { text, loreContextReset }: ParkedQueue): boolean {
+function parkQueue(
+  chatId: string,
+  { text, loreContextReset, translationOriginal }: ParkedQueue
+): boolean {
   return writeOptionalStorage(
     'session',
     queuedRequestKey(chatId),
-    JSON.stringify({ text, loreContextReset })
+    JSON.stringify({ text, loreContextReset, translationOriginal })
   );
 }
 
@@ -92,7 +101,7 @@ export function useQueuedSend({
   acceptedSuggestion,
   editDraft,
   editLoreContextReset,
-  acceptInputTranslation,
+  inputTranslation,
   setNotice,
 }: {
   selected: string;
@@ -112,7 +121,10 @@ export function useQueuedSend({
   acceptedSuggestion: { current: { key: string; text: string } | null };
   editDraft: (value: string) => void;
   editLoreContextReset: (value: boolean) => void;
-  acceptInputTranslation: (key: string) => void;
+  inputTranslation: Pick<
+    InputTranslationState,
+    'originalText' | 'restoreQueuedOriginal' | 'beginSend' | 'accepted'
+  >;
   setNotice: (value: string | null) => void;
 }) {
   const [queuedRequest, setQueuedRequest] = useState<QueuedRequest | null>(null);
@@ -133,7 +145,7 @@ export function useQueuedSend({
     }
   }, []);
 
-  const returnQueueToDraft = useCallback(
+  const returnQueueToDraft = useStableHandler(
     (
       chatId: string,
       queue: ParkedQueue & Pick<QueuedRequest, 'originalSuggestion'>,
@@ -144,7 +156,9 @@ export function useQueuedSend({
         if (!readOptionalStorage('session', queuedRequestKey(chatId))) parkQueue(chatId, queue);
         return;
       }
-      const merged = mergeReturnedText(composerDraft.read(), queue.text);
+      const current = composerDraft.read();
+      const currentOriginal = inputTranslation.originalText();
+      const merged = mergeReturnedText(current, queue.text);
       if (queue.originalSuggestion)
         acceptedSuggestion.current = {
           key: currentDraftKey.current,
@@ -159,15 +173,13 @@ export function useQueuedSend({
         restoring.current.set(chatId, { session, legacy });
         settleRestored();
       }
-    },
-    [
-      acceptedSuggestion,
-      composerDraft,
-      currentDraftKey,
-      editDraft,
-      editLoreContextReset,
-      settleRestored,
-    ]
+      if (queue.translationOriginal !== undefined || currentOriginal !== undefined) {
+        // Undo must keep both the returned request and anything typed after reserving it.
+        inputTranslation.restoreQueuedOriginal(
+          mergeReturnedText(currentOriginal ?? current, queue.translationOriginal ?? queue.text)
+        );
+      }
+    }
   );
 
   const takeQueue = useCallback(() => {
@@ -180,6 +192,7 @@ export function useQueuedSend({
   const restoreParked = useCallback(
     (chatId: string) => {
       if (
+        hasPendingCommand(chatId) ||
         queuedRef.current?.chatId === chatId ||
         sendingQueue.current?.chatId === chatId ||
         restoring.current.has(chatId)
@@ -191,18 +204,22 @@ export function useQueuedSend({
       const legacy = readParkedQueue(raw);
       const parked = session ?? legacy;
       if (!parked) return;
-      const text =
-        session && legacy && session.text !== legacy.text
-          ? mergeReturnedText(session.text, legacy.text)
-          : parked.text;
+      const extra = session && legacy && session.text !== legacy.text ? legacy.text : null;
+      const withLegacy = (text: string) => (extra ? mergeReturnedText(text, extra) : text);
       returnQueueToDraft(
         chatId,
-        { text, loreContextReset: session?.loreContextReset ?? false },
+        {
+          text: withLegacy(parked.text),
+          loreContextReset: session?.loreContextReset ?? false,
+          ...(session?.translationOriginal !== undefined
+            ? { translationOriginal: withLegacy(session.translationOriginal) }
+            : {}),
+        },
         RETURNED_NOTICE,
         legacy ? raw : null
       );
     },
-    [returnQueueToDraft]
+    [hasPendingCommand, returnQueueToDraft]
   );
 
   useEffect(() => {
@@ -284,11 +301,12 @@ export function useQueuedSend({
       id: crypto.randomUUID(),
       chatId,
       text,
+      translationOriginal: inputTranslation.originalText(),
       loreContextReset,
       runId: activeRun.id,
       revisions,
     };
-    const persisted = parkQueue(chatId, { text, loreContextReset });
+    const persisted = parkQueue(chatId, queue);
     if (!persisted) {
       setQueueNotice({
         chatId,
@@ -297,7 +315,8 @@ export function useQueuedSend({
       return false;
     }
     restoring.current.delete(chatId);
-    acceptInputTranslation(draftKey);
+    // The session queue now owns the original. The next draft gets a separate undo slot.
+    inputTranslation.accepted(draftKey, inputTranslation.beginSend());
     if (acceptedSuggestion.current?.key === draftKey) {
       queue.originalSuggestion = acceptedSuggestion.current.text;
       acceptedSuggestion.current = null;

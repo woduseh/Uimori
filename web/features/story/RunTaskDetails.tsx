@@ -88,7 +88,7 @@ export function RunTaskDetails({
       void runQuery.refetch();
     },
   };
-  const trace = useChatTrace(run.chatId, revision);
+  const trace = useChatTrace(run.chatId, revision, true, run.id);
   const calls = trace.value?.filter((call) => call.sceneRunId === run.id) ?? [];
   const settled = !['queued', 'running'].includes(run.status);
   const partial = !authored && settled && run.partialText;

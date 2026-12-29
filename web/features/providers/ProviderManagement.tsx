@@ -108,7 +108,6 @@ export function ConnectionEditor({
   const [query, setQuery] = useState('');
   const [screen, setScreen] = useState<ProviderScreen>('models');
   const [modelSection, setModelSection] = useState<'basic' | 'advanced'>('basic');
-  const [assignRolesOverride, setAssignRolesOverride] = useState<boolean | null>(null);
   const { workspace: promptWs, refresh: refreshPromptWorkspace } = usePromptWorkspace();
   const [expandedModelGroups, setExpandedModelGroups] = useState<Set<string>>(() => new Set());
   const heading = useRef<HTMLDivElement>(null);
@@ -233,7 +232,7 @@ export function ConnectionEditor({
   const canAssignDraftToRoles = Boolean(chosen?.enabled && model.enabled);
   const assignTranslationToo = hasSelectableMain || !hasSelectableTranslation;
   const assignPrimaryRolesChecked =
-    canAssignDraftToRoles && (assignRolesOverride ?? !hasSelectableMain);
+    canAssignDraftToRoles && (drafts.model.assignRoles ?? !hasSelectableMain);
   const filter = query.trim().toLocaleLowerCase();
 
   function modelGroupOpen(groupKey: string) {
@@ -419,7 +418,6 @@ export function ConnectionEditor({
   function startModelFor(item: LibraryConnection) {
     const next = selectModelConnection(initialModel(), item);
     dispatchDraft({ type: 'model.open', value: next });
-    setAssignRolesOverride(null);
     setModelSection('basic');
     navigate('model');
   }
@@ -477,7 +475,6 @@ export function ConnectionEditor({
     }
     if (fromForm) {
       dispatchDraft({ type: 'model.open', value: modelDraft(saved), editing: saved });
-      setAssignRolesOverride(null);
       returnItem.current = { screen: 'models', id: saved.id };
       if (!leave) navigate('models');
     }
@@ -569,7 +566,6 @@ export function ConnectionEditor({
       chosen ?? library.connections.find((item) => item.enabled) ?? library.connections[0];
     const next = linked ? selectModelConnection(initialModel(), linked) : initialModel();
     dispatchDraft({ type: 'model.open', value: next });
-    setAssignRolesOverride(null);
     setError(null);
     setModelSection('basic');
     navigate('model');
@@ -845,7 +841,7 @@ export function ConnectionEditor({
                   : !hasSelectableMain
                     ? '역할별 모델 화면에 따로 가지 않아도 첫 대화를 바로 시작할 수 있어요.'
                     : '체크하면 현재 역할별 모델의 본문과 번역 모델을 이 프리셋으로 함께 바꿔요.',
-                onChange: (checked) => setAssignRolesOverride(checked),
+                onChange: (checked) => dispatchDraft({ type: 'model.assignRoles', checked }),
               }
         }
       />

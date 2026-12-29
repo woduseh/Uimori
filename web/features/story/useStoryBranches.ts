@@ -29,23 +29,24 @@ export function useStoryBranches(session: StorySession) {
     title: string | null;
     forkId: string;
   } | null>(null);
-  async function fork(sourceId: string) {
+  async function fork(sourceId: string, openFork = select) {
     if (!detail || detail.chat.id !== selected || !sourceId) return;
     const title = chats.find((chat) => chat.id === selected)?.title ?? null;
-    return createFork(selected, sourceId, title, 'branch');
+    return createFork(selected, sourceId, title, 'branch', openFork);
   }
 
-  async function copyChat(chatId: string) {
+  async function copyChat(chatId: string, openCopy: (id: string) => void) {
     const original = chats.find((chat) => chat.id === chatId);
     if (!original || [...forks.locks.current].some((key) => key.startsWith(`${chatId}:`))) return;
-    return createFork(chatId, original.headRevision, original.title, 'copy');
+    return createFork(chatId, original.headRevision, original.title, 'copy', openCopy);
   }
 
   async function createFork(
     chatId: string,
     sourceId: string | null,
     title: string | null,
-    kind: 'branch' | 'copy'
+    kind: 'branch' | 'copy',
+    open: (id: string) => void
   ) {
     const lock = `${chatId}:${sourceId ?? 'empty'}`;
     if (!forks.acquire(lock)) return;
@@ -58,7 +59,7 @@ export function useStoryBranches(session: StorySession) {
       queries.setChats((current) => [next, ...current.filter((chat) => chat.id !== next.id)]);
       if (current()) {
         setForkOrigin({ id: chatId, title, forkId: next.id });
-        select(next.id);
+        open(next.id);
       }
     } catch (error) {
       if (current())

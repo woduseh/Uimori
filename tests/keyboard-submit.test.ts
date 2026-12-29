@@ -7,6 +7,11 @@ import {
   toKeyboardSubmitEvent,
   type KeyboardSubmitEvent,
 } from '../web/lib/keyboard-submit.js';
+import {
+  defaultShortcutBindings,
+  parseShortcutOverrides,
+  validateShortcutBinding,
+} from '../web/lib/shortcut-bindings.js';
 import { movePickerChoiceFocus } from '../web/ui/picker-keyboard.js';
 
 function keyEvent(overrides: Partial<KeyboardSubmitEvent> = {}): KeyboardSubmitEvent {
@@ -110,6 +115,33 @@ describe('keyboard-submit', () => {
     expect(
       resolveSubmitKeyIntent(keyEvent({ ctrlKey: true, altKey: true }), { enterSend: false })
     ).toBe('none');
+  });
+
+  test.each(['Enter', 'NumpadEnter'])('keeps modified %s commands distinct from submit', (code) => {
+    const bindings = defaultShortcutBindings();
+    const submit = { code, mod: true };
+    const command = { ...submit, shift: true };
+    expect(validateShortcutBinding('palette.open', submit, bindings)).toEqual({
+      ok: false,
+      reason: 'submit-reserved',
+    });
+    expect(validateShortcutBinding('palette.open', command, bindings)).toEqual({ ok: true });
+    for (const modifier of [{ ctrlKey: true }, { metaKey: true }]) {
+      for (const enterSend of [true, false]) {
+        const event = keyEvent({ ...modifier, code, shiftKey: true });
+        expect(resolveSubmitKeyIntent(event, { enterSend })).toBe('none');
+        expect(resolveSubmitKeyIntent(event, { enterSend, composing: true })).toBe('none');
+      }
+    }
+    const restored = parseShortcutOverrides(
+      JSON.stringify({
+        'palette.open': bindings['navigation.toggle'],
+        'navigation.toggle': bindings['settings.open'],
+        'settings.open': submit,
+        'editor.save': command,
+      })
+    );
+    expect(restored).toEqual({ ...bindings, 'editor.save': command });
   });
 
   test('reads nativeEvent.isComposing from React-like synthetic events', () => {

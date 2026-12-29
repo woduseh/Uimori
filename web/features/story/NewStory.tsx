@@ -38,7 +38,7 @@ import type { ChatProfile } from '../../../core/product.js';
 import type { PackageStartRef } from '../../../core/package-start.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { usePromptWorkspace } from '../library/usePromptWorkspace.js';
-import { isModelSelectable } from '../providers/model-selection.js';
+import { isModelSelectable, mainModelSetup } from '../providers/model-selection.js';
 import { resolvePackageStart, type PackageStartSnapshot } from '../../../core/package-start.js';
 import { ContentIdentity, contentFolderName } from '../library/ContentIdentity.js';
 import { ContentAvatar } from '../library/ContentAvatar.js';
@@ -135,7 +135,7 @@ export function NewStory({
   initialPersona?: Content;
   initialModules?: Content[];
   quickStart?: boolean;
-  onModelSettings: () => void;
+  onModelSettings: (tab: 'models' | 'connections') => void;
   onCreated: (chat: Chat) => Promise<void>;
 }) {
   const queryClient = useQueryClient();
@@ -153,6 +153,7 @@ export function NewStory({
   const mainModel = library.models.find((item) => item.id === workspace?.modelRoutes.main?.id);
   const mainAvailable =
     !!mainModel && isModelSelectable(mainModel, library.models, library.connections);
+  const setup = mainModelSetup(library);
   const [bot, setBot] = useState(initialBot ? refValue(initialBot) : '');
   const [persona, setPersona] = useState(initialPersona ? refValue(initialPersona) : '');
   const [modules, setModules] = useState(() => (initialModules ?? []).map(refValue));
@@ -756,13 +757,13 @@ export function NewStory({
                       type="button"
                       className="secondary"
                       disabled={locked}
-                      onClick={onModelSettings}
+                      onClick={() => onModelSettings(setup.tab)}
                     >
-                      {'역할별 모델'}
+                      {setup.label}
                     </button>
                   }
                 >
-                  {'본문 생성 전에 사용 가능한 기본 본문 모델을 선택해 주세요.'}
+                  {setup.message}
                 </NoticeBanner>
               )}
               {mainAvailable && (
@@ -770,7 +771,7 @@ export function NewStory({
                   type="button"
                   className="secondary"
                   disabled={locked}
-                  onClick={onModelSettings}
+                  onClick={() => onModelSettings('models')}
                 >
                   {'역할별 모델'}
                 </button>

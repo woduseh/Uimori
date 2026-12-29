@@ -218,6 +218,7 @@ export function AppSettingsPanel({
   const [discard, setDiscard] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [savingClose, setSavingClose] = useState(false);
+  const afterClose = useRef<(() => void) | null>(null);
   const saveGroup = useSettingsSaveGroup(appSaveSections);
   const [discardError, setDiscardError] = useState<string | null>(null);
   const dirtyByKey: Partial<Record<string, boolean>> = {
@@ -274,30 +275,44 @@ export function AppSettingsPanel({
       else document.getElementById(`${id}-${active}-tab`)?.focus();
     });
   }
-  const closeHistory = useSettingsHistory((samePage) => {
-    if (savingClose) return true;
-    const nested = root.current
-      ?.closest('dialog')
-      ?.querySelector<HTMLDialogElement>('dialog[open]');
-    if (nested) {
-      nested.dispatchEvent(new Event('cancel', { cancelable: true }));
-      return true;
+  const closeHistory = useSettingsHistory(
+    (samePage) => {
+      if (savingClose) return true;
+      const nested = root.current
+        ?.closest('dialog')
+        ?.querySelector<HTMLDialogElement>('dialog[open]');
+      if (nested) {
+        nested.dispatchEvent(new Event('cancel', { cancelable: true }));
+        return true;
+      }
+      if (samePage && backFromSettingsDetail(root.current)) return true;
+      if (compact && !detail) {
+        select(active);
+        return true;
+      }
+      if (dirty) {
+        setDiscard(true);
+        return true;
+      }
+      return false;
+    },
+    () => {
+      const next = afterClose.current;
+      afterClose.current = null;
+      onClose();
+      next?.();
     }
-    if (samePage && backFromSettingsDetail(root.current)) return true;
-    if (compact && !detail) {
-      select(active);
-      return true;
-    }
-    if (dirty) {
-      setDiscard(true);
-      return true;
-    }
-    return false;
-  }, onClose);
-  function requestClose() {
+  );
+  function requestClose(next?: () => void) {
     if (savingClose) return;
+    afterClose.current = next ?? null;
     if (dirty) setDiscard(true);
     else closeHistory();
+  }
+  function continueEditing() {
+    if (discarding || savingClose) return;
+    afterClose.current = null;
+    setDiscard(false);
   }
   useEffect(() => {
     if (compact && !wasCompact.current) setDetail(true);
@@ -374,7 +389,7 @@ export function AppSettingsPanel({
     <Dialog
       open
       title={'설정'}
-      onClose={requestClose}
+      onClose={() => requestClose()}
       wide
       page
       className="settings-dialog"
@@ -604,7 +619,11 @@ export function AppSettingsPanel({
                         onSaveHandlerChange={saveGroup.registrations.themes}
                       />
                     )}
-                    {key === 'about' && <AboutSettingsTab onOpenGuide={onOpenGuide} />}
+                    {key === 'about' && (
+                      <AboutSettingsTab
+                        onOpenGuide={onOpenGuide && (() => requestClose(onOpenGuide))}
+                      />
+                    )}
                     {subject && !state.library && (
                       <LoadingState
                         presentation="region"
@@ -755,9 +774,7 @@ export function AppSettingsPanel({
         title={'미저장 설정 확인'}
         variant="confirmation"
         role="alertdialog"
-        onClose={() => {
-          if (!discarding && !savingClose) setDiscard(false);
-        }}
+        onClose={continueEditing}
       >
         <p>{'저장하지 않은 편집 내용이나 선택한 파일이 있어요. 닫으면 이 초안이 사라져요.'}</p>
         {promptDirty && <ResourceEditorLeaveWarning />}
@@ -789,7 +806,7 @@ export function AppSettingsPanel({
             closeHistory();
             return true;
           }}
-          onContinue={() => setDiscard(false)}
+          onContinue={continueEditing}
           onDiscard={async () => {
             setDiscarding(true);
             setDiscardError(null);
