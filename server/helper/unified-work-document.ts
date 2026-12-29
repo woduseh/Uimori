@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import {
   contentImages,
   isNativeModuleContent,
@@ -15,35 +16,31 @@ import {
   NARRATIVE_MAX_HOLDERS_PER_EPISTEMIC,
   NARRATIVE_MAX_RELATIONS,
   NARRATIVE_MAX_VOICE_SEEDS,
+  PORTABLE_NARRATIVE_FIELDS,
   normalizeEntitySlug,
   validateEntityWriteFields,
   validateEpistemicHolderWriteFields,
   validateEpistemicWriteFields,
+  validateNarrativeId,
   validateRelationWriteFields,
   validateVoiceSeedWriteFields,
   type PortableNarrativeGraph,
-  type VisibilityRule,
 } from '../../core/narrative-entities.js';
 import {
-  pruneNativeWorkEntityId,
-  pruneNativeWorkEpistemicId,
   remapNativeWorkEntityIds,
   validateNativeWork,
+  type NativeWork,
 } from '../../core/native-work.js';
-import type { Content } from '../../core/product.js';
-import type {
-  ContentEditModel,
-  NativeModuleContentEditModel,
-  NativePersonaContentEditModel,
-  NativeWorkContentEditModel,
-  ResourceKind,
-  ResourceModel,
-} from '../../core/resource-editing.js';
-import { ValidationError } from '../../core/validation-error.js';
-import { AppError, validationAppError } from '../app-errors.js';
+import {
+  pruneNativeWorkGraphReferences,
+  pruneVisibilityReferences,
+} from '../../core/native-work-references.js';
+import type { ContentEditModel, ResourceKind, ResourceModel } from '../../core/resource-editing.js';
+import { AppError } from '../app-errors.js';
 import { independentTextMedia } from '../chat/chat-media.js';
 import {
-  exportPortableNarrativeGraph,
+  hasNarrativeGraph,
+  readNarrativeGraph,
   replaceNarrativeGraphInTransaction,
 } from '../library/narrative-graph-store.js';
 import { saveResource } from '../library/resource-service.js';
@@ -51,7 +48,7 @@ import {
   buildWorkUndoPayload,
   pushResourceUndoSnapshotInTransaction,
 } from '../library/work-undo.js';
-import { HttpError } from '../request-validation.js';
+import { fields, HttpError, record } from '../request-validation.js';
 import type { Store } from '../store.js';
 
 type JsonObject = Record<string, unknown>;
@@ -148,6 +145,13 @@ export function pathTouchesUnifiedGraph(path: string | undefined): boolean {
   return UNIFIED_GRAPH_ROOT_KEYS.has(first);
 }
 
+// Keep ordinary prose edits off the graph read path.
+export function pathTouchesWorkReferences(path: string): boolean {
+  return /^\/work\/(?:defaultCastIds|defaultLocationId|protagonistIds|policy|defaultPolicy|policyInheritance|openings|documents|visuals)(?:\/|$)/u.test(
+    path
+  );
+}
+
 export function emptyPortableGraph(): PortableNarrativeGraph {
   return { entities: [], relations: [], voiceSeeds: [], epistemics: [] };
 }
@@ -160,29 +164,29 @@ export function attachGraphOverlay(
   return Object.assign(model, g);
 }
 
+// Missing sections can inherit a model overlay. A malformed section must never
+// become an empty replacement, which would also revoke next-turn authorizations.
+export function readGraphSections(
+  input: JsonObject,
+  fallback = emptyPortableGraph()
+): PortableNarrativeGraph {
+  const result = { ...fallback };
+  for (const section of Object.keys(result) as (keyof PortableNarrativeGraph)[]) {
+    const value = input[section];
+    if (value === undefined) continue;
+    if (!Array.isArray(value)) throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
+    result[section] = value;
+  }
+  return result;
+}
+
 export function stripGraphOverlay(model: ResourceModel): {
   cleanModel: ContentEditModel;
   overlayGraph: PortableNarrativeGraph;
 } {
   const clone = structuredClone(model) as JsonObject;
-  const overlayGraph: PortableNarrativeGraph = {
-    entities: (Array.isArray(clone.entities)
-      ? clone.entities
-      : []) as PortableNarrativeGraph['entities'],
-    relations: (Array.isArray(clone.relations)
-      ? clone.relations
-      : []) as PortableNarrativeGraph['relations'],
-    voiceSeeds: (Array.isArray(clone.voiceSeeds)
-      ? clone.voiceSeeds
-      : []) as PortableNarrativeGraph['voiceSeeds'],
-    epistemics: (Array.isArray(clone.epistemics)
-      ? clone.epistemics
-      : []) as PortableNarrativeGraph['epistemics'],
-  };
-  delete clone.entities;
-  delete clone.relations;
-  delete clone.voiceSeeds;
-  delete clone.epistemics;
+  const overlayGraph = readGraphSections(clone);
+  for (const section of UNIFIED_GRAPH_ROOT_KEYS) delete clone[section];
   return {
     cleanModel: clone as ContentEditModel,
     overlayGraph,
@@ -525,9 +529,94 @@ export function autoVivifyOptionalIntermediateObjects(
   }
 }
 
-function promoteText(store: Store, value: unknown, fallback = ''): unknown {
-  const v = value === undefined ? fallback : value;
-  return typeof v === 'string' ? independentTextMedia(store, v) : v;
+type Identified = { id: string; slug: string };
+
+function graphRow(raw: unknown, section: keyof typeof PORTABLE_NARRATIVE_FIELDS): JsonObject {
+  const row = record(raw);
+  // Callers can send back stored rows from graph_read. Only the portable
+  // fields below are writable, never the owning content or update timestamp.
+  fields(row, [
+    ...PORTABLE_NARRATIVE_FIELDS[section],
+    'contentId',
+    'updatedAt',
+    ...(section === 'holders' ? ['epistemicId'] : []),
+  ]);
+  return row;
+}
+
+function graphId(row: JsonObject, previous?: string): string {
+  return validateNarrativeId(row.id === undefined ? (previous ?? randomUUID()) : row.id);
+}
+
+function optionalList(value: unknown): unknown[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
+  return value;
+}
+
+function graphSlug(rec: JsonObject, label: 'name' | 'title'): string {
+  if (rec.slug !== undefined) {
+    if (typeof rec.slug !== 'string') throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
+    if (rec.slug.trim()) return rec.slug.trim();
+  }
+  const value = rec[label];
+  return normalizeEntitySlug(
+    typeof value === 'string' ? value : '',
+    label === 'name' ? 'entity' : 'secret'
+  );
+}
+
+function idsBySlug(rows: readonly Identified[] = []) {
+  return new Map(rows.map(({ id, slug }) => [slug, id]));
+}
+
+// Derive removals from the final graph, including replacements of entire arrays.
+// An existing ID must win over a different row's identical slug, even on deletion.
+function graphReferences(rows: readonly Identified[], previous: readonly Identified[] = []) {
+  const ids = new Set(rows.map((row) => row.id));
+  const byKey = idsBySlug(rows);
+  const removed = new Set<string>();
+  for (const { id, slug } of previous) {
+    if (!ids.has(id)) removed.add(id);
+    if (!byKey.has(slug)) byKey.set(slug, id);
+    byKey.set(id, id);
+  }
+  for (const id of ids) byKey.set(id, id);
+  const resolve = (ref: unknown) => {
+    if (typeof ref !== 'string') throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
+    return byKey.get(ref.trim()) ?? ref.trim();
+  };
+  return { byKey, ids, removed, resolve };
+}
+
+function resolveWorkReferences(
+  work: NativeWork,
+  entities: ReturnType<typeof graphReferences>,
+  epistemics: ReturnType<typeof graphReferences>
+) {
+  try {
+    return remapNativeWorkEntityIds(work, entities.byKey, epistemics.byKey);
+  } catch (error) {
+    // Slugs can be longer than portable IDs, so remapping precedes validation.
+    // For malformed collections, return the ordinary work validation diagnostic.
+    validateNativeWork(work);
+    throw error;
+  }
+}
+
+export function resolveStoredWorkReferences(
+  store: Store,
+  contentId: string,
+  work: NativeWork,
+  previous?: PortableNarrativeGraph
+) {
+  if (!previous && !hasNarrativeGraph(store.db, contentId)) return work;
+  const graph = previous ?? readNarrativeGraph(store.db, contentId);
+  return resolveWorkReferences(
+    work,
+    graphReferences(graph.entities),
+    graphReferences(graph.epistemics)
+  );
 }
 
 export function validateAndNormalizeUnifiedWorkOverlay(
@@ -535,67 +624,48 @@ export function validateAndNormalizeUnifiedWorkOverlay(
   owner: LibraryContent | null,
   cleanModel: ContentEditModel,
   rawGraph: PortableNarrativeGraph,
-  removedEntityIds: ReadonlySet<string>,
-  removedEpistemicIds: ReadonlySet<string>,
+  previous: PortableNarrativeGraph | null,
   promoteMedia: boolean
 ): {
   validatedModel: ContentEditModel;
   validatedGraph: PortableNarrativeGraph;
 } {
-  let nextModel = structuredClone(cleanModel);
-  const media = (val: unknown, fallback = '') =>
-    promoteMedia ? promoteText(store, val, fallback) : val === undefined ? fallback : val;
+  const nextModel = structuredClone(cleanModel);
+  const media = (value: unknown = '') =>
+    promoteMedia && typeof value === 'string' ? independentTextMedia(store, value) : value;
 
-  if (rawGraph.entities.length > NARRATIVE_MAX_ENTITIES) {
-    throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
-  }
-  if (rawGraph.relations.length > NARRATIVE_MAX_RELATIONS) {
-    throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
-  }
-  if (rawGraph.voiceSeeds.length > NARRATIVE_MAX_VOICE_SEEDS) {
-    throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
-  }
-  if (rawGraph.epistemics.length > NARRATIVE_MAX_EPISTEMICS) {
+  if (
+    rawGraph.entities.length > NARRATIVE_MAX_ENTITIES ||
+    rawGraph.relations.length > NARRATIVE_MAX_RELATIONS ||
+    rawGraph.voiceSeeds.length > NARRATIVE_MAX_VOICE_SEEDS ||
+    rawGraph.epistemics.length > NARRATIVE_MAX_EPISTEMICS
+  ) {
     throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
   }
 
-  // 1. Validate entities & build slug/id resolution map
-  // Build post-patch image ID set once across all content formats (work, persona, module, legacy),
-  // guarding against malformed pre-validation image lists so step 6 reports structured validation errors.
+  // Check projections against the candidate images, including newly added assets.
   const candidate = owner ? ({ ...owner, ...nextModel } as LibraryContent) : nextModel;
-  const rawCandidateImages: unknown = contentImages(candidate);
+  const rawImages: unknown = contentImages(candidate);
   const validImageIds = new Set(
-    Array.isArray(rawCandidateImages)
-      ? rawCandidateImages
-          .filter(
-            (img): img is { id: string } =>
-              Boolean(img) &&
-              typeof img === 'object' &&
-              typeof (img as { id?: unknown }).id === 'string'
-          )
-          .map((img) => img.id)
-      : []
+    Array.isArray(rawImages) ? rawImages.filter(isPlainObject).map((item) => item.id) : []
   );
+  const previousEntities = idsBySlug(previous?.entities);
   const entitySlugs = new Set<string>();
   const entityIds = new Set<string>();
-  const slugToEntityId = new Map<string, string>();
-  const normalizedEntities: PortableNarrativeGraph['entities'] = (
-    rawGraph.entities as unknown[]
-  ).map((raw: unknown) => {
-    const rec: JsonObject = isPlainObject(raw) ? raw : {};
-    const id = typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : randomUUID();
-    if (entityIds.has(id)) throw new AppError(409, 'NARRATIVE_ENTITY_SLUG_CONFLICT');
+  const normalizedEntities = rawGraph.entities.map((raw) => {
+    const rec = graphRow(raw, 'entities');
+    const slug = graphSlug(rec, 'name');
+    const id = graphId(rec, previousEntities.get(slug));
+    if (entityIds.has(id) || entitySlugs.has(slug))
+      throw new AppError(409, 'NARRATIVE_ENTITY_SLUG_CONFLICT');
     entityIds.add(id);
-    const nameStr = typeof rec.name === 'string' ? rec.name : '';
-    const rawSlug =
-      typeof rec.slug === 'string' && rec.slug.trim()
-        ? rec.slug.trim()
-        : normalizeEntitySlug(nameStr || id, 'entity');
-    const vp = isPlainObject(rec.voiceProfile) ? { ...rec.voiceProfile } : {};
+    entitySlugs.add(slug);
+    const vp: JsonObject = rec.voiceProfile === undefined ? {} : { ...record(rec.voiceProfile) };
     for (const k of ['baselineMd', 'interiorityMd', 'addressFormsMd', 'avoidanceMd']) {
       if (typeof vp[k] === 'string') vp[k] = media(vp[k]);
     }
-    const proj = isPlainObject(rec.projection) ? structuredClone(rec.projection) : {};
+    const proj: JsonObject =
+      rec.projection === undefined ? {} : structuredClone(record(rec.projection));
     if (isPlainObject(proj.translation)) {
       if (typeof proj.translation.note === 'string')
         proj.translation.note = media(proj.translation.note);
@@ -606,334 +676,188 @@ export function validateAndNormalizeUnifiedWorkOverlay(
       if (typeof proj.illustration.appearanceMd === 'string')
         proj.illustration.appearanceMd = media(proj.illustration.appearanceMd);
       if (Array.isArray(proj.illustration.outfits)) {
-        proj.illustration.outfits = (proj.illustration.outfits as unknown[]).map((o: unknown) =>
+        proj.illustration.outfits = proj.illustration.outfits.map((o: unknown) =>
           isPlainObject(o) ? { ...o, promptMd: media(o.promptMd) } : o
         );
       }
     }
-    let validated: ReturnType<typeof validateEntityWriteFields>;
-    try {
-      validated = validateEntityWriteFields({
-        slug: rawSlug,
-        kind: rec.kind ?? 'character',
-        name: rec.name,
-        aliases: rec.aliases ?? [],
-        summaryMd: media(rec.summaryMd, ''),
-        sceneBriefMd: media(rec.sceneBriefMd, ''),
-        canonDetailMd: media(rec.canonDetailMd, ''),
-        voiceProfile: vp,
-        projection: proj,
-        sortOrder: rec.sortOrder ?? 0,
-        archived: rec.archived ?? false,
-      });
-    } catch (error) {
-      if (error instanceof ValidationError) throw validationAppError(error);
-      throw error;
-    }
-    if (entitySlugs.has(validated.slug)) {
-      throw new AppError(409, 'NARRATIVE_ENTITY_SLUG_CONFLICT');
-    }
-    entitySlugs.add(validated.slug);
-    slugToEntityId.set(validated.slug, id);
-
-    // Check referenced package images against the post-patch model images
+    const { kind = 'character', aliases = [], sortOrder = 0, archived = false } = rec;
+    const validated = validateEntityWriteFields({
+      slug,
+      kind,
+      name: rec.name,
+      aliases,
+      summaryMd: media(rec.summaryMd),
+      sceneBriefMd: media(rec.sceneBriefMd),
+      canonDetailMd: media(rec.canonDetailMd),
+      voiceProfile: vp,
+      projection: proj,
+      sortOrder,
+      archived,
+    });
     for (const imgId of collectProjectionImageIds(validated.projection)) {
-      if (!validImageIds.has(imgId)) {
-        throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
-      }
+      if (!validImageIds.has(imgId)) throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
     }
     return { id, ...validated };
   });
 
-  // Existing graph references store IDs. A later slug must never redirect those
-  // references to a different row when the graph is saved again.
-  for (const id of entityIds) slugToEntityId.set(id, id);
-  for (const id of removedEntityIds) slugToEntityId.set(id, id);
-  const resolveEntityRef = (ref: unknown): string => {
-    if (typeof ref !== 'string' || !ref.trim()) return String(ref ?? '');
-    return slugToEntityId.get(ref.trim()) ?? ref.trim();
-  };
-
-  // 2. Apply fail-closed pruning for explicitly removed entities before validating epistemics/relations/seeds
-  let workingEpistemics = structuredClone(rawGraph.epistemics) as unknown[];
-  let workingRelations = structuredClone(rawGraph.relations) as unknown[];
-  let workingSeeds = structuredClone(rawGraph.voiceSeeds) as unknown[];
-
-  for (const removedEid of removedEntityIds) {
-    if (entityIds.has(removedEid)) continue;
-    workingRelations = workingRelations.filter((r) => {
-      if (!isPlainObject(r)) return true;
-      return (
-        resolveEntityRef(r.fromEntityId) !== removedEid &&
-        resolveEntityRef(r.toEntityId) !== removedEid
-      );
-    });
-    workingSeeds = workingSeeds
-      .filter((s) => !isPlainObject(s) || resolveEntityRef(s.entityId) !== removedEid)
-      .map((s) => {
-        if (!isPlainObject(s)) return s;
-        const nextS = { ...s };
-        if (Array.isArray(nextS.partnerIds)) {
-          nextS.partnerIds = nextS.partnerIds
-            .map(resolveEntityRef)
-            .filter((pid) => pid !== removedEid);
-        }
-        if (isPlainObject(nextS.visibility) && nextS.visibility.kind === 'known-by') {
-          const rem = (Array.isArray(nextS.visibility.entityIds) ? nextS.visibility.entityIds : [])
-            .map(resolveEntityRef)
-            .filter((pid) => pid !== removedEid);
-          nextS.visibility =
-            rem.length > 0 ? { kind: 'known-by', entityIds: rem } : { kind: 'author-only' };
-        }
-        return nextS;
-      });
-    workingEpistemics = workingEpistemics.map((ep) => {
-      if (!isPlainObject(ep)) return ep;
-      const nextEp = { ...ep };
-      if (nextEp.subjectEntityId && resolveEntityRef(nextEp.subjectEntityId) === removedEid) {
-        nextEp.subjectEntityId = null;
-      }
-      if (Array.isArray(nextEp.holders)) {
-        nextEp.holders = nextEp.holders.filter(
-          (h) => !isPlainObject(h) || resolveEntityRef(h.holderEntityId) !== removedEid
-        );
-      }
-      return nextEp;
-    });
-    if (isNativeWorkContent(nextModel as Content)) {
-      const nm = nextModel as NativeWorkContentEditModel;
-      nm.work = pruneNativeWorkEntityId(nm.work, removedEid).work;
-    }
-  }
-
-  // 3. Validate epistemics & holders
+  const entities = graphReferences(normalizedEntities, previous?.entities);
+  const previousSecrets = idsBySlug(previous?.epistemics);
   const epistemicSlugs = new Set<string>();
   const epistemicIds = new Set<string>();
-  const slugToEpistemicId = new Map<string, string>();
-  const normalizedEpistemics: PortableNarrativeGraph['epistemics'] = workingEpistemics.map(
-    (raw: unknown) => {
-      const rec: JsonObject = isPlainObject(raw) ? raw : {};
-      const id = typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : randomUUID();
-      if (epistemicIds.has(id)) throw new AppError(409, 'NARRATIVE_EPISTEMIC_SLUG_CONFLICT');
-      epistemicIds.add(id);
-      const titleStr = typeof rec.title === 'string' ? rec.title : '';
-      const rawSlug =
-        typeof rec.slug === 'string' && rec.slug.trim()
-          ? rec.slug.trim()
-          : normalizeEntitySlug(titleStr || id, 'secret');
-      const subjectEntityId =
-        rec.subjectEntityId === null ||
-        rec.subjectEntityId === undefined ||
-        rec.subjectEntityId === ''
-          ? null
-          : resolveEntityRef(rec.subjectEntityId);
-      if (subjectEntityId !== null && !entityIds.has(subjectEntityId)) {
-        throw new AppError(400, 'NARRATIVE_ENTITY_NOT_FOUND');
-      }
-      let validated: ReturnType<typeof validateEpistemicWriteFields>;
-      try {
-        validated = validateEpistemicWriteFields({
-          slug: rawSlug,
-          subjectEntityId,
-          title: rec.title,
-          truthMd: media(rec.truthMd),
-          revealConditionMd: media(rec.revealConditionMd, ''),
-          disclosurePolicy: rec.disclosurePolicy ?? 'dramatic_irony',
-          defaultRevealed: rec.defaultRevealed ?? false,
-        });
-      } catch (error) {
-        if (error instanceof ValidationError) throw validationAppError(error);
-        throw error;
-      }
-      if (epistemicSlugs.has(validated.slug)) {
-        throw new AppError(409, 'NARRATIVE_EPISTEMIC_SLUG_CONFLICT');
-      }
-      epistemicSlugs.add(validated.slug);
-      slugToEpistemicId.set(validated.slug, id);
-
-      const rawHolders: unknown[] = Array.isArray(rec.holders) ? rec.holders : [];
-      if (rawHolders.length > NARRATIVE_MAX_HOLDERS_PER_EPISTEMIC) {
-        throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
-      }
-      const seenHolders = new Set<string>();
-      const holders = rawHolders.map((hRaw: unknown) => {
-        const hRec: JsonObject = isPlainObject(hRaw) ? hRaw : {};
-        const holderEntityId = resolveEntityRef(hRec.holderEntityId);
-        if (!entityIds.has(holderEntityId)) {
-          throw new AppError(400, 'NARRATIVE_ENTITY_NOT_FOUND');
-        }
-        if (seenHolders.has(holderEntityId)) {
-          throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
-        }
-        seenHolders.add(holderEntityId);
-        try {
-          const vh = validateEpistemicHolderWriteFields({
-            state: hRec.state,
-            perceivedMd: media(hRec.perceivedMd, ''),
-            observableBehaviorMd: media(hRec.observableBehaviorMd, ''),
-            coverStoryMd: media(hRec.coverStoryMd, ''),
-            permittedCluesMd: media(hRec.permittedCluesMd, ''),
-          });
-          return { holderEntityId, ...vh };
-        } catch (error) {
-          if (error instanceof ValidationError) throw validationAppError(error);
-          throw error;
-        }
-      });
-
-      return { id, ...validated, holders };
+  const normalizedEpistemics = rawGraph.epistemics.map((raw) => {
+    const rec = graphRow(raw, 'epistemics');
+    const slug = graphSlug(rec, 'title');
+    const id = graphId(rec, previousSecrets.get(slug));
+    if (epistemicIds.has(id) || epistemicSlugs.has(slug))
+      throw new AppError(409, 'NARRATIVE_EPISTEMIC_SLUG_CONFLICT');
+    epistemicIds.add(id);
+    epistemicSlugs.add(slug);
+    const subject =
+      rec.subjectEntityId == null || rec.subjectEntityId === ''
+        ? null
+        : entities.resolve(rec.subjectEntityId);
+    const subjectEntityId = subject !== null && entities.removed.has(subject) ? null : subject;
+    if (subjectEntityId !== null && !entities.ids.has(subjectEntityId)) {
+      throw new AppError(400, 'NARRATIVE_ENTITY_NOT_FOUND');
     }
-  );
-
-  for (const id of epistemicIds) slugToEpistemicId.set(id, id);
-  for (const id of removedEpistemicIds) slugToEpistemicId.set(id, id);
-  const resolveEpistemicRef = (ref: unknown): string => {
-    if (typeof ref !== 'string' || !ref.trim()) return String(ref ?? '');
-    return slugToEpistemicId.get(ref.trim()) ?? ref.trim();
-  };
-
-  for (const removedEpId of removedEpistemicIds) {
-    if (epistemicIds.has(removedEpId)) continue;
-    workingRelations = workingRelations.map((r) => {
-      if (!isPlainObject(r)) return r;
-      if (r.epistemicId && resolveEpistemicRef(r.epistemicId) === removedEpId) {
-        return {
-          ...r,
-          epistemicId: null,
-          visibility: r.visibility === 'public' ? 'public' : 'secret',
-        };
-      }
-      return r;
+    const { disclosurePolicy = 'dramatic_irony', defaultRevealed = false } = rec;
+    const validated = validateEpistemicWriteFields({
+      slug,
+      subjectEntityId,
+      title: rec.title,
+      truthMd: media(rec.truthMd),
+      revealConditionMd: media(rec.revealConditionMd),
+      disclosurePolicy,
+      defaultRevealed,
     });
-    workingSeeds = workingSeeds.map((s) => {
-      if (!isPlainObject(s)) return s;
-      if (
-        isPlainObject(s.visibility) &&
-        s.visibility.kind === 'requires-secret' &&
-        resolveEpistemicRef(s.visibility.secretId) === removedEpId
-      ) {
-        return { ...s, visibility: { kind: 'author-only' } };
-      }
-      return s;
-    });
-    if (isNativeWorkContent(nextModel as Content)) {
-      const nm = nextModel as NativeWorkContentEditModel;
-      nm.work = pruneNativeWorkEpistemicId(nm.work, removedEpId).work;
-    }
-  }
-
-  // 4. Validate relations
-  const relationIds = new Set<string>();
-  const normalizedRelations: PortableNarrativeGraph['relations'] = workingRelations.map(
-    (raw: unknown) => {
-      const rec: JsonObject = isPlainObject(raw) ? raw : {};
-      const id = typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : randomUUID();
-      if (relationIds.has(id)) throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
-      relationIds.add(id);
-      const fromEntityId = resolveEntityRef(rec.fromEntityId);
-      const toEntityId = resolveEntityRef(rec.toEntityId);
-      const epistemicId =
-        rec.epistemicId === null || rec.epistemicId === undefined || rec.epistemicId === ''
-          ? null
-          : resolveEpistemicRef(rec.epistemicId);
-      let validated: ReturnType<typeof validateRelationWriteFields>;
-      try {
-        validated = validateRelationWriteFields({
-          fromEntityId,
-          toEntityId,
-          relationKind: rec.relationKind,
-          direction: rec.direction ?? 'directed',
-          summaryMd: media(rec.summaryMd, ''),
-          voiceHintMd: media(rec.voiceHintMd, ''),
-          visibility: rec.visibility ?? 'public',
-          epistemicId,
-        });
-      } catch (error) {
-        if (error instanceof ValidationError) throw validationAppError(error);
-        throw error;
-      }
-      if (!entityIds.has(validated.fromEntityId) || !entityIds.has(validated.toEntityId)) {
-        throw new AppError(400, 'NARRATIVE_ENTITY_NOT_FOUND');
-      }
-      if (validated.epistemicId !== null && !epistemicIds.has(validated.epistemicId)) {
-        throw new AppError(400, 'NARRATIVE_EPISTEMIC_NOT_FOUND');
-      }
-      return { id, ...validated };
-    }
-  );
-
-  // 5. Validate voiceSeeds
-  const seedIds = new Set<string>();
-  const normalizedSeeds: PortableNarrativeGraph['voiceSeeds'] = workingSeeds.map((raw: unknown) => {
-    const rec: JsonObject = isPlainObject(raw) ? raw : {};
-    const id = typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : randomUUID();
-    if (seedIds.has(id)) throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
-    seedIds.add(id);
-    const entityId = resolveEntityRef(rec.entityId);
-    const partnerIds = Array.isArray(rec.partnerIds) ? rec.partnerIds.map(resolveEntityRef) : [];
-    let visibility: unknown = rec.visibility ?? { kind: 'public' };
-    if (isPlainObject(visibility)) {
-      if (visibility.kind === 'known-by' && Array.isArray(visibility.entityIds)) {
-        visibility = {
-          ...visibility,
-          entityIds: visibility.entityIds.map(resolveEntityRef),
-        };
-      } else if (visibility.kind === 'requires-secret' && typeof visibility.secretId === 'string') {
-        visibility = {
-          ...visibility,
-          secretId: resolveEpistemicRef(visibility.secretId),
-        };
-      }
-    }
-    let validated: ReturnType<typeof validateVoiceSeedWriteFields>;
-    try {
-      validated = validateVoiceSeedWriteFields({
-        entityId,
-        title: rec.title ?? '',
-        channel: rec.channel ?? 'dialogue',
-        partnerIds,
-        situationTags: rec.situationTags ?? [],
-        intentTags: rec.intentTags ?? [],
-        visibility: visibility as VisibilityRule,
-        textMd: media(rec.textMd),
-        priority: rec.priority ?? 0,
+    const rawHolders = optionalList(rec.holders);
+    if (rawHolders.length > NARRATIVE_MAX_HOLDERS_PER_EPISTEMIC)
+      throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
+    const seenHolders = new Set<string>();
+    const holders = rawHolders.flatMap((hRaw) => {
+      const h = graphRow(hRaw, 'holders');
+      const holderEntityId = entities.resolve(h.holderEntityId);
+      if (seenHolders.has(holderEntityId)) throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
+      seenHolders.add(holderEntityId);
+      const holder = validateEpistemicHolderWriteFields({
+        state: h.state,
+        perceivedMd: media(h.perceivedMd),
+        observableBehaviorMd: media(h.observableBehaviorMd),
+        coverStoryMd: media(h.coverStoryMd),
+        permittedCluesMd: media(h.permittedCluesMd),
       });
-    } catch (error) {
-      if (error instanceof ValidationError) throw validationAppError(error);
-      throw error;
-    }
-    if (!entityIds.has(validated.entityId)) throw new AppError(400, 'NARRATIVE_ENTITY_NOT_FOUND');
-    for (const pid of validated.partnerIds) {
-      if (!entityIds.has(pid)) throw new AppError(400, 'NARRATIVE_ENTITY_NOT_FOUND');
-    }
-    if (validated.visibility.kind === 'known-by') {
-      for (const eid of validated.visibility.entityIds) {
-        if (!entityIds.has(eid)) throw new AppError(400, 'NARRATIVE_ENTITY_NOT_FOUND');
-      }
-    } else if (validated.visibility.kind === 'requires-secret') {
-      if (!epistemicIds.has(validated.visibility.secretId)) {
-        throw new AppError(400, 'NARRATIVE_EPISTEMIC_NOT_FOUND');
-      }
-    }
-    return { id, ...validated };
+      if (entities.removed.has(holderEntityId)) return [];
+      if (!entities.ids.has(holderEntityId)) throw new AppError(400, 'NARRATIVE_ENTITY_NOT_FOUND');
+      return [{ holderEntityId, ...holder }];
+    });
+    return { id, ...validated, holders };
   });
 
-  // 6. Remap any entity/epistemic slugs used inside NativeWork references to canonical entity/epistemic IDs, and validate NativeWork!
-  if (isNativeWorkContent(nextModel as Content)) {
-    const nm = nextModel as NativeWorkContentEditModel;
-    const remappedWork = remapNativeWorkEntityIds(nm.work, slugToEntityId, slugToEpistemicId);
-    nm.work = validateNativeWork(remappedWork);
-    nextModel = nm;
-  } else if (isNativePersonaContent(nextModel as Content)) {
-    const np = nextModel as NativePersonaContentEditModel;
-    np.persona = validateNativePersona(np.persona);
-    nextModel = np;
-  } else if (isNativeModuleContent(nextModel as Content)) {
-    const nmod = nextModel as NativeModuleContentEditModel;
-    nmod.module = validateNativeModule(nmod.module);
-    nextModel = nmod;
-  }
+  const secrets = graphReferences(normalizedEpistemics, previous?.epistemics);
+  const relationIds = new Set<string>();
+  const normalizedRelations = rawGraph.relations.flatMap((raw) => {
+    const rec = graphRow(raw, 'relations');
+    const id = graphId(rec);
+    if (relationIds.has(id)) throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
+    relationIds.add(id);
+    const fromEntityId = entities.resolve(rec.fromEntityId);
+    const toEntityId = entities.resolve(rec.toEntityId);
+    const secret =
+      rec.epistemicId == null || rec.epistemicId === '' ? null : secrets.resolve(rec.epistemicId);
+    const { direction = 'directed', visibility = 'public' } = rec;
+    const validated = validateRelationWriteFields({
+      fromEntityId,
+      toEntityId,
+      relationKind: rec.relationKind,
+      direction,
+      summaryMd: media(rec.summaryMd),
+      voiceHintMd: media(rec.voiceHintMd),
+      visibility,
+      epistemicId: secret,
+    });
+    if (entities.removed.has(fromEntityId) || entities.removed.has(toEntityId)) return [];
+    if (secret !== null && secrets.removed.has(secret)) {
+      validated.epistemicId = null;
+      if (rec.visibility !== 'public') validated.visibility = 'secret';
+    }
+    if (!entities.ids.has(validated.fromEntityId) || !entities.ids.has(validated.toEntityId)) {
+      throw new AppError(400, 'NARRATIVE_ENTITY_NOT_FOUND');
+    }
+    if (validated.epistemicId !== null && !secrets.ids.has(validated.epistemicId)) {
+      throw new AppError(400, 'NARRATIVE_EPISTEMIC_NOT_FOUND');
+    }
+    return [{ id, ...validated }];
+  });
 
+  const seedIds = new Set<string>();
+  const normalizedSeeds = rawGraph.voiceSeeds.flatMap((raw) => {
+    const rec = graphRow(raw, 'voiceSeeds');
+    const id = graphId(rec);
+    if (seedIds.has(id)) throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
+    seedIds.add(id);
+    const entityId = entities.resolve(rec.entityId);
+    const partnerIds = optionalList(rec.partnerIds).map(entities.resolve);
+    let visibility: unknown = rec.visibility === undefined ? { kind: 'public' } : rec.visibility;
+    if (isPlainObject(visibility)) {
+      if (visibility.kind === 'known-by' && Array.isArray(visibility.entityIds)) {
+        visibility = { ...visibility, entityIds: visibility.entityIds.map(entities.resolve) };
+      } else if (visibility.kind === 'requires-secret' && typeof visibility.secretId === 'string') {
+        visibility = { ...visibility, secretId: secrets.resolve(visibility.secretId) };
+      }
+    }
+    const {
+      title = '',
+      channel = 'dialogue',
+      situationTags = [],
+      intentTags = [],
+      priority = 0,
+    } = rec;
+    const validated = validateVoiceSeedWriteFields({
+      entityId,
+      title,
+      channel,
+      partnerIds,
+      situationTags,
+      intentTags,
+      visibility,
+      textMd: media(rec.textMd),
+      priority,
+    });
+    if (entities.removed.has(entityId)) return [];
+    if (!entities.ids.has(validated.entityId))
+      throw new AppError(400, 'NARRATIVE_ENTITY_NOT_FOUND');
+    validated.partnerIds = validated.partnerIds.filter((pid) => !entities.removed.has(pid));
+    for (const pid of validated.partnerIds) {
+      if (!entities.ids.has(pid)) throw new AppError(400, 'NARRATIVE_ENTITY_NOT_FOUND');
+    }
+    validated.visibility = pruneVisibilityReferences(
+      validated.visibility,
+      entities.removed,
+      secrets.removed
+    );
+    if (validated.visibility.kind === 'known-by') {
+      for (const eid of validated.visibility.entityIds) {
+        if (!entities.ids.has(eid)) throw new AppError(400, 'NARRATIVE_ENTITY_NOT_FOUND');
+      }
+    } else if (validated.visibility.kind === 'requires-secret') {
+      if (!secrets.ids.has(validated.visibility.secretId))
+        throw new AppError(400, 'NARRATIVE_EPISTEMIC_NOT_FOUND');
+    }
+    return [{ id, ...validated }];
+  });
+
+  if (isNativeWorkContent(nextModel)) {
+    const work = validateNativeWork(resolveWorkReferences(nextModel.work, entities, secrets));
+    nextModel.work =
+      entities.removed.size || secrets.removed.size
+        ? pruneNativeWorkGraphReferences(work, entities.removed, secrets.removed).work
+        : work;
+  } else if (isNativePersonaContent(nextModel)) {
+    nextModel.persona = validateNativePersona(nextModel.persona);
+  } else if (isNativeModuleContent(nextModel)) {
+    nextModel.module = validateNativeModule(nextModel.module);
+  }
   return {
     validatedModel: nextModel,
     validatedGraph: {
@@ -951,57 +875,30 @@ export function commitUnifiedWorkPatch(
   current: LibraryContent,
   originalModel: ContentEditModel,
   cleanModel: ContentEditModel,
+  previousGraph: PortableNarrativeGraph | null,
   overlayGraph: PortableNarrativeGraph,
-  graphTouched: boolean,
-  bodyTouched: boolean,
-  removedEntityIds: ReadonlySet<string>,
-  removedEpistemicIds: ReadonlySet<string>,
   dryRun: boolean
 ): { revision: number; dryRun?: true; valid?: true } {
-  if (dryRun) {
-    if (graphTouched) {
-      const { validatedModel } = validateAndNormalizeUnifiedWorkOverlay(
-        store,
-        current,
-        cleanModel,
-        overlayGraph,
-        removedEntityIds,
-        removedEpistemicIds,
-        false
-      );
-      store.product.validateContentDryRun(
-        { ...validatedModel, expectedRevision: current.revision },
-        id
-      );
-    } else {
-      store.product.validateContentDryRun(
-        { ...cleanModel, expectedRevision: current.revision },
-        id
-      );
-    }
-    return { revision: current.revision, dryRun: true, valid: true };
-  }
-
-  return store.transaction(() => {
-    const previousGraph = exportPortableNarrativeGraph(store.db, id) ?? null;
-    if (!graphTouched) {
-      const saved = saveResource(
-        store,
-        { kind: 'content', id, expectedRevision: current.revision, model: cleanModel },
-        { previousGraphOverride: previousGraph }
-      ).saved;
-      return { revision: saved.revision };
-    }
-
-    const { validatedModel, validatedGraph } = validateAndNormalizeUnifiedWorkOverlay(
+  const validate = () =>
+    validateAndNormalizeUnifiedWorkOverlay(
       store,
       current,
       cleanModel,
       overlayGraph,
-      removedEntityIds,
-      removedEpistemicIds,
-      true
+      previousGraph,
+      !dryRun
     );
+  if (dryRun) {
+    const { validatedModel } = validate();
+    store.product.validateContentDryRun(
+      { ...validatedModel, expectedRevision: current.revision },
+      id
+    );
+    return { revision: current.revision, dryRun: true, valid: true };
+  }
+
+  return store.transaction(() => {
+    const { validatedModel, validatedGraph } = validate();
 
     replaceNarrativeGraphInTransaction(store, id, validatedGraph, { priorGraph: previousGraph });
     const nextGraphOrNull =
@@ -1012,9 +909,7 @@ export function commitUnifiedWorkPatch(
         ? validatedGraph
         : null;
 
-    const bodyActuallyChanged =
-      bodyTouched || JSON.stringify(validatedModel) !== JSON.stringify(originalModel);
-    if (bodyActuallyChanged) {
+    if (!isDeepStrictEqual(validatedModel, originalModel)) {
       const saved = saveResource(
         store,
         {

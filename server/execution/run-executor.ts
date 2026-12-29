@@ -638,7 +638,6 @@ export function createRunExecutor({
           sourceId: committed.id,
           runId: id,
           trigger: 'commit',
-          writebackApplied: Boolean(result.writeback),
           providerHooks: { resolveCredential, executeCodex },
           publish,
           signal: controller.signal,

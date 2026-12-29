@@ -20,27 +20,19 @@ export function remapNativeWorkEntityIds(
   if (next.policy?.perspective?.focalEntityId !== undefined) {
     next.policy.perspective.focalEntityId = mapId(next.policy.perspective.focalEntityId);
   }
-  next.openings = next.openings.map((opening) => {
-    if (!opening.staging) return opening;
-    const s = opening.staging;
-    return {
-      ...opening,
-      staging: {
-        ...(s.focalEntityId !== undefined ? { focalEntityId: mapId(s.focalEntityId) } : {}),
-        ...(s.presentIds !== undefined ? { presentIds: mapList(s.presentIds) } : {}),
-        ...(s.absentIds !== undefined ? { absentIds: mapList(s.absentIds) } : {}),
-        ...(s.locationId !== undefined ? { locationId: mapId(s.locationId) } : {}),
-        ...(s.situationTags !== undefined ? { situationTags: [...s.situationTags] } : {}),
-        ...(s.activeThreadIds !== undefined ? { activeThreadIds: [...s.activeThreadIds] } : {}),
-      },
-    };
-  });
+  for (const { staging } of next.openings) {
+    if (!staging) continue;
+    if (staging.focalEntityId !== undefined) staging.focalEntityId = mapId(staging.focalEntityId);
+    if (staging.presentIds !== undefined) staging.presentIds = mapList(staging.presentIds);
+    if (staging.absentIds !== undefined) staging.absentIds = mapList(staging.absentIds);
+    if (staging.locationId !== undefined) staging.locationId = mapId(staging.locationId);
+  }
   const remapVisibility = (item: { visibility?: VisibilityRule }) => {
     const rule = item.visibility;
     if (rule?.kind === 'known-by') {
-      item.visibility = { kind: 'known-by', entityIds: mapList(rule.entityIds) };
+      rule.entityIds = mapList(rule.entityIds);
     } else if (rule?.kind === 'requires-secret') {
-      item.visibility = { kind: 'requires-secret', secretId: mapEpistemicId(rule.secretId) };
+      rule.secretId = mapEpistemicId(rule.secretId);
     }
   };
   for (const doc of next.documents ?? []) {
@@ -70,29 +62,59 @@ export function pruneNativeWorkEntityId(
   work: NativeWork,
   entityId: string
 ): { work: NativeWork; changed: boolean } {
+  return pruneNativeWorkGraphReferences(work, new Set([entityId]), new Set());
+}
+
+export function pruneNativeWorkEpistemicId(
+  work: NativeWork,
+  epistemicId: string
+): { work: NativeWork; changed: boolean } {
+  return pruneNativeWorkGraphReferences(work, new Set(), new Set([epistemicId]));
+}
+
+// A document, visual or voice seed must stay private when its last reader or
+// required secret disappears. Preserve the original object for untouched rules.
+export function pruneVisibilityReferences(
+  rule: VisibilityRule,
+  entityIds: ReadonlySet<string>,
+  epistemicIds: ReadonlySet<string>
+): VisibilityRule {
+  if (rule.kind === 'requires-secret' && epistemicIds.has(rule.secretId))
+    return { kind: 'author-only' };
+  if (rule.kind !== 'known-by' || !rule.entityIds.some((id) => entityIds.has(id))) return rule;
+  const remaining = rule.entityIds.filter((id) => !entityIds.has(id));
+  return remaining.length ? { kind: 'known-by', entityIds: remaining } : { kind: 'author-only' };
+}
+
+export function pruneNativeWorkGraphReferences(
+  work: NativeWork,
+  entityIds: ReadonlySet<string>,
+  epistemicIds: ReadonlySet<string>
+): { work: NativeWork; changed: boolean } {
   let changed = false;
   const next = structuredClone(work);
   const filterList = (list: string[]): string[] => {
-    if (!list.includes(entityId)) return list;
+    if (!list.some((id) => entityIds.has(id))) return list;
     changed = true;
-    return list.filter((id) => id !== entityId);
+    return list.filter((id) => !entityIds.has(id));
   };
   const pruneVisibility = (item: { visibility?: VisibilityRule }) => {
-    const rule = item.visibility;
-    if (rule?.kind !== 'known-by') return;
-    const remaining = filterList(rule.entityIds);
-    if (remaining === rule.entityIds) return;
-    item.visibility = remaining.length
-      ? { kind: 'known-by', entityIds: remaining }
-      : { kind: 'author-only' };
+    if (!item.visibility) return;
+    const rule = pruneVisibilityReferences(item.visibility, entityIds, epistemicIds);
+    if (rule === item.visibility) return;
+    item.visibility = rule;
+    changed = true;
   };
   next.defaultCastIds = filterList(next.defaultCastIds);
   next.protagonistIds = filterList(next.protagonistIds);
-  if (next.defaultLocationId === entityId) {
+  if (next.defaultLocationId && entityIds.has(next.defaultLocationId)) {
     delete next.defaultLocationId;
     changed = true;
   }
-  if (next.policy?.perspective?.focalEntityId === entityId) {
+  if (
+    next.policy?.perspective?.focalEntityId &&
+    entityIds.has(next.policy.perspective.focalEntityId)
+  ) {
     delete next.policy.perspective.focalEntityId;
     if (!Object.keys(next.policy.perspective).length) delete next.policy.perspective;
     if (!Object.keys(next.policy).length) delete next.policy;
@@ -100,11 +122,11 @@ export function pruneNativeWorkEntityId(
   }
   for (const { staging } of next.openings) {
     if (!staging) continue;
-    if (staging.focalEntityId === entityId) {
+    if (staging.focalEntityId && entityIds.has(staging.focalEntityId)) {
       delete staging.focalEntityId;
       changed = true;
     }
-    if (staging.locationId === entityId) {
+    if (staging.locationId && entityIds.has(staging.locationId)) {
       delete staging.locationId;
       changed = true;
     }
@@ -120,44 +142,27 @@ export function pruneNativeWorkEntityId(
     pruneVisibility(doc);
   }
   for (const asset of Object.values(next.visuals?.assets ?? {})) {
-    if (asset.entityId === entityId) {
+    if (asset.entityId && entityIds.has(asset.entityId)) {
       delete asset.entityId;
       changed = true;
     }
-    if (asset.locationId === entityId) {
+    if (asset.locationId && entityIds.has(asset.locationId)) {
       delete asset.locationId;
       changed = true;
     }
     pruneVisibility(asset);
   }
   for (const preset of Object.values(next.visuals?.presets ?? {})) {
-    if (preset.focusEntityId === entityId) {
+    if (preset.focusEntityId && entityIds.has(preset.focusEntityId)) {
       delete preset.focusEntityId;
       changed = true;
     }
     for (const actor of preset.actors ?? []) {
-      if (actor.entityId !== entityId) continue;
+      if (!actor.entityId || !entityIds.has(actor.entityId)) continue;
       delete actor.entityId;
       changed = true;
     }
   }
-  return { work: next, changed };
-}
-
-export function pruneNativeWorkEpistemicId(
-  work: NativeWork,
-  epistemicId: string
-): { work: NativeWork; changed: boolean } {
-  let changed = false;
-  const next = structuredClone(work);
-  const pruneVisibility = (item: { visibility?: VisibilityRule }) => {
-    if (item.visibility?.kind !== 'requires-secret' || item.visibility.secretId !== epistemicId)
-      return;
-    item.visibility = { kind: 'author-only' };
-    changed = true;
-  };
-  for (const doc of next.documents ?? []) pruneVisibility(doc);
-  for (const asset of Object.values(next.visuals?.assets ?? {})) pruneVisibility(asset);
   return { work: next, changed };
 }
 

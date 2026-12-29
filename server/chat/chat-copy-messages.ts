@@ -16,7 +16,11 @@ import type { RunSnapshot } from '../../core/types.js';
 import type { Chat, Source, Store } from '../store.js';
 import { AppError } from '../app-errors.js';
 import { HttpError } from '../request-validation.js';
-import { readSceneCheckpoint, type SceneStateCheckpoint } from './scene-tree.js';
+import {
+  readSceneCheckpoint,
+  scriptWritebackApplied,
+  type SceneStateCheckpoint,
+} from './scene-tree.js';
 
 export type CapturedRunFields = {
   id: string;
@@ -141,7 +145,7 @@ export function captureCopiedMessages(
           baseWorkControls: receipt.baseWorkControls,
           appliedWorkState: receipt.appliedWorkState,
           appliedWorkControls: receipt.appliedWorkControls,
-          writebackApplied: receipt.writebackApplied,
+          writebackApplied: scriptWritebackApplied(sceneCheckpoint?.writerWriteback, receipt),
         }
       : undefined;
     const common: CopiedMessageState = {

@@ -42,6 +42,9 @@ import {
   autoVivifyOptionalIntermediateObjects,
   buildKeyedUpsertObject,
   commitUnifiedWorkPatch,
+  emptyPortableGraph,
+  resolveStoredWorkReferences,
+  UNIFIED_GRAPH_ROOT_KEYS,
   ensureKeyedContainerOnModel,
   indexCollectionKeys,
   isArrayIndex,
@@ -50,6 +53,7 @@ import {
   type KeyedCollectionSpec,
   normalizeUnifiedWorkPath,
   pathTouchesUnifiedGraph,
+  pathTouchesWorkReferences,
   resolveArrayIndex,
   stripGraphOverlay,
   WORK_POLICY_NOTICE,
@@ -218,6 +222,12 @@ function isProtectedPatchPath(
   if (kind === 'theme' && pathStartsWith(segments, ['assets'])) return true;
   if (kind === 'content') {
     if (isProtectedWorkBinaryAssetPath(model, segments, op, value)) return true;
+    if (
+      segments.length === 3 &&
+      UNIFIED_GRAPH_ROOT_KEYS.has(segments[0]!) &&
+      ['id', 'contentId', 'updatedAt'].includes(segments[2]!)
+    )
+      return true;
     if (
       pathEquals(segments, ['format']) ||
       pathEquals(segments, ['work']) ||
@@ -1253,8 +1263,6 @@ export function patchHelperResource(
   if (graphTouched) {
     attachGraphOverlay(model, initialGraph);
   }
-  const removedEntityIds = new Set<string>();
-  const removedEpistemicIds = new Set<string>();
   const targets = changes.map((change, changeIndex) => {
     if (
       !object(change) ||
@@ -1416,16 +1424,7 @@ export function patchHelperResource(
           }
           parent.value.splice(index, 0, structuredClone(change.value));
         } else {
-          const [removedItem] = parent.value.splice(index, 1);
-          if (
-            kind === 'content' &&
-            parentSegments.length === 1 &&
-            object(removedItem) &&
-            typeof removedItem.id === 'string'
-          ) {
-            if (parentSegments[0] === 'entities') removedEntityIds.add(removedItem.id);
-            else if (parentSegments[0] === 'epistemics') removedEpistemicIds.add(removedItem.id);
-          }
+          parent.value.splice(index, 1);
         }
         changedPaths.push(change.path);
         continue;
@@ -1645,62 +1644,47 @@ export function patchHelperResource(
         reconciledValues = { removedKeys, resetKeys: resetValueKeys };
     }
   }
-  if (kind === 'content' && (graphTouched || options.dryRun === true)) {
-    const { cleanModel, overlayGraph } = graphTouched
-      ? stripGraphOverlay(model)
-      : {
-          cleanModel: model as ContentEditModel,
-          overlayGraph: { entities: [], relations: [], voiceSeeds: [], epistemics: [] },
-        };
-    const bodyChanged = !isDeepStrictEqual(original, cleanModel);
-    const graphChanged =
-      graphTouched &&
-      !isDeepStrictEqual(
-        initialGraph ?? { entities: [], relations: [], voiceSeeds: [], epistemics: [] },
-        overlayGraph
-      );
-    if (!changedPaths.length || (!bodyChanged && !graphChanged)) {
-      return {
-        ...receipt,
-        revision: effectiveRevision,
-        ...(options.dryRun ? { dryRun: true, valid: true } : {}),
-        changedPaths: [],
-        ...(matches.length ? { matches } : {}),
-      };
-    }
+  let saveModel = model;
+  if (kind === 'content' && (graphTouched || isNativeWork)) {
     try {
-      const committed = commitUnifiedWorkPatch(
-        store,
-        id,
-        current as LibraryContent,
-        original as ContentEditModel,
-        cleanModel,
-        overlayGraph,
-        graphChanged,
-        bodyChanged,
-        removedEntityIds,
-        removedEpistemicIds,
-        options.dryRun === true
-      );
-      return {
-        ...receipt,
-        revision: committed.revision,
-        ...(committed.dryRun ? { dryRun: true, valid: true } : {}),
-        changedPaths: [...new Set(changedPaths)],
-        ...(matches.length ? { matches } : {}),
-      };
+      if (graphTouched) {
+        const { cleanModel, overlayGraph } = stripGraphOverlay(model);
+        if (!isDeepStrictEqual(initialGraph ?? emptyPortableGraph(), overlayGraph)) {
+          const committed = commitUnifiedWorkPatch(
+            store,
+            id,
+            current as LibraryContent,
+            original as ContentEditModel,
+            cleanModel,
+            initialGraph ?? null,
+            overlayGraph,
+            options.dryRun === true
+          );
+          return {
+            ...receipt,
+            revision: committed.revision,
+            ...(committed.dryRun ? { dryRun: true, valid: true } : {}),
+            changedPaths: [...new Set(changedPaths)],
+            ...(matches.length ? { matches } : {}),
+          };
+        }
+        saveModel = cleanModel;
+      }
+      if (isNativeWorkContent(saveModel) && changedPaths.some(pathTouchesWorkReferences)) {
+        saveModel.work = resolveStoredWorkReferences(store, id, saveModel.work, initialGraph);
+      }
     } catch (error) {
       if (
         (error instanceof HttpError && error.statusCode === 400) ||
-        error instanceof ValidationError ||
-        (error instanceof AppError && error.statusCode === 400)
-      )
+        error instanceof ValidationError
+      ) {
         validationFailure(asAppError(error));
+      }
       throw error;
     }
   }
 
-  if (!changedPaths.length || isDeepStrictEqual(original, model))
+  if (!changedPaths.length || isDeepStrictEqual(original, saveModel))
     return {
       ...receipt,
       revision: effectiveRevision,
@@ -1710,7 +1694,12 @@ export function patchHelperResource(
     };
   if (options.dryRun === true) {
     try {
-      validateResourceDryRun(store, { kind, id, expectedRevision: effectiveRevision, model });
+      validateResourceDryRun(store, {
+        kind,
+        id,
+        expectedRevision: effectiveRevision,
+        model: saveModel,
+      });
     } catch (error) {
       if (
         (error instanceof HttpError && error.statusCode === 400) ||
@@ -1733,7 +1722,12 @@ export function patchHelperResource(
   }
   let saved: ReturnType<typeof saveResource>['saved'];
   try {
-    saved = saveResource(store, { kind, id, expectedRevision: effectiveRevision, model }).saved;
+    saved = saveResource(store, {
+      kind,
+      id,
+      expectedRevision: effectiveRevision,
+      model: saveModel,
+    }).saved;
   } catch (error) {
     if (
       (error instanceof HttpError && error.statusCode === 400) ||

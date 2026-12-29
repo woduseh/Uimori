@@ -50,6 +50,14 @@ export type SceneStateCheckpoint = {
   capturedAt: string;
 };
 
+// Copies retain the script replay without a local writer receipt. A later undo takes precedence.
+export function scriptWritebackApplied(
+  writer: SceneStateCheckpoint['writerWriteback'],
+  replay: ScriptReplay | null | undefined
+) {
+  return writer ? !writer.undoneAt : replay?.writebackApplied;
+}
+
 function parseStoredJson(text: string, site: UnexpectedFailureSite): unknown {
   try {
     return JSON.parse(text);
@@ -814,31 +822,6 @@ export function ensureSceneCheckpointInTransaction(
   captureSceneCheckpointInTransaction(store, chatId, sourceId, {
     ...(row ? { inheritWorkControlsFrom: row.parentRevision ?? null } : {}),
   });
-}
-
-export function updateSceneCheckpointVariableStateInTransaction(
-  store: Store,
-  chatId: string,
-  sourceId: string,
-  variableState: { revision: number; values: Record<string, string> } | null,
-  authorNotes?: { revision: number; notes: string; updatedAt: string } | null,
-  workControls?: WorkValues,
-  workControlsRevision?: number
-): void {
-  const existing = readSceneCheckpoint(store, chatId, sourceId);
-  const payload: SceneStateCheckpoint = {
-    ...(existing ?? {}),
-    ...(authorNotes !== undefined ? { authorNotes } : {}),
-    ...(workControls !== undefined
-      ? {
-          workControls: structuredClone(workControls),
-          workControlsRevision: workControlsRevision ?? existing?.workControlsRevision ?? 0,
-        }
-      : {}),
-    variableState: variableState ? validateChatVariableState(variableState) : null,
-    capturedAt: existing?.capturedAt ?? new Date().toISOString(),
-  };
-  writeSceneCheckpointRow(store, chatId, sourceId, payload);
 }
 
 export function restoreSceneCheckpointInTransaction(

@@ -97,7 +97,6 @@ async function fixture(store: Store) {
     chatId: chat.id,
     sourceId: scene.id,
     trigger: 'commit',
-    writebackApplied: true,
   });
   expect(result).toEqual({ ran: true, changed: true });
   expect(readChatWorkState(store, chat.id).workState).toMatchObject({

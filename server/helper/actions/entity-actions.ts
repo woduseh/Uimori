@@ -206,6 +206,25 @@ export const entityManageTool: MultiActionToolDef<
             })
           : [];
 
+        // Secrets have their own cursor. Match against every entity in the search,
+        // independent of the entity page or the number of rows that fit this time.
+        const searchEntities =
+          query && wanted.has('entities') ? new Set(filteredEntities.map((e) => e.id)) : undefined;
+        const filteredEpistemics = wanted.has('epistemics')
+          ? graph.epistemics.filter((ep) => {
+              if (!query) return true;
+              if (searchEntities) {
+                if (ep.subjectEntityId && searchEntities.has(ep.subjectEntityId)) return true;
+                if (ep.holders.some((h) => searchEntities.has(h.holderEntityId))) return true;
+              }
+              return [ep.title, ep.slug, ...(includeSecrets ? [ep.truthMd] : [])]
+                .join(' ')
+                .normalize('NFKC')
+                .toLowerCase()
+                .includes(query);
+            })
+          : [];
+
         const mapRelation = (rel: (typeof graph.relations)[number]) =>
           includeSecrets || rel.visibility === 'public'
             ? rel
@@ -251,7 +270,7 @@ export const entityManageTool: MultiActionToolDef<
               };
 
         let entityCount = Math.min(limit, Math.max(0, filteredEntities.length - offset));
-        let epCount = secretLimit;
+        let epCount = Math.min(secretLimit, Math.max(0, filteredEpistemics.length - secretOffset));
 
         const buildPayload = (entTake: number, epTake: number) => {
           const pageEntities = filteredEntities.slice(offset, offset + entTake);
@@ -294,29 +313,8 @@ export const entityManageTool: MultiActionToolDef<
                 .map(mapVoiceSeed)
             : [];
 
-          const filteredEpistemics = wanted.has('epistemics')
-            ? graph.epistemics.filter((ep) => {
-                if (!query) return true;
-                const matchesText = [ep.title, ep.slug, ...(includeSecrets ? [ep.truthMd] : [])]
-                  .join(' ')
-                  .normalize('NFKC')
-                  .toLowerCase()
-                  .includes(query);
-                if (matchesText) return true;
-                if (wanted.has('entities')) {
-                  if (ep.subjectEntityId && pageEntityIds.has(ep.subjectEntityId)) return true;
-                  if (ep.holders.some((h) => pageEntityIds.has(h.holderEntityId))) return true;
-                }
-                return false;
-              })
-            : [];
-
-          const actualEpTake = Math.min(
-            epTake,
-            Math.max(0, filteredEpistemics.length - secretOffset)
-          );
           const pageEpistemics = filteredEpistemics
-            .slice(secretOffset, secretOffset + actualEpTake)
+            .slice(secretOffset, secretOffset + epTake)
             .map(mapEpistemic);
 
           const nextOffset =
@@ -327,6 +325,13 @@ export const entityManageTool: MultiActionToolDef<
             secretOffset + pageEpistemics.length < filteredEpistemics.length
               ? secretOffset + pageEpistemics.length
               : null;
+          // Keep the entity search for linked secrets, with its cursor at the end.
+          const sections =
+            nextOffset !== null
+              ? args.sections
+              : searchEntities
+                ? ['entities', 'epistemics']
+                : ['epistemics'];
 
           return {
             contentId: graph.contentId,
@@ -339,7 +344,7 @@ export const entityManageTool: MultiActionToolDef<
             secretOffset,
             secretLimit,
             nextSecretOffset,
-            ...(nextOffset !== null
+            ...(nextOffset !== null || nextSecretOffset !== null
               ? {
                   nextRead: {
                     name: 'entity_manage',
@@ -348,29 +353,17 @@ export const entityManageTool: MultiActionToolDef<
                       contentId: args.contentId,
                       ...(args.kind ? { kind: args.kind } : {}),
                       ...(args.query ? { query: args.query } : {}),
-                      ...(args.sections ? { sections: args.sections } : {}),
+                      ...(sections ? { sections } : {}),
                       ...(includeSecrets ? { includeSecrets: true } : {}),
-                      offset: nextOffset,
+                      offset: offset + pageEntities.length,
                       limit,
+                      ...(wanted.has('epistemics')
+                        ? { secretOffset: secretOffset + pageEpistemics.length, secretLimit }
+                        : {}),
                     },
                   },
                 }
-              : nextSecretOffset !== null
-                ? {
-                    nextRead: {
-                      name: 'entity_manage',
-                      arguments: {
-                        action: 'graph_read',
-                        contentId: args.contentId,
-                        sections: ['epistemics'],
-                        ...(args.query ? { query: args.query } : {}),
-                        ...(includeSecrets ? { includeSecrets: true } : {}),
-                        secretOffset: nextSecretOffset,
-                        secretLimit: Math.max(1, pageEpistemics.length),
-                      },
-                    },
-                  }
-                : {}),
+              : {}),
             entities: pageEntities,
             relations,
             voiceSeeds,

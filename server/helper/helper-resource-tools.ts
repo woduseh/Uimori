@@ -51,6 +51,7 @@ import {
 } from './helper-content-save.js';
 import { updateNativeContentImageMetadataInTransaction } from './helper-image-metadata.js';
 import { patchHelperResource, readHelperResource } from './helper-resource-editing.js';
+import { resolveStoredWorkReferences } from './unified-work-document.js';
 
 const RESOURCE_KINDS = [
   'content',
@@ -429,12 +430,16 @@ export function saveHelperResource(store: Store, args: Record<string, unknown>) 
         narrativeGraph: savedWithGraph.graphCounts,
       };
     }
+    const body = cleanModel as ResourceModel;
+    if (existing && isNativeWorkContent(body)) {
+      body.work = resolveStoredWorkReferences(store, existing.id, body.work);
+    }
     return {
       ...summary(
         saveResource(store, {
           ...input,
           id: input.id ?? null,
-          model: cleanModel as ResourceModel,
+          model: body,
         })
       ),
       ...notice,

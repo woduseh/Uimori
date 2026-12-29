@@ -18,6 +18,7 @@ import {
   readSceneCheckpoint,
   resolveEffectiveSceneCheckpoint,
   resolveWorkControlsAtRevision,
+  scriptWritebackApplied,
   writeSceneCheckpointRow,
   type SceneScriptTurnReceipt,
 } from '../chat/scene-tree.js';
@@ -102,7 +103,6 @@ export async function runPostCommitWorkScript(
     trigger: 'commit' | 'edit';
     editedHash?: string;
     allowAux?: boolean;
-    writebackApplied?: boolean;
     providerHooks?: WorkScriptProviderHooks;
     publish?: (chatId: string) => void;
     signal?: AbortSignal;
@@ -189,11 +189,7 @@ export async function runPostCommitWorkScript(
   }
 
   const previous = params.trigger === 'edit' ? existingCp?.scriptReceipt : undefined;
-  const writebackApplied =
-    params.writebackApplied ??
-    (existingCp?.writerWriteback
-      ? !existingCp.writerWriteback.undoneAt
-      : (previous?.writebackApplied ?? false));
+  const writebackApplied = scriptWritebackApplied(existingCp?.writerWriteback, previous) ?? false;
   const stillCurrent = () => {
     try {
       const latest = store.source(params.sourceId);

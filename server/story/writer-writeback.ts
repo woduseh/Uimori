@@ -387,6 +387,7 @@ export function applyWriterWritebackInTransaction(
             factType: 'location',
             locationId: locEntity.id,
             textMd: `현재 장소: ${locEntity.name}`,
+            ...(prevLocFact ? { visibility: prevLocFact.visibility } : {}),
           },
         });
         if (created) {
@@ -400,7 +401,7 @@ export function applyWriterWritebackInTransaction(
             locationId: locEntity.id,
             entityIds: [],
             textMd: `현재 장소: ${locEntity.name}`,
-            visibility: { kind: 'public' },
+            visibility: prevLocFact?.visibility ?? { kind: 'public' },
           });
         }
       }
@@ -439,6 +440,7 @@ export function applyWriterWritebackInTransaction(
         ),
       ];
       const effectiveOp = existing ? 'supersede' : 'assert';
+      const effectiveVis = resolvedVis ?? existing?.visibility;
       const payload: NarrativeLedgerPayload = {
         kind: 'fact',
         factType: item.factType,
@@ -446,7 +448,7 @@ export function applyWriterWritebackInTransaction(
         ...(entityIds.length > 0 ? { entityIds } : {}),
         ...(locationEntity ? { locationId: locationEntity.id } : {}),
         textMd: item.textMd,
-        ...(resolvedVis ? { visibility: resolvedVis } : {}),
+        ...(effectiveVis ? { visibility: effectiveVis } : {}),
       };
       const created = tryAppend({
         kind: 'fact',
@@ -467,7 +469,7 @@ export function applyWriterWritebackInTransaction(
           entityIds,
           ...(locationEntity ? { locationId: locationEntity.id } : {}),
           textMd: item.textMd,
-          visibility: resolvedVis ?? { kind: 'public' },
+          visibility: effectiveVis ?? { kind: 'public' },
         });
       }
     }
