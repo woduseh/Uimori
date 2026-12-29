@@ -299,7 +299,7 @@ function messageText(msg: { content: readonly { type: string; text?: string }[] 
 }
 
 describe('Suite 1: Canonical Native Phēmē & Hermēneía Builtins + CBS-Free Translation', () => {
-  test('ships Phēmē RP/Novel as NativeCreativeProgramV1 and Hermēneía v2.0.0 as NativeTranslationProgramV1 with direct CBS-free compilation', () => {
+  test('ships Phēmē RP/Novel as NativeCreativeProgramV1 and Hermēneía v2.1.0 as NativeTranslationProgramV1 with direct CBS-free compilation', () => {
     const rp = builtinPromptTemplate('pheme')!;
     const novel = builtinPromptTemplate('pheme-novel')!;
     const hermeneia = builtinPromptTemplate('hermeneia')!;
@@ -322,7 +322,7 @@ describe('Suite 1: Canonical Native Phēmē & Hermēneía Builtins + CBS-Free Tr
 
     expect(hermNative.origin).toEqual({
       family: 'hermeneia',
-      edition: 'v2.0.0',
+      edition: 'v2.1.0',
       sourceDigest: expect.any(String),
     });
     expect(hermNative.controls?.map((c) => c.id)).toEqual([
