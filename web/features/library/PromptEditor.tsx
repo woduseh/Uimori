@@ -211,7 +211,7 @@ export function PromptEditor({
   ];
   const dirty = [...cache.current.values()].some((session) => {
     const state = session.snapshot();
-    return state.dirty || state.creationPending;
+    return state.dirty;
   });
   useEffect(() => {
     onDirtyChange?.(dirty || busy);
@@ -248,26 +248,19 @@ export function PromptEditor({
     setStatus(null);
   }
   async function save(update: boolean) {
-    if (
-      busy ||
-      !state.ready ||
-      (!state.creationPending && (!model.title.trim() || (update && !base)))
-    )
-      return false;
+    if (busy || !state.ready || !model.title.trim() || (update && !base)) return false;
     setError(null);
     setStatus(null);
     try {
       const previousKey = session.editorKey;
-      const result = state.creationPending
-        ? await session.save()
-        : await session.save(
-            {
-              ...model,
-              title: model.title.trim(),
-              program: validateMainWritingProgram(model.program, model.role, { editable: true }),
-            } satisfies PromptEditModel,
-            { copy: !update && !!base }
-          );
+      const result = await session.save(
+        {
+          ...model,
+          title: model.title.trim(),
+          program: validateMainWritingProgram(model.program, model.role, { editable: true }),
+        } satisfies PromptEditModel,
+        { copy: !update && !!base }
+      );
       const accepted = result.saved as PromptPreset;
       cache.current.delete(previousKey);
       cache.current.set(session.editorKey, session);
@@ -281,7 +274,7 @@ export function PromptEditor({
       try {
         const placed = await onSaved?.(
           accepted,
-          result.creationIntent,
+          result.created,
           result.creationOrganizationRevision ?? null
         );
         if (placed === false)
@@ -307,7 +300,7 @@ ${warnings[1]}`;
       }
       return !session.snapshot().dirty;
     } catch (caught) {
-      requestResourceConflictReview(session);
+      if (update) requestResourceConflictReview(session);
       setError(toUiMessage(caught));
       return false;
     } finally {
@@ -318,7 +311,7 @@ ${warnings[1]}`;
   const titleField = useRef<HTMLInputElement>(null);
   const titleErrorId = useId();
   const [titleTouched, setTitleTouched] = useState(false);
-  const titleMissing = !state.creationPending && !draft.title.trim();
+  const titleMissing = !draft.title.trim();
   const titleError = titleMissing && titleTouched;
   const editorRoot = useRef<HTMLElement>(null);
   const requestTitle = () => {
@@ -331,11 +324,7 @@ ${warnings[1]}`;
       requestTitle();
       return Promise.resolve(false);
     }
-    if (
-      [...cache.current.values()].some(
-        (other) => other !== session && (other.snapshot().dirty || other.snapshot().creationPending)
-      )
-    )
+    if ([...cache.current.values()].some((other) => other !== session && other.snapshot().dirty))
       throw new UiError('다른 역할이나 프리셋에도 미저장 초안이 있어요.');
     return save(!!base);
   });
@@ -346,13 +335,9 @@ ${warnings[1]}`;
         <SaveButton
           ref={saveButton}
           type="button"
-          label={state.creationPending ? '이전 요청 확인' : '프롬프트 저장'}
-          text={state.creationPending ? '이전 요청 확인' : undefined}
+          label="프롬프트 저장"
           aria-busy={busy}
-          disabled={
-            busy ||
-            (!state.creationPending && (!draft.title.trim() || (!!draft.base && !draft.dirty)))
-          }
+          disabled={busy || !draft.title.trim() || (!!draft.base && !draft.dirty)}
           className="primary native-editor-save"
           onClick={() => void save(!!draft.base)}
         />
@@ -368,7 +353,7 @@ ${warnings[1]}`;
               <button
                 type="button"
                 className="secondary"
-                disabled={busy || state.creationPending || !draft.title.trim()}
+                disabled={busy || !draft.title.trim()}
                 onClick={() => void save(false)}
               >
                 <CopyIcon size={18} aria-hidden="true" />
@@ -555,7 +540,7 @@ ${warnings[1]}`;
                         return save(!!draft.base);
                       },
                       label: '프롬프트 저장',
-                      disabled: busy || state.creationPending,
+                      disabled: busy,
                       error: titleMissing ? '이름을 입력해 주세요.' : error,
                     }}
                     onReveal={(target) => {

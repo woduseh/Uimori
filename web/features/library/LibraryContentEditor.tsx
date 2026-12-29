@@ -371,7 +371,7 @@ export function ContentEditor({
   const [portraitBusy, setPortraitBusy] = useState(false);
   const [graphDraftKey, setGraphDraftKey] = useState(0);
   const commands = useResourceEditorCommands(shared, {
-    busy: busy || panelBusy || portraitBusy || state.creationPending,
+    busy: busy || panelBusy || portraitBusy,
     discardExtraDraft: graphDirty ? () => setGraphDraftKey((key) => key + 1) : undefined,
   });
   const graphEditorRef = useRef<EntityGraphEditorHandle>(null);
@@ -386,10 +386,8 @@ export function ContentEditor({
   const savedVersionBusy =
     editorUnavailable || dirty || nativeDraftDirty || portraitBusy || graphDirty || panelBusy;
   useEffect(() => {
-    onDirtyChange(
-      dirty || busy || portraitBusy || state.creationPending || graphDirty || panelBusy
-    );
-  }, [dirty, busy, portraitBusy, state.creationPending, graphDirty, panelBusy, onDirtyChange]);
+    onDirtyChange(dirty || busy || portraitBusy || graphDirty || panelBusy);
+  }, [dirty, busy, portraitBusy, graphDirty, panelBusy, onDirtyChange]);
   const packageSnapshot = () =>
     validateRisuContent({
       ...risuPackage,
@@ -398,21 +396,14 @@ export function ContentEditor({
       body: risuValue ? risuValue.text : '',
     });
   async function saveContent(copyKind?: 'bot' | 'persona' | 'module') {
-    if (
-      editorUnavailable ||
-      panelBusy ||
-      portraitBusy ||
-      (!state.creationPending && !value.title.trim())
-    )
-      return false;
+    if (editorUnavailable || panelBusy || portraitBusy || !value.title.trim()) return false;
     const version = ++saveVersion.current;
     onError(null);
     setSaved(null);
     setSaveWarnings([]);
     setError(null);
     const copying = !!copyKind;
-    const hasMainChanges =
-      copying || state.creationPending || !selected || dirty || nativeDraftDirty;
+    const hasMainChanges = copying || !selected || dirty || nativeDraftDirty;
     const hasGraphChanges = !copying && graphDirty;
     if (!hasMainChanges && !hasGraphChanges) return !session.snapshot().dirty;
     let savedTitle = value.title.trim() || selected?.title || '';
@@ -442,13 +433,11 @@ export function ContentEditor({
                   ? withNativeContentTitle(packageSnapshot(), copyName)
                   : packageSnapshot(),
               };
-        const result = state.creationPending
-          ? await session.save()
-          : await session.save(nextModel, { copy: copying });
+        const result = await session.save(nextModel, { copy: copying });
         const item = result.saved as Content;
         savedTitle = item.title;
         shouldReload = true;
-        if (result.creationIntent) {
+        if (result.created) {
           setPlacing(true);
           try {
             await onCreated?.(item, result.creationOrganizationRevision ?? null);
@@ -499,7 +488,7 @@ export function ContentEditor({
       }
       return !session.snapshot().dirty;
     } catch (caught) {
-      requestResourceConflictReview(session);
+      if (!copying) requestResourceConflictReview(session);
       const message = toUiMessage(caught);
       setError(message);
       onError(message);
@@ -513,7 +502,7 @@ export function ContentEditor({
   const titleField = useRef<HTMLInputElement>(null);
   const titleErrorId = useId();
   const [titleTouched, setTitleTouched] = useState(false);
-  const titleMissing = !state.creationPending && !value.title.trim();
+  const titleMissing = !value.title.trim();
   const titleError = titleMissing && titleTouched;
   const editorRoot = useRef<HTMLElement>(null);
   const requestTitle = () => {
@@ -607,7 +596,7 @@ export function ContentEditor({
                           return Promise.resolve(false);
                         },
                         label: selected ? '변경사항 저장' : '자료 등록',
-                        disabled: editorUnavailable || portraitBusy || state.creationPending,
+                        disabled: editorUnavailable || portraitBusy,
                         error: titleMissing ? '이름을 입력해 주세요.' : error,
                       }}
                       onReveal={(target) => {
@@ -651,33 +640,23 @@ export function ContentEditor({
                 )}
                 <SaveButton
                   ref={saveButton}
-                  type={state.creationPending ? 'button' : 'submit'}
+                  type="submit"
                   form={formId}
                   className="primary native-editor-save"
                   disabled={
                     editorUnavailable ||
                     panelBusy ||
                     portraitBusy ||
-                    (!state.creationPending &&
-                      (!value.title.trim() ||
-                        (isNative &&
-                          (value.work.documents ?? []).some((doc) => !doc.title.trim())) ||
-                        (isNativePersona &&
-                          (value.persona.documents ?? []).some((doc) => !doc.title.trim())) ||
-                        (isNativeModule &&
-                          value.module.documents.some((doc) => !doc.title.trim())) ||
-                        (!!selected && !dirty && !nativeDraftDirty && !graphDirty)))
+                    !value.title.trim() ||
+                    (isNative && (value.work.documents ?? []).some((doc) => !doc.title.trim())) ||
+                    (isNativePersona &&
+                      (value.persona.documents ?? []).some((doc) => !doc.title.trim())) ||
+                    (isNativeModule && value.module.documents.some((doc) => !doc.title.trim())) ||
+                    (!!selected && !dirty && !nativeDraftDirty && !graphDirty)
                   }
                   aria-busy={busy}
-                  label={
-                    state.creationPending
-                      ? '이전 요청 확인'
-                      : selected
-                        ? '변경사항 저장'
-                        : '자료 등록'
-                  }
-                  text={state.creationPending ? '이전 요청 확인' : selected ? '저장' : '등록'}
-                  onClick={state.creationPending ? () => void saveContent() : undefined}
+                  label={selected ? '변경사항 저장' : '자료 등록'}
+                  text={selected ? '저장' : '등록'}
                 />
                 <LibraryItemMenu title={'자료 메뉴'}>
                   <PreviousVersionAction
@@ -771,9 +750,7 @@ export function ContentEditor({
                           <button
                             type="button"
                             key={role}
-                            disabled={
-                              savedVersionBusy || state.creationPending || !value.title.trim()
-                            }
+                            disabled={savedVersionBusy || !value.title.trim()}
                             onClick={() => void saveContent(role)}
                           >
                             <CopyIcon size={18} aria-hidden="true" />

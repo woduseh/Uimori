@@ -1,7 +1,5 @@
 import { readUndoTop } from '../db/undo-history.js';
-import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { readImportReceipt, saveImportReceipt } from './import-operations.js';
 import {
   readIllustrationPreset,
   saveIllustrationPreset,
@@ -53,14 +51,6 @@ const promptWorkspaceModel = promptOperations.updateWorkspace.input.omit({
   expectedRevision: true,
 });
 
-type CreationReceipt = { kind: ResourceKind; id: string; organizationRevision?: number };
-
-function creationReceipt(key: string, payload: unknown) {
-  const receiptKey = `resource:save:${key}`;
-  const digest = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
-  return { receiptKey, digest };
-}
-
 export function readResource(store: Store, kind: ResourceKind, id: string): SavedResource {
   if (kind === 'prompt-workspace') return promptWorkspace(store);
   if (kind === 'illustration-preset') return readIllustrationPreset(store, id);
@@ -76,15 +66,6 @@ export function readForEdit(store: Store, kind: ResourceKind, id: string): Saved
     return readResource(store, kind, id);
   } catch (error) {
     if (deleted(error)) throw new AppError(409, 'REVISION_CONFLICT');
-    throw error;
-  }
-}
-
-function readCreatedResource(store: Store, receipt: CreationReceipt): SavedResource {
-  try {
-    return readResource(store, receipt.kind, receipt.id);
-  } catch (error) {
-    if (deleted(error)) throw new AppError(410, 'RESOURCE_CREATION_REMOVED');
     throw error;
   }
 }
@@ -154,7 +135,6 @@ export function saveResource(
     id: string | null;
     expectedRevision?: number;
     model: ResourceModel;
-    idempotencyKey?: string;
   },
   internal?: {
     popUndo?: ReturnType<typeof readPreviousSnapshotRow>;
@@ -165,25 +145,6 @@ export function saveResource(
   }
 ) {
   return store.transaction(() => {
-    const receipt =
-      !edit.id && edit.kind !== 'prompt-workspace' && edit.idempotencyKey
-        ? creationReceipt(edit.idempotencyKey, { kind: edit.kind, model: edit.model })
-        : null;
-    if (receipt) {
-      const previous = readImportReceipt<CreationReceipt>(
-        store,
-        receipt.receiptKey,
-        receipt.digest
-      );
-      if (previous)
-        return {
-          saved: readCreatedResource(store, previous),
-          created: false,
-          ...(previous.organizationRevision === undefined
-            ? {}
-            : { creationOrganizationRevision: previous.organizationRevision }),
-        };
-    }
     const id = edit.kind === 'prompt-workspace' ? 'current' : edit.id;
     const previous = id ? readForEdit(store, edit.kind, id) : null;
     if (
@@ -262,12 +223,6 @@ export function saveResource(
             }
           ).revision
         : undefined;
-    if (receipt)
-      saveImportReceipt(store, receipt.receiptKey, receipt.digest, {
-        kind: edit.kind,
-        id: (saved as { id: string }).id,
-        ...(organizationRevision === undefined ? {} : { organizationRevision }),
-      });
     return {
       saved,
       created: previous === null,
