@@ -245,7 +245,7 @@ test('a thought before the first token cannot hide a halted stream or its reconn
   );
 });
 
-test('opening-aware flashback labels and a concurrent anchor change survive composer clear', async ({
+test('flashback labels skip the opening and the composer can return to the present', async ({
   page,
 }) => {
   const chat = await startNativeBot(page, '등대의 불빛', {
@@ -263,7 +263,7 @@ test('opening-aware flashback labels and a concurrent anchor change survive comp
   }
   const path = `/api/chats/${chat.id}`;
   const reader = await (await page.request.get(path + '/reader')).json();
-  const [opening, first, second] = reader.reader.navigation as ReaderNavigationItem[];
+  const [opening, first] = reader.reader.navigation as ReaderNavigationItem[];
   expect(opening?.opening).toBe(true);
   expect(first?.number).toBe(1);
   const frame = path + '/narrative-frame';
@@ -277,16 +277,7 @@ test('opening-aware flashback labels and a concurrent anchor change survive comp
   await page.reload();
   const banner = page.getByTestId('composer-flashback-banner');
   await expect(banner).toContainText('1장 직후 기준');
-  let puts = 0;
-  await page.route('**' + frame, async (route) => {
-    if (route.request().method() === 'PUT' && ++puts === 1) await setAnchor(second!);
-    await route.continue();
-  });
   await page.getByTestId('composer-clear-flashback').click();
-  await expect(page.getByText(/회상 기준이나 현재 장면이 바뀌어/)).toBeVisible();
-  await expect(banner).toContainText('2장 직후 기준');
-  expect(puts).toBe(1);
-  expect((await (await page.request.get(frame)).json()).direction.timeAnchor.sourceId).toBe(
-    second!.id
-  );
+  await expect(banner).toBeHidden();
+  expect((await (await page.request.get(frame)).json()).direction?.timeAnchor).toBeFalsy();
 });

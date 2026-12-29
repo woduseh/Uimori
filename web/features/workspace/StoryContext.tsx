@@ -37,7 +37,6 @@ import { useBottomFollow } from '../../ui/useBottomFollow.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import { type StoryState, useStory } from '../story/useStory.js';
 import { useChatOptions } from '../story/useChatOptions.js';
-import type { OptionEditState } from '../story/chat-option-draft.js';
 import { usePresentation } from './PresentationContext.js';
 
 type SceneDeletionState = {
@@ -72,7 +71,7 @@ type StoryWorkspaceContextValue = {
   generate: StoryState['generate'];
   pendingObserver: RefObject<IntersectionObserver | null>;
   onSourceEditing: (sourceId: string, editing: boolean) => void;
-  setOptionEditState: (state: OptionEditState) => void;
+  setOptionsDirty: (dirty: boolean) => void;
   setOptionsBusy: (busy: boolean) => void;
   openSceneDeletion: (chatId: string, sourceId: string) => void;
   closeSceneDeletion: (target: SceneDeletionState) => void;
@@ -255,8 +254,7 @@ export function StoryProvider({ children }: { children: ReactNode }) {
   }, []);
   const sourceEditing = editingSources.length > 0;
 
-  const [optionEditState, setOptionEditState] = useState<OptionEditState>('clean');
-  const optionsDirty = optionEditState === 'draft';
+  const [optionsDirty, setOptionsDirty] = useState(false);
   const [optionsBusy, setOptionsBusy] = useState(false);
 
   const sceneCount = s.detail?.reader.navigation.length ?? 0;
@@ -273,7 +271,7 @@ export function StoryProvider({ children }: { children: ReactNode }) {
     selectedDetail ? `${selectedDetail.chat.headRevision}:${s.active?.id ?? ''}` : null
   ).data;
   const hasCreativeOptions =
-    optionEditState !== 'clean' ||
+    optionsDirty ||
     (!!currentPrompt &&
       (chatOptions?.controls ?? promptControls(currentPrompt.program)).length > 0);
   const creativePresets = useMemo(
@@ -383,7 +381,7 @@ export function StoryProvider({ children }: { children: ReactNode }) {
     generate,
     pendingObserver,
     onSourceEditing,
-    setOptionEditState,
+    setOptionsDirty,
     setOptionsBusy,
     openSceneDeletion,
     closeSceneDeletion,

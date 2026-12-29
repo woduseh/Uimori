@@ -7,19 +7,6 @@
   font-display: swap;
 }
 
-/* The brand and scene labels can paint without downloading the full Korean face. */
-@font-face {
-  font-family: "Uimori Folio";
-  src: url("/api/theme-assets/7ee717d135e468e6c2ec589dfbd13bb1e9db1c1c9974262abc4898ebf95dc33d")
-    format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-  unicode-range:
-    U+0020, U+002C, U+0030-0039, U+0055, U+0069, U+006D, U+006F, U+0072, U+BA54, U+BA74, U+C2DC,
-    U+C7A5, U+C9C0, U+CCAB;
-}
-
 @layer tokens {
   :root,
   [data-preview-theme="light"] {
@@ -69,7 +56,7 @@
       "Pretendard Variable", "Pretendard", "SUIT Variable", -apple-system, BlinkMacSystemFont,
       "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", "Malgun Gothic", sans-serif;
     --font-serif: "Gowun Batang", "MaruBuri", "RIDIBatang", "Noto Serif KR", Georgia, serif;
-    --font-display-family: "Uimori Folio", var(--font-serif);
+    --font-display-family: var(--font-serif);
     --reading: 18px;
     --reading-width: 720px;
     --panel-w: 384px;

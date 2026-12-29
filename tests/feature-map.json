@@ -17,7 +17,6 @@
         { "file": "tests/mobile-layout-browser.spec.ts" },
         { "file": "tests/keyboard-accessibility-browser.spec.ts" },
         { "file": "tests/bot-navigation-browser.spec.ts" },
-        { "file": "tests/chat-option-conflict-browser.spec.ts" },
         { "file": "tests/task-illustration-history-browser.spec.ts" },
         { "file": "tests/reader-background-queries-browser.spec.ts" },
         { "file": "tests/task-run-scope-browser.spec.ts" }
@@ -30,7 +29,6 @@
         { "file": "tests/helper-recovery-browser.spec.ts" },
         { "file": "tests/workspace-editor-navigation-browser.spec.ts" },
         { "file": "tests/library-editor-integrity-browser.spec.ts" },
-        { "file": "tests/prompt-role-drafts-browser.spec.ts" },
         { "file": "tests/library-directory-browser.spec.ts" }
       ]
     },

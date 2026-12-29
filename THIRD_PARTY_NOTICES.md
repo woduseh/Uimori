@@ -25,7 +25,6 @@ Uimori 소스는 **GNU Affero General Public License v3 (`AGPL-3.0-only`)**를 �
 네 글꼴 모두 **SIL Open Font License 1.1**을 따르며 WOFF2 형식으로 변환해 [third_party/theme-assets](third_party/theme-assets)에 포함합니다. 각 전문은 같은 폴더의 `*-OFL.txt`에 있습니다.
 
 - **고운바탕 (Gowun Batang)** — Copyright 2021 The Gowun Batang Project Authors
-  - **Uimori Folio**는 고운바탕에서 앱 이름과 장면 표시에 쓰는 글자만 추려 이름을 변경한 글꼴입니다. 같은 [라이선스](third_party/theme-assets/GowunBatang-OFL.txt)를 적용하며 [생성 스크립트](scripts/theme-art/folio.py)로 다시 만들 수 있습니다.
 - **나눔손글씨 펜 (Nanum Pen Script)** — Copyright (c) 2010, NHN Corporation (예약 글꼴 이름: Nanum, NanumPen 등)
 - **도현 (Do Hyeon)** — Copyright 2018 The Do Hyeon Project Authors
 - **개구 (Gaegu)** — Copyright 2018 The Gaegu Project Authors

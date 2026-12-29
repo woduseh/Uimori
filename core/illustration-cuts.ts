@@ -9,7 +9,6 @@ export type Cut = {
   picture?: Illustration;
   stale: boolean;
   imageCount?: number;
-  imageIds?: string[];
 };
 
 export function countUsedIllustrationSlots(
@@ -46,14 +45,13 @@ export function cutsFor(items: Illustration[], sourceHash: string): Cut[] {
     const picture = display
       ? attempts.find((item) => item.id === display.displayedJobId && item.images.length > 0)
       : attempts.findLast((item) => item.status === 'completed' && item.images.length > 0);
-    const imageIds = attempts.flatMap((attempt) => attempt.images?.map((image) => image.id) ?? []);
+    const imageCount = attempts.reduce((sum, attempt) => sum + (attempt.images?.length ?? 0), 0);
     return {
       key,
       job,
       picture,
       stale: !!job.unplacedMoment || job.sourceHash !== sourceHash,
-      imageCount: imageIds.length,
-      imageIds,
+      imageCount,
     };
   });
 }

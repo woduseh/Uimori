@@ -2,7 +2,6 @@ import { expect, test, type Page } from '@playwright/test';
 import type { ReaderDetail } from '../core/types.js';
 import { fixtureTranscript, postFixtureChat } from './fixtures/chat.js';
 import { createReadingChat } from './fixtures/personal-workspace.js';
-import { sourceAction } from './ui-navigation.js';
 
 async function openList(page: Page) {
   await page.getByRole('button', { name: '장면 목록 열기', exact: true }).click();
@@ -27,55 +26,6 @@ async function holdWrite(page: Page, path: string) {
     await route.continue();
   });
   return release;
-}
-
-for (const [role, label, endpoint] of [
-  ['original', '원문', 'text'],
-  ['translation', '번역', 'translation'],
-] as const) {
-  test(`late ${role} save preserves a newer draft from a reopened editor in the same tab`, async ({
-    page,
-    request,
-  }) => {
-    const { chat, detail } = await createReadingChat(request, `다시 연 ${label} 편집기`);
-    const start = detail.sources.find((source) => !source.parentRevision)!;
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(`/?chat=${chat.id}&source=${start.id}`);
-    await jump(page, 8);
-    const scene = page.locator(`#source-${chat.headRevision}`);
-    const field = scene.getByRole('textbox', { name: `${label} 수정 내용`, exact: true });
-    const reopen = async (expected: string) => {
-      await page.goBack();
-      await expect(scene).toHaveCount(0);
-      await page.goForward();
-      await scene.getByTestId(`unsaved-${role}-draft-badge`).click();
-      await expect(field).toHaveValue(expected);
-    };
-    await expect(scene).toBeVisible();
-    await sourceAction(scene, `${label} 수정`);
-    const first = '먼저 저장한 문장';
-    const next = '아직 저장하지 않은 새 문단입니다.\n'.repeat(400);
-    await field.fill(first);
-    const path = `/api/sources/${chat.headRevision}/${endpoint}`;
-    const release = await holdWrite(page, path);
-    try {
-      const sent = page.waitForRequest(path);
-      await scene.getByRole('button', { name: `${label} 저장`, exact: true }).click();
-      await sent;
-      await reopen(first);
-      await field.fill(next);
-      // Leaving the page flushes the draft without waiting on its debounce timer.
-      await reopen(next);
-      const saved = page.waitForResponse(path);
-      release();
-      expect((await saved).ok()).toBe(true);
-      await expect(scene.getByText('편집 중 저장된 내용이 바뀌었어요.')).toBeVisible();
-      await reopen(next);
-      await expect(scene.getByText('편집 중 저장된 내용이 바뀌었어요.')).toBeVisible();
-    } finally {
-      release();
-    }
-  });
 }
 
 test('browser back asks before leaving a bookmark note and keeps the preceding reader page', async ({
@@ -168,64 +118,6 @@ test('inactive branch bookmarks stay editable without opening the wrong scene', 
   await expect(link).toBeEnabled();
   await link.click();
   await expect(page.locator(`#source-${chat.headRevision}`)).toBeInViewport();
-});
-
-test('opening a request search expands the long input without replacing a translated reading mode', async ({
-  page,
-  request,
-}) => {
-  const owner = await postFixtureChat(request, { data: { title: '검색한 요청의 언어' } });
-  const transcript = await fixtureTranscript(request, await owner.json());
-  transcript.entries = [
-    { request: '등대로 출발한다', text: 'A morning.', translation: '아침이다.' },
-    {
-      request: '조용히 걷는다. '.repeat(34) + '마름모열쇠를 찾는다.',
-      text: 'A key.',
-      translation: '열쇠가 보인다.',
-    },
-  ];
-  const imported = await request.post('/api/chats/import-transcript', {
-    data: { transcript, idempotencyKey: crypto.randomUUID() },
-  });
-  expect(imported.ok(), await imported.text()).toBe(true);
-  const { chat } = await imported.json();
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.addInitScript(
-    (id: string) => sessionStorage.setItem('reader-mode:' + id, 'translation'),
-    chat.headRevision
-  );
-  await page.goto('/?chat=' + chat.id);
-  const scene = page.locator('#source-' + chat.headRevision);
-  await expect(scene).toHaveAttribute('data-representation', 'translation');
-  await page.getByLabel('채팅 메뉴', { exact: true }).click();
-  await page.getByRole('button', { name: '집중 읽기', exact: true }).click();
-  await expect(scene.getByTestId('source-request')).toBeHidden();
-  const search = async (term: string, kind: string) => {
-    const dialog = await openList(page);
-    await dialog.getByRole('radio', { name: '본문', exact: true }).click();
-    await dialog.getByRole('searchbox', { name: '장면 검색어' }).fill(term);
-    await dialog.getByRole('button', { name: kind + ' 장면 열기' }).click();
-    await expect(dialog).toBeHidden();
-  };
-  await search('마름모열쇠', '요청');
-  const full = scene.getByTestId('source-request').locator('p');
-  await expect(full).toBeInViewport();
-  await expect(full).toContainText('마름모열쇠');
-  await expect(scene).toHaveAttribute('data-representation', 'translation');
-  expect(new URL(page.url()).searchParams.has('mode')).toBe(false);
-  expect(
-    await page.evaluate(
-      (id: string) => sessionStorage.getItem('reader-mode:' + id),
-      chat.headRevision
-    )
-  ).toBe('translation');
-  await expect
-    .poll(() => page.evaluate(() => CSS.highlights.has('uimori-search-match')))
-    .toBe(true);
-  await search('key', '원문');
-  await expect(scene).toHaveAttribute('data-representation', 'original');
-  await search('보인다', '번역');
-  await expect(scene).toHaveAttribute('data-representation', 'translation');
 });
 
 test('applying a partial bulk replacement refreshes the open search for the remaining matches', async ({

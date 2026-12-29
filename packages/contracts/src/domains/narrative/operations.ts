@@ -455,13 +455,18 @@ const createVoiceSeedInput = z.strictObject({
   priority: z.int().optional(),
 });
 
-const voiceSeedPatchFields = createVoiceSeedInput.omit({ id: true }).partial();
 const updateVoiceSeedInput = z.strictObject({
   id: contentId,
   seedId: safeId,
-  ...voiceSeedPatchFields.shape,
-  expectedUpdatedAt: z.string().max(64).optional(),
-  baseFields: voiceSeedPatchFields.optional(),
+  entityId: safeId.optional(),
+  title: z.string().max(200).optional(),
+  channel: voiceSeedChannelSchema.optional(),
+  partnerIds: z.array(safeId).max(50).optional(),
+  situationTags: z.array(tag).max(30).optional(),
+  intentTags: z.array(tag).max(30).optional(),
+  visibility: visibilityRuleSchema.optional(),
+  textMd: nonBlank(32_000).optional(),
+  priority: z.int().optional(),
 });
 
 const createEpistemicInput = z.strictObject({
@@ -499,23 +504,16 @@ const updateEpistemicInput = z.strictObject({
   baseFields: updateEpistemicBaseFieldsSchema.optional(),
 });
 
-const holderPatchFields = z.strictObject({
+const upsertEpistemicHolderInput = z.strictObject({
+  id: contentId,
+  epistemicId: safeId,
+  holderEntityId: safeId,
   state: z.enum(['knows', 'believes', 'suspects', 'unaware']).optional(),
   perceivedMd: z.string().max(16_000).optional(),
   observableBehaviorMd: z.string().max(16_000).optional(),
   coverStoryMd: z.string().max(16_000).optional(),
   permittedCluesMd: z.string().max(16_000).optional(),
 });
-const upsertEpistemicHolderInput = z
-  .strictObject({
-    id: contentId,
-    epistemicId: safeId,
-    holderEntityId: safeId,
-    ...holderPatchFields.shape,
-    expectedUpdatedAt: z.string().max(64).nullable().optional(),
-    baseFields: holderPatchFields.optional(),
-  })
-  .refine((input) => input.state !== undefined || typeof input.expectedUpdatedAt === 'string');
 
 export const narrativeLedgerKindSchema = z.enum(['fact', 'epistemic', 'thread']);
 export const narrativeLedgerOpSchema = z.enum(['assert', 'supersede', 'resolve', 'retract']);

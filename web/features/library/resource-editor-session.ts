@@ -228,7 +228,7 @@ export class ResourceEditorSession {
     })();
     return this.opening;
   }
-  private queueRecovery(remove = false, key = this.editorKey, refreshOwned = false) {
+  private queueRecovery(remove = false, key = this.editorKey) {
     clearTimeout(this.timer);
     const generation = this.generation;
     const value =
@@ -247,9 +247,7 @@ export class ResourceEditorSession {
       .catch(() => {})
       .then(async () => {
         if (value) {
-          const expectedToken = refreshOwned ? this.recoveryTokens.get(key) : undefined;
-          if (expectedToken) await writeRecovery(key, value, expectedToken);
-          else await writeRecovery(key, value);
+          await writeRecovery(key, value);
           this.recoveryTokens.set(key, value.token);
         } else {
           const token = this.recoveryTokens.get(key);
@@ -342,12 +340,6 @@ export class ResourceEditorSession {
     await this.open();
     await this.queueRecovery();
   }
-  // A role switch disposes the view and queues its final recovery write.
-  // Wait for that write without reopening a hidden editor or overwriting a newer draft.
-  async recoverySaved() {
-    await this.recoveryWrites;
-    return !this.state.dirty || this.state.recovery === 'saved';
-  }
   syncExternalRevision(
     _nextRevision: number,
     options?: { deletedEntityId?: string; deletedEpistemicId?: string }
@@ -422,9 +414,7 @@ export class ResourceEditorSession {
         document: { ...this.state.document, baseRevision: saved.revision },
         conflict: false,
       });
-      if (this.state.dirty || this.recoveryTokens.has(this.editorKey)) {
-        await this.queueRecovery(false, this.editorKey, true);
-      }
+      if (this.state.dirty) await this.queueRecovery();
       return;
     }
     if (this.state.dirty) this.emit({ conflict: true });

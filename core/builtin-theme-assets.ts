@@ -15,12 +15,6 @@ export const BUILTIN_THEME_ASSET_FILES: BuiltinThemeAssetFile[] = [
     file: 'GowunBatang-Regular.woff2',
   },
   {
-    hash: '7ee717d135e468e6c2ec589dfbd13bb1e9db1c1c9974262abc4898ebf95dc33d',
-    kind: 'font',
-    mime: 'font/woff2',
-    file: 'UimoriFolio-Regular.woff2',
-  },
-  {
     hash: 'c969373f338978373f8475da7c912329a7f2d4b26f0bf44a274d2a5bc93de4c3',
     kind: 'font',
     mime: 'font/woff2',

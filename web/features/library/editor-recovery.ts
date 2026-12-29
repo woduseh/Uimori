@@ -16,24 +16,13 @@ export async function readRecovery<T>(key: string): Promise<RecoveryBuffer<T> | 
   });
 }
 
-export async function writeRecovery<T>(
-  key: string,
-  value?: RecoveryBuffer<T>,
-  expectedToken?: string
-): Promise<void> {
+export async function writeRecovery<T>(key: string, value?: RecoveryBuffer<T>): Promise<void> {
   const db = await openRecoveryDatabase();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction('buffers', 'readwrite');
     const buffers = transaction.objectStore('buffers');
     if (value === undefined) buffers.delete(key);
-    else if (expectedToken === undefined) buffers.put(value, key);
-    else {
-      const request = buffers.get(key);
-      request.onsuccess = () => {
-        if (request.result?.token === expectedToken) buffers.put(value, key);
-        else transaction.abort();
-      };
-    }
+    else buffers.put(value, key);
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
     transaction.onabort = () => reject(transaction.error ?? new UiError('복구 저장이 중단됐어요.'));

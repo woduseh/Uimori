@@ -244,7 +244,7 @@ export type AppErrorParams = {
   NARRATIVE_LEDGER_INVALID: undefined;
   NARRATIVE_LEDGER_EVENT_NOT_FOUND: undefined;
   NARRATIVE_GRAPH_CONFLICT: {
-    kind: 'entity' | 'relation' | 'epistemic' | 'voiceSeed' | 'holder';
+    kind: 'entity' | 'relation' | 'epistemic';
     conflictingFields: string[];
     latest: Record<string, unknown>;
     contentRevision: number;

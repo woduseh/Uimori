@@ -1,16 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, test, vi } from 'vitest';
-import type { ChatTurnFrameState } from '../core/narrative-ledger.js';
+import { describe, expect, test } from 'vitest';
 import type { RequestPreview } from '../core/request-preview.js';
 import { resolveSubmissionFailure } from '../core/story-submission-machine.js';
 import type { ReaderNavigationItem } from '../core/types.js';
-import {
-  changeFlashback,
-  flashbackPoint,
-  matchesFlashback,
-} from '../web/features/story/flashback.js';
+import { flashbackPoint } from '../web/features/story/flashback.js';
 import { NarrativeEyesPanel } from '../web/features/story/NarrativeEyesPanel.js';
 import { RequestPreviewSemanticSection } from '../web/features/story/RequestPreviewSemanticSection.js';
 import { queryKeys } from '../web/lib/query-client.js';
@@ -50,17 +45,6 @@ describe('uncertain request recovery', () => {
 });
 
 describe('flashback target', () => {
-  const anchor = { sourceId: 'first', sourceHash: 'a'.repeat(64) };
-  const frame: ChatTurnFrameState = {
-    chatId: 'c',
-    headSourceId: 'last',
-    chatHeadRevision: 'last',
-    defaults: {},
-    directionActiveForHead: true,
-    direction: { timeAnchor: anchor },
-    revision: 4,
-    updatedAt: null,
-  };
   test('preview and character eyes show the reader point even when transcript numbers include an opening', () => {
     const anchorPoint = '1장 직후';
     const preview: Pick<RequestPreview, 'narrative' | 'caveats'> = {
@@ -125,71 +109,5 @@ describe('flashback target', () => {
     expect(flashbackPoint(navigation, 'first')).toBe('1장 직후');
     expect(flashbackPoint(navigation.slice(1), 'second')).toBe('2장 직후');
     expect(flashbackPoint(navigation, 'deleted')).toBe('선택한 과거 장면');
-  });
-
-  test('only retries a clear when the same scene, content and branch are still active', () => {
-    const matches = (patch: Partial<ChatTurnFrameState>) =>
-      matchesFlashback({ ...frame, ...patch }, 'last', anchor);
-    expect(
-      matches({ revision: 5, defaults: { sceneOverrides: { old: { kind: 'omitted' } } } })
-    ).toBe(true);
-    expect(matches({ directionActiveForHead: false })).toBe(false);
-    expect(matches({ direction: null })).toBe(false);
-    expect(matches({ chatHeadRevision: 'other' })).toBe(false);
-    expect(matches({ headSourceId: 'other', chatHeadRevision: undefined })).toBe(false);
-    expect(matches({ direction: { timeAnchor: { ...anchor, sourceId: 'second' } } })).toBe(false);
-    expect(matches({ direction: { timeAnchor: { ...anchor, sourceHash: 'b'.repeat(64) } } })).toBe(
-      false
-    );
-  });
-
-  test('the initial refresh never toggles another editor’s selection back to the old anchor', async () => {
-    const next = { sourceId: 'second', sourceHash: 'b'.repeat(64) };
-    const changed = { ...frame, revision: 5, direction: { timeAnchor: next } };
-    const client = new QueryClient();
-    const fetch = vi.fn(async () => Response.json(changed));
-    vi.stubGlobal('fetch', fetch);
-    try {
-      expect(await changeFlashback(client, 'c', frame, null)).toBe(false);
-      expect(await changeFlashback(client, 'c', { ...frame, direction: null }, next)).toBe(false);
-      expect(fetch).toHaveBeenCalledTimes(2);
-      expect(client.getQueryData(queryKeys.narrativeFrame('c'))).toEqual(changed);
-    } finally {
-      client.clear();
-      vi.unstubAllGlobals();
-    }
-  });
-
-  test('a revision conflict on another field preserves the latest reveal and retries only once', async () => {
-    const client = new QueryClient();
-    const revealAuthorizations = [{ secretId: 'secret', scope: 'next-generation' }];
-    const writes: unknown[] = [];
-    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
-      if (init.method === 'PUT') {
-        writes.push(JSON.parse(String(init.body)));
-        return writes.length === 1
-          ? Response.json({ code: 'REVISION_CONFLICT' }, { status: 409 })
-          : Response.json({ ...frame, revision: 6, direction: { revealAuthorizations } });
-      }
-      return Response.json(
-        writes.length
-          ? { ...frame, revision: 5, direction: { timeAnchor: anchor, revealAuthorizations } }
-          : frame
-      );
-    });
-    try {
-      expect(await changeFlashback(client, 'c', frame, null)).toBe(true);
-      expect(writes).toEqual([
-        { expectedHeadRevision: 'last', expectedFrameRevision: 4, direction: null },
-        {
-          expectedHeadRevision: 'last',
-          expectedFrameRevision: 5,
-          direction: { revealAuthorizations },
-        },
-      ]);
-    } finally {
-      client.clear();
-      vi.unstubAllGlobals();
-    }
   });
 });

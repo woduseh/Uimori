@@ -71,8 +71,7 @@ beforeEach(() => {
     .mockImplementation(async (key) => structuredClone(disk.get(key)));
   vi.mocked(writeRecovery)
     .mockReset()
-    .mockImplementation(async (key, value, expectedToken) => {
-      if (expectedToken && disk.get(key)?.token !== expectedToken) throw new Error('Another draft');
+    .mockImplementation(async (key, value) => {
       if (value) disk.set(key, structuredClone(value));
       else disk.delete(key);
     });
@@ -965,85 +964,6 @@ test('graph-only refresh bumps baseRevision silently without raising a conflict 
     document: { baseRevision: 5 },
     local: { model: { title: 'Unsaved local draft' } },
   });
-});
-
-test('a graph-only save advances the recovery baseline for an already persisted draft', async () => {
-  const session = editor();
-  await session.open();
-  session.setModel({ ...model, title: '원고 초안' });
-  await session.flush();
-  const firstToken = disk.get('content:one')?.token;
-  vi.mocked(api).mockResolvedValueOnce(saved(model, 5));
-  await session.syncExternalRevision(5);
-  expect(writeRecovery).toHaveBeenLastCalledWith(
-    'content:one',
-    expect.objectContaining({ revision: 5 }),
-    firstToken
-  );
-  const reopened = editor('one', 5);
-  await reopened.open();
-  expect(reopened.snapshot()).toMatchObject({
-    dirty: true,
-    conflict: false,
-    local: { model: { title: '원고 초안' } },
-  });
-});
-
-test('a background graph refresh cannot overwrite a newer recovery copy from another tab', async () => {
-  const session = editor();
-  await session.open();
-  session.setModel({ ...model, title: '이 탭' });
-  await session.flush();
-  disk.set('content:one', {
-    token: 'remote',
-    revision: 1,
-    model: { ...model, title: '다른 탭' },
-    rawFields: {},
-  });
-  vi.mocked(api).mockResolvedValueOnce(saved(model, 5));
-  await session.refresh();
-  expect(disk.get('content:one')).toMatchObject({ token: 'remote', model: { title: '다른 탭' } });
-  expect(session.snapshot()).toMatchObject({
-    dirty: true,
-    recovery: 'failed',
-    local: { model: { title: '이 탭' } },
-  });
-});
-
-test('a graph refresh cannot clear a real manuscript conflict after recovery', async () => {
-  disk.set('content:one', {
-    token: 'old',
-    revision: 1,
-    model: { ...model, title: '구버전 초안' },
-    rawFields: {},
-  });
-  const session = editor('one', 3);
-  await session.open();
-  vi.mocked(api).mockResolvedValueOnce(saved(model, 5));
-  await session.refresh();
-  expect(session.snapshot()).toMatchObject({ conflict: true, dirty: true });
-  await session.flush();
-  expect(disk.get('content:one')).toMatchObject({ revision: 1 });
-  expect(await shownRejection(session.save())).toContain('저장된 자료가 바뀌었어요');
-  const reopened = editor('one', 5);
-  await reopened.open();
-  expect(reopened.snapshot()).toMatchObject({ conflict: true, dirty: true });
-});
-
-test('a revision race with a known unchanged manuscript can still resolve after a refresh', async () => {
-  const session = editor();
-  await session.open();
-  session.setModel({ ...model, title: '이어 쓰기' });
-  vi.mocked(api).mockRejectedValueOnce(new ApiError('Revision changed', 409));
-  await expect(session.save()).rejects.toThrow('Revision changed');
-  vi.mocked(api).mockResolvedValueOnce(saved(model, 5));
-  await session.refresh();
-  expect(session.snapshot()).toMatchObject({
-    dirty: true,
-    conflict: false,
-    document: { baseRevision: 5 },
-  });
-  expect(disk.get('content:one')).toMatchObject({ revision: 5 });
 });
 
 test('undo records graphNotUndone flag while preserving numeric revision return value', async () => {

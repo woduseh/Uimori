@@ -38,11 +38,7 @@ import type { GraphMutationOptions } from './EntityGraphEditor.js';
 import { type GraphPanelReporter, useGraphPanelStatus } from './graph-panel-status.js';
 import { EntityPicker } from './EntityPicker.js';
 import { EpistemicDirectory } from './EpistemicDirectory.js';
-import {
-  GraphConflictBanner,
-  GraphRowConflictBanner,
-  type GraphRowConflict,
-} from './GraphConflictBanner.js';
+import { GraphConflictBanner } from './GraphConflictBanner.js';
 import {
   diffEpistemicPatch,
   diffGraphFields,
@@ -178,7 +174,6 @@ function HolderCard({
   const [edit, setEdit] = useState<{ base: NarrativeEpistemicHolder; draft: HolderDraft } | null>(
     null
   );
-  const [conflict, setConflict] = useState<GraphRowConflict<HolderDraft> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -204,46 +199,32 @@ function HolderCard({
   }, [base, dirty, onDirtyChange]);
 
   useEffect(() => {
-    if (!busy && !dirty && !conflict && edit && holder.updatedAt >= edit.base.updatedAt)
-      setEdit(null);
-  }, [busy, dirty, conflict, edit, holder]);
+    if (!busy && !dirty && edit && holder.updatedAt >= edit.base.updatedAt) setEdit(null);
+  }, [busy, dirty, edit, holder]);
 
   async function save() {
     // The parent serializes saves with a ref. Its busy prop can still be
     // true for a render when save-all advances to the next holder.
     if (missing) return false;
-    if (!dirty) {
-      setConflict(null);
-      return true;
-    }
+    if (!dirty) return true;
     setError(null);
     try {
       const saved = await onSave(base, draft);
       if (!saved) return false;
       // The holder remains editable in flight. Carry only later keystrokes onto
       // the saved row, which can also contain changes by another editor.
-      const later = diffGraphFields(draft, latestDraft.current).patch;
+      const later = diffGraphFields(draft, latestDraft.current);
       const merged = { ...holderFields(saved), ...later };
-      setConflict(null);
       setEdit({ base: saved, draft: merged });
       return stableEqual(merged, holderFields(saved));
     } catch (caught) {
-      const info = parseGraphConflictError<NarrativeEpistemicHolder>(caught, 'holder');
-      if (info) {
-        const latest = holderFields(info.latest);
-        const local = latestDraft.current;
-        const { patch } = diffGraphFields(holderFields(base), local);
-        setEdit({ base: info.latest, draft: { ...latest, ...patch } });
-        setConflict({ conflictingFields: info.conflictingFields, latest, local, choices: {} });
-      } else {
-        setError(toUiMessage(caught, '인물별 인식을 저장하지 못했어요.'));
-      }
+      setError(toUiMessage(caught, '인물별 인식을 저장하지 못했어요.'));
       return false;
     }
   }
 
   useImperativeHandle(ref, () => ({
-    saveDirty: () => (conflict ? Promise.resolve(false) : save()),
+    saveDirty: save,
   }));
 
   const previewLine =
@@ -325,28 +306,10 @@ function HolderCard({
           onConfirm={() => {
             setConfirmDiscard(false);
             setEdit(null);
-            setConflict(null);
           }}
         />
       )}
       {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
-      {conflict && !missing && (
-        <GraphRowConflictBanner
-          conflict={conflict}
-          setConflict={setConflict}
-          busy={busy}
-          labels={{
-            state: '인식 상태',
-            perceivedMd: '인물이 믿는 내용',
-            observableBehaviorMd: '관찰 가능한 행동',
-            coverStoryMd: '겉으로 대는 설명',
-            permittedCluesMd: '허용된 단서',
-          }}
-          format={(field, row) => (field === 'state' ? HOLDER_STATE_LABELS[row.state] : row[field])}
-          onChange={change}
-          onSave={() => void save()}
-        />
-      )}
       <details
         className="studio-holder-disclosure"
         open={expanded}
@@ -769,7 +732,6 @@ export function EntityEpistemicsPanel({
         epistemicId: currentEpistemic.id,
         holderEntityId,
         state: 'unaware',
-        expectedUpdatedAt: null,
       });
       setAddHolderId('');
       setNewlyAddedHolderKey(`${currentEpistemic.id}:${holderEntityId}`);
@@ -785,7 +747,6 @@ export function EntityEpistemicsPanel({
 
   async function saveHolder(base: NarrativeEpistemicHolder, candidate: HolderDraft) {
     if (!currentEpistemic || holderBusyRef.current) return null;
-    const { patch, baseFields } = diffGraphFields(holderFields(base), candidate);
     holderBusyRef.current = true;
     setHolderBusy(true);
     setError(null);
@@ -794,9 +755,7 @@ export function EntityEpistemicsPanel({
         id: contentId,
         epistemicId: currentEpistemic.id,
         holderEntityId: base.holderEntityId,
-        expectedUpdatedAt: base.updatedAt,
-        baseFields,
-        ...patch,
+        ...diffGraphFields(holderFields(base), candidate),
       });
       await onMutated(res.contentRevision);
       setNotice('인물별 인식을 저장했어요.');

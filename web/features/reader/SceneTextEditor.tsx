@@ -404,9 +404,6 @@ export function SceneTextEditor({
   };
   const saveDraft = (payload: Draft) =>
     saveAction.run(async () => {
-      // The same scene can be reopened and edited while this request is in flight.
-      flushPersist();
-      const submittedDraft = draftValue(key);
       if (role === 'original') {
         await callEndpoint(readerEndpoints.editSourceText, {
           sourceId: source.id,
@@ -421,7 +418,7 @@ export function SceneTextEditor({
           expectedSourceHash: payload.expectedSourceHash,
         });
       }
-      if (draftValue(key) === submittedDraft) clear();
+      clear();
       setConflictOpen(false);
       await onSaved();
     });

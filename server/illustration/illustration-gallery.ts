@@ -210,14 +210,12 @@ function loadGalleryIndex(store: Store): {
   const botCounts = new Map<string, { id: string; title: string; count: number }>();
   const genCounts = new Map<string, { id: string; count: number }>();
   const presetCounts = new Map<string, { id: string; title: string; count: number }>();
-  const cutImages = new Map<string, string[]>();
+  const cutSizes = new Map<string, number>();
   const cutKey = (item: IllustrationGalleryItem) => `${item.sourceId}\0${item.cutId}`;
 
   for (const item of allItems) {
     const key = cutKey(item);
-    const ids = cutImages.get(key) ?? [];
-    ids.push(item.imageId);
-    cutImages.set(key, ids);
+    cutSizes.set(key, (cutSizes.get(key) ?? 0) + 1);
     const c = chatCounts.get(item.chatId) ?? {
       id: item.chatId,
       title: item.chatTitle,
@@ -249,9 +247,7 @@ function loadGalleryIndex(store: Store): {
   }
 
   for (const item of allItems) {
-    const ids = cutImages.get(cutKey(item))!;
-    item.cutSize = ids.length;
-    if (ids.length > 1) item.cutImageIds = ids;
+    item.cutSize = cutSizes.get(cutKey(item)) ?? 1;
   }
 
   const facets: IllustrationGalleryFacets = {

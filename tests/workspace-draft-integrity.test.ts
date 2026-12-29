@@ -90,7 +90,7 @@ describe('editor navigation and drafts', () => {
     }
   });
 
-  it('keeps invalidated options out of fixed and one-off payloads and preserves the original inputs', () => {
+  it('keeps only compatible options in fixed and one-off payloads', () => {
     const base: ChatOptionState = {
       chatId: 'chat',
       revision: 1,
@@ -120,13 +120,7 @@ describe('editor navigation and drafts', () => {
       fixedValues: {},
     };
     const review = reviewOptionDraft(base, draft, saved);
-    expect(review.discarded).toContainEqual(
-      expect.objectContaining({ label: '메모', value: draft.note.value })
-    );
-    expect(review.discarded).toContainEqual(
-      expect.objectContaining({ label: '장르', unset: true })
-    );
-    expect(optionDraftValues(saved, review.draft)).toEqual({
+    expect(optionDraftValues(saved, review)).toEqual({
       fixed: { tone: '존댓말' },
       oneoff: { tone: '존댓말' },
     });
@@ -134,7 +128,6 @@ describe('editor navigation and drafts', () => {
       ...base,
       binding: { ...base.binding, owner: 'preset:other' },
     });
-    expect(switched.discarded).toHaveLength(3);
-    expect(switched.draft).toEqual({});
+    expect(switched).toEqual({});
   });
 });

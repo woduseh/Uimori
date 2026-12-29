@@ -48,7 +48,6 @@ import {
   optionDraftValues,
   reviewOptionDraft,
   type OptionDraft,
-  type OptionEditState,
   type OptionScope,
 } from './chat-option-draft.js';
 import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
@@ -61,7 +60,6 @@ const conflictMessages = {
 } satisfies Record<ChatOptionConflict, string>;
 
 type Values = Record<string, PromptValue>;
-type RecoveredOption = { key: string; label: string; text: string; reason: string };
 type Props = {
   chatId: string;
   active: boolean;
@@ -70,7 +68,7 @@ type Props = {
   isNativeWork?: boolean;
   workspaceRevision?: number;
   promptRevision?: string;
-  onEditStateChange: (state: OptionEditState) => void;
+  onDirtyChange: (dirty: boolean) => void;
   onBusyChange: (busy: boolean) => void;
 };
 type Operation =
@@ -95,7 +93,6 @@ export function ChatOptionSettings(props: Props) {
   const [base, setBase] = useState<ChatOptionState | null>(null);
   const [latest, setLatest] = useState<ChatOptionState | null>(null);
   const [draft, setDraft] = useState<OptionDraft>({});
-  const [recovered, setRecovered] = useState<RecoveredOption[]>([]);
   const [scope, setScope] = useState<OptionScope>('fixed');
   const [clearingFixed, setClearingFixed] = useState(false);
   const { fixed, oneoff } = base ? optionDraftValues(base, draft) : { fixed: {}, oneoff: {} };
@@ -108,7 +105,6 @@ export function ChatOptionSettings(props: Props) {
   const fixedDirty = !!base && !sameValues(fixed, base.fixedValues);
   const scopedDirty = scope === 'fixed' ? fixedDirty : Object.keys(oneoff).length > 0;
   const dirty = Object.keys(draft).length > 0;
-  const editState: OptionEditState = dirty ? 'draft' : recovered.length ? 'recovery' : 'clean';
   const current = useRef({ base, draft, dirty });
   current.current = { base, draft, dirty };
 
@@ -160,48 +156,28 @@ export function ChatOptionSettings(props: Props) {
     queryClient,
   ]);
   useEffect(() => {
-    props.onEditStateChange(editState);
-    return () => props.onEditStateChange('clean');
-  }, [editState, props.onEditStateChange]);
+    props.onDirtyChange(dirty);
+    return () => props.onDirtyChange(false);
+  }, [dirty, props.onDirtyChange]);
   useEffect(() => {
     props.onBusyChange(busy);
     return () => props.onBusyChange(false);
   }, [busy, props.onBusyChange]);
-  useDirtyGuard(`chat-options:${props.chatId}`, editState !== 'clean');
+  useDirtyGuard(`chat-options:${props.chatId}`, dirty);
 
-  async function reviewChanges(operation: Operation) {
-    setConflict(true);
+  async function reviewChanges() {
     const { data: saved } = await optionsQuery.refetch({ throwOnError: true });
     const input = current.current;
     if (!saved || !input.base) return;
-    const review = reviewOptionDraft(input.base, input.draft, saved);
-    if (review.discarded.length) {
-      const controls = input.base.controls ?? promptControls(input.base.program);
-      const previous = review.discarded.map(({ id, label, value, reason, unset }) => {
-        const control = controls.find((entry) => entry.id === id);
-        const custom =
-          control?.type === 'select' && control.allowCustomText
-            ? decodeSelectCustomPromptValue(value)
-            : null;
-        const text = unset
-          ? '프롬프트 기본값 따르기'
-          : (custom ?? (control ? optionText(control, value) : String(value ?? '')));
-        return { key: crypto.randomUUID(), label, text, reason };
-      });
-      setRecovered((items) => [...items, ...previous]);
-    }
+    const kept = reviewOptionDraft(input.base, input.draft, saved);
     setBase(saved);
     setLatest(saved);
-    setDraft(review.draft);
+    setDraft(kept);
     setConflict(false);
-    const changed =
-      operation.kind === 'fixed'
-        ? !sameValues(optionDraftValues(saved, review.draft).fixed, saved.fixedValues)
-        : operation.kind === 'oneoff' && Object.keys(review.draft).length > 0;
     setMessage(
-      changed
-        ? '최신 설정에 맞춰 초안을 정리했어요. 남은 값을 확인하고 다시 저장해 주세요.'
-        : '다른 곳에서 바뀐 최신 옵션을 불러왔어요.'
+      Object.keys(kept).length < Object.keys(input.draft).length
+        ? '최신 프롬프트에서 사용할 수 있는 옵션만 남겼어요. 값을 확인해 주세요.'
+        : '최신 옵션을 불러왔어요. 값을 확인하고 다시 저장해 주세요.'
     );
   }
   async function execute(operation: Operation) {
@@ -215,7 +191,7 @@ export function ChatOptionSettings(props: Props) {
           accepted = (await send(operation)) as ChatOptionState;
         } catch (cause) {
           if (!(cause instanceof ApiError && cause.status === 409)) throw cause;
-          return reviewChanges(operation);
+          return reviewChanges();
         }
         queryClient.setQueryData(queryKeys.chatOptions(props.chatId), accepted);
         setBase(accepted);
@@ -292,27 +268,6 @@ export function ChatOptionSettings(props: Props) {
   return (
     <>
       <div className="chat-options-body chat-specific-options">
-        {recovered.length > 0 && (
-          <section className="chat-option-record" aria-label="적용하지 못한 옵션 초안">
-            <h3>적용하지 못한 옵션 초안</h3>
-            <div role="alert">이전 입력은 저장되지 않아요. 필요한 내용은 복사해 두세요.</div>
-            {recovered.map((item) => (
-              <label key={item.key}>
-                <strong>{item.label}</strong> {item.reason}
-                <textarea
-                  aria-label={`${item.label} 이전 입력`}
-                  readOnly
-                  rows={2}
-                  value={item.text}
-                  onFocus={(event) => event.currentTarget.select()}
-                />
-              </label>
-            ))}
-            <button type="button" onClick={() => setRecovered([])}>
-              이전 입력 지우기
-            </button>
-          </section>
-        )}
         {legacyPresetWithNativeWork && (
           <p className="muted" data-testid="chat-options-legacy-preset-notice">
             {'Risu 프리셋에서는 작품의 집필 설정이 일부만 반영돼요.'}

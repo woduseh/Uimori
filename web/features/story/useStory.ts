@@ -44,7 +44,7 @@ export type StorySession = {
 const lastWorkspaceKey = storageKeys.lastWorkspace;
 function semanticReaderTarget(search: string): ReaderNavigationTarget | null {
   const params = new URLSearchParams(search);
-  return ['mode', 'anchor', 'contentHash', 'position', 'match'].some((key) => params.has(key))
+  return ['mode', 'anchor', 'contentHash', 'position', 'q'].some((key) => params.has(key))
     ? readerTargetFromUrl(search)
     : null;
 }

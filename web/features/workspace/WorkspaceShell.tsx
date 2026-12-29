@@ -98,7 +98,7 @@ export function WorkspaceShell() {
   const {
     s,
     optionsDirty,
-    setOptionEditState,
+    setOptionsDirty,
     optionsBusy,
     setOptionsBusy,
     creativePresets,
@@ -519,7 +519,7 @@ export function WorkspaceShell() {
                   document.querySelector<HTMLButtonElement>('button[data-composer-more]')?.focus();
               });
             }}
-            onEditStateChange={setOptionEditState}
+            onDirtyChange={setOptionsDirty}
             onBusyChange={setOptionsBusy}
           />
         )}

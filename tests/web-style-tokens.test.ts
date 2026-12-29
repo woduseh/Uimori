@@ -1,9 +1,7 @@
-import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
-import { BUILTIN_THEME_ASSET_FILES } from '../core/builtin-theme-assets.js';
 import { sourceFiles } from './fixtures/source-imports.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -145,22 +143,6 @@ test('monospace text uses --font-mono', () => {
     ),
     'Use var(--font-mono) instead of a local monospace stack.'
   ).toEqual([]);
-});
-
-test('default display fonts resolve to immutable files in the self-hosted bundle', () => {
-  const css = readFileSync(join(root, 'web/styles/tokens.css'), 'utf8');
-  const hashes = [...css.matchAll(/\/api\/theme-assets\/([a-f0-9]{64})/gu)].map((m) => m[1]);
-  for (const file of ['UimoriFolio-Regular.woff2', 'GowunBatang-Regular.woff2']) {
-    const bytes = readFileSync(join(root, 'third_party/theme-assets', file));
-    const hash = createHash('sha256').update(bytes).digest('hex');
-    expect(hashes).toContain(hash);
-    expect(BUILTIN_THEME_ASSET_FILES).toContainEqual({
-      hash,
-      file,
-      kind: 'font',
-      mime: 'font/woff2',
-    });
-  }
 });
 
 test('app chrome respects registered app fonts instead of hardcoding --font-sans or --font-serif', () => {

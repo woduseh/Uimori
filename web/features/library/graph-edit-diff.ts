@@ -36,17 +36,13 @@ export function stableEqual(a: unknown, b: unknown): boolean {
   return false;
 }
 
-// Use the editor's candidate as the field list so row keys and timestamps
-// never travel in a sparse patch or its comparison baseline.
-export function diffGraphFields<T extends object>(base: T, candidate: T) {
+// Leave fields the author did not edit to the current saved row.
+export function diffGraphFields<T extends object>(base: T, candidate: T): Partial<T> {
   const patch: Partial<T> = {};
-  const baseFields: Partial<T> = {};
   for (const key of Object.keys(candidate) as (keyof T)[]) {
-    if (stableEqual(base[key], candidate[key])) continue;
-    patch[key] = candidate[key];
-    baseFields[key] = base[key];
+    if (!stableEqual(base[key], candidate[key])) patch[key] = candidate[key];
   }
-  return { patch, baseFields };
+  return patch;
 }
 
 export type EntityPatchCandidate = {
@@ -274,7 +270,7 @@ export function resolveEntityConflictVoiceProfile(
 
 export function parseGraphConflictError<T>(
   caught: unknown,
-  expectedKind: 'entity' | 'relation' | 'epistemic' | 'holder' | 'voiceSeed'
+  expectedKind: 'entity' | 'relation' | 'epistemic'
 ): GraphConflictPayload<T> | null {
   if (!(caught instanceof ApiError)) return null;
   if (caught.status !== 409 || caught.code !== 'NARRATIVE_GRAPH_CONFLICT') return null;

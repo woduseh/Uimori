@@ -388,8 +388,8 @@ export function illustrationRoutes(
     app,
     illustrationEndpoints.deleteIllustration,
     illustrationOperations.deleteIllustration,
-    ({ id, expectedImageIds }) => {
-      const removed = removeIllustration(store, id, { expectedImageIds });
+    ({ id }) => {
+      const removed = removeIllustration(store, id);
       hooks.publish(removed.chatId);
       hooks.pump();
       return { deleted: true as const };
