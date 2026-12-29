@@ -27,7 +27,10 @@ import type { Store } from '../store.js';
 import { anthropicBatchAdapter } from './anthropic-batch-adapter.js';
 import { vertexDeferredAdapter } from './vertex-deferred-adapter.js';
 import {
+  BatchHttpTimeoutError,
   batchFailure,
+  DEFAULT_BATCH_HTTP_TIMEOUT_MS,
+  withBatchHttpTimeout,
   type BatchProtocolAdapter,
   type PreparedBatchCall,
 } from './provider-batch-types.js';
@@ -119,6 +122,13 @@ export function recoverableBatchJob(store: Store, jobId: string): boolean {
   return !unsafe;
 }
 
+export function batchRecoveryMismatchCode(protocol: string): string {
+  if (protocol === 'anthropic-messages-v1') return 'ANTHROPIC_BATCH_RECOVERY_MISMATCH';
+  if (protocol === 'vertex-gemini-v1') return 'VERTEX_DEFERRED_RECOVERY_MISMATCH';
+  if (protocol === 'google-gemini-v1') return 'GEMINI_BATCH_RECOVERY_MISMATCH';
+  return 'ANTHROPIC_BATCH_RECOVERY_MISMATCH';
+}
+
 export class ProviderBatchRun {
   private ordinal = 0;
 
@@ -130,6 +140,16 @@ export class ProviderBatchRun {
     this.store = store;
     this.owner = owner;
     this.pollIntervalMs = pollIntervalMs;
+  }
+
+  peekNextBatch(): { protocol: string; batchId: string | null; status: string } | undefined {
+    const existing = this.row(this.ordinal);
+    if (!existing) return undefined;
+    return {
+      protocol: existing.protocol,
+      batchId: existing.batchId,
+      status: existing.status,
+    };
   }
 
   private row(ordinal: number): BatchRow | undefined {
@@ -318,6 +338,12 @@ export class ProviderBatchRun {
       if (!state.batchId && existing && state.status !== 'reserved')
         return batchFailure(`${prefix}_CREATE_UNCERTAIN`);
 
+      const requestTimeoutMs =
+        typeof options.timeoutMs === 'number' &&
+        Number.isFinite(options.timeoutMs) &&
+        options.timeoutMs > 0
+          ? options.timeoutMs
+          : DEFAULT_BATCH_HTTP_TIMEOUT_MS;
       let done = false;
       let needsResultFetch = false;
       let inlineStoredResult: unknown | undefined;
@@ -326,20 +352,26 @@ export class ProviderBatchRun {
         const body = prepared.createBody(state.customId);
         this.updateStatus(attemptId, 'creating');
         state = this.row(ordinal)!;
-        const createAuth = prepared.resolveRequestAuth
-          ? await prepared.resolveRequestAuth(options.signal)
-          : { secret: prepared.secret, headers: prepared.headers };
-        const created = await this.json(
-          prepared.createUrl,
-          {
-            method: 'POST',
-            headers: createAuth.headers,
-            body,
-            signal: options.signal,
-            redirect: 'error',
-          },
-          createAuth.secret,
-          bucketKey
+        const created = await withBatchHttpTimeout(
+          options.signal,
+          requestTimeoutMs,
+          async (requestSignal) => {
+            const createAuth = prepared!.resolveRequestAuth
+              ? await prepared!.resolveRequestAuth(requestSignal)
+              : { secret: prepared!.secret, headers: prepared!.headers };
+            return this.json(
+              prepared!.createUrl,
+              {
+                method: 'POST',
+                headers: createAuth.headers,
+                body,
+                signal: requestSignal,
+                redirect: 'error',
+              },
+              createAuth.secret,
+              bucketKey
+            );
+          }
         );
         if (!created.response.ok) {
           if (connection.protocol === 'vertex-gemini-v1' && created.response.status === 400) {
@@ -397,24 +429,30 @@ export class ProviderBatchRun {
         let polled: Awaited<ReturnType<ProviderBatchRun['json']>>;
         try {
           await waitForProviderCooldown(bucketKey, options.signal);
-          const pollAuth = prepared.resolveRequestAuth
-            ? await prepared.resolveRequestAuth(options.signal)
-            : { secret: prepared.secret, headers: prepared.headers };
-          polled = await this.json(
-            adapter.pollUrl(prepared.endpoint, state.batchId!),
-            {
-              method: 'GET',
-              headers: pollAuth.headers,
-              signal: options.signal,
-              redirect: 'error',
-            },
-            pollAuth.secret,
-            bucketKey
+          polled = await withBatchHttpTimeout(
+            options.signal,
+            requestTimeoutMs,
+            async (requestSignal) => {
+              const pollAuth = prepared!.resolveRequestAuth
+                ? await prepared!.resolveRequestAuth(requestSignal)
+                : { secret: prepared!.secret, headers: prepared!.headers };
+              return this.json(
+                adapter!.pollUrl(prepared!.endpoint, state.batchId!),
+                {
+                  method: 'GET',
+                  headers: pollAuth.headers,
+                  signal: requestSignal,
+                  redirect: 'error',
+                },
+                pollAuth.secret,
+                bucketKey
+              );
+            }
           );
         } catch (error) {
           if (options.signal.aborted) throw error;
           if (
-            error instanceof ProviderTransportError &&
+            (error instanceof ProviderTransportError || error instanceof BatchHttpTimeoutError) &&
             pollTransientFailures < MAX_BATCH_POLL_TRANSIENT_FAILURES
           ) {
             pollTransientFailures++;
@@ -471,6 +509,7 @@ export class ProviderBatchRun {
       if (needsResultFetch && adapter.fetchResult) {
         const fetched = await adapter.fetchResult(prepared, state.batchId!, state.customId, {
           signal: options.signal,
+          requestTimeoutMs,
           bucketKey,
           transientStatuses: TRANSIENT_BATCH_HTTP_STATUSES,
           maxTransientFailures: MAX_BATCH_RESULT_TRANSIENT_FAILURES,
@@ -502,6 +541,9 @@ export class ProviderBatchRun {
           }
         }
         return batchFailure('CANCELLED', 'cancelled');
+      }
+      if (error instanceof BatchHttpTimeoutError) {
+        return batchFailure('TIMEOUT');
       }
       if (error instanceof ProviderTransportError) {
         reportTransportFailure(

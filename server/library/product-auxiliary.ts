@@ -85,6 +85,7 @@ import {
 } from '#story-ui';
 import { JudgmentError, type JudgmentHooks } from '../execution/judgment.js';
 import { finishUncertainAttempt } from '../providers/usage-accounting.js';
+import { batchRecoveryMismatchCode } from '../providers/provider-batch.js';
 import type { ResponseProgress, ResponseStreamStatus } from '../../core/response-stream.js';
 
 type MaybePromise<T> = T | Promise<T>;
@@ -106,6 +107,7 @@ export type AuxiliaryBundle = {
   refusalFallbackModel?: ModelSnapshot;
   replayInitialInput?: AuxiliaryInput;
   replayToolEvents?: ToolEvent[];
+  replayToolEventsByRound?: Record<number, ToolEvent[]>;
   translationCbsContext?: NativeRisuCbsContext;
 };
 export type AuxiliaryJobResult = {
@@ -151,12 +153,16 @@ export type AuxiliaryStoreBridge = {
     jobId: string,
     generation: number,
     owner: string,
-    event: ToolEvent
+    event: ToolEvent,
+    round?: number
   ) => MaybePromise<void>;
 };
 export type AuxiliaryJobHooks = {
   jev?: Pick<JudgmentHooks, 'credential' | 'fetch' | 'settings' | 'readImage' | 'target'>;
   executeBatch?: import('../../core/transport.js').ProviderExecutionOptions['executeBatch'];
+  peekRecordedBatch?: () =>
+    | { protocol: string; batchId: string | null; status: string }
+    | undefined;
   executeCodex?: import('../../core/transport.js').ProviderExecutionOptions['executeCodex'];
   resolveCredential?: import('../../core/transport.js').ProviderExecutionOptions['resolveCredential'];
   signal: AbortSignal;
@@ -193,12 +199,16 @@ const json = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json
 class AuxiliaryExecutionError extends Error {
   readonly code: string;
   readonly retryable: boolean;
-  constructor(code: string, retryable = false) {
+  readonly statusOverride?: AuxiliaryOutcome['status'];
+  constructor(code: string, retryable = false, statusOverride?: AuxiliaryOutcome['status']) {
     super(code);
     this.code = code;
     this.retryable = retryable;
+    this.statusOverride = statusOverride;
   }
 }
+const isBatchRecoveryStatusCode = (code: string | undefined) =>
+  typeof code === 'string' && /(?:_RECOVERY_MISMATCH|_CREATE_UNCERTAIN)$/u.test(code);
 const safeError = (error: unknown) => {
   if (error instanceof AuxiliaryExecutionError || error instanceof JudgmentError) return error.code;
   if (error instanceof RisuPromptError) return error.code;
@@ -614,6 +624,16 @@ export async function runAuxiliaryJob(
       target.executionMode === 'batch' &&
       supportsBatchExecution(authorized.protocol) &&
       Boolean(hooks.executeBatch);
+    if (!batchExecution) {
+      const recordedBatch = hooks.peekRecordedBatch?.();
+      if (recordedBatch) {
+        throw new AuxiliaryExecutionError(
+          `AUXILIARY_PROVIDER_${batchRecoveryMismatchCode(recordedBatch.protocol)}`,
+          false,
+          'interrupted'
+        );
+      }
+    }
     let attemptId: string | undefined;
     let result: ProviderResult;
     const streamFilter =
@@ -702,7 +722,8 @@ export async function runAuxiliaryJob(
   const runInput = async (
     packet: AuxiliaryInput,
     modelOverride?: ModelSnapshot,
-    replayToolEvents?: readonly ToolEvent[]
+    replayToolEvents?: readonly ToolEvent[],
+    retryRound = 0
   ) => {
     const activeTarget = modelOverride ?? target;
     let opaqueState: Json | undefined;
@@ -743,6 +764,14 @@ export async function runAuxiliaryJob(
       if (calls >= maxCalls)
         throw Object.assign(new Error('Auxiliary call budget exhausted'), { name: 'BudgetError' });
       if (!activeTarget) {
+        const recordedBatch = hooks.peekRecordedBatch?.();
+        if (recordedBatch) {
+          throw new AuxiliaryExecutionError(
+            `AUXILIARY_PROVIDER_${batchRecoveryMismatchCode(recordedBatch.protocol)}`,
+            false,
+            'interrupted'
+          );
+        }
         await hooks.onScriptedInput?.(structuredClone(next));
         calls++;
         return scriptedAuxiliary(next, hooks.signal);
@@ -801,7 +830,10 @@ export async function runAuxiliaryJob(
                 : result.status === 'cancelled'
                   ? 'AUXILIARY_CANCELLED'
                   : `AUXILIARY_PROVIDER_${providerErrorCode ?? 'ERROR'}`,
-          result.status === 'refused' && !result.error
+          result.status === 'refused' && !result.error,
+          result.status === 'error' && isBatchRecoveryStatusCode(providerErrorCode)
+            ? 'interrupted'
+            : undefined
         );
       }
       const rawOutput =
@@ -883,7 +915,7 @@ export async function runAuxiliaryJob(
           supportsBatchExecution(activeTarget.connection.protocol) &&
           hooks.executeBatch
         )
-          await store.recordToolEvent?.(jobId, generation, owner, value);
+          await store.recordToolEvent?.(jobId, generation, owner, value, retryRound);
         await hooks.onToolEvent?.(jobId, value, timing, generation);
       },
     });
@@ -944,7 +976,10 @@ export async function runAuxiliaryJob(
               await runInput(
                 input,
                 activeModel,
-                refusalRetries === 0 ? bundle.replayToolEvents : undefined
+                refusalRetries === 0
+                  ? bundle.replayToolEvents
+                  : bundle.replayToolEventsByRound?.[refusalRetries],
+                refusalRetries
               )
             ).output;
           if (typeof output !== 'string' || !output.trim())
@@ -1036,8 +1071,13 @@ export async function runAuxiliaryJob(
       !mock &&
       typeof savedPartialText === 'string' &&
       !!savedPartialText.trim();
+    const outcomeStatus: AuxiliaryOutcome['status'] = hooks.signal.aborted
+      ? cancelState()
+      : error instanceof AuxiliaryExecutionError && error.statusOverride
+        ? error.statusOverride
+        : 'failed';
     const outcome: AuxiliaryOutcome = {
-      status: hooks.signal.aborted ? cancelState() : 'failed',
+      status: outcomeStatus,
       result:
         job.kind === 'translation' && candidateText
           ? {

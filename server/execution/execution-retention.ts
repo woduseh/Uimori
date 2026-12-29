@@ -61,7 +61,45 @@ const UNSETTLED_COMPLETED_SNAPSHOT_PREDICATE = `
     OR (snapshot GLOB '*"logicalHistory"*' AND json_type(snapshot, '$.logicalHistory') IS NOT NULL)
     OR (snapshot GLOB '*"history"*' AND json_type(snapshot, '$.history') = 'array' AND json_array_length(snapshot, '$.history') > 0)
   )`;
-const JOB_INPUT_REMOVED_KEYS = `'$.initial','$.inputs','$.toolEvents','$.failureDiagnostic','$.judgmentRecovery','$.partialContinuation','$.translationPrompt','$.translationModelSnapshot'`;
+const JOB_INPUT_DIAGNOSTIC_REMOVED_KEYS = `'$.initial','$.inputs','$.toolEvents','$.toolEventsByRound','$.failureDiagnostic','$.judgmentRecovery','$.partialContinuation'`;
+const JOB_INPUT_REMOVED_KEYS = `${JOB_INPUT_DIAGNOSTIC_REMOVED_KEYS},'$.translationPrompt','$.translationModelSnapshot','$.refusalFallbackModelSnapshot'`;
+const RECOVERABLE_LATEST_CONTINUATION_JOB_PREDICATE = `
+  kind = 'translation'
+  AND status IN ('failed','cancelled','interrupted')
+  AND EXISTS (
+    SELECT 1 FROM sources s
+    WHERE s.id = jobs.source_revision
+      AND COALESCE(
+        (SELECT e.hash FROM source_edits e WHERE e.source_id = s.id ORDER BY e.revision DESC LIMIT 1),
+        s.hash
+      ) = jobs.source_hash
+  )
+  AND EXISTS (
+    SELECT 1 FROM job_results r
+    WHERE r.job_id = jobs.id
+      AND json_valid(r.result)
+      AND json_extract(r.result,'$.mock') = 0
+      AND json_extract(r.result,'$.partial') = 1
+      AND length(trim(COALESCE(json_extract(r.result,'$.partialText'),''))) > 0
+      AND json_extract(r.result,'$.sourceRevision') = jobs.source_revision
+      AND json_extract(r.result,'$.sourceHash') = jobs.source_hash
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM jobs newer
+    WHERE newer.kind = 'translation'
+      AND newer.source_revision = jobs.source_revision
+      AND newer.source_hash = jobs.source_hash
+      AND (
+        newer.revision > jobs.revision
+        OR (
+          newer.revision = jobs.revision
+          AND (
+            newer.created_at > jobs.created_at
+            OR (newer.created_at = jobs.created_at AND newer.id > jobs.id)
+          )
+        )
+      )
+  )`;
 const ILLUSTRATION_INPUT_REMOVED_KEYS = `'$.research','$.characterProfiles','$.sceneAppearanceNotes'`;
 
 function createRetentionStoreAdapter(db: DatabaseSync): NativeMessageChangesStore {
@@ -366,22 +404,42 @@ export function pruneExpiredExecutionInputs(
   );
 
   const jobsWhere = "status IN ('failed','cancelled','stale','interrupted') AND updated_at <= ?";
-  const jobs = Number(
+  const recoverableContinuationJobs = Number(
+    db
+      .prepare(
+        `UPDATE jobs SET input=json_remove(input,${JOB_INPUT_DIAGNOSTIC_REMOVED_KEYS})
+         WHERE json_valid(input)
+           AND ${jobsWhere}
+           AND (${RECOVERABLE_LATEST_CONTINUATION_JOB_PREDICATE})
+           AND (
+             json_type(input,'$.initial') IS NOT NULL OR json_type(input,'$.inputs') IS NOT NULL
+             OR json_type(input,'$.toolEvents') IS NOT NULL OR json_type(input,'$.toolEventsByRound') IS NOT NULL
+             OR json_type(input,'$.failureDiagnostic') IS NOT NULL
+             OR json_type(input,'$.judgmentRecovery') IS NOT NULL OR json_type(input,'$.partialContinuation') IS NOT NULL
+           )`
+      )
+      .run(cutoffIso).changes
+  );
+  const fullPrunedJobs = Number(
     db
       .prepare(
         `UPDATE jobs SET input=json_remove(input,${JOB_INPUT_REMOVED_KEYS})
          WHERE json_valid(input)
            AND ${jobsWhere}
+           AND NOT (${RECOVERABLE_LATEST_CONTINUATION_JOB_PREDICATE})
            AND (
              json_type(input,'$.initial') IS NOT NULL OR json_type(input,'$.inputs') IS NOT NULL
-             OR json_type(input,'$.toolEvents') IS NOT NULL OR json_type(input,'$.failureDiagnostic') IS NOT NULL
+             OR json_type(input,'$.toolEvents') IS NOT NULL OR json_type(input,'$.toolEventsByRound') IS NOT NULL
+             OR json_type(input,'$.failureDiagnostic') IS NOT NULL
              OR json_type(input,'$.judgmentRecovery') IS NOT NULL OR json_type(input,'$.partialContinuation') IS NOT NULL
              OR json_type(input,'$.translationPrompt') IS NOT NULL
              OR json_type(input,'$.translationModelSnapshot') IS NOT NULL
+             OR json_type(input,'$.refusalFallbackModelSnapshot') IS NOT NULL
            )`
       )
       .run(cutoffIso).changes
   );
+  const jobs = recoverableContinuationJobs + fullPrunedJobs;
   db.prepare(
     `UPDATE provider_batches SET result=NULL
      WHERE result IS NOT NULL AND job_id IN (SELECT id FROM jobs WHERE ${jobsWhere})`

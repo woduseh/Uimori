@@ -100,11 +100,18 @@ function resolveTranslationSelectionFromStored(
 ): RunSnapshot {
   let snapshot = stored;
   if (stored.settled) {
-    if (
-      input &&
+    const hasJudgmentRecovery =
+      !!input &&
       typeof input === 'object' &&
-      Object.hasOwn(input, 'translationModelSelection') &&
-      Object.hasOwn(input, 'translationPrompt')
+      !Array.isArray(input) &&
+      Object.hasOwn(input, 'judgmentRecovery') &&
+      (input as { judgmentRecovery?: unknown }).judgmentRecovery !== undefined;
+    if (
+      hasJudgmentRecovery ||
+      (input &&
+        typeof input === 'object' &&
+        Object.hasOwn(input, 'translationModelSelection') &&
+        Object.hasOwn(input, 'translationPrompt'))
     ) {
       const { chatId, revision } = store.profiles.get(stored.chatId);
       snapshot = {
@@ -125,50 +132,54 @@ export function resolveJobPrompt(snapshot: RunSnapshot, input: unknown): RunSnap
   const resolved = structuredClone(snapshot);
   if (!input || typeof input !== 'object' || Array.isArray(input)) return resolved;
   const data = record(input);
+  const isJudgmentRecovery =
+    Object.hasOwn(data, 'judgmentRecovery') && data.judgmentRecovery !== undefined;
   if (Object.hasOwn(data, 'translationGuide'))
     resolved.translationGuide = structuredClone(data.translationGuide);
 
-  if (Object.hasOwn(data, 'translationModelSelection')) {
-    resolved.profile ??= { ...defaultProfile(resolved.chatId), models: {} };
-    if (data.translationModelSelection === null) {
-      if (data.translationModelSnapshot != null)
-        throw new HttpError(400, 'translation model snapshot requires selection');
-      delete resolved.profile.models.translation;
-      resolved.profile.routes.translation = null;
-    } else {
-      const reference = parseInput(modelRefSchema, data.translationModelSelection);
-      const model = validateModelSnapshot(data.translationModelSnapshot);
-      if (model.id !== reference.id)
-        throw new HttpError(400, 'translation model snapshot mismatch');
-      resolved.profile.models.translation = model;
-      resolved.profile.routes.translation = reference;
+  if (!isJudgmentRecovery) {
+    if (Object.hasOwn(data, 'translationModelSelection')) {
+      resolved.profile ??= { ...defaultProfile(resolved.chatId), models: {} };
+      if (data.translationModelSelection === null) {
+        if (data.translationModelSnapshot != null)
+          throw new HttpError(400, 'translation model snapshot requires selection');
+        delete resolved.profile.models.translation;
+        resolved.profile.routes.translation = null;
+      } else {
+        const reference = parseInput(modelRefSchema, data.translationModelSelection);
+        const model = validateModelSnapshot(data.translationModelSnapshot);
+        if (model.id !== reference.id)
+          throw new HttpError(400, 'translation model snapshot mismatch');
+        resolved.profile.models.translation = model;
+        resolved.profile.routes.translation = reference;
+      }
+    } else if (Object.hasOwn(data, 'translationModelSnapshot')) {
+      throw new HttpError(400, 'translation model snapshot requires selection');
     }
-  } else if (Object.hasOwn(data, 'translationModelSnapshot')) {
-    throw new HttpError(400, 'translation model snapshot requires selection');
-  }
 
-  if (Object.hasOwn(data, 'translationPrompt')) {
-    const current = validateCurrentPrompt(data.translationPrompt, 'translation');
-    const revision = number(data.promptWorkspaceRevision, 'prompt workspace revision');
-    const preset = {
-      ...current,
-      id: 'current-translation',
-      revision,
-      role: 'translation' as const,
-    };
-    resolved.profile ??= { ...defaultProfile(resolved.chatId), models: {} };
-    resolved.profile.prompts = {
-      ...resolved.profile.prompts,
-      translation: { id: preset.id, revision },
-    };
-    resolved.profile.promptPresets = { ...resolved.profile.promptPresets, translation: preset };
-    resolved.profile.promptControls = {
-      ...resolved.profile.promptControls,
-      [`${preset.id}@${revision}`]: { values: current.values, combinations: [] },
-    };
-    if (data.translationPolicy) {
-      const policy = translationPolicy(data.translationPolicy);
-      resolved.settings.maxCalls = policy.maxCalls;
+    if (Object.hasOwn(data, 'translationPrompt')) {
+      const current = validateCurrentPrompt(data.translationPrompt, 'translation');
+      const revision = number(data.promptWorkspaceRevision, 'prompt workspace revision');
+      const preset = {
+        ...current,
+        id: 'current-translation',
+        revision,
+        role: 'translation' as const,
+      };
+      resolved.profile ??= { ...defaultProfile(resolved.chatId), models: {} };
+      resolved.profile.prompts = {
+        ...resolved.profile.prompts,
+        translation: { id: preset.id, revision },
+      };
+      resolved.profile.promptPresets = { ...resolved.profile.promptPresets, translation: preset };
+      resolved.profile.promptControls = {
+        ...resolved.profile.promptControls,
+        [`${preset.id}@${revision}`]: { values: current.values, combinations: [] },
+      };
+      if (data.translationPolicy) {
+        const policy = translationPolicy(data.translationPolicy);
+        resolved.settings.maxCalls = policy.maxCalls;
+      }
     }
   }
   return resolved;

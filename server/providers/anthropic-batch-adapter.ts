@@ -36,7 +36,9 @@ import type {
   WireRecord,
 } from '../../core/transport.js';
 import {
+  BatchHttpTimeoutError,
   batchFailure,
+  withBatchHttpTimeout,
   type BatchProtocolAdapter,
   type BatchResultFetchContext,
   type BatchResultFetchOutcome,
@@ -250,49 +252,65 @@ export const anthropicBatchAdapter: BatchProtocolAdapter = {
       if (context.signal.aborted) throw context.signal.reason;
       try {
         await waitForProviderCooldown(context.bucketKey, context.signal);
-        const resultResponse = await fetchProviderOnce(
-          `${prepared.endpoint}/messages/batches/${encodeURIComponent(batchId)}/results`,
-          {
-            method: 'GET',
-            headers: prepared.headers,
-            signal: context.signal,
-            redirect: 'error',
-          },
-          context.bucketKey
-        );
-        if (!resultResponse.ok) {
-          if (
-            context.transientStatuses.has(resultResponse.status) &&
-            attempt < context.maxTransientFailures
-          ) {
-            void resultResponse.body?.cancel().catch(() => undefined);
-            await context.wait(
-              context.backoffMs(
-                attempt + 1,
-                resultResponse.headers.get('retry-after'),
-                context.maxBackoffMs
-              ),
-              context.signal
+        const fetched = await withBatchHttpTimeout(
+          context.signal,
+          context.requestTimeoutMs,
+          async (requestSignal) => {
+            const resultResponse = await fetchProviderOnce(
+              `${prepared.endpoint}/messages/batches/${encodeURIComponent(batchId)}/results`,
+              {
+                method: 'GET',
+                headers: prepared.headers,
+                signal: requestSignal,
+                redirect: 'error',
+              },
+              context.bucketKey
             );
-            continue;
+            if (!resultResponse.ok) {
+              if (
+                context.transientStatuses.has(resultResponse.status) &&
+                attempt < context.maxTransientFailures
+              ) {
+                void resultResponse.body?.cancel().catch(() => undefined);
+                return {
+                  kind: 'retry' as const,
+                  retryAfter: resultResponse.headers.get('retry-after'),
+                };
+              }
+              const diagnostic = await readProviderHttpDiagnostic(
+                resultResponse,
+                requestSignal,
+                prepared.secret
+              );
+              return {
+                kind: 'failure' as const,
+                result: batchFailure(`HTTP_${resultResponse.status}`, 'error', diagnostic),
+              };
+            }
+            const bodyText = new TextDecoder().decode(
+              await overNetwork(readProviderBody(resultResponse, requestSignal))
+            );
+            return { kind: 'ok' as const, text: bodyText };
           }
-          const diagnostic = await readProviderHttpDiagnostic(
-            resultResponse,
-            context.signal,
-            prepared.secret
-          );
-          return {
-            kind: 'failure',
-            result: batchFailure(`HTTP_${resultResponse.status}`, 'error', diagnostic),
-          };
-        }
-        text = new TextDecoder().decode(
-          await overNetwork(readProviderBody(resultResponse, context.signal))
         );
+        if (fetched.kind === 'retry') {
+          await context.wait(
+            context.backoffMs(attempt + 1, fetched.retryAfter, context.maxBackoffMs),
+            context.signal
+          );
+          continue;
+        }
+        if (fetched.kind === 'failure') {
+          return { kind: 'failure', result: fetched.result };
+        }
+        text = fetched.text;
         break;
       } catch (error) {
         if (context.signal.aborted) throw error;
-        if (error instanceof ProviderTransportError && attempt < context.maxTransientFailures) {
+        if (
+          (error instanceof ProviderTransportError || error instanceof BatchHttpTimeoutError) &&
+          attempt < context.maxTransientFailures
+        ) {
           await context.wait(
             context.backoffMs(attempt + 1, null, context.maxBackoffMs),
             context.signal
