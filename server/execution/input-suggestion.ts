@@ -1,4 +1,9 @@
-import { INPUT_SUGGESTION_MAX_TURNS, readerEndpoints, type SuggestInput } from '#contracts';
+import {
+  INPUT_SUGGESTION_MAX_TURNS,
+  readerEndpoints,
+  type StoredInputSuggestionSlot,
+  type SuggestInput,
+} from '#contracts';
 import { readerOperations } from '#contracts/operations';
 import type { FastifyInstance } from 'fastify';
 import {
@@ -15,6 +20,11 @@ import {
 import { AppError, HttpError } from '../app-errors.js';
 import { inputSuggestionSettings } from '../chat/input-suggestion-settings.js';
 import {
+  readStoredInputSuggestionSlot,
+  readStoredInputSuggestions,
+  saveStoredInputSuggestions,
+} from '../chat/input-suggestion-store.js';
+import {
   readCompletedSceneTranslations,
   readPersonaSummary,
   readVisibleBranchSceneIds,
@@ -30,6 +40,7 @@ import type { Store } from '../store.js';
 type Options = Pick<ProviderExecutionOptions, 'resolveCredential' | 'executeCodex'> & {
   signal: AbortSignal;
   track: (work: Promise<void>) => void;
+  publish?: (chatId: string) => void;
 };
 
 function stale(): never {
@@ -120,7 +131,7 @@ async function suggest(
   input: SuggestInput,
   options: Options,
   disconnected: AbortSignal
-): Promise<string[]> {
+): Promise<{ suggestions: string[]; stored: StoredInputSuggestionSlot | null }> {
   const { chat, head, frame, profile, modelId, workspaceRevision, settings } = currentScope(
     store,
     input
@@ -160,6 +171,7 @@ async function suggest(
     pinnedExamples: settings.examples,
   });
 
+  const draftPrefix = input.trigger === 'manual' ? input.draftPrefix : undefined;
   const request = inputSuggestionRequest(model, {
     persona,
     turns: recent.map((entry) => ({
@@ -171,10 +183,15 @@ async function suggest(
     totalVisibleTurns,
     voicePalette,
     avoid: input.avoid,
-    draftPrefix: input.trigger === 'manual' ? input.draftPrefix : undefined,
+    draftPrefix,
     effort: settings.effort,
   });
-  if (!request) return [];
+  if (!request) {
+    return {
+      suggestions: [],
+      stored: readStoredInputSuggestionSlot(store, chat.id, head.id, head.hash, draftPrefix ?? ''),
+    };
+  }
 
   // Credential resolution and the provider response are both asynchronous. A prior
   // scene can be edited or excluded without changing the head in either interval.
@@ -239,9 +256,16 @@ async function suggest(
     authorize();
     if (result.error?.code === 'TIMEOUT') throw new AppError(504, 'INPUT_SUGGESTION_TIMEOUT');
     if (result.status === 'error') throw new AppError(502, 'INPUT_SUGGESTION_FAILED');
-    return readInputSuggestions(result, {
-      draftPrefix: input.trigger === 'manual' ? input.draftPrefix : undefined,
+    const suggestions = readInputSuggestions(result, { draftPrefix });
+    const stored = saveStoredInputSuggestions(store, {
+      chatId: chat.id,
+      sourceId: head.id,
+      sourceHash: head.hash,
+      draftPrefix,
+      newItems: suggestions,
     });
+    if (suggestions.length > 0) options.publish?.(chat.id);
+    return { suggestions, stored };
   } catch (error) {
     if (attemptId && !finished)
       store.attempts.finish(attemptId, uncertainAttemptResult(cancelSignal.aborted));
@@ -252,6 +276,12 @@ async function suggest(
 
 export function inputSuggestionRoutes(app: FastifyInstance, store: Store, options: Options) {
   const pending = new Set<string>();
+  registerEndpoint(
+    app,
+    readerEndpoints.readInputSuggestions,
+    readerOperations.readInputSuggestions,
+    (input) => readStoredInputSuggestions(store, input.chatId, input.sourceId)
+  );
   registerEndpoint(
     app,
     readerEndpoints.suggestInput,
@@ -272,8 +302,8 @@ export function inputSuggestionRoutes(app: FastifyInstance, store: Store, option
             () => {}
           )
         );
-        const suggestions = await work;
-        return { suggestion: suggestions[0] ?? null, suggestions };
+        const { suggestions, stored } = await work;
+        return { suggestion: suggestions[0] ?? null, suggestions, stored };
       } finally {
         reply.raw.off('close', onClose);
         pending.delete(input.chatId);

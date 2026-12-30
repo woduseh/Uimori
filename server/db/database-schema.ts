@@ -9,11 +9,11 @@ import { pruneThemeAssets } from '../library/theme-assets.js';
 import { databaseBlobDirs, hydrateDatabaseBlobs } from './blob-store.js';
 import { initDatabaseReadIndexes } from './database-performance.js';
 import { migrateNarrativeFrames } from './narrative-frame-compat.js';
-import { createCanonicalSchema } from './schema-ddl.js';
+import { createCanonicalSchema, initWorkspaceAuxiliarySchema } from './schema-ddl.js';
 import { migrateWorkHistory } from './undo-history.js';
 import { markWorkspaceBackupFile } from './workspace-backup.js';
 
-export const DATABASE_SCHEMA_VERSION = 34;
+export const DATABASE_SCHEMA_VERSION = 35;
 export const MIN_SUPPORTED_SCHEMA_VERSION = 30;
 const FORMAT = 'uimori-personal-v1';
 
@@ -266,6 +266,7 @@ export function initializeDatabaseSchema(
       if (previous <= 31) migrateWorkHistory(db);
       if (previous <= 32) migrateV32ToV33(db);
       if (previous <= 33) migrateNarrativeFrames(db);
+      if (previous <= 34) initWorkspaceAuxiliarySchema(db);
       initDatabaseReadIndexes(db);
       pruneThemeAssets(db, 'abandoned');
       const fkViolations = db.prepare('PRAGMA foreign_key_check').all();

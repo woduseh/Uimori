@@ -771,22 +771,35 @@ export function StoryComposerDock() {
               icon={suggestion.busy ? CloseIcon : Sparkles}
               size={18}
               className="ghost input-suggestion-request"
+              data-saved={!suggestion.busy && suggestion.savedCount > 0 ? 'true' : undefined}
               label={
                 suggestion.busy
                   ? '다음 입력 제안 중단'
-                  : suggestion.draftContinuation
-                    ? '초안 이어쓰기 제안 받기'
-                    : '다음 입력 제안 받기'
+                  : suggestion.savedCount > 0
+                    ? suggestion.draftContinuation
+                      ? '저장된 초안 이어쓰기 제안 보기'
+                      : '저장된 입력 제안 보기'
+                    : suggestion.draftContinuation
+                      ? '초안 이어쓰기 제안 받기'
+                      : '다음 입력 제안 받기'
               }
               title={
                 suggestion.busy
                   ? '제안 중단'
-                  : suggestion.draftContinuation
-                    ? '적어 둔 초안을 내 말투로 이어쓰기 제안 받기 (모델 1회 호출)'
-                    : '다음 입력 제안 받기 (모델 1회 호출)'
+                  : suggestion.savedCount > 0
+                    ? `저장된 제안 다시 보기 (${suggestion.savedCount}개, 추가 호출 없음)`
+                    : suggestion.draftContinuation
+                      ? '적어 둔 초안을 내 말투로 이어쓰기 제안 받기 (모델 1회 호출)'
+                      : '다음 입력 제안 받기 (모델 1회 호출)'
               }
               onMouseDown={(event) => event.preventDefault()}
-              onClick={suggestion.busy ? suggestion.dismiss : suggestion.request}
+              onClick={
+                suggestion.busy
+                  ? suggestion.dismiss
+                  : suggestion.savedCount > 0
+                    ? suggestion.reopen
+                    : suggestion.request
+              }
             />
           )}
           {s.inputTranslation.busy && (

@@ -77,7 +77,7 @@ export function InputSuggestionPreview({
         size={14}
         className="ghost"
         label="다른 제안 받기"
-        title="다른 방향으로 다시 제안"
+        title="다른 방향으로 제안 추가 받기 (기존 후보 유지)"
         onMouseDown={(event) => event.preventDefault()}
         onClick={reroll}
       />
@@ -107,6 +107,7 @@ export function InputSuggestionPreview({
         size={16}
         className="ghost"
         label="제안 닫기"
+        title="제안 접기 (저장됨, ✨로 다시 보기)"
         onMouseDown={(event) => event.preventDefault()}
         onClick={dismiss}
       />

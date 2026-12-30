@@ -493,6 +493,7 @@ export function useReaderLoader({
           }
           return;
         }
+        if (message.kind === 'input.suggestion.updated') return;
         const isSnapshot = message.kind === 'snapshot';
         const snapshotCursor = message.seq ?? 0;
         const cachedCursor = readerCache.current?.detail.reader.cursor ?? -1;

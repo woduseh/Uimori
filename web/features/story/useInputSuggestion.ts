@@ -3,9 +3,11 @@ import {
   INPUT_SUGGESTION_MAX_AVOID,
   INPUT_SUGGESTION_MAX_TURNS,
   readerEndpoints,
+  type StoredInputSuggestionSlot,
+  type StoredInputSuggestions,
   type SuggestInput,
 } from '#contracts';
-import type { UseQueryResult } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import {
   useEffect,
   useLayoutEffect,
@@ -18,22 +20,93 @@ import type { ChatTurnFrameState } from '../../../core/narrative-ledger.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { isImeCompositionEvent } from '../../lib/keyboard-submit.js';
+import { readOptionalJson, writeOptionalStorage } from '../../lib/optional-storage.js';
+import { appQueryClient, queryKeys, refetchInvalidatedOnFocus } from '../../lib/query-client.js';
+import { storageKeys } from '../../lib/storage-keys.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import { isModelSelectable } from '../providers/model-selection.js';
 import { recordSuggestionEvent, useInputSuggestionSettings } from './input-suggestion-settings.js';
 import type { StoryState } from './useStory.js';
 
 const DELAY_MS = 2_500;
-type Pending = { key: string; expectedDraft: string; controller: AbortController };
-type Candidate = { key: string; expectedDraft: string; items: string[]; index: number };
-type State = {
+
+type SlotKind = 'empty' | 'draft';
+
+type Pending = {
+  key: string;
+  chatId: string;
+  sourceId: string;
+  sourceHash: string;
+  kind: SlotKind;
+  expectedDraft: string;
+  priorUpdatedAt: string | null;
+  controller: AbortController;
+};
+
+type NoteState = {
   key: string;
   expectedDraft: string;
-  busy?: boolean;
-  items?: string[];
-  index?: number;
-  note?: string;
+  note: string;
 };
+
+type StoredUiState = {
+  updatedAt: string;
+  draftPrefix: string;
+  collapsed: boolean;
+  index: number;
+  dismissedStatSent?: boolean;
+};
+
+function readUiState(storageKey: string): StoredUiState | null {
+  if (!storageKey) return null;
+  const raw = readOptionalJson('session', storageKey, null);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  if (
+    typeof obj.updatedAt !== 'string' ||
+    typeof obj.draftPrefix !== 'string' ||
+    typeof obj.collapsed !== 'boolean' ||
+    typeof obj.index !== 'number' ||
+    !Number.isInteger(obj.index) ||
+    obj.index < 0
+  ) {
+    return null;
+  }
+  return {
+    updatedAt: obj.updatedAt,
+    draftPrefix: obj.draftPrefix,
+    collapsed: obj.collapsed,
+    index: obj.index,
+    dismissedStatSent: obj.dismissedStatSent === true,
+  };
+}
+
+function clampIndex(index: number, length: number): number {
+  if (length <= 0) return 0;
+  return Math.max(0, Math.min(length - 1, index));
+}
+
+function applyStoredSlotToCache(
+  chatId: string,
+  sourceId: string,
+  sourceHash: string,
+  kind: SlotKind,
+  slot: StoredInputSuggestionSlot
+) {
+  appQueryClient.setQueryData<StoredInputSuggestions>(
+    queryKeys.inputSuggestion(chatId, sourceId),
+    (previous) => {
+      const sameSource =
+        previous && previous.sourceId === sourceId && previous.sourceHash === sourceHash;
+      return {
+        sourceId,
+        sourceHash,
+        empty: kind === 'empty' ? slot : sameSource ? previous.empty : null,
+        draft: kind === 'draft' ? slot : sameSource ? previous.draft : null,
+      };
+    }
+  );
+}
 
 export function useInputSuggestion(
   s: StoryState,
@@ -98,6 +171,31 @@ export function useInputSuggestion(
     // Reuse an in-flight read, or refresh a stale cache after a missed live event.
     if (waitingHead) void refetchFrame({ cancelRefetch: false });
   }, [waitingHead, refetchFrame]);
+
+  const storedEnabled = Boolean(
+    settings &&
+      settings.mode !== 'off' &&
+      chat &&
+      chat.id === s.selected &&
+      source &&
+      source.chatId === chat.id &&
+      s.destination === 'story'
+  );
+  const storedQuery = useQuery({
+    queryKey:
+      chat && source
+        ? queryKeys.inputSuggestion(chat.id, source.id)
+        : (['input-suggestion', '', ''] as const),
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        readerEndpoints.readInputSuggestions,
+        { chatId: chat!.id, sourceId: source!.id },
+        signal
+      ),
+    enabled: storedEnabled,
+    refetchOnWindowFocus: refetchInvalidatedOnFocus,
+  });
+
   const scope: Omit<SuggestInput, 'trigger'> | null = ready
     ? {
         chatId: chat.id,
@@ -128,25 +226,127 @@ export function useInputSuggestion(
           .map((item) => [item.id, item.hash, item.sceneContext?.revision]),
       ])
     : '';
-  const [state, setState] = useState<State | null>(null);
+
+  const [pendingState, setPendingState] = useState<{ key: string; expectedDraft: string } | null>(
+    null
+  );
+  const [noteState, setNoteState] = useState<NoteState | null>(null);
+  const [uiByKey, setUiByKey] = useState<Record<string, StoredUiState>>({});
+  const [abortedSlots, setAbortedSlots] = useState<Record<string, string | null>>({});
+  const [isComposing, setIsComposing] = useState(false);
+
   const timer = useRef<number | null>(null);
   const pendingAuto = useRef<{ runId: string; epoch: number } | null>(null);
   const pending = useRef<Pending | null>(null);
-  const candidate = useRef<Candidate | null>(null);
-  const rejected = useRef<{ key: string; expectedDraft: string; items: string[] } | null>(null);
   const composing = useRef(false);
   const runId = source?.runId;
   const submitting = s.submitting.includes(s.viewKey);
   const takeTarget = s.takeSuggestionTarget;
 
+  const slotKind: SlotKind = empty ? 'empty' : 'draft';
+  const uiStorageKey =
+    chat && source ? storageKeys.inputSuggestionUi(chat.id, source.id, slotKind) : '';
+  const storedData =
+    storedQuery.data &&
+    source &&
+    storedQuery.data.sourceId === source.id &&
+    storedQuery.data.sourceHash === source.hash
+      ? storedQuery.data
+      : null;
+  const matchedSlot: StoredInputSuggestionSlot | null = !storedData
+    ? null
+    : empty
+      ? storedData.empty
+      : storedData.draft && storedData.draft.draftPrefix === draftText
+        ? storedData.draft
+        : null;
+
+  const rawUi = uiStorageKey ? (uiByKey[uiStorageKey] ?? readUiState(uiStorageKey)) : null;
+  const matchingUi =
+    rawUi &&
+    matchedSlot &&
+    rawUi.updatedAt === matchedSlot.updatedAt &&
+    rawUi.draftPrefix === matchedSlot.draftPrefix
+      ? rawUi
+      : null;
+
+  const abortBaseline = uiStorageKey ? abortedSlots[uiStorageKey] : undefined;
+  const suppressedByAbort = Boolean(
+    matchedSlot &&
+      abortBaseline !== undefined &&
+      matchedSlot.updatedAt !== abortBaseline &&
+      !matchingUi
+  );
+
+  const setSlotUi = useStableHandler((targetKey: string, next: StoredUiState) => {
+    if (!targetKey) return;
+    writeOptionalStorage('session', targetKey, JSON.stringify(next));
+    setUiByKey((prev) => ({ ...prev, [targetKey]: next }));
+  });
+
+  const clearAbortedSlot = useStableHandler((targetKey: string) => {
+    if (!targetKey) return;
+    setAbortedSlots((prev) => {
+      if (!(targetKey in prev)) return prev;
+      const next = { ...prev };
+      delete next[targetKey];
+      return next;
+    });
+  });
+
+  // Persist suppression when a request aborted by user typing finishes on the server anyway.
+  useEffect(() => {
+    if (!suppressedByAbort || !matchedSlot || !uiStorageKey) return;
+    setSlotUi(uiStorageKey, {
+      updatedAt: matchedSlot.updatedAt,
+      draftPrefix: matchedSlot.draftPrefix,
+      collapsed: true,
+      index: clampIndex(matchedSlot.activeIndex, matchedSlot.items.length),
+      dismissedStatSent: true,
+    });
+    clearAbortedSlot(uiStorageKey);
+  }, [suppressedByAbort, matchedSlot, uiStorageKey, setSlotUi, clearAbortedSlot]);
+
+  const busy =
+    pendingState !== null && pendingState.key === key && pendingState.expectedDraft === draftText;
+  const validSlot = ready && matchedSlot ? matchedSlot : null;
+  const isCollapsed = !validSlot || suppressedByAbort || matchingUi?.collapsed === true;
+  const visibleSlot = validSlot && !isCollapsed && !busy && !isComposing ? validSlot : null;
+  const activeIndex = validSlot
+    ? clampIndex(matchingUi ? matchingUi.index : validSlot.activeIndex, validSlot.items.length)
+    : 0;
+  const savedCount = validSlot && isCollapsed && !busy && !isComposing ? validSlot.items.length : 0;
+  const note =
+    !busy && noteState && noteState.key === key && noteState.expectedDraft === draftText
+      ? noteState.note
+      : undefined;
+
   const cancelTimer = useStableHandler(() => {
     if (timer.current !== null) window.clearTimeout(timer.current);
     timer.current = null;
   });
+
   const cancelAuto = useStableHandler(() => {
     cancelTimer();
     pendingAuto.current = null;
     if (waitingForFrame && !!runId) takeTarget(runId, settings.revision);
+  });
+
+  const abortPending = useStableHandler((suppressArrival: boolean) => {
+    const active = pending.current;
+    if (!active) return;
+    pending.current = null;
+    active.controller.abort();
+    setPendingState(null);
+    if (suppressArrival) {
+      const targetUiKey = storageKeys.inputSuggestionUi(
+        active.chatId,
+        active.sourceId,
+        active.kind
+      );
+      setAbortedSlots((prev) => ({ ...prev, [targetUiKey]: active.priorUpdatedAt }));
+    }
+    recordSuggestionEvent('discarded');
   });
 
   const currentForDraft = useStableHandler(
@@ -165,41 +365,82 @@ export function useInputSuggestion(
     }
   );
 
-  const dismiss = useStableHandler((clearRejected = false) => {
+  const dismiss = useStableHandler(() => {
     cancelTimer();
     if (pending.current) {
-      pending.current.controller.abort();
-      pending.current = null;
-      recordSuggestionEvent('discarded');
+      abortPending(true);
     }
-    if (candidate.current) {
-      candidate.current = null;
-      recordSuggestionEvent('dismissed');
+    if (visibleSlot && uiStorageKey) {
+      const alreadyDismissed =
+        matchingUi?.updatedAt === visibleSlot.updatedAt && matchingUi.dismissedStatSent === true;
+      setSlotUi(uiStorageKey, {
+        updatedAt: visibleSlot.updatedAt,
+        draftPrefix: visibleSlot.draftPrefix,
+        collapsed: true,
+        index: activeIndex,
+        dismissedStatSent: true,
+      });
+      if (!alreadyDismissed) recordSuggestionEvent('dismissed');
     }
-    if (clearRejected) rejected.current = null;
-    setState(null);
+    setNoteState(null);
+  });
+
+  const reopen = useStableHandler(() => {
+    if (!validSlot || !uiStorageKey) return;
+    clearAbortedSlot(uiStorageKey);
+    setNoteState(null);
+    setSlotUi(uiStorageKey, {
+      updatedAt: validSlot.updatedAt,
+      draftPrefix: validSlot.draftPrefix,
+      collapsed: false,
+      index: activeIndex,
+      dismissedStatSent: matchingUi?.dismissedStatSent ?? false,
+    });
+    s.input.current?.focus({ preventScroll: true });
   });
 
   const request = useStableHandler(
     async (
       trigger: SuggestInput['trigger'],
-      options?: { avoid?: string[]; draftPrefix?: string }
+      options?: { avoid?: string[]; draftPrefix?: string; isReroll?: boolean }
     ) => {
       cancelTimer();
       pendingAuto.current = null;
       const expectedDraft = trigger === 'manual' ? (options?.draftPrefix ?? '') : '';
+      const targetKind: SlotKind = expectedDraft.length > 0 ? 'draft' : 'empty';
+      const existingSlot =
+        targetKind === 'empty'
+          ? (storedData?.empty ?? null)
+          : storedData?.draft && storedData.draft.draftPrefix === expectedDraft
+            ? storedData.draft
+            : null;
       if (
         !scope ||
         pending.current ||
-        candidate.current ||
+        (!options?.isReroll && existingSlot) ||
         !currentForDraft(key, expectedDraft, true) ||
         document.querySelector('dialog[open]')
       )
         return;
-      const call: Pending = { key, expectedDraft, controller: new AbortController() };
+
+      const targetUiKey = storageKeys.inputSuggestionUi(scope.chatId, scope.sourceId, targetKind);
+      clearAbortedSlot(targetUiKey);
+
+      const call: Pending = {
+        key,
+        chatId: scope.chatId,
+        sourceId: scope.sourceId,
+        sourceHash: scope.sourceHash,
+        kind: targetKind,
+        expectedDraft,
+        priorUpdatedAt: existingSlot?.updatedAt ?? null,
+        controller: new AbortController(),
+      };
       pending.current = call;
-      setState({ key, expectedDraft, busy: true });
+      setNoteState(null);
+      setPendingState({ key, expectedDraft });
       let items: string[] = [];
+      let storedSlot: StoredInputSuggestionSlot | null = null;
       let message = '이번에는 떠오르는 제안이 없어요.';
       try {
         const result = await callEndpoint(
@@ -218,28 +459,77 @@ export function useInputSuggestion(
           : result.suggestion
             ? [result.suggestion]
             : [];
+        storedSlot = result.stored ?? null;
       } catch (error) {
         message = toUiMessage(error, '다음 입력을 제안하지 못했어요.');
       }
       if (pending.current !== call) return;
       pending.current = null;
-      if (
-        !items.length ||
-        !currentForDraft(call.key, call.expectedDraft, false) ||
-        document.querySelector('dialog[open]')
-      ) {
+      setPendingState(null);
+
+      const canPresent =
+        currentForDraft(call.key, call.expectedDraft, false) &&
+        !document.querySelector('dialog[open]');
+
+      if (!items.length) {
+        if (storedSlot) {
+          applyStoredSlotToCache(
+            call.chatId,
+            call.sourceId,
+            call.sourceHash,
+            call.kind,
+            storedSlot
+          );
+        }
         recordSuggestionEvent('discarded');
-        setState(
-          trigger === 'manual' && currentForDraft(call.key, call.expectedDraft, false)
-            ? { key, expectedDraft, note: message }
-            : null
-        );
+        if (trigger === 'manual' && currentForDraft(call.key, call.expectedDraft, false)) {
+          setNoteState({ key: call.key, expectedDraft: call.expectedDraft, note: message });
+        }
         return;
       }
-      candidate.current = { key, expectedDraft, items, index: 0 };
-      setState({ key, expectedDraft, items, index: 0 });
+
+      const finalSlot: StoredInputSuggestionSlot = storedSlot ?? {
+        draftPrefix: call.expectedDraft,
+        items,
+        activeIndex: 0,
+        updatedAt: new Date().toISOString(),
+      };
+      applyStoredSlotToCache(call.chatId, call.sourceId, call.sourceHash, call.kind, finalSlot);
+
+      if (!canPresent) {
+        setSlotUi(targetUiKey, {
+          updatedAt: finalSlot.updatedAt,
+          draftPrefix: finalSlot.draftPrefix,
+          collapsed: true,
+          index: clampIndex(finalSlot.activeIndex, finalSlot.items.length),
+          dismissedStatSent: false,
+        });
+        recordSuggestionEvent('discarded');
+        return;
+      }
+
+      setSlotUi(targetUiKey, {
+        updatedAt: finalSlot.updatedAt,
+        draftPrefix: finalSlot.draftPrefix,
+        collapsed: false,
+        index: clampIndex(finalSlot.activeIndex, finalSlot.items.length),
+        dismissedStatSent: false,
+      });
       recordSuggestionEvent('shown');
     }
+  );
+
+  const hasStoredEmpty = useStableHandler(() => Boolean(storedData?.empty));
+
+  const canDismissOnEscape = useStableHandler(() =>
+    Boolean(
+      visibleSlot ||
+        pending.current ||
+        timer.current !== null ||
+        pendingAuto.current ||
+        waitingForFrame ||
+        note
+    )
   );
 
   const scheduleAuto = useStableHandler((targetKey: string, targetRunId: string) => {
@@ -248,7 +538,7 @@ export function useInputSuggestion(
       settings?.mode !== 'auto' ||
       !currentForDraft(targetKey, '', true) ||
       pending.current ||
-      candidate.current
+      hasStoredEmpty()
     )
       return;
     timer.current = window.setTimeout(() => {
@@ -256,7 +546,8 @@ export function useInputSuggestion(
       if (
         pendingAuto.current?.runId === targetRunId &&
         pendingAuto.current.epoch === s.viewEpoch &&
-        currentForDraft(targetKey, '', true)
+        currentForDraft(targetKey, '', true) &&
+        !hasStoredEmpty()
       ) {
         pendingAuto.current = null;
         void request('auto');
@@ -274,8 +565,8 @@ export function useInputSuggestion(
     }
   }, [runId, s.viewEpoch]);
 
-  // Invalidate immediately when the draft diverges from what the pending/candidate targets.
-  // Keep an already received candidate or pending automatic eligibility across brief tab switches.
+  // Abort in-flight requests when the draft diverges, while preserving already-stored suggestions
+  // across typing mistakes, tab switches, chat navigation, and reloads.
   useLayoutEffect(() => {
     if (!key && !waitingHead) return;
     const onDraftChange = () => {
@@ -284,16 +575,14 @@ export function useInputSuggestion(
         cancelAuto();
       }
       if (pending.current && pending.current.expectedDraft !== currentDraft) {
-        dismiss();
+        abortPending(true);
       }
-      if (candidate.current && candidate.current.expectedDraft !== currentDraft) {
-        dismiss();
-      }
+      setNoteState((prev) => (prev && prev.expectedDraft !== currentDraft ? null : prev));
     };
     const onVisibilityChange = () => {
       if (document.hidden) {
         // Pause the delayed timer while hidden so we never fire a paid call in a background tab,
-        // but preserve eligibility and any already-fetched proposal for when the user returns.
+        // while preserving eligibility and any saved proposals for when the user returns.
         cancelTimer();
       } else if (
         runId &&
@@ -317,11 +606,7 @@ export function useInputSuggestion(
         !isImeCompositionEvent(event) &&
         withinComposer &&
         !document.querySelector('dialog[open]') &&
-        (candidate.current ||
-          pending.current ||
-          timer.current !== null ||
-          pendingAuto.current ||
-          waitingForFrame)
+        canDismissOnEscape()
       ) {
         cancelAuto();
         dismiss();
@@ -343,16 +628,18 @@ export function useInputSuggestion(
       unsubscribe();
       document.removeEventListener('visibilitychange', onVisibilityChange);
       document.removeEventListener('keydown', dismissOnEscape);
-      dismiss(true);
+      cancelTimer();
+      if (pending.current) abortPending(false);
     };
   }, [
     key,
     runId,
     s.viewEpoch,
     waitingHead,
-    waitingForFrame,
     s.composerDraft,
+    canDismissOnEscape,
     dismiss,
+    abortPending,
     cancelAuto,
     cancelTimer,
     scheduleAuto,
@@ -361,8 +648,10 @@ export function useInputSuggestion(
   // biome-ignore lint/correctness/useExhaustiveDependencies: composition belongs to one mounted editor.
   useLayoutEffect(() => {
     composing.current = false;
+    setIsComposing(false);
   }, [s.viewKey]);
 
+  const storedEmptyPresent = Boolean(storedData?.empty);
   useLayoutEffect(() => {
     if (
       !runId ||
@@ -372,7 +661,7 @@ export function useInputSuggestion(
       !takeTarget(runId, settings?.revision ?? -1)
     )
       return;
-    if (settings?.mode !== 'auto' || pending.current || candidate.current) return;
+    if (settings?.mode !== 'auto' || pending.current || storedEmptyPresent) return;
     if (!currentForDraft(key, '', false)) return;
     pendingAuto.current = { runId, epoch: s.viewEpoch };
     if (!document.hidden) {
@@ -386,67 +675,59 @@ export function useInputSuggestion(
     waitingForFrame,
     settings?.mode,
     settings?.revision,
+    storedEmptyPresent,
     takeTarget,
     currentForDraft,
     scheduleAuto,
   ]);
 
   function stepCandidate(delta: number) {
-    const item = candidate.current;
-    if (!item || item.items.length < 2 || item.key !== key) return false;
-    const nextIndex = (item.index + delta + item.items.length) % item.items.length;
-    candidate.current = { ...item, index: nextIndex };
-    setState({
-      key: item.key,
-      expectedDraft: item.expectedDraft,
-      items: item.items,
+    if (!visibleSlot || visibleSlot.items.length < 2 || !uiStorageKey) return false;
+    const nextIndex = (activeIndex + delta + visibleSlot.items.length) % visibleSlot.items.length;
+    setSlotUi(uiStorageKey, {
+      updatedAt: visibleSlot.updatedAt,
+      draftPrefix: visibleSlot.draftPrefix,
+      collapsed: false,
       index: nextIndex,
+      dismissedStatSent: matchingUi?.dismissedStatSent ?? false,
     });
     return true;
   }
 
   function accept() {
-    const item = candidate.current;
-    if (!item || !currentForDraft(item.key, item.expectedDraft, false)) return false;
-    const chosen = item.items[item.index];
+    if (!visibleSlot || !uiStorageKey) return false;
+    if (!currentForDraft(key, visibleSlot.draftPrefix, false)) return false;
+    const chosen = visibleSlot.items[activeIndex];
     if (!chosen) return false;
-    // editDraft synchronously notifies its subscribers. Clear ownership before the write
-    // so accepting cannot be counted as typing over the proposal.
-    candidate.current = null;
-    rejected.current = null;
-    if (!s.acceptInputSuggestion(chosen, item.expectedDraft)) {
-      dismiss();
+    // Mark collapsed before writing into the composer draft so accepting is never
+    // treated as typing over the proposal and clearing the draft later keeps it tucked away.
+    setSlotUi(uiStorageKey, {
+      updatedAt: visibleSlot.updatedAt,
+      draftPrefix: visibleSlot.draftPrefix,
+      collapsed: true,
+      index: activeIndex,
+      dismissedStatSent: true,
+    });
+    if (!s.acceptInputSuggestion(chosen, visibleSlot.draftPrefix)) {
       recordSuggestionEvent('dismissed');
       return false;
     }
-    setState(null);
     return true;
   }
 
   const reroll = useStableHandler(() => {
-    const item = candidate.current;
-    if (!item || item.key !== key) return;
-    const prev =
-      rejected.current &&
-      rejected.current.key === item.key &&
-      rejected.current.expectedDraft === item.expectedDraft
-        ? rejected.current.items
-        : [];
-    const merged = [...new Set([...prev, ...item.items])].slice(-INPUT_SUGGESTION_MAX_AVOID);
-    rejected.current = { key: item.key, expectedDraft: item.expectedDraft, items: merged };
-    const expectedDraft = item.expectedDraft;
-    candidate.current = null;
+    if (!visibleSlot) return;
+    const avoid = visibleSlot.items.slice(-INPUT_SUGGESTION_MAX_AVOID);
+    const expectedDraft = visibleSlot.draftPrefix;
     recordSuggestionEvent('dismissed');
-    setState(null);
     s.input.current?.focus({ preventScroll: true });
-    void request('manual', { avoid: merged, draftPrefix: expectedDraft });
+    void request('manual', { avoid, draftPrefix: expectedDraft, isReroll: true });
   });
 
-  const displayed = state?.key === key && state.expectedDraft === draftText ? state : null;
-  const displayedItems = displayed?.items ?? [];
-  const displayedIndex = displayed?.index ?? 0;
-  const displayedText = displayedItems[displayedIndex];
-  const isDraftMode = Boolean(displayed && displayed.expectedDraft.length > 0);
+  const displayedItems = visibleSlot ? visibleSlot.items : [];
+  const displayedIndex = visibleSlot ? activeIndex : 0;
+  const displayedText = visibleSlot ? displayedItems[displayedIndex] : undefined;
+  const isDraftMode = Boolean(visibleSlot && visibleSlot.draftPrefix.length > 0);
 
   return {
     available: ready,
@@ -454,20 +735,20 @@ export function useInputSuggestion(
     text: displayedText,
     items: displayedItems,
     index: displayedIndex,
+    savedCount,
     isDraftMode,
-    busy: displayed?.busy === true,
-    note: displayed?.note,
+    busy,
+    note,
     request: () => {
       const currentDraft = s.composerDraft.read();
       s.input.current?.focus({ preventScroll: true });
-      const avoid =
-        rejected.current &&
-        rejected.current.key === key &&
-        rejected.current.expectedDraft === currentDraft
-          ? rejected.current.items
-          : undefined;
-      void request('manual', { avoid, draftPrefix: currentDraft });
+      if (validSlot && isCollapsed) {
+        reopen();
+        return;
+      }
+      void request('manual', { draftPrefix: currentDraft });
     },
+    reopen,
     reroll,
     next: () => stepCandidate(1),
     prev: () => stepCandidate(-1),
@@ -479,14 +760,18 @@ export function useInputSuggestion(
     inputHandlers: {
       onCompositionStart() {
         composing.current = true;
+        setIsComposing(true);
         cancelAuto();
-        dismiss();
+        if (pending.current) abortPending(true);
+        setNoteState(null);
       },
       onCompositionEnd() {
         composing.current = false;
+        setIsComposing(false);
       },
       onBlur() {
         composing.current = false;
+        setIsComposing(false);
       },
       onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
         if (event.defaultPrevented || isImeCompositionEvent(event, composing.current)) return;
@@ -495,7 +780,12 @@ export function useInputSuggestion(
         const isPrevBracket = event.key === '[' || event.code === 'BracketLeft';
         if (
           event.key === 'Escape' &&
-          (displayed || timer.current !== null || pendingAuto.current || waitingForFrame)
+          (visibleSlot ||
+            pending.current ||
+            timer.current !== null ||
+            pendingAuto.current ||
+            waitingForFrame ||
+            note)
         ) {
           event.preventDefault();
           event.stopPropagation();

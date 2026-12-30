@@ -94,6 +94,10 @@ export const queryKeys = {
   userPreferences: ['user-preferences'] as const,
   inputSuggestionSettings: ['input-suggestion-settings'] as const,
   inputSuggestionStats: ['input-suggestion-stats'] as const,
+  inputSuggestionAllPrefix: ['input-suggestion'] as const,
+  inputSuggestionPrefix: (chatId: string) => ['input-suggestion', chatId] as const,
+  inputSuggestion: (chatId: string, sourceId: string) =>
+    ['input-suggestion', chatId, sourceId] as const,
   loreContextDefaults: ['lore-context-defaults'] as const,
   backups: ['backups'] as const,
   push: (clientId: string) => ['push', clientId] as const,
@@ -424,6 +428,7 @@ export function attachSseInvalidationBridge(
       // A stream switch skipped one or more chat events. Their chat IDs are unknown.
       invalidate(queryKeys.chatOptionsPrefix);
       invalidate(queryKeys.narrativeLedgerAllPrefix);
+      invalidate(queryKeys.inputSuggestionAllPrefix);
     }
     if (signal.event === 'chats' && signal.chatId) {
       if (signal.kind.startsWith('context.')) {
@@ -452,6 +457,12 @@ export function attachSseInvalidationBridge(
         invalidate(queryKeys.risuInteractions(signal.chatId));
       if (signal.kind === 'bookmarks.updated' || signal.kind === 'source.deleted')
         invalidate(queryKeys.bookmarks(signal.chatId));
+      if (
+        signal.kind === 'input.suggestion.updated' ||
+        signal.kind === 'source.edited' ||
+        signal.kind === 'source.deleted'
+      )
+        invalidate(queryKeys.inputSuggestionPrefix(signal.chatId));
       if (signal.kind === 'work-controls.updated') {
         invalidate(queryKeys.workControls(signal.chatId));
         invalidate(queryKeys.workStatePrefix(signal.chatId));
