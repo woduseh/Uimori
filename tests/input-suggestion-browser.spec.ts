@@ -123,6 +123,7 @@ async function setup(
               : { id: model.id },
         effort: settingsPatch.effort ?? 'preset',
         voiceScope: settingsPatch.voiceScope ?? 'pinned',
+        timeoutSeconds: settingsPatch.timeoutSeconds ?? null,
         examples: settingsPatch.examples ?? [],
       },
     })
@@ -159,8 +160,45 @@ test('manual multi-candidate cycle, reroll with avoid, draft continuation, Tab/m
   await expect(section.getByLabel('제안 모델')).toHaveValue('__follow_main__');
   await section.getByLabel('제안 시점').selectOption('manual');
   await expect(section.getByLabel('제안 시점')).toHaveValue('manual');
+  const timeoutInput = section.getByLabel('응답 시간 제한 (초)');
+  await expect(timeoutInput).toHaveValue('');
+  await expect(timeoutInput).toHaveAttribute('placeholder', '35');
+  await section.getByLabel('추론 깊이').selectOption('low');
+  await expect(timeoutInput).toHaveAttribute('placeholder', '18');
   await section.getByLabel('추론 깊이').selectOption('high');
+  await expect(timeoutInput).toHaveAttribute('placeholder', '35');
+  // Out-of-range timeout shows inline validation error on blur and does not persist
+  await timeoutInput.fill('2');
+  await timeoutInput.blur();
+  await expect(timeoutInput).toHaveAttribute('aria-invalid', 'true');
+  await expect(section.getByRole('alert')).toContainText('5~300초');
+  expect(
+    (await body<InputSuggestionSettings>(await request.get(settingsUrl))).timeoutSeconds
+  ).toBeNull();
+  // Valid custom timeout saves cleanly on Enter
+  await timeoutInput.fill('90');
+  await timeoutInput.press('Enter');
+  await expect(timeoutInput).not.toHaveAttribute('aria-invalid', 'true');
+  await expect
+    .poll(
+      async () =>
+        (await body<InputSuggestionSettings>(await request.get(settingsUrl))).timeoutSeconds
+    )
+    .toBe(90);
+  // Clearing the input resets back to automatic default (null)
+  await timeoutInput.fill('');
+  await timeoutInput.blur();
+  await expect
+    .poll(
+      async () =>
+        (await body<InputSuggestionSettings>(await request.get(settingsUrl))).timeoutSeconds
+    )
+    .toBeNull();
   await section.getByLabel('말투 참고 범위').selectOption('workspace');
+  if (visualReview) {
+    await section.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath('suggestion-settings-desktop.png') });
+  }
   await page.keyboard.press('Escape');
 
   const source = page.getByTestId('source').first();

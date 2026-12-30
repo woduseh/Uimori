@@ -70,13 +70,10 @@ function Editor({ settings, request, onClose }: Props & { settings: InputSuggest
       className="input-style-examples"
     >
       <div className="input-style-scroll">
-        <p>
-          {adding
-            ? '작품 이름이나 민감한 내용은 지우고 저장하세요. 원래 요청은 그대로 남아요.'
-            : '자주 쓰는 짧은 반응, 대사, 장면 지시를 고정 예시로 등록해 보세요. 자동 갱신 모드에서도 여기서 저장한 예시는 항상 함께 참고해요.'}
-        </p>
         <p className="muted">
-          저장한 예시는 모든 채팅에서 다음 입력을 제안할 때 선택한 모델에 함께 보내요.
+          {adding
+            ? '필요하면 수정한 뒤 저장하세요. 원래 요청은 그대로 남아요.'
+            : '모든 채팅의 다음 입력 제안에서 항상 함께 참고하는 고정 예시예요.'}
         </p>
         <div className="input-style-list">
           {rows.map((item, index) => (

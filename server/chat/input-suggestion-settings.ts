@@ -50,6 +50,7 @@ function normalizeStoredSettings(raw: unknown): InputSuggestionSettings {
       model: null,
       effort: DEFAULT_EFFORT,
       voiceScope: DEFAULT_VOICE_SCOPE,
+      timeoutSeconds: null,
       examples: [],
     };
   }
@@ -68,6 +69,7 @@ function normalizeStoredSettings(raw: unknown): InputSuggestionSettings {
     model: modelSource === 'custom' ? model : null,
     effort: obj.effort ?? DEFAULT_EFFORT,
     voiceScope: obj.voiceScope ?? DEFAULT_VOICE_SCOPE,
+    timeoutSeconds: obj.timeoutSeconds ?? null,
     examples: obj.examples ?? [],
   });
 }
@@ -98,6 +100,8 @@ export function saveInputSuggestionSettings(
       model,
       effort: values.effort ?? previous.effort,
       voiceScope: values.voiceScope ?? previous.voiceScope,
+      timeoutSeconds:
+        values.timeoutSeconds !== undefined ? values.timeoutSeconds : previous.timeoutSeconds,
       examples: values.examples,
     };
     write(store.db, SETTINGS, next);
