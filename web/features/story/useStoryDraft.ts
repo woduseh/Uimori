@@ -120,13 +120,13 @@ export function useStoryDraft({
     [draftKey, composerDraft, nextEditRevision]
   );
 
-  function acceptInputSuggestion(text: string): boolean {
+  function acceptInputSuggestion(text: string, expectedDraft = ''): boolean {
     const field = input.current;
     if (
       !text ||
       !field ||
-      field.value ||
-      composerDraft.read() ||
+      field.value !== expectedDraft ||
+      composerDraft.read() !== expectedDraft ||
       decoding.current ||
       requestDraft.current.images.length ||
       currentDraftKey.current !== draftKey ||

@@ -55,18 +55,35 @@ export const readabilityPreference = z.strictObject({
 });
 export type ReadabilityPreference = z.infer<typeof readabilityPreference>;
 
+export const INPUT_SUGGESTION_MODEL_SOURCES = ['follow-main', 'custom'] as const;
+export type InputSuggestionModelSource = (typeof INPUT_SUGGESTION_MODEL_SOURCES)[number];
+export const INPUT_SUGGESTION_EFFORTS = ['low', 'preset', 'high'] as const;
+export type InputSuggestionEffort = (typeof INPUT_SUGGESTION_EFFORTS)[number];
+export const INPUT_SUGGESTION_VOICE_SCOPES = ['workspace', 'work', 'pinned', 'off'] as const;
+export type InputSuggestionVoiceScope = (typeof INPUT_SUGGESTION_VOICE_SCOPES)[number];
+
+const suggestionExamples = z
+  .array(nonBlank(INPUT_STYLE_EXAMPLES_MAX_CHARS))
+  .refine((items) => items.join('').length <= INPUT_STYLE_EXAMPLES_MAX_CHARS);
+
 const suggestionFields = {
   mode: z.enum(['off', 'manual', 'auto']),
+  modelSource: z.enum(INPUT_SUGGESTION_MODEL_SOURCES),
   model: z.strictObject({ id: nonBlank(100) }).nullable(),
-  examples: z
-    .array(nonBlank(INPUT_STYLE_EXAMPLES_MAX_CHARS))
-    .refine((items) => items.join('').length <= INPUT_STYLE_EXAMPLES_MAX_CHARS),
+  effort: z.enum(INPUT_SUGGESTION_EFFORTS),
+  voiceScope: z.enum(INPUT_SUGGESTION_VOICE_SCOPES),
+  examples: suggestionExamples,
 };
 export const inputSuggestionSettings = z.strictObject({ revision, ...suggestionFields });
 export type InputSuggestionSettings = z.infer<typeof inputSuggestionSettings>;
 const updateInputSuggestionSettings = z.strictObject({
   expectedRevision: revision.optional(),
-  ...suggestionFields,
+  mode: z.enum(['off', 'manual', 'auto']),
+  modelSource: z.enum(INPUT_SUGGESTION_MODEL_SOURCES).optional(),
+  model: z.strictObject({ id: nonBlank(100) }).nullable(),
+  effort: z.enum(INPUT_SUGGESTION_EFFORTS).optional(),
+  voiceScope: z.enum(INPUT_SUGGESTION_VOICE_SCOPES).optional(),
+  examples: suggestionExamples,
 });
 export type UpdateInputSuggestionSettings = z.infer<typeof updateInputSuggestionSettings>;
 export const inputSuggestionStats = z.strictObject({

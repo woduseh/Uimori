@@ -129,7 +129,8 @@ export function StoryComposerDock() {
     generate,
   } = useStoryContext();
   const seenRuns = useStorySeenRuns();
-  const { compact, sceneNavigatorEnabled, enterSend, testMode } = usePresentation();
+  const { compact, sceneNavigatorEnabled, enterSend, testMode, readingLanguage } =
+    usePresentation();
   const { focus, setFocus } = useFocusReading();
   const { latestPosition } = useScenePosition();
   const { state, optionsOpen } = useWorkspaceNavState();
@@ -177,7 +178,8 @@ export function StoryComposerDock() {
       optionsDirty ||
       optionsBusy ||
       optionsOpen ||
-      clearingFlashback
+      clearingFlashback,
+    readingLanguage === 'translation'
   );
   const flashbackLabel = useMemo(() => {
     if (!activeTimeAnchor) return null;
@@ -530,13 +532,13 @@ export function StoryComposerDock() {
           enterSend={enterSend}
           resetKey={s.viewKey}
           {...suggestion.inputHandlers}
-          data-suggestion={suggestion.text ? 'true' : undefined}
+          data-suggestion={suggestion.text && !suggestion.isDraftMode ? 'true' : undefined}
           aria-describedby={suggestion.text ? 'input-suggestion-hint' : undefined}
           onSelect={s.rememberCursor}
           onChange={(event) => s.editDraft(event.target.value)}
           onSend={submitComposer}
           placeholder={
-            suggestion.text
+            suggestion.text && !suggestion.isDraftMode
               ? ''
               : compact
                 ? '요청…'
@@ -769,8 +771,20 @@ export function StoryComposerDock() {
               icon={suggestion.busy ? CloseIcon : Sparkles}
               size={18}
               className="ghost input-suggestion-request"
-              label={suggestion.busy ? '다음 입력 제안 중단' : '다음 입력 제안 받기'}
-              title={suggestion.busy ? '제안 중단' : '다음 입력 제안 받기 (모델 1회 호출)'}
+              label={
+                suggestion.busy
+                  ? '다음 입력 제안 중단'
+                  : suggestion.draftContinuation
+                    ? '초안 이어쓰기 제안 받기'
+                    : '다음 입력 제안 받기'
+              }
+              title={
+                suggestion.busy
+                  ? '제안 중단'
+                  : suggestion.draftContinuation
+                    ? '적어 둔 초안을 내 말투로 이어쓰기 제안 받기 (모델 1회 호출)'
+                    : '다음 입력 제안 받기 (모델 1회 호출)'
+              }
               onMouseDown={(event) => event.preventDefault()}
               onClick={suggestion.busy ? suggestion.dismiss : suggestion.request}
             />
@@ -800,9 +814,15 @@ export function StoryComposerDock() {
         {suggestion.text && (
           <InputSuggestionPreview
             text={suggestion.text}
+            count={suggestion.items.length}
+            index={suggestion.index}
+            draftMode={suggestion.isDraftMode}
             compact={compact}
             accept={suggestion.accept}
             dismiss={suggestion.dismiss}
+            prev={suggestion.prev}
+            next={suggestion.next}
+            reroll={suggestion.reroll}
           />
         )}
         {compact && !draftEmpty && <ComposerSizeToggle key={s.viewKey} input={s.input} />}

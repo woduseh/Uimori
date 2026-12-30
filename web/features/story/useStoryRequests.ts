@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { readerEndpoints, type InputSuggestionSettings } from '#contracts';
 import {
   canReuseRun as isRunReusable,
@@ -104,13 +104,6 @@ export function useStoryRequests(
     revision: number;
     draftRevision: number;
   } | null>(null);
-  useEffect(() => {
-    const pause = () => {
-      if (document.hidden) suggestionTarget.current = null;
-    };
-    document.addEventListener('visibilitychange', pause);
-    return () => document.removeEventListener('visibilitychange', pause);
-  }, []);
   const takeSuggestionTarget = useStableHandler((runId: string, revision: number) => {
     const target = suggestionTarget.current;
     if (!target || target.runId !== runId) return false;
@@ -327,7 +320,6 @@ export function useStoryRequests(
           suggestionSettings?.mode === 'auto' &&
           navigation.current.epoch === sentEpoch &&
           admitted.chatId === chat.id &&
-          !document.hidden &&
           !draft.composerDraft.read()
         ) {
           suggestionTarget.current = {

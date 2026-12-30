@@ -26,10 +26,11 @@ export function managementImpact(
     return store.stored('model', ref.id).connectionId === id;
   };
   const workspace = promptWorkspace(store.store);
+  const suggestionSettings = inputSuggestionSettings(store.db);
   const globalRoles = Object.entries({
     ...workspace.modelRoutes,
     title: workspaceModelRef(workspace, 'title'),
-    inputSuggestion: inputSuggestionSettings(store.db).model,
+    inputSuggestion: suggestionSettings.modelSource === 'custom' ? suggestionSettings.model : null,
     helper: workspaceModelRef(workspace, 'helper'),
     illustrationPrompt: workspaceModelRef(workspace, 'illustrationPrompt'),
     context: workspaceModelRef(workspace, 'context'),

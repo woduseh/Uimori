@@ -1,4 +1,9 @@
-import { personalWorkspaceEndpoints as endpoints, type InputSuggestionSettings } from '#contracts';
+import {
+  personalWorkspaceEndpoints as endpoints,
+  type InputSuggestionEffort,
+  type InputSuggestionSettings,
+  type InputSuggestionVoiceScope,
+} from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { Library, ModelPreset } from '../../../core/product.js';
@@ -13,6 +18,8 @@ import {
   useInputSuggestionSettings,
   useSaveInputSuggestionSettings,
 } from './input-suggestion-settings.js';
+
+const FOLLOW_MAIN = '__follow_main__';
 
 export function InputSuggestionSettingsPanel({
   library,
@@ -42,38 +49,52 @@ export function InputSuggestionSettingsPanel({
         onRetry={() => void query.refetch()}
       />
     );
-  const selected = settings.model?.id ?? '';
-  const unavailable = !!selected && !models?.some((model) => model.id === selected);
+  const followMain = settings.modelSource === 'follow-main';
+  const selectedId = followMain ? FOLLOW_MAIN : (settings.model?.id ?? '');
+  const unavailable =
+    !followMain && !!selectedId && !models?.some((model) => model.id === selectedId);
   const unavailableModel = unavailable
-    ? library?.models.find((model) => model.id === selected)
+    ? library?.models.find((model) => model.id === selectedId)
     : undefined;
+  const hasModelSelection = followMain || Boolean(settings.model?.id);
+
   return (
     <>
       <label className="settings-row">
         <span className="settings-row-copy">
           <strong>제안 모델</strong>
           <small>
-            최근 장면과 내 입력, 말투 예시를 보내요. 제안마다 별도 모델 사용량이 발생해요.
+            최근 장면(최대 32턴)과 페르소나, 말투 샘플을 네이티브 대화 형식으로 보내요. 제안마다
+            별도 모델 사용량이 발생해요.
           </small>
         </span>
         <select
           aria-label="제안 모델"
           disabled={busy || !models}
-          value={selected}
+          value={selectedId}
           onChange={(event) => {
-            const id = event.target.value;
-            void save({ ...settings, mode: id ? settings.mode : 'off', model: id ? { id } : null });
+            const value = event.target.value;
+            if (value === FOLLOW_MAIN) {
+              void save({ ...settings, modelSource: 'follow-main', model: null });
+            } else if (!value) {
+              void save({ ...settings, mode: 'off', modelSource: 'custom', model: null });
+            } else {
+              void save({ ...settings, modelSource: 'custom', model: { id: value } });
+            }
           }}
         >
           {!models ? (
-            <option value={selected}>
+            <option value={selectedId}>
               {modelsFailed ? '목록 불러오기 실패' : '모델 불러오는 중…'}
             </option>
           ) : (
-            <option value="">모델 선택 안 함</option>
+            <>
+              <option value={FOLLOW_MAIN}>현재 채팅 본문 모델 따르기</option>
+              <option value="">모델 선택 안 함</option>
+            </>
           )}
           {models && unavailable && (
-            <option value={selected} disabled>
+            <option value={selectedId} disabled>
               {unavailableModel ? `${unavailableModel.title} (사용 불가)` : '사용할 수 없는 모델'}
             </option>
           )}
@@ -91,14 +112,14 @@ export function InputSuggestionSettingsPanel({
         <span className="settings-row-copy">
           <strong>제안 시점</strong>
           <small>
-            {!selected
+            {!hasModelSelection
               ? '먼저 제안 모델을 선택해 주세요.'
-              : '빈 입력창에 한 가지를 미리 보여 줘요. Tab이나 채택 버튼으로 초안에 넣고 직접 보내세요.'}
+              : '최대 3가지 후보를 미리 보여 줘요. Alt+[ / Alt+]로 넘겨보고 Tab이나 채택 버튼으로 초안에 넣으세요.'}
           </small>
         </span>
         <select
           aria-label="제안 시점"
-          disabled={busy || !selected}
+          disabled={busy || !hasModelSelection}
           value={settings.mode}
           onChange={(event) =>
             void save({ ...settings, mode: event.target.value as InputSuggestionSettings['mode'] })
@@ -113,10 +134,55 @@ export function InputSuggestionSettingsPanel({
           </option>
         </select>
       </label>
+      <label className="settings-row">
+        <span className="settings-row-copy">
+          <strong>추론 깊이</strong>
+          <small>
+            깊게 추론할수록 말투와 맥락 적중률이 높아지지만 응답 시간이 조금 더 걸릴 수 있어요.
+          </small>
+        </span>
+        <select
+          aria-label="추론 깊이"
+          disabled={busy}
+          value={settings.effort}
+          onChange={(event) =>
+            void save({ ...settings, effort: event.target.value as InputSuggestionEffort })
+          }
+        >
+          <option value="preset">모델 프리셋 따르기</option>
+          <option value="low">빠름 (낮은 추론)</option>
+          <option value="high">깊게 (높은 추론)</option>
+        </select>
+      </label>
+      <label className="settings-row">
+        <span className="settings-row-copy">
+          <strong>말투 참고 범위</strong>
+          <small>
+            지난 내 입력에서 짧은 반응, 대사, 지시 등을 매번 다양하게 뽑아 최신 말투를 반영해요. 타
+            작품 이름은 자동으로 가려요.
+          </small>
+        </span>
+        <select
+          aria-label="말투 참고 범위"
+          disabled={busy}
+          value={settings.voiceScope}
+          onChange={(event) =>
+            void save({ ...settings, voiceScope: event.target.value as InputSuggestionVoiceScope })
+          }
+        >
+          <option value="workspace">전체 작업실 자동 갱신</option>
+          <option value="work">현재 작품과 페르소나만 자동</option>
+          <option value="pinned">직접 고른 예시만</option>
+          <option value="off">사용 안 함</option>
+        </select>
+      </label>
       <div className="settings-row">
         <div className="settings-row-copy">
           <strong>내 말투 예시</strong>
-          <small>지난 요청의 메뉴에서도 추가할 수 있어요. 모든 채팅에서 함께 써요.</small>
+          <small>
+            자동 갱신 모드에서도 항상 함께 참고하는 고정 예시예요. 지난 요청 메뉴에서도 추가할 수
+            있어요.
+          </small>
         </div>
         <button
           type="button"

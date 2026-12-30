@@ -20,7 +20,10 @@ preservePromptWorkspace();
 const settingsUrl = '/api/input-suggestions/settings';
 const statsUrl = '/api/input-suggestions/stats';
 const proposal = '거기 잠깐만요…!\n\n그 편지, 누구한테서 온 거예요?';
+const proposalAlt = '봉투의 배 그림을 가만히 매만지며 말없이 고개를 끄덕인다.';
+const proposalReroll = '일단 주머니에 편지를 넣고 항구 끝 등대 쪽으로 발걸음을 옮긴다.';
 const manual = (page: Page) => page.getByRole('button', { name: '다음 입력 제안 받기' });
+const draftManual = (page: Page) => page.getByRole('button', { name: '초안 이어쓰기 제안 받기' });
 const field = (page: Page) => page.getByRole('textbox', { name: '다음 장면 요청', exact: true });
 const accept = (page: Page) => page.getByRole('button', { name: '제안 채택', exact: true });
 
@@ -47,19 +50,27 @@ async function setup(
   page: Page,
   request: APIRequestContext,
   mode: InputSuggestionSettings['mode'],
-  suggestionText = proposal
+  suggestionCandidates: string[] = [proposal, proposalAlt],
+  settingsPatch: Partial<InputSuggestionSettings> = {}
 ) {
   const calls: string[] = [];
   let scenes = 0;
   provider = await loopbackProvider(async (wire, response) => {
     const payload = JSON.parse(wire.body);
     const suggestion = payload.role === 'inputSuggestion';
-    if (suggestion) calls.push(JSON.stringify(payload.input));
+    if (suggestion) calls.push(JSON.stringify(payload.prompt ?? payload.input));
+    const finalText = payload.prompt?.messages?.at(-1)?.content?.[0]?.text ?? '';
+    const suggestions =
+      suggestion && finalText.includes('Already rejected suggestions')
+        ? [proposalReroll]
+        : suggestion && finalText.includes('User partial draft')
+          ? ['잠깐, 거기 서 봐요. 그 봉투에 적힌 이름이 익숙해요.']
+          : suggestionCandidates;
     await writeSse(response, [
       {
         type: 'text_delta',
         delta: suggestion
-          ? JSON.stringify({ suggestion: suggestionText })
+          ? JSON.stringify({ suggestions })
           : `항구의 우체부가 낡은 편지를 건넸다. 봉투에는 작은 배가 그려져 있었다. (${++scenes})`,
       },
       { type: 'usage', inputTokens: 30, outputTokens: 12, costUsd: 0.001 },
@@ -103,8 +114,16 @@ async function setup(
     await request.put(settingsUrl, {
       data: {
         mode,
-        model: mode === 'off' ? null : { id: model.id },
-        examples: [],
+        modelSource: settingsPatch.modelSource ?? (mode === 'off' ? 'follow-main' : 'custom'),
+        model:
+          settingsPatch.modelSource === 'follow-main'
+            ? null
+            : mode === 'off'
+              ? null
+              : { id: model.id },
+        effort: settingsPatch.effort ?? 'preset',
+        voiceScope: settingsPatch.voiceScope ?? 'pinned',
+        examples: settingsPatch.examples ?? [],
       },
     })
   );
@@ -124,22 +143,26 @@ async function send(page: Page, text: string, count: number) {
   await expect(field(page)).toHaveValue('');
 }
 
-test('manual ghost never sends, Tab and mobile acceptance create editable drafts, curated examples stay editable', async ({
+test('manual multi-candidate cycle, reroll with avoid, draft continuation, Tab/mobile accept, and settings', async ({
   page,
   request,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  const { model, calls, stats, before } = await setup(page, request, 'off');
+  const { calls, stats, before } = await setup(page, request, 'off');
   await send(page, '미라는 봉투를 가만히 살펴본다.', 1);
   await expect(manual(page)).toHaveCount(0);
   await navigationAction(page, '설정');
   await selectSettingsSection(page, '생성 기본값');
   const section = page.getByRole('region', { name: '다음 입력 제안' });
   await expect(section.getByLabel('제안 시점')).toHaveValue('off');
-  await section.getByLabel('제안 모델').selectOption(model.id);
+  // Default model source follows current chat main model
+  await expect(section.getByLabel('제안 모델')).toHaveValue('__follow_main__');
   await section.getByLabel('제안 시점').selectOption('manual');
   await expect(section.getByLabel('제안 시점')).toHaveValue('manual');
+  await section.getByLabel('추론 깊이').selectOption('high');
+  await section.getByLabel('말투 참고 범위').selectOption('workspace');
   await page.keyboard.press('Escape');
+
   const source = page.getByTestId('source').first();
   await source.getByLabel('요청 및 컨텍스트 메뉴', { exact: true }).click();
   await source.getByRole('button', { name: '내 말투 예시로 추가' }).click();
@@ -149,25 +172,56 @@ test('manual ghost never sends, Tab and mobile acceptance create editable drafts
   await editor.getByRole('button', { name: '예시 저장' }).click();
   await expect(editor).toHaveCount(0);
   await expect(source).toContainText('미라는 봉투를 가만히 살펴본다.');
+
   await manual(page).click();
   await expect(accept(page)).toBeVisible();
   await expect(page.locator('.input-suggestion-preview')).toHaveText(proposal);
+  await expect(page.locator('.input-suggestion-count')).toHaveText('1/2');
   await expect(page.getByRole('button', { name: '제안 전체 보기' })).toHaveCount(0);
   await expect(field(page)).toHaveValue('');
-  expect(JSON.parse(calls[0]!).source.styleExamples).toEqual([
-    '그냥 가만히 지켜보기로 했다.\n\n딱 한 번만!',
-  ]);
+  expect(JSON.parse(calls[0]!).messages.at(-1).content[0].text).toContain(
+    JSON.stringify(['그냥 가만히 지켜보기로 했다.\n\n딱 한 번만!'])
+  );
   if (visualReview)
     await page.screenshot({ path: test.info().outputPath('suggestion-desktop.png') });
+
+  // Cycle candidates instantaneously without another provider call
+  await page.getByRole('button', { name: '다음 제안', exact: true }).click();
+  await expect(page.locator('.input-suggestion-preview')).toHaveText(proposalAlt);
+  await expect(page.locator('.input-suggestion-count')).toHaveText('2/2');
+  expect(calls).toHaveLength(1);
+  await field(page).press('Alt+[');
+  await expect(page.locator('.input-suggestion-preview')).toHaveText(proposal);
+
+  // Reroll passes rejected candidates in avoid and displays fresh proposal
+  await page.getByRole('button', { name: '다른 제안 받기', exact: true }).click();
+  await expect(page.locator('.input-suggestion-preview')).toHaveText(proposalReroll);
+  expect(calls).toHaveLength(2);
+  expect(calls[1]!).toContain(proposalAlt);
+
   await field(page).press('Tab');
-  await expect(field(page)).toHaveValue(proposal);
+  await expect(field(page)).toHaveValue(proposalReroll);
   await expect(field(page)).toBeFocused();
   await expect
     .poll(() => field(page).evaluate((node: HTMLTextAreaElement) => node.selectionStart))
-    .toBe(proposal.length);
+    .toBe(proposalReroll.length);
   await expect(page.getByTestId('source')).toHaveCount(1);
-  await send(page, proposal + ' 혹시…', 2);
+  await send(page, proposalReroll + ' 혹시…', 2);
   await expect.poll(async () => (await stats()).edited).toBe(before.edited + 1);
+
+  // Manual draft continuation when composer has partial text
+  await field(page).fill('잠깐, 거기');
+  await expect(draftManual(page)).toBeVisible();
+  await draftManual(page).click();
+  await expect(page.locator('.input-suggestion-draft-card')).toBeVisible();
+  await expect(field(page)).toHaveValue('잠깐, 거기');
+  if (visualReview)
+    await page.screenshot({ path: test.info().outputPath('suggestion-draft-continuation.png') });
+  await accept(page).click();
+  await expect(field(page)).toHaveValue('잠깐, 거기 서 봐요. 그 봉투에 적힌 이름이 익숙해요.');
+  await field(page).fill('');
+
+  // Mobile layout check
   await page.setViewportSize({ width: 390, height: 844 });
   await manual(page).click();
   await expect(accept(page)).toBeInViewport();
@@ -178,7 +232,7 @@ test('manual ghost never sends, Tab and mobile acceptance create editable drafts
   await expect(page.getByTestId('source')).toHaveCount(2);
   await send(page, proposal, 3);
   await expect.poll(async () => (await stats()).sent).toBe(before.sent + 1);
-  expect(calls).toHaveLength(2);
+
   await page.setViewportSize({ width: 1280, height: 800 });
   await navigationAction(page, '설정');
   await selectSettingsSection(page, '생성 기본값');
@@ -208,7 +262,7 @@ test('a clipped suggestion can be read in full without accepting, and clearing i
     '',
     '잠깐만. 이거 혹시 십 년 전에 부친 편지예요?',
   ].join('\n');
-  const { calls, before, stats } = await setup(page, request, 'manual', long);
+  const { calls, before, stats } = await setup(page, request, 'manual', [long]);
   await send(page, '편지 한 통이 도착했다.', 1);
   await manual(page).click();
   const expand = page.getByRole('button', { name: '제안 전체 보기', exact: true });
@@ -234,7 +288,7 @@ test('a clipped suggestion can be read in full without accepting, and clearing i
   expect(calls).toHaveLength(1);
 });
 
-test('automatic suggestion follows a new completed local turn once, never an old page, IME or a draft', async ({
+test('automatic suggestion pauses while tab is hidden, resumes on return, and preserves shown proposals across tab switch', async ({
   page,
   request,
 }) => {
@@ -256,6 +310,18 @@ test('automatic suggestion follows a new completed local turn once, never an old
   await page.clock.fastForward(3000);
   await expect(accept(page)).toBeVisible();
   await expect(field(page)).toHaveValue('');
+
+  // Switching tabs preserves the already fetched proposal
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(accept(page)).toBeVisible();
+
   await field(page).press('Escape');
   await expect(accept(page)).toHaveCount(0);
   await expect.poll(async () => (await stats()).dismissed).toBe(before.dismissed + 1);
@@ -270,19 +336,24 @@ test('automatic suggestion follows a new completed local turn once, never an old
   await field(page).fill('적었다가 지울 내용');
   await field(page).fill('');
   await page.clock.fastForward(4000);
+  expect(attempts).toEqual(['auto']);
+
+  // Hide tab before automatic timer fires -> no call while hidden -> resumes after returning
   await send(page, '다시 돌아본다.', 4);
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  await page.clock.fastForward(4000);
+  await page.clock.fastForward(5000);
+  expect(attempts).toEqual(['auto']);
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, value: false });
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  await page.clock.fastForward(4000);
-  expect(attempts).toEqual(['auto']);
-  expect(calls).toHaveLength(1);
+  await page.clock.fastForward(3000);
+  await expect(accept(page)).toBeVisible();
+  expect(attempts).toEqual(['auto', 'auto']);
+  expect(calls).toHaveLength(2);
   await another.close();
 });
 
@@ -306,14 +377,12 @@ test('a late frame delays one automatic call, and never revives it after IME or 
     });
     await page.route('**' + url, async (route) => {
       await held;
-      // A later invalidation can already have aborted the read at admission.
       await route.continue().catch((error: Error) => {
         if (!error.message.includes('Route is already handled')) throw error;
       });
     });
     try {
       await send(page, `다음 편지를 연다. ${index}`, index + 1);
-      // Advance the actual server revision while the tab still has the preceding frame.
       if (index === 0) await body(await request.put(url, { data: { direction: null } }));
       await expect(manual(page)).toHaveCount(0);
       if (action === 'ime') {
