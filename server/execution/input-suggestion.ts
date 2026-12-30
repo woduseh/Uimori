@@ -187,11 +187,12 @@ async function suggest(
     modelTimeoutMs(model),
     inputSuggestionTimeoutMs(settings.effort, settings.timeoutSeconds)
   );
+  // Keep timeout separate from cancelSignal so provider transports record TIMEOUT rather than CANCELLED.
+  const cancelSignal = AbortSignal.any([options.signal, disconnected]);
   const timeout = AbortSignal.timeout(timeoutMs);
-  const signal = AbortSignal.any([options.signal, disconnected, timeout]);
   const authorize = () => {
     if (timeout.aborted) throw new AppError(504, 'INPUT_SUGGESTION_TIMEOUT');
-    if (signal.aborted) stale();
+    if (cancelSignal.aborted) stale();
     const checked = currentScope(store, input);
     if (
       checked.modelId !== modelId ||
@@ -220,7 +221,7 @@ async function suggest(
     const result = await executeProvider(transportConnection(model.connection), request, {
       resolveCredential: options.resolveCredential,
       executeCodex: options.executeCodex,
-      signal,
+      signal: cancelSignal,
       timeoutMs,
       beforeTurn: authorize,
       onWire: (wire) => {
@@ -243,7 +244,7 @@ async function suggest(
     });
   } catch (error) {
     if (attemptId && !finished)
-      store.attempts.finish(attemptId, uncertainAttemptResult(signal.aborted));
+      store.attempts.finish(attemptId, uncertainAttemptResult(cancelSignal.aborted));
     if (error instanceof HttpError) throw error;
     throw new AppError(502, 'INPUT_SUGGESTION_FAILED');
   }

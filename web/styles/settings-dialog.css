@@ -116,10 +116,13 @@
   }
   @media (min-width: 761px) and (max-height: 940px) and (pointer: fine) {
     .settings-navigation {
-      padding-block: 12px;
+      padding-block: 8px;
     }
     .settings-navigation > .settings-search-field {
-      margin-bottom: 8px;
+      margin-bottom: 6px;
+    }
+    .settings-navigation > .settings-search-field > .settings-search {
+      min-height: var(--control-h-dense);
     }
     .settings-navigation-list > button {
       min-height: var(--control-h-dense);
@@ -127,7 +130,7 @@
       padding-block: 4px;
     }
     .settings-navigation-group {
-      padding-block: 8px 4px;
+      padding-block: 6px 2px;
     }
   }
   .settings-navigation-group:first-child {

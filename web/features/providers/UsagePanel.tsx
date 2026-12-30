@@ -4,7 +4,7 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { useEffect, useState } from 'react';
 import { CalendarDays, Download } from 'lucide-react';
-import type { UsageReport, UsageTotals } from '#contracts';
+import type { InputSuggestionStats, UsageReport, UsageTotals } from '#contracts';
 import { usageKindLabel } from '../library/builtin-labels.js';
 import { personalWorkspaceEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
@@ -120,6 +120,29 @@ export function UsagePanel({
     enabled: active,
     staleTime: 0,
   });
+  const suggestionStatsQuery = useQuery<InputSuggestionStats>({
+    queryKey: queryKeys.inputSuggestionStats,
+    queryFn: ({ signal }) =>
+      callEndpoint(personalWorkspaceEndpoints.readInputSuggestionStats, {}, signal),
+    enabled: active,
+    staleTime: 0,
+  });
+  const suggestionStats = suggestionStatsQuery.data;
+  const suggestionTotalEvents = suggestionStats
+    ? suggestionStats.shown +
+      suggestionStats.sent +
+      suggestionStats.edited +
+      suggestionStats.dismissed +
+      suggestionStats.discarded
+    : 0;
+  const suggestionAccepted = suggestionStats ? suggestionStats.sent + suggestionStats.edited : 0;
+  const suggestionAcceptRate =
+    suggestionStats && suggestionStats.shown > 0
+      ? formatNumber(Math.min(1, suggestionAccepted / suggestionStats.shown), {
+          style: 'percent',
+          maximumFractionDigits: 0,
+        })
+      : null;
   const busy = usageQuery.isFetching;
   const retry = () => {
     void usageQuery.refetch();
@@ -385,6 +408,22 @@ export function UsagePanel({
             </p>
           )}
         </div>
+      )}
+      {suggestionStats && suggestionTotalEvents > 0 && (
+        <section
+          className="usage-section usage-suggestion-stats"
+          aria-label={'다음 입력 제안 누적 기록'}
+        >
+          <div className="usage-suggestion-stats-header">
+            <h4>{'다음 입력 제안 누적 기록'}</h4>
+            {suggestionAcceptRate && (
+              <span>{`채택 ${formatNumber(suggestionAccepted)} / ${formatNumber(suggestionStats.shown)} (${suggestionAcceptRate})`}</span>
+            )}
+          </div>
+          <p className="usage-note">
+            {`표시 ${formatNumber(suggestionStats.shown)}회, 그대로 전송 ${formatNumber(suggestionStats.sent)}회, 수정 후 전송 ${formatNumber(suggestionStats.edited)}회, 닫거나 지움 ${formatNumber(suggestionStats.dismissed)}회, 표시 전 폐기 ${formatNumber(suggestionStats.discarded)}회`}
+          </p>
+        </section>
       )}
     </section>
   );

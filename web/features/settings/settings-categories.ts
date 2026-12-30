@@ -6,6 +6,7 @@ import {
   CodeIcon,
   ConnectionIcon,
   DataIcon,
+  HelperIcon,
   IllustrationIcon,
   ImagesIcon,
   InfoIcon,
@@ -203,7 +204,15 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       aliases: ['모델 선택', '프로바이더 선택'],
       destinations: [
         ...fields('핵심 작업', 'main', 'translation'),
-        ...fields('보조 작업', 'helper', 'illustrationPrompt', 'context', 'title', 'script'),
+        ...fields(
+          '보조 작업',
+          'helper',
+          'illustrationPrompt',
+          'context',
+          'title',
+          'script',
+          'inputSuggestionModel'
+        ),
         ...fields('', 'judge'),
       ],
     },
@@ -255,7 +264,6 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
         ...fields('새 채팅', 'mainLimit', 'storyUi', 'storyStyle'),
         { label: '생성과 표시', target: 'generationDisplay' },
         ...fields('생성과 표시', 'webSearch', 'assets', 'titleLanguage'),
-        ...fields('', 'inputSuggestion'),
         { label: '번역 정책', aliases: ['자동 번역', '번역 작업'], target: 'translationPolicy' },
         ...fields(
           '번역 정책',
@@ -300,6 +308,21 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
         ...fields('ComfyUI', 'comfyUrl'),
         ...fields('NovelAI', 'naiToken', 'qualityTags', 'characterRef'),
       ],
+    },
+    {
+      key: 'input-suggestions',
+      label: '다음 입력 제안',
+      icon: HelperIcon,
+      group: 'creation',
+      aliases: ['자동완성', '자동 완성', '메시지 제안', '초안 이어쓰기', '말투'],
+      destinations: fields(
+        '',
+        'inputSuggestionMode',
+        'inputSuggestionEffort',
+        'inputSuggestionTimeout',
+        'inputSuggestionVoiceScope',
+        'inputSuggestionExamples'
+      ),
     },
     {
       key: 'usage',

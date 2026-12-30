@@ -7,6 +7,7 @@ import type { ModelWorkspaceEditor as ModelWorkspaceEditorPanel } from '../provi
 import type { ConnectionEditor as ConnectionEditorPanel } from '../providers/ProviderManagement.js';
 import type { SystemDiagnosticsSection as SystemDiagnosticsPanel } from '../providers/SystemDiagnosticsSection.js';
 import type { UsagePanel as UsagePanelComponent } from '../providers/UsagePanel.js';
+import type { InputSuggestionSettingsPanel as InputSuggestionSettingsPanelComponent } from '../story/InputSuggestionSettingsPanel.js';
 import type { LoreContextDefaultsEditor as LoreContextDefaultsEditorPanel } from '../story/LoreContextDefaultsEditor.js';
 import type { AgentPermissionSettings as AgentPermissionSettingsPanel } from './AgentPermissionSettings.js';
 import type { AppAbout as AppAboutPanel } from './AppAbout.js';
@@ -81,6 +82,12 @@ export const IllustrationSettingsTab = deferredPanel<
     .IllustrationSettingsEditor,
 }));
 
+export const InputSuggestionSettingsTab = deferredPanel<
+  ComponentProps<typeof InputSuggestionSettingsPanelComponent>
+>('다음 입력 제안', async () => ({
+  default: (await import('../story/InputSuggestionSettingsPanel.js')).InputSuggestionSettingsPanel,
+}));
+
 export const UsageSettingsTab = deferredPanel<ComponentProps<typeof UsagePanelComponent>>(
   '사용량',
   async () => ({ default: (await import('../providers/UsagePanel.js')).UsagePanel })
@@ -114,6 +121,7 @@ const tabPreloaders: Record<string, () => void> = {
   lore: () => LoreSettingsTab.preload(),
   'agent-permissions': () => AgentPermissionSettingsTab.preload(),
   illustrations: () => IllustrationSettingsTab.preload(),
+  'input-suggestions': () => InputSuggestionSettingsTab.preload(),
   usage: () => UsageSettingsTab.preload(),
   diagnostics: () => DiagnosticsSettingsTab.preload(),
   data: () => DataSettingsTab.preload(),
