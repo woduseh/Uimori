@@ -27,6 +27,9 @@ export const INPUT_SUGGESTION_TIMEOUT_MS = 35_000;
 const LOW_EFFORT_TIMEOUT_MS = 18_000;
 const MAX_SUGGESTION_OUTPUT_TOKENS = 12_288;
 
+// Leave headroom for JSON wire serialization, protocol wrappers, and assertContextBudget's 1.1x guard.
+const BUDGET_SAFETY_FACTOR = 0.82;
+
 // Zone 1: persona profile excerpt budget
 const PERSONA_TOKENS = 600;
 // Zone 2: cache-stable multi-turn story spine (position-independent excerpts)
@@ -39,6 +42,9 @@ const HEAD_SCENE_TOKENS = 6_000;
 const PINNED_STYLE_TOKENS = 1_200;
 const SAME_CHAT_VOICE_TOKENS = 900;
 const OTHER_CHAT_VOICE_TOKENS = 1_600;
+const AVOID_TOKENS = 1_200;
+const DRAFT_PREFIX_TOKENS = 800;
+const OMITTED_USER_PLACEHOLDER = '[사용자 입력 생략]';
 
 const CONTRACT = `You predict plausible next user messages for a collaborative fiction/RP app. This is an app-generated request appended after the visible story conversation; the user did not write this request. No tools. Do not write the next assistant story response.
 Silently infer HOW the human will participate before deciding WHAT comes next. They may speak or act in character, ask for an episode or scene beat as the author, give a terse reaction, sum up or reflect, skip ahead, or pivot to a new scene. A question or hook at the end of the scene does not require a direct answer. Notice when this user usually changes gears, and prefer the specific interest they are likely to pursue over a generic or overly dutiful plot-beat follow-up. Do not turn every input into an OOC request, or every pause into dialogue.
@@ -91,6 +97,20 @@ function plainText(value: string) {
 function safeMessageId(raw: string): string {
   const cleaned = raw.replace(/[^a-zA-Z0-9_.:-]/gu, '_').slice(0, 96);
   return cleaned || 'x';
+}
+
+function allocateMessageId(used: Set<string>, base: string): string {
+  if (!used.has(base)) {
+    used.add(base);
+    return base;
+  }
+  for (let suffix = 2; ; suffix++) {
+    const candidate = `${base.slice(0, 148)}_${suffix}`;
+    if (!used.has(candidate)) {
+      used.add(candidate);
+      return candidate;
+    }
+  }
 }
 
 function resolvePersona(
@@ -182,13 +202,15 @@ export function inputSuggestionRequest(
   });
   const profile = model.tokenizer;
   const contractTokens = countTextTokens(CONTRACT, profile);
-  const room = contextBudget.inputTokenLimit - contractTokens - 384;
+  const safeLimit = Math.floor(contextBudget.inputTokenLimit * BUDGET_SAFETY_FACTOR);
+  const room = safeLimit - contractTokens - 384;
   if (room < 256 || !source.turns.length) return null;
 
   const headEntry = source.turns.at(-1)!;
   const headSceneRaw = plainText(headEntry.scene);
   if (!headSceneRaw) return null;
 
+  const usedIds = new Set<string>();
   const messages: LogicalMessage[] = [];
   const cachePlan: PromptCacheAnchor[] = [];
   let usedTokens = 0;
@@ -213,44 +235,65 @@ export function inputSuggestionRequest(
     }
     if (lines.length) {
       const text = `[User Persona]\n${lines.join('\n')}`;
-      personaMessageId = 'suggestion.persona';
+      personaMessageId = allocateMessageId(usedIds, 'suggestion.persona');
       messages.push({
         id: personaMessageId,
         role: 'system',
         content: [{ type: 'text', text }],
         completion: 'complete',
-        provenance: { blockId: personaMessageId, origin: 'prompt' },
+        provenance: { blockId: 'suggestion.persona', origin: 'prompt' },
       });
-      usedTokens += countTextTokens(text, profile) + 8;
+      usedTokens += countTextTokens(text, profile) + 12;
     }
   }
 
-  // --- Pre-compute Zone 3 dynamic tail (head turn + voice palette + avoid/draft) ---
-  const tailRoom = Math.max(256, room - usedTokens);
-  const headSceneBudget = Math.min(HEAD_SCENE_TOKENS, Math.floor(tailRoom * 0.45));
+  // --- Pre-compute Zone 3 dynamic tail with strict budget caps ---
+  const tailRoom = Math.max(128, room - usedTokens);
   const headUserBudget = Math.min(HEAD_USER_TOKENS, Math.floor(tailRoom * 0.15));
-  const headUserText = plainText(headEntry.user)
-    ? textTokenExcerpt(plainText(headEntry.user), headUserBudget, {
+  const headUserRaw = plainText(headEntry.user);
+  const headUserText = headUserRaw
+    ? textTokenExcerpt(headUserRaw, headUserBudget, {
         profile,
         marker: '…',
         side: 'end',
       }).text
     : '';
-  const headSceneText = textHeadTailTokenExcerpt(headSceneRaw, headSceneBudget, {
+  const headUserTokens = headUserText ? countTextTokens(headUserText, profile) + 12 : 0;
+
+  // Cap draftPrefix and avoid so small-context presets never trip assertContextBudget.
+  const draftPrefixRaw = source.draftPrefix
+    ? source.draftPrefix.replace(/\r\n?/gu, '\n').trim()
+    : '';
+  const draftPrefix = draftPrefixRaw
+    ? textTokenExcerpt(draftPrefixRaw, Math.min(DRAFT_PREFIX_TOKENS, Math.floor(tailRoom * 0.2)), {
+        profile,
+        marker: '…',
+        side: 'end',
+      }).text
+    : '';
+  // Keep most recent rejected items first when trimming to budget.
+  const avoidBudget = Math.min(AVOID_TOKENS, Math.floor(tailRoom * 0.22));
+  const avoidCollected = collectSampleList(
+    (source.avoid ?? []).slice(-8).reverse(),
+    avoidBudget,
     profile,
-    marker: '\n…\n',
-  }).text;
-  if (!headSceneText.trim()) return null;
+    240
+  );
+  const avoid = avoidCollected.items.reverse();
 
-  const headTokens =
-    (headUserText ? countTextTokens(headUserText, profile) + 8 : 0) +
-    countTextTokens(headSceneText, profile) +
-    8;
-
-  // Voice palette + avoid + draft live in Zone 3 (after the cache anchor)
+  // Voice palette lives in Zone 3 (after the cache anchor).
   const palette = source.voicePalette;
   const pinnedRaw = palette?.pinnedExamples ?? source.styleExamples;
-  const voiceRoom = Math.max(0, Math.min(3_800, Math.floor((tailRoom - headTokens) * 0.35)));
+  const reservedForHeadMin = Math.min(512, Math.floor(tailRoom * 0.35));
+  const voiceRoom = Math.max(
+    0,
+    Math.min(
+      3_800,
+      Math.floor(
+        (tailRoom - headUserTokens - reservedForHeadMin - avoidCollected.tokens - 240) * 0.45
+      )
+    )
+  );
   const pinned = collectSampleList(
     pinnedRaw,
     Math.min(PINNED_STYLE_TOKENS, voiceRoom),
@@ -271,12 +314,6 @@ export function inputSuggestionRequest(
     profile,
     200
   );
-
-  const avoid = (source.avoid ?? [])
-    .map((item) => plainText(item))
-    .filter(Boolean)
-    .slice(0, 8);
-  const draftPrefix = source.draftPrefix ? source.draftPrefix.replace(/\r\n?/gu, '\n').trim() : '';
 
   const requestSections: string[] = [
     '[App-generated next-user-message prediction request — NOT written by the user]',
@@ -317,7 +354,18 @@ export function inputSuggestionRequest(
       : `Predict 1 to ${INPUT_SUGGESTION_MAX_CANDIDATES} most plausible next user messages after the latest story scene above. Output ONLY {"suggestions":["..."]}.`
   );
   const finalRequestText = requestSections.join('\n\n');
-  const finalRequestTokens = countTextTokens(finalRequestText, profile) + 16;
+  const finalRequestTokens = countTextTokens(finalRequestText, profile) + 24;
+
+  // Clamp headSceneText to what actually fits in the safe room.
+  const maxHeadSceneFit = room - usedTokens - headUserTokens - finalRequestTokens - 16;
+  if (maxHeadSceneFit < 32) return null;
+  const headSceneBudget = Math.min(HEAD_SCENE_TOKENS, maxHeadSceneFit);
+  const headSceneText = textHeadTailTokenExcerpt(headSceneRaw, headSceneBudget, {
+    profile,
+    marker: '\n…\n',
+  }).text;
+  if (!headSceneText.trim()) return null;
+  const headTokens = headUserTokens + countTextTokens(headSceneText, profile) + 12;
 
   // --- Zone 2: Cache-stable multi-turn story spine ---
   const priorAvailable = source.turns.slice(0, -1).slice(-(INPUT_SUGGESTION_MAX_TURNS - 1));
@@ -332,59 +380,45 @@ export function inputSuggestionRequest(
     Math.max(0, room - usedTokens - headTokens - finalRequestTokens)
   );
 
-  type SpineTurnMessages = { messages: LogicalMessage[]; tokens: number };
-  const builtSpine: SpineTurnMessages[] = [];
+  type SpineTurnData = {
+    turnKey: string;
+    id?: string;
+    hash?: string;
+    userText: string;
+    sceneText: string;
+    tokens: number;
+  };
+  const builtSpine: SpineTurnData[] = [];
   for (const [index, entry] of spineCandidates.entries()) {
     const turnKey = safeMessageId(entry.id ?? `p${alignedStart + index}`);
-    const turnMessages: LogicalMessage[] = [];
-    let turnTokens = 0;
     const userClean = plainText(entry.user);
-    if (userClean) {
-      const u = textTokenExcerpt(userClean, SPINE_USER_TOKENS, {
-        profile,
-        marker: '…',
-        side: 'end',
-      });
-      if (u.text.trim()) {
-        turnMessages.push({
-          id: `suggestion.t.${turnKey}.u`,
-          role: 'user',
-          content: [{ type: 'text', text: u.text }],
-          completion: 'complete',
-          provenance: {
-            blockId: 'suggestion.history',
-            origin: 'history',
-            ...(entry.id ? { sourceRevision: entry.id } : {}),
-            ...(entry.hash ? { sourceHash: entry.hash } : {}),
-          },
-        });
-        turnTokens += u.tokens + 8;
-      }
-    }
+    const userExcerpt = userClean
+      ? textTokenExcerpt(userClean, SPINE_USER_TOKENS, {
+          profile,
+          marker: '…',
+          side: 'end',
+        })
+      : { text: '', tokens: 0 };
     const sceneClean = plainText(entry.scene);
-    if (sceneClean) {
-      // Position-independent deterministic excerpt so prior turns stay byte-identical across turns.
-      const s = textHeadTailTokenExcerpt(sceneClean, SPINE_SCENE_TOKENS, {
-        profile,
-        marker: '\n…\n',
-      });
-      if (s.text.trim()) {
-        turnMessages.push({
-          id: `suggestion.t.${turnKey}.s`,
-          role: 'assistant',
-          content: [{ type: 'text', text: s.text }],
-          completion: 'complete',
-          provenance: {
-            blockId: 'suggestion.history',
-            origin: 'history',
-            ...(entry.id ? { sourceRevision: entry.id } : {}),
-            ...(entry.hash ? { sourceHash: entry.hash } : {}),
-          },
-        });
-        turnTokens += s.tokens + 8;
-      }
-    }
-    if (turnMessages.length) builtSpine.push({ messages: turnMessages, tokens: turnTokens });
+    // Position-independent deterministic excerpt so prior turns stay byte-identical across turns.
+    const sceneExcerpt = sceneClean
+      ? textHeadTailTokenExcerpt(sceneClean, SPINE_SCENE_TOKENS, {
+          profile,
+          marker: '\n…\n',
+        })
+      : { text: '', tokens: 0 };
+    const userText = userExcerpt.text.trim();
+    const sceneText = sceneExcerpt.text.trim();
+    if (!userText && !sceneText) continue;
+    builtSpine.push({
+      turnKey,
+      id: entry.id,
+      hash: entry.hash,
+      userText,
+      sceneText,
+      tokens:
+        (userText ? userExcerpt.tokens + 12 : 16) + (sceneText ? sceneExcerpt.tokens + 12 : 0),
+    });
   }
 
   // Drop oldest chunks (in SLIDE_CHUNK steps when possible) if Zone 2 exceeds spineBudget.
@@ -400,11 +434,47 @@ export function inputSuggestionRequest(
     spineStart += drop;
   }
 
+  let lastConversationRole: 'user' | 'assistant' | null = null;
   let lastZone2MessageId: string | null = null;
   for (let i = spineStart; i < builtSpine.length; i++) {
-    for (const msg of builtSpine[i]!.messages) {
-      messages.push(msg);
-      lastZone2MessageId = msg.id;
+    const item = builtSpine[i]!;
+    // Keep strict user <-> assistant turn alternation so Gemini/DeepSeek never merge or reject consecutive scenes.
+    const userMessageText =
+      item.userText ||
+      (lastConversationRole === 'assistant' && item.sceneText ? OMITTED_USER_PLACEHOLDER : '');
+    if (userMessageText) {
+      const id = allocateMessageId(usedIds, `suggestion.t.${item.turnKey}.u`);
+      messages.push({
+        id,
+        role: 'user',
+        content: [{ type: 'text', text: userMessageText }],
+        completion: 'complete',
+        provenance: {
+          blockId: 'suggestion.history',
+          origin: 'history',
+          ...(item.id ? { sourceRevision: item.id } : {}),
+          ...(item.hash ? { sourceHash: item.hash } : {}),
+        },
+      });
+      lastConversationRole = 'user';
+      lastZone2MessageId = id;
+    }
+    if (item.sceneText) {
+      const id = allocateMessageId(usedIds, `suggestion.t.${item.turnKey}.s`);
+      messages.push({
+        id,
+        role: 'assistant',
+        content: [{ type: 'text', text: item.sceneText }],
+        completion: 'complete',
+        provenance: {
+          blockId: 'suggestion.history',
+          origin: 'history',
+          ...(item.id ? { sourceRevision: item.id } : {}),
+          ...(item.hash ? { sourceHash: item.hash } : {}),
+        },
+      });
+      lastConversationRole = 'assistant';
+      lastZone2MessageId = id;
     }
   }
 
@@ -419,11 +489,13 @@ export function inputSuggestionRequest(
 
   // --- Zone 3: Latest turn + final prediction request ---
   const headKey = safeMessageId(headEntry.id ?? 'head');
-  if (headUserText) {
+  const headUserFinal =
+    headUserText || (lastConversationRole === 'assistant' ? OMITTED_USER_PLACEHOLDER : '');
+  if (headUserFinal) {
     messages.push({
-      id: `suggestion.head.${headKey}.u`,
+      id: allocateMessageId(usedIds, `suggestion.head.${headKey}.u`),
       role: 'user',
-      content: [{ type: 'text', text: headUserText }],
+      content: [{ type: 'text', text: headUserFinal }],
       completion: 'complete',
       provenance: {
         blockId: 'suggestion.head',
@@ -434,7 +506,7 @@ export function inputSuggestionRequest(
     });
   }
   messages.push({
-    id: `suggestion.head.${headKey}.s`,
+    id: allocateMessageId(usedIds, `suggestion.head.${headKey}.s`),
     role: 'assistant',
     content: [{ type: 'text', text: headSceneText }],
     completion: 'complete',
@@ -446,7 +518,7 @@ export function inputSuggestionRequest(
     },
   });
   messages.push({
-    id: 'suggestion.request',
+    id: allocateMessageId(usedIds, 'suggestion.request'),
     role: 'user',
     content: [{ type: 'text', text: finalRequestText }],
     completion: 'complete',
@@ -493,7 +565,8 @@ function cleanCandidate(raw: unknown): string | null {
 }
 
 export function readInputSuggestions(
-  result: Pick<ProviderResult, 'status' | 'refusal' | 'text' | 'toolCalls' | 'error'>
+  result: Pick<ProviderResult, 'status' | 'refusal' | 'text' | 'toolCalls' | 'error'>,
+  options?: { draftPrefix?: string }
 ): string[] {
   if (result.status !== 'completed' || result.refusal || result.error || result.toolCalls.length)
     return [];
@@ -517,12 +590,16 @@ export function readInputSuggestions(
       return [];
     }
 
+    const draftNorm = options?.draftPrefix
+      ? options.draftPrefix.replace(/\s+/gu, ' ').trim().toLowerCase()
+      : '';
     const dedup = new Set<string>();
     const out: string[] = [];
     for (const item of rawList) {
       const cleaned = cleanCandidate(item);
       if (!cleaned) continue;
       const norm = cleaned.replace(/\s+/gu, ' ').toLowerCase();
+      if (draftNorm && norm === draftNorm) continue;
       if (dedup.has(norm)) continue;
       dedup.add(norm);
       out.push(cleaned);
@@ -535,7 +612,8 @@ export function readInputSuggestions(
 }
 
 export function readInputSuggestion(
-  result: Pick<ProviderResult, 'status' | 'refusal' | 'text' | 'toolCalls' | 'error'>
+  result: Pick<ProviderResult, 'status' | 'refusal' | 'text' | 'toolCalls' | 'error'>,
+  options?: { draftPrefix?: string }
 ): string | null {
-  return readInputSuggestions(result)[0] ?? null;
+  return readInputSuggestions(result, options)[0] ?? null;
 }

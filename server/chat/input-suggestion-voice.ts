@@ -16,7 +16,7 @@ import type { Store } from '../store.js';
 import { readEnabledSceneRequests } from './scene-context.js';
 
 const SAME_CHAT_HISTORY_SCAN = 200;
-const OTHER_CHAT_SCAN = 240;
+const OTHER_CHAT_SCAN = 400;
 const MAX_SAME_CHAT_SAMPLES = 6;
 const MAX_RING2_SAMPLES = 8;
 const MAX_RING3_SAMPLES = 8;
@@ -105,6 +105,20 @@ function extractPersonaIdFromProfile(body: string | null): string | null {
   }
 }
 
+function extractOmittedIdsFromDefaults(defaultsJson: string | null): Set<string> {
+  const omitted = new Set<string>();
+  if (!defaultsJson) return omitted;
+  try {
+    const parsed = JSON.parse(defaultsJson) as ChatNarrativeDefaults;
+    for (const [id, override] of Object.entries(parsed.sceneOverrides ?? {})) {
+      if (override?.kind === 'omitted') omitted.add(id);
+    }
+  } catch {
+    // ignore malformed defaults JSON
+  }
+  return omitted;
+}
+
 function readEntityNamesByContentIds(
   store: Store,
   contentIds: readonly string[]
@@ -121,7 +135,9 @@ function readEntityNamesByContentIds(
   };
   const versionRows = store.db
     .prepare(
-      `SELECT id, title FROM versions WHERE kind='content' AND id IN (SELECT value FROM json_each(?))`
+      `SELECT id, COALESCE(title, json_extract(body, '$.title')) AS title
+       FROM versions
+       WHERE kind='content' AND id IN (SELECT value FROM json_each(?))`
     )
     .all(JSON.stringify(unique)) as { id: string; title: string | null }[];
   for (const row of versionRows) add(row.id, row.title);
@@ -153,7 +169,10 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 }
 
-function maskForeignNames(
+const ASCII_WORD_EDGE_START = /^[A-Za-z0-9_]/u;
+const ASCII_WORD_EDGE_END = /[A-Za-z0-9_]$/u;
+
+export function maskForeignNames(
   text: string,
   foreignNames: readonly string[],
   allowedLower: ReadonlySet<string>
@@ -163,15 +182,14 @@ function maskForeignNames(
     .filter((name) => [...name].length >= 2 && !allowedLower.has(name.toLowerCase()))
     .sort((a, b) => b.length - a.length);
   if (!targets.length) return text;
-  let output = text;
-  for (const name of targets) {
-    const asciiWord = /^[A-Za-z0-9 _-]+$/u.test(name);
-    const pattern = asciiWord
-      ? new RegExp(`\\b${escapeRegExp(name)}\\b`, 'giu')
-      : new RegExp(escapeRegExp(name), 'gu');
-    output = output.replace(pattern, '[인물]');
-  }
-  return output;
+  // Single-pass alternation prevents re-matching inside previously inserted "[인물]" markers.
+  const parts = targets.map((name) => {
+    const escaped = escapeRegExp(name);
+    const prefix = ASCII_WORD_EDGE_START.test(name) ? '\\b' : '';
+    const suffix = ASCII_WORD_EDGE_END.test(name) ? '\\b' : '';
+    return `${prefix}${escaped}${suffix}`;
+  });
+  return text.replace(new RegExp(parts.join('|'), 'giu'), '[인물]');
 }
 
 export function readPersonaSummary(
@@ -253,26 +271,85 @@ export function readCompletedSceneTranslations(
   return map;
 }
 
-export function countVisibleBranchScenes(
+/**
+ * Returns ordered visible scene IDs along the active branch without loading scene prose bodies.
+ */
+export function readVisibleBranchSceneIds(
   store: Store,
   headSourceId: string,
   sceneOverrides: ChatNarrativeDefaults['sceneOverrides'] | undefined
-): number {
+): string[] {
   const allMeta = store.sources.historyMeta(headSourceId);
-  if (!allMeta.length) return 0;
+  if (!allMeta.length) return [];
   const candidateIds = allMeta
     .map((item) => item.revision)
     .filter((id) => sceneOverrides?.[id]?.kind !== 'omitted');
-  if (!candidateIds.length) return 0;
-  const row = store.db
+  if (!candidateIds.length) return [];
+  const rows = store.db
     .prepare(`
-      SELECT COUNT(*) AS count
+      SELECT branch.value AS id
       FROM json_each(?) branch
       LEFT JOIN scene_context sc ON sc.source_id = branch.value
       WHERE sc.scene_enabled IS NOT 0
+      ORDER BY branch.key
     `)
-    .get(JSON.stringify(candidateIds)) as { count: number } | undefined;
-  return Number(row?.count ?? 0);
+    .all(JSON.stringify(candidateIds)) as { id: string }[];
+  return rows.map((row) => row.id);
+}
+
+type OtherChatMeta = {
+  botId: string | null;
+  personaId: string | null;
+  activeBranchIds: Set<string>;
+  omittedIds: Set<string>;
+};
+
+function loadOtherChatMetadata(
+  store: Store,
+  chatIds: readonly string[]
+): Map<string, OtherChatMeta> {
+  const result = new Map<string, OtherChatMeta>();
+  const unique = [...new Set(chatIds.filter(Boolean))];
+  if (!unique.length) return result;
+  const rows = store.db
+    .prepare(`
+      SELECT c.id AS chatId,
+        c.head_revision AS headRevision,
+        co.bot_id AS botId,
+        p.body AS profileBody,
+        f.defaults_json AS defaultsJson
+      FROM chats c
+      LEFT JOIN chat_organization co ON co.chat_id = c.id
+      LEFT JOIN profiles p ON p.chat_id = c.id
+      LEFT JOIN chat_turn_frame f ON f.chat_id = c.id
+      WHERE c.id IN (SELECT value FROM json_each(?))
+    `)
+    .all(JSON.stringify(unique)) as {
+    chatId: string;
+    headRevision: string | null;
+    botId: string | null;
+    profileBody: string | null;
+    defaultsJson: string | null;
+  }[];
+  for (const row of rows) {
+    const activeBranchIds = new Set<string>();
+    if (row.headRevision) {
+      try {
+        for (const meta of store.sources.historyMeta(row.headRevision)) {
+          activeBranchIds.add(meta.revision);
+        }
+      } catch {
+        // Skip chats with unavailable head ancestry.
+      }
+    }
+    result.set(row.chatId, {
+      botId: row.botId,
+      personaId: extractPersonaIdFromProfile(row.profileBody),
+      activeBranchIds,
+      omittedIds: extractOmittedIdsFromDefaults(row.defaultsJson),
+    });
+  }
+  return result;
 }
 
 export function sampleVoicePalette(
@@ -283,6 +360,7 @@ export function sampleVoicePalette(
     personaId: string | null;
     headSourceId: string;
     sceneOverrides?: ChatNarrativeDefaults['sceneOverrides'];
+    visibleBranchIds?: readonly string[];
     windowSourceIds: ReadonlySet<string>;
     recentWindowUserTexts: readonly string[];
     scope: InputSuggestionVoiceScope;
@@ -309,14 +387,13 @@ export function sampleVoicePalette(
     if (cleaned) seen.add(normalizedKey(cleaned));
   }
 
-  // Ring 1: Earlier turns from the SAME visible branch (beyond the active Zone 2+3 window).
-  const fullBranch = store.sources.history(params.headSourceId, {
-    maxScenes: SAME_CHAT_HISTORY_SCAN,
-    sceneOverrides: params.sceneOverrides,
-  });
-  const earlierIds = fullBranch
-    .map((entry) => entry.revision)
-    .filter((id) => !params.windowSourceIds.has(id));
+  // Ring 1: Earlier turns from the SAME visible branch without loading scene prose bodies.
+  const branchIds =
+    params.visibleBranchIds ??
+    readVisibleBranchSceneIds(store, params.headSourceId, params.sceneOverrides);
+  const earlierIds = branchIds
+    .filter((id) => !params.windowSourceIds.has(id))
+    .slice(-SAME_CHAT_HISTORY_SCAN);
   const earlierRequestMap = readEnabledSceneRequests(store, earlierIds);
   const earlierCandidates = earlierIds
     .slice()
@@ -330,62 +407,74 @@ export function sampleVoicePalette(
     random
   );
 
-  // Ring 2 & Ring 3: Recent enabled requests from OTHER chats.
-  const otherRows = store.db
+  // Ring 2 & Ring 3: Reverse rowid B-tree scan (O(LIMIT), no full table scan over sources.text).
+  const candidateRows = store.db
     .prepare(`
-      SELECT s.chat_id AS chatId,
-        co.bot_id AS botId,
-        p.body AS profileBody,
+      SELECT s.id AS sourceId,
+        s.chat_id AS chatId,
         COALESCE(sc.request_text, r.request, s.request_text) AS request
-      FROM sources s
-      JOIN chats c ON c.id = s.chat_id
-      LEFT JOIN chat_organization co ON co.chat_id = s.chat_id
+      FROM (
+        SELECT rowid, id, chat_id, run_id, request_text
+        FROM sources
+        WHERE chat_id != ?
+        ORDER BY rowid DESC
+        LIMIT ?
+      ) s
       LEFT JOIN runs r ON r.id = s.run_id
       LEFT JOIN scene_context sc ON sc.source_id = s.id
-      LEFT JOIN profiles p ON p.chat_id = s.chat_id
-      WHERE s.chat_id != ?
-        AND COALESCE(sc.request_enabled, 1) = 1
+      WHERE COALESCE(sc.request_enabled, 1) = 1
         AND COALESCE(sc.scene_enabled, 1) = 1
         AND trim(COALESCE(sc.request_text, r.request, s.request_text, '')) != ''
-      ORDER BY s.created_at DESC, s.rowid DESC
-      LIMIT ?
+      ORDER BY s.rowid DESC
     `)
     .all(params.chatId, OTHER_CHAT_SCAN) as {
+    sourceId: string;
     chatId: string;
-    botId: string | null;
-    profileBody: string | null;
     request: string;
   }[];
 
-  const foreignContentIds = new Set<string>();
+  // Resolve per-chat active branch, omitted overrides, botId and personaId once per distinct chat.
+  const chatMetaMap = loadOtherChatMetadata(
+    store,
+    candidateRows.map((row) => row.chatId)
+  );
+
+  const maskContentIds = new Set<string>();
   const ring2Raw: { request: string; botId: string | null; personaId: string | null }[] = [];
   const ring3Raw: { request: string; botId: string | null; personaId: string | null }[] = [];
 
-  for (const row of otherRows) {
-    const rowPersonaId = extractPersonaIdFromProfile(row.profileBody);
-    const sameBot = Boolean(params.botId && row.botId && row.botId === params.botId);
+  for (const row of candidateRows) {
+    const meta = chatMetaMap.get(row.chatId);
+    if (!meta) continue;
+    // Only sample from the other chat's active branch and non-omitted scenes.
+    if (!meta.activeBranchIds.has(row.sourceId) || meta.omittedIds.has(row.sourceId)) continue;
+    const sameBot = Boolean(params.botId && meta.botId && meta.botId === params.botId);
     const samePersona = Boolean(
-      params.personaId && rowPersonaId && rowPersonaId === params.personaId
+      params.personaId && meta.personaId && meta.personaId === params.personaId
     );
-    const entry = { request: row.request, botId: row.botId, personaId: rowPersonaId };
+    const entry = { request: row.request, botId: meta.botId, personaId: meta.personaId };
     if (sameBot || samePersona) {
       ring2Raw.push(entry);
-      if (!sameBot && row.botId) foreignContentIds.add(row.botId);
-      if (!samePersona && rowPersonaId) foreignContentIds.add(rowPersonaId);
     } else if (scope === 'workspace') {
       ring3Raw.push(entry);
-      if (row.botId) foreignContentIds.add(row.botId);
-      if (rowPersonaId) foreignContentIds.add(rowPersonaId);
+    } else {
+      continue;
     }
+    // Always mask character/bot names from other chats (even same-bot alternate runs) so
+    // late-story spoilers from another playthrough never leak as real names into this chat.
+    if (meta.botId) maskContentIds.add(meta.botId);
+    if (meta.personaId && meta.personaId !== params.personaId) maskContentIds.add(meta.personaId);
   }
 
-  const allowedIds = [params.botId ?? '', params.personaId ?? ''].filter(Boolean);
-  const allowedByContent = readEntityNamesByContentIds(store, allowedIds);
+  // Only the current chat's own persona name stays unmasked in other-chat style samples.
+  const allowedByContent = params.personaId
+    ? readEntityNamesByContentIds(store, [params.personaId])
+    : new Map<string, string[]>();
   const allowedLower = new Set<string>();
   for (const names of allowedByContent.values()) {
     for (const name of names) allowedLower.add(name.toLowerCase());
   }
-  const foreignByContent = readEntityNamesByContentIds(store, [...foreignContentIds]);
+  const maskByContent = readEntityNamesByContentIds(store, [...maskContentIds]);
 
   const maskEntry = (entry: {
     request: string;
@@ -393,11 +482,11 @@ export function sampleVoicePalette(
     personaId: string | null;
   }) => {
     const names: string[] = [];
-    if (entry.botId && entry.botId !== params.botId) {
-      names.push(...(foreignByContent.get(entry.botId) ?? []));
+    if (entry.botId) {
+      names.push(...(maskByContent.get(entry.botId) ?? []));
     }
     if (entry.personaId && entry.personaId !== params.personaId) {
-      names.push(...(foreignByContent.get(entry.personaId) ?? []));
+      names.push(...(maskByContent.get(entry.personaId) ?? []));
     }
     return names.length ? maskForeignNames(entry.request, names, allowedLower) : entry.request;
   };
