@@ -13,6 +13,14 @@
   align-items: center;
   min-height: var(--native-row-min-h, 52px);
   border-radius: var(--radius-control);
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 52px;
+  overflow-clip-margin: 6px;
+}
+@supports not (content-visibility: auto) {
+  .nl-row {
+    contain: layout style;
+  }
 }
 .nl-row[draggable="true"] {
   cursor: grab;

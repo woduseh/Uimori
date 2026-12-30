@@ -89,6 +89,16 @@ export function VisualStageProvider({
   const scenesRef = useRef<Map<string, VisualSceneLike>>(new Map());
   const [activeStage, setActiveStage] = useState<ActiveVisualStageState | null>(null);
   const rafRef = useRef(0);
+  const cachedSourcesRef = useRef<{
+    scrollport: HTMLElement;
+    sourceIds: readonly string[];
+    elements: HTMLElement[];
+  } | null>(null);
+  const cachedBeatsRef = useRef<{
+    sourceEl: HTMLElement;
+    beatCount: number;
+    anchors: HTMLElement[];
+  } | null>(null);
 
   const computeNow = useCallback(() => {
     rafRef.current = 0;
@@ -111,7 +121,20 @@ export function VisualStageProvider({
       scrollport.scrollHeight > scrollport.clientHeight + 8 &&
       scrollport.scrollTop + scrollport.clientHeight >= scrollport.scrollHeight - 12;
 
-    const sourceEls = [...scrollport.querySelectorAll<HTMLElement>('[data-source-id]')];
+    let sourceEls: HTMLElement[];
+    const cachedSources = cachedSourcesRef.current;
+    if (
+      cachedSources &&
+      cachedSources.scrollport === scrollport &&
+      cachedSources.sourceIds === order &&
+      cachedSources.elements.length > 0 &&
+      cachedSources.elements.every((el) => el.isConnected)
+    ) {
+      sourceEls = cachedSources.elements;
+    } else {
+      sourceEls = [...scrollport.querySelectorAll<HTMLElement>('[data-source-id]')];
+      cachedSourcesRef.current = { scrollport, sourceIds: order, elements: sourceEls };
+    }
     let activeSourceId: string | undefined;
     let activeSourceEl: HTMLElement | undefined;
 
@@ -164,9 +187,24 @@ export function VisualStageProvider({
 
     let activeBeatOrdinal = -1;
     if (activeSourceEl && visualScene.beats.length > 0) {
-      const beatAnchors = [
-        ...activeSourceEl.querySelectorAll<HTMLElement>('[data-visual-stage-beat]'),
-      ];
+      let beatAnchors: HTMLElement[];
+      const cachedBeats = cachedBeatsRef.current;
+      if (
+        cachedBeats &&
+        cachedBeats.sourceEl === activeSourceEl &&
+        cachedBeats.beatCount === visualScene.beats.length &&
+        cachedBeats.anchors.length > 0 &&
+        cachedBeats.anchors.every((el) => el.isConnected)
+      ) {
+        beatAnchors = cachedBeats.anchors;
+      } else {
+        beatAnchors = [...activeSourceEl.querySelectorAll<HTMLElement>('[data-visual-stage-beat]')];
+        cachedBeatsRef.current = {
+          sourceEl: activeSourceEl,
+          beatCount: visualScene.beats.length,
+          anchors: beatAnchors,
+        };
+      }
       if (atBottom && beatAnchors.length > 0) {
         const lastOrdinal = Number(beatAnchors.at(-1)?.dataset.visualStageBeat);
         if (Number.isFinite(lastOrdinal)) activeBeatOrdinal = lastOrdinal;
@@ -210,6 +248,8 @@ export function VisualStageProvider({
     (sourceId: string, scene: VisualSceneLike | undefined) => {
       if (scene) scenesRef.current.set(sourceId, scene);
       else scenesRef.current.delete(sourceId);
+      cachedSourcesRef.current = null;
+      cachedBeatsRef.current = null;
       scheduleCompute();
     },
     [scheduleCompute]
@@ -217,7 +257,11 @@ export function VisualStageProvider({
 
   const unregisterScene = useCallback(
     (sourceId: string) => {
-      if (scenesRef.current.delete(sourceId)) scheduleCompute();
+      if (scenesRef.current.delete(sourceId)) {
+        cachedSourcesRef.current = null;
+        cachedBeatsRef.current = null;
+        scheduleCompute();
+      }
     },
     [scheduleCompute]
   );

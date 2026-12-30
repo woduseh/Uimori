@@ -133,6 +133,14 @@
 
 .gallery-plate {
   min-width: 0;
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 280px;
+  overflow-clip-margin: 8px;
+}
+@supports not (content-visibility: auto) {
+  .gallery-plate {
+    contain: layout style;
+  }
 }
 
 .gallery-plate-trigger {

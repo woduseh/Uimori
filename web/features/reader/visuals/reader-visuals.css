@@ -193,7 +193,7 @@
 /* Reserve room for the controls and the manuscript inside the actual reader.
    A keyboard or a long request can leave very little height even on a wide screen. */
 .scene-stage.is-dock .scene-stage-viewport {
-  max-height: min(var(--dock-height, 272px), calc(100cqh - 160px));
+  max-height: min(var(--dock-height, 272px), calc(var(--reader-stage-h, 100dvh) - 160px));
 }
 
 /* On wide stages the controls overlay the picture. Their row no longer needs
@@ -201,7 +201,7 @@
 @media (min-width: 641px) {
   @container (width > 500px) {
     .scene-stage.is-dock .scene-stage-viewport {
-      max-height: min(var(--dock-height, 272px), calc(100cqh - 120px));
+      max-height: min(var(--dock-height, 272px), calc(var(--reader-stage-h, 100dvh) - 120px));
     }
   }
 }
@@ -214,11 +214,10 @@
   --dock-height: 376px;
 }
 
-/* This is temporary. Never change the user's saved size or collapse preference. */
-@container reader-stage (height < 200px) or ((width <= 640px) and (height < 228px)) {
-  .scene-stage-dock {
-    display: none;
-  }
+/* This is temporary. Never change the user's saved size or collapse preference.
+   Driven by ResizeObserver on .reader-stage instead of a size container query. */
+.scene-stage-dock[data-stage-tight="true"] {
+  display: none;
 }
 
 .scene-stage.is-embedded .scene-stage-viewport {

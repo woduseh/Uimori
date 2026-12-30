@@ -33,22 +33,42 @@ function watchRubyLayout(content: HTMLElement) {
       },
     };
   }
-  const paragraphs = [...new Set(rubies.map(({ paragraph }) => paragraph))];
-  const reset = () => {
-    for (const { ruby } of rubies) ruby.removeAttribute('data-reading-inline');
+  const rubiesByParagraph = new Map<Element, typeof rubies>();
+  for (const item of rubies) {
+    const list = rubiesByParagraph.get(item.paragraph);
+    if (list) list.push(item);
+    else rubiesByParagraph.set(item.paragraph, [item]);
+  }
+  const paragraphs = [...rubiesByParagraph.keys()];
+  const resetParagraphs = (targets: Iterable<Element>) => {
+    for (const paragraph of targets) {
+      for (const { ruby } of rubiesByParagraph.get(paragraph) ?? []) {
+        ruby.removeAttribute('data-reading-inline');
+      }
+    }
   };
   let frame = 0;
   const lastWidths = new WeakMap<Element, number>();
   const seen = new WeakSet<Element>();
   const mutated = new WeakSet<Element>();
+  const dirtyParagraphs = new Set<Element>(paragraphs);
   const measure = () => {
     frame = 0;
-    const before = new Map(
-      rubies.map(({ ruby }) => [ruby, ruby.hasAttribute('data-reading-inline')])
-    );
-    reset();
+    if (!dirtyParagraphs.size) return;
+    const targets = [...dirtyParagraphs];
+    dirtyParagraphs.clear();
+    const targetRubies: typeof rubies = [];
+    const before = new Map<Element, boolean>();
+    for (const paragraph of targets) {
+      for (const item of rubiesByParagraph.get(paragraph) ?? []) {
+        targetRubies.push(item);
+        before.set(item.ruby, item.ruby.hasAttribute('data-reading-inline'));
+      }
+    }
+    if (!targetRubies.length) return;
+    resetParagraphs(targets);
     const bounds = new Map<Element, { left: number; right: number }>();
-    for (const paragraph of paragraphs) {
+    for (const paragraph of targets) {
       const rect = paragraph.getBoundingClientRect();
       const style = getComputedStyle(paragraph);
       const left =
@@ -63,7 +83,7 @@ function watchRubyLayout(content: HTMLElement) {
       lastWidths.set(paragraph, Math.max(0, right - left));
     }
     const overflowing = new Set(
-      rubies
+      targetRubies
         .filter(({ ruby, paragraph, annotations }) => {
           const { left, right } = bounds.get(paragraph)!;
           if (right <= left) return false;
@@ -73,13 +93,14 @@ function watchRubyLayout(content: HTMLElement) {
         })
         .map(({ ruby }) => ruby)
     );
-    for (const { ruby, paragraph } of rubies) {
+    for (const { ruby, paragraph } of targetRubies) {
       const next = overflowing.has(ruby);
       if (next) ruby.setAttribute('data-reading-inline', '');
       if (next !== before.get(ruby)) mutated.add(paragraph);
     }
   };
-  const schedule = () => {
+  const scheduleAll = () => {
+    for (const paragraph of paragraphs) dirtyParagraphs.add(paragraph);
     if (!frame) frame = requestAnimationFrame(measure);
   };
   measure();
@@ -94,26 +115,28 @@ function watchRubyLayout(content: HTMLElement) {
       const widthChanged = previous !== undefined && Math.abs(width - previous) > 0.5;
       if (widthChanged) {
         mutated.delete(entry.target);
+        dirtyParagraphs.add(entry.target);
         shouldMeasure = true;
       } else if (first || mutated.has(entry.target)) {
         mutated.delete(entry.target);
       } else {
+        dirtyParagraphs.add(entry.target);
         shouldMeasure = true;
       }
     }
-    if (shouldMeasure) schedule();
+    if (shouldMeasure && !frame) frame = requestAnimationFrame(measure);
   });
   for (const paragraph of paragraphs) observer.observe(paragraph);
-  document.fonts.addEventListener('loadingdone', schedule);
-  window.addEventListener(READING_LAYOUT_CHANGE_EVENT, schedule);
+  document.fonts.addEventListener('loadingdone', scheduleAll);
+  window.addEventListener(READING_LAYOUT_CHANGE_EVENT, scheduleAll);
   return {
-    remeasure: schedule,
+    remeasure: scheduleAll,
     clear() {
       observer.disconnect();
-      document.fonts.removeEventListener('loadingdone', schedule);
-      window.removeEventListener(READING_LAYOUT_CHANGE_EVENT, schedule);
+      document.fonts.removeEventListener('loadingdone', scheduleAll);
+      window.removeEventListener(READING_LAYOUT_CHANGE_EVENT, scheduleAll);
       cancelAnimationFrame(frame);
-      reset();
+      resetParagraphs(paragraphs);
       for (const block of rubyBlocks) delete block.dataset.hasRuby;
     },
   };

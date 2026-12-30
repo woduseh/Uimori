@@ -689,6 +689,7 @@ export function useReaderLoader({
     const node = reader.current;
     const saved = readReadingPosition(storageKeys.readingPosition(viewKey));
     const epoch = navigation.current.epoch;
+    const initialScrollTop = node.scrollTop;
     const frame = requestAnimationFrame(() => {
       if (
         navigation.current.chat !== selected ||
@@ -762,7 +763,7 @@ export function useReaderLoader({
         }
       } else if (sourceTarget && node.contains(sourceTarget)) {
         holdNavigationPosition(node, { kind: 'source', element: sourceTarget });
-      } else {
+      } else if (Math.abs(node.scrollTop - initialScrollTop) <= 1) {
         const article = saved?.source ? document.getElementById(`source-${saved.source}`) : null;
         if (saved && article && node.contains(article)) {
           holdNavigationPosition(node, {

@@ -1,6 +1,7 @@
 .reader-stage {
-  /* The header, open panels and a growing draft have already taken their space. */
-  container: reader-stage / size;
+  /* The header, open panels and a growing draft have already taken their space.
+     Avoid `container-type: size` here so Blink's 0px intermediate flex pass never
+     triggers height container queries on stage overlays. */
   display: flex;
   flex-direction: column;
   position: relative;
