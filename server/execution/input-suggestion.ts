@@ -15,9 +15,9 @@ import {
 import { AppError, HttpError } from '../app-errors.js';
 import { inputSuggestionSettings } from '../chat/input-suggestion-settings.js';
 import {
-  countVisibleBranchScenes,
   readCompletedSceneTranslations,
   readPersonaSummary,
+  readVisibleBranchSceneIds,
   sampleVoicePalette,
 } from '../chat/input-suggestion-voice.js';
 import { readEnabledSceneRequests, readSceneContext } from '../chat/scene-context.js';
@@ -144,7 +144,8 @@ async function suggest(
     input.preferTranslation === false
       ? new Map<string, string>()
       : readCompletedSceneTranslations(store, chat.id, recentIds);
-  const totalVisibleTurns = countVisibleBranchScenes(store, head.id, frame.defaults.sceneOverrides);
+  const visibleBranchIds = readVisibleBranchSceneIds(store, head.id, frame.defaults.sceneOverrides);
+  const totalVisibleTurns = visibleBranchIds.length;
   const botId = readChatBotId(store, chat.id, chat.botId);
   const voicePalette = sampleVoicePalette(store, {
     chatId: chat.id,
@@ -152,6 +153,7 @@ async function suggest(
     personaId: personaRef?.id ?? null,
     headSourceId: head.id,
     sceneOverrides: frame.defaults.sceneOverrides,
+    visibleBranchIds,
     windowSourceIds: new Set(recentIds),
     recentWindowUserTexts: recentIds.map((id) => requests.get(id) ?? '').filter(Boolean),
     scope: settings.voiceScope,
@@ -233,7 +235,9 @@ async function suggest(
     authorize();
     if (result.error?.code === 'TIMEOUT') throw new AppError(504, 'INPUT_SUGGESTION_TIMEOUT');
     if (result.status === 'error') throw new AppError(502, 'INPUT_SUGGESTION_FAILED');
-    return readInputSuggestions(result);
+    return readInputSuggestions(result, {
+      draftPrefix: input.trigger === 'manual' ? input.draftPrefix : undefined,
+    });
   } catch (error) {
     if (attemptId && !finished)
       store.attempts.finish(attemptId, uncertainAttemptResult(signal.aborted));

@@ -3,6 +3,7 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import type { SuggestInput } from '#contracts';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
 import { buildCodexTurn } from '../core/codex-protocol.js';
+import { assertContextBudget } from '../core/context-budget.js';
 import {
   alignedPriorWindowStart,
   inputSuggestionRequest,
@@ -15,6 +16,7 @@ import { countTextTokens } from '../core/text-tokens.js';
 import * as transport from '../core/transport.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
 import { createApp } from '../server/app.js';
+import { maskForeignNames } from '../server/chat/input-suggestion-voice.js';
 import { updateSceneContext } from '../server/chat/scene-context.js';
 import { sceneCosts } from '../server/execution/task-trace.js';
 import { deleteLibraryItem } from '../server/library/library-deletion.js';
@@ -809,4 +811,115 @@ test('concurrent requests, late edits, legacy settings upgrade and deleted custo
     dismissed: 1,
     discarded: 1,
   });
+});
+
+test('small context budgets, consecutive omitted user turns, draft echo filtering, single-pass masking and inactive branch exclusion', async () => {
+  const { store, peer, chat, bot, model, configure, ask, target } = await setup();
+  const selected = store.product.modelSnapshot(model.id);
+
+  // P1-2: Small 8,192-token input limit with max avoid + draftPrefix stays strictly inside assertContextBudget (1.1x)
+  const smallModel = {
+    ...selected,
+    contextWindow: 12_288,
+    maxOutputTokens: 4_096,
+  };
+  const tightReq = inputSuggestionRequest(smallModel, {
+    persona: { title: '소라', profile: '긴 페르소나 설명. '.repeat(200) },
+    turns: Array.from({ length: 10 }, (_, idx) => ({
+      id: `t-${idx}`,
+      user: '짧은 요청 '.repeat(120),
+      scene: '길고 치밀한 장면 묘사. '.repeat(400),
+    })),
+    avoid: Array.from({ length: 8 }, (_, idx) => `거절된 긴 후보 ${idx} `.repeat(80)),
+    draftPrefix: '이어 쓰고 싶은 초안 내용 '.repeat(90),
+    voicePalette: {
+      pinnedExamples: ['긴 고정 예시 '.repeat(80)],
+      otherChatSamples: Array.from({ length: 12 }, (_, idx) => `타 작품 샘플 ${idx} `.repeat(40)),
+    },
+  });
+  expect(tightReq).not.toBeNull();
+  expect(() =>
+    assertContextBudget(
+      {
+        protocol: 'fixture-sse-v1',
+        role: tightReq!.role,
+        stable: tightReq!.stable,
+        modelId: tightReq!.modelId,
+        generation: tightReq!.generation,
+        input: tightReq!.input,
+        prompt: tightReq!.prompt,
+      },
+      tightReq!.contextBudget
+    )
+  ).not.toThrow();
+
+  // P1-3: Consecutive omitted user turns never produce adjacent assistant messages
+  const altReq = inputSuggestionRequest(selected, {
+    turns: [
+      { id: 'dup/1', user: '', scene: '오프닝 장면이다.' },
+      { id: 'dup:1', user: '', scene: '두 번째 장면이다.' },
+      { id: 'dup_1', user: '', scene: '세 번째 장면이다.' },
+    ],
+  })!;
+  const roles = altReq.prompt!.messages.map((m) => m.role);
+  for (let i = 1; i < roles.length; i++) {
+    expect(!(roles[i - 1] === 'assistant' && roles[i] === 'assistant')).toBe(true);
+  }
+  // P2-5: Sanitized colliding IDs stay unique
+  const ids = altReq.prompt!.messages.map((m) => m.id);
+  expect(new Set(ids).size).toBe(ids.length);
+
+  // P2-2: Draft-echo candidates matching draftPrefix are filtered out
+  expect(
+    readInputSuggestions(
+      {
+        ...completed,
+        text: JSON.stringify({
+          suggestions: ['  잠깐, 거기  ', '잠깐, 거기 서 봐요.'],
+        }),
+      },
+      { draftPrefix: '잠깐, 거기' }
+    )
+  ).toEqual(['잠깐, 거기 서 봐요.']);
+
+  // P2-1: Single-pass masking avoids double-masking "[인물]" and handles hyphenated names
+  expect(maskForeignNames('카일-X와 인물에게 말한다.', ['카일-X', '인물'], new Set())).toBe(
+    '[인물]와 [인물]에게 말한다.'
+  );
+
+  // P1-1: Same-bot alternate playthrough names are masked, and inactive/omitted scenes in other chats are excluded
+  const siblingChat = createFixtureChat(store, 'Same Bot Run 1', { botId: bot.id });
+  const activeRun1 = completedSource(store, siblingChat.id, 'Run 1 active scene');
+  updateSceneContext(store, activeRun1.id, {
+    expectedRevision: 0,
+    requestText: 'Test의 비밀 표식을 확인해 보자.',
+  });
+  const omittedRun1 = completedSource(store, siblingChat.id, 'Run 1 omitted scene');
+  updateSceneContext(store, omittedRun1.id, {
+    expectedRevision: 0,
+    requestText: 'OMITTED_OTHER_CHAT_CANARY',
+  });
+  store.transaction(() =>
+    store.narrativeLedger.recordSceneOverrideInTransaction(siblingChat.id, omittedRun1.id, {
+      kind: 'omitted',
+    })
+  );
+  // Create a rewound/abandoned sibling branch scene that is not on siblingChat.head_revision
+  const abandonedId = 'abandoned-branch-src';
+  store.db
+    .prepare(
+      `INSERT INTO sources(id,chat_id,run_id,parent_revision,text,hash,created_at,request_text,is_opening)
+       VALUES(?,?,NULL,?,'Abandoned scene',?,datetime('now'),'ABANDONED_BRANCH_CANARY',0)`
+    )
+    .run(abandonedId, siblingChat.id, activeRun1.id, 'a'.repeat(64));
+
+  const head = completedSource(store, chat.id, 'New playthrough scene');
+  await configure({ voiceScope: 'work', examples: [] });
+  const res = await ask(target(head));
+  expect(res.statusCode, res.body).toBe(200);
+  const wireText = JSON.stringify(JSON.parse(peer.requests[0]!.body).prompt.messages);
+  // Same-bot other-chat bot title is masked so alternate playthrough spoilers don't leak real names
+  expect(wireText).toContain('[인물]의 비밀 표식을 확인해 보자.');
+  expect(wireText).not.toContain('OMITTED_OTHER_CHAT_CANARY');
+  expect(wireText).not.toContain('ABANDONED_BRANCH_CANARY');
 });

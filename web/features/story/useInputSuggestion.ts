@@ -130,7 +130,7 @@ export function useInputSuggestion(
     : '';
   const [state, setState] = useState<State | null>(null);
   const timer = useRef<number | null>(null);
-  const pendingAutoKey = useRef<string | null>(null);
+  const pendingAuto = useRef<{ runId: string; epoch: number } | null>(null);
   const pending = useRef<Pending | null>(null);
   const candidate = useRef<Candidate | null>(null);
   const rejected = useRef<{ key: string; expectedDraft: string; items: string[] } | null>(null);
@@ -145,7 +145,7 @@ export function useInputSuggestion(
   });
   const cancelAuto = useStableHandler(() => {
     cancelTimer();
-    pendingAutoKey.current = null;
+    pendingAuto.current = null;
     if (waitingForFrame && !!runId) takeTarget(runId, settings.revision);
   });
 
@@ -186,7 +186,7 @@ export function useInputSuggestion(
       options?: { avoid?: string[]; draftPrefix?: string }
     ) => {
       cancelTimer();
-      pendingAutoKey.current = null;
+      pendingAuto.current = null;
       const expectedDraft = trigger === 'manual' ? (options?.draftPrefix ?? '') : '';
       if (
         !scope ||
@@ -242,7 +242,7 @@ export function useInputSuggestion(
     }
   );
 
-  const scheduleAuto = useStableHandler((targetKey: string) => {
+  const scheduleAuto = useStableHandler((targetKey: string, targetRunId: string) => {
     cancelTimer();
     if (
       settings?.mode !== 'auto' ||
@@ -253,12 +253,26 @@ export function useInputSuggestion(
       return;
     timer.current = window.setTimeout(() => {
       timer.current = null;
-      if (pendingAutoKey.current === targetKey && currentForDraft(targetKey, '', true)) {
-        pendingAutoKey.current = null;
+      if (
+        pendingAuto.current?.runId === targetRunId &&
+        pendingAuto.current.epoch === s.viewEpoch &&
+        currentForDraft(targetKey, '', true)
+      ) {
+        pendingAuto.current = null;
         void request('auto');
       }
     }, DELAY_MS);
   });
+
+  // Reset pending auto run only when the active head runId or view epoch changes (not incidental frame/key ticks).
+  useLayoutEffect(() => {
+    if (
+      pendingAuto.current &&
+      (pendingAuto.current.runId !== runId || pendingAuto.current.epoch !== s.viewEpoch)
+    ) {
+      pendingAuto.current = null;
+    }
+  }, [runId, s.viewEpoch]);
 
   // Invalidate immediately when the draft diverges from what the pending/candidate targets.
   // Keep an already received candidate or pending automatic eligibility across brief tab switches.
@@ -281,21 +295,32 @@ export function useInputSuggestion(
         // Pause the delayed timer while hidden so we never fire a paid call in a background tab,
         // but preserve eligibility and any already-fetched proposal for when the user returns.
         cancelTimer();
-      } else if (pendingAutoKey.current && pendingAutoKey.current === key) {
-        scheduleAuto(key);
+      } else if (
+        runId &&
+        pendingAuto.current?.runId === runId &&
+        pendingAuto.current.epoch === s.viewEpoch &&
+        key
+      ) {
+        scheduleAuto(key, runId);
       }
     };
     const dismissOnEscape = (event: globalThis.KeyboardEvent) => {
+      const target = event.target;
+      const withinComposer =
+        target === document.body ||
+        (target instanceof Element &&
+          Boolean(target.closest('.composer')) &&
+          !target.closest('details[open]'));
       if (
         event.key === 'Escape' &&
         !event.defaultPrevented &&
         !isImeCompositionEvent(event) &&
-        event.target === document.body &&
+        withinComposer &&
         !document.querySelector('dialog[open]') &&
         (candidate.current ||
           pending.current ||
           timer.current !== null ||
-          pendingAutoKey.current ||
+          pendingAuto.current ||
           waitingForFrame)
       ) {
         cancelAuto();
@@ -305,15 +330,25 @@ export function useInputSuggestion(
     const unsubscribe = s.composerDraft.subscribe(onDraftChange);
     document.addEventListener('visibilitychange', onVisibilityChange);
     document.addEventListener('keydown', dismissOnEscape);
+    if (
+      runId &&
+      pendingAuto.current?.runId === runId &&
+      pendingAuto.current.epoch === s.viewEpoch &&
+      key &&
+      !document.hidden
+    ) {
+      scheduleAuto(key, runId);
+    }
     return () => {
       unsubscribe();
       document.removeEventListener('visibilitychange', onVisibilityChange);
       document.removeEventListener('keydown', dismissOnEscape);
-      pendingAutoKey.current = null;
       dismiss(true);
     };
   }, [
     key,
+    runId,
+    s.viewEpoch,
     waitingHead,
     waitingForFrame,
     s.composerDraft,
@@ -339,13 +374,14 @@ export function useInputSuggestion(
       return;
     if (settings?.mode !== 'auto' || pending.current || candidate.current) return;
     if (!currentForDraft(key, '', false)) return;
-    pendingAutoKey.current = key;
+    pendingAuto.current = { runId, epoch: s.viewEpoch };
     if (!document.hidden) {
-      scheduleAuto(key);
+      scheduleAuto(key, runId);
     }
   }, [
     key,
     runId,
+    s.viewEpoch,
     submitting,
     waitingForFrame,
     settings?.mode,
@@ -454,9 +490,12 @@ export function useInputSuggestion(
       },
       onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
         if (event.defaultPrevented || isImeCompositionEvent(event, composing.current)) return;
+        const emptyComposer = !s.composerDraft.read();
+        const isNextBracket = event.key === ']' || event.code === 'BracketRight';
+        const isPrevBracket = event.key === '[' || event.code === 'BracketLeft';
         if (
           event.key === 'Escape' &&
-          (displayed || timer.current !== null || pendingAutoKey.current || waitingForFrame)
+          (displayed || timer.current !== null || pendingAuto.current || waitingForFrame)
         ) {
           event.preventDefault();
           event.stopPropagation();
@@ -477,7 +516,7 @@ export function useInputSuggestion(
           !event.ctrlKey &&
           !event.metaKey &&
           !event.shiftKey &&
-          (event.key === ']' || event.key === 'ArrowRight') &&
+          (isNextBracket || (emptyComposer && event.key === 'ArrowRight')) &&
           stepCandidate(1)
         ) {
           event.preventDefault();
@@ -486,7 +525,7 @@ export function useInputSuggestion(
           !event.ctrlKey &&
           !event.metaKey &&
           !event.shiftKey &&
-          (event.key === '[' || event.key === 'ArrowLeft') &&
+          (isPrevBracket || (emptyComposer && event.key === 'ArrowLeft')) &&
           stepCandidate(-1)
         ) {
           event.preventDefault();

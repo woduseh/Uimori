@@ -136,16 +136,39 @@ export function InputSuggestionPreview({
           title="제안 전체 보기"
           onClose={() => setOpen(false)}
           headerActions={
-            <button
-              type="button"
-              className="secondary"
-              onClick={(event) => {
-                event.currentTarget.closest('dialog')?.close();
-                accept();
-              }}
-            >
-              {draftMode ? '바꾸기' : '채택'}
-            </button>
+            <>
+              {count > 1 && (
+                <span className="input-suggestion-pager" aria-label="제안 후보 전환">
+                  <IconButton
+                    icon={ChevronLeft}
+                    size={14}
+                    className="ghost"
+                    label="이전 제안"
+                    onClick={prev}
+                  />
+                  <span className="input-suggestion-count" aria-live="polite">
+                    {`${index + 1}/${count}`}
+                  </span>
+                  <IconButton
+                    icon={ChevronRight}
+                    size={14}
+                    className="ghost"
+                    label="다음 제안"
+                    onClick={next}
+                  />
+                </span>
+              )}
+              <button
+                type="button"
+                className="secondary"
+                onClick={(event) => {
+                  event.currentTarget.closest('dialog')?.close();
+                  accept();
+                }}
+              >
+                {draftMode ? '바꾸기' : '채택'}
+              </button>
+            </>
           }
         >
           <p className="input-suggestion-full">{text}</p>
