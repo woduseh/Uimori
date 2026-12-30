@@ -149,24 +149,45 @@ test('manual multi-candidate cycle, reroll with avoid, draft continuation, Tab/m
   request,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  const { calls, stats, before } = await setup(page, request, 'off');
+  const { calls, model, stats, before } = await setup(page, request, 'off');
   await send(page, '미라는 봉투를 가만히 살펴본다.', 1);
   await expect(manual(page)).toHaveCount(0);
   await navigationAction(page, '설정');
-  await selectSettingsSection(page, '생성 기본값');
+  await selectSettingsSection(page, '다음 입력 제안');
   const section = page.getByRole('region', { name: '다음 입력 제안' });
   await expect(section.getByLabel('제안 시점')).toHaveValue('off');
-  // Default model source follows current chat main model
-  await expect(section.getByLabel('제안 모델')).toHaveValue('__follow_main__');
+  // Default model source follows current chat main model and links to 역할별 모델
+  await expect(section).toContainText('현재 채팅 본문 모델 따르기');
+  await section.getByRole('button', { name: '역할별 모델에서 변경' }).click();
+  const modelSettings = page.getByRole('region', { name: '역할별 모델 설정', exact: true });
+  const suggestionModelSelect = modelSettings.getByLabel('다음 입력 제안 모델', { exact: true });
+  await expect(suggestionModelSelect).toHaveValue('__follow_main__');
+  await suggestionModelSelect.selectOption(model.id);
+  await modelSettings.getByRole('button', { name: '역할별 모델 설정 저장' }).click();
+  await expect
+    .poll(async () => (await body<InputSuggestionSettings>(await request.get(settingsUrl))).model)
+    .toEqual({ id: model.id });
+  if (visualReview) {
+    await suggestionModelSelect.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath('suggestion-role-model-desktop.png') });
+  }
+  await suggestionModelSelect.selectOption('__follow_main__');
+  await modelSettings.getByRole('button', { name: '역할별 모델 설정 저장' }).click();
+  await expect
+    .poll(
+      async () => (await body<InputSuggestionSettings>(await request.get(settingsUrl))).modelSource
+    )
+    .toBe('follow-main');
+  await selectSettingsSection(page, '다음 입력 제안');
   await section.getByLabel('제안 시점').selectOption('manual');
   await expect(section.getByLabel('제안 시점')).toHaveValue('manual');
   const timeoutInput = section.getByLabel('응답 시간 제한 (초)');
   await expect(timeoutInput).toHaveValue('');
-  await expect(timeoutInput).toHaveAttribute('placeholder', '35');
+  await expect(timeoutInput).toHaveAttribute('placeholder', '120');
   await section.getByLabel('추론 깊이').selectOption('low');
-  await expect(timeoutInput).toHaveAttribute('placeholder', '18');
+  await expect(timeoutInput).toHaveAttribute('placeholder', '120');
   await section.getByLabel('추론 깊이').selectOption('high');
-  await expect(timeoutInput).toHaveAttribute('placeholder', '35');
+  await expect(timeoutInput).toHaveAttribute('placeholder', '120');
   // Out-of-range timeout shows inline validation error on blur and does not persist
   await timeoutInput.fill('2');
   await timeoutInput.blur();
@@ -273,7 +294,7 @@ test('manual multi-candidate cycle, reroll with avoid, draft continuation, Tab/m
 
   await page.setViewportSize({ width: 1280, height: 800 });
   await navigationAction(page, '설정');
-  await selectSettingsSection(page, '생성 기본값');
+  await selectSettingsSection(page, '다음 입력 제안');
   await section.getByRole('button', { name: '1개 관리' }).click();
   const manage = page.getByRole('dialog', { name: '내 말투 예시', exact: true });
   await manage.getByRole('button', { name: '말투 예시 1 삭제' }).click();
@@ -284,6 +305,19 @@ test('manual multi-candidate cycle, reroll with avoid, draft continuation, Tab/m
   expect((await body<InputSuggestionSettings>(await request.get(settingsUrl))).examples).toEqual([
     '짧은 반응!',
   ]);
+
+  // Suggestion adoption stats now appear cleanly in the Usage tab
+  await selectSettingsSection(page, '사용량');
+  const suggestionStatsRegion = page.getByRole('region', {
+    name: '다음 입력 제안 누적 기록',
+    exact: true,
+  });
+  await expect(suggestionStatsRegion).toBeVisible();
+  await expect(suggestionStatsRegion).toContainText('채택');
+  if (visualReview) {
+    await suggestionStatsRegion.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath('suggestion-usage-stats-desktop.png') });
+  }
 });
 
 test('a clipped suggestion can be read in full without accepting, and clearing it counts once', async ({

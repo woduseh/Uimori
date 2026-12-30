@@ -30,7 +30,6 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { useModelSelection } from '../providers/model-selection.js';
 import { StoryUiStyleSelect } from '../reader/StoryUiStyleSelect.js';
-import { InputSuggestionSettingsPanel } from './InputSuggestionSettingsPanel.js';
 import { modelOptionLabel } from './storyLabels.js';
 import { MainCallLimitField } from '../settings/MainCallLimitField.js';
 import { SettingLabel, settingFields } from '../settings/setting-fields.js';
@@ -377,22 +376,6 @@ export function ChatGenerationDefaults() {
                 <option value="story">{'원고 주 언어 따라가기'}</option>
               </select>
             </label>
-          </GenerationGroup>
-
-          <GenerationGroup title="다음 입력 제안" target="inputSuggestion">
-            <InputSuggestionSettingsPanel
-              library={library}
-              models={library ? selectableModels : undefined}
-              modelsFailed={libraryQuery.isError}
-            />
-            {!library && libraryQuery.error && (
-              <LoadingState
-                presentation="inline"
-                errorLabel="제안 모델을 불러오지 못했어요."
-                error={toUiMessage(libraryQuery.error)}
-                onRetry={() => void libraryQuery.refetch()}
-              />
-            )}
           </GenerationGroup>
 
           <GenerationGroup title="번역 정책" target="translationPolicy">

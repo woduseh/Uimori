@@ -44,6 +44,7 @@ import {
   GeneralSettingsTab,
   GenerationSettingsTab,
   IllustrationSettingsTab,
+  InputSuggestionSettingsTab,
   LoreSettingsTab,
   ModelSettingsTab,
   PromptSettingsTab,
@@ -85,6 +86,10 @@ const librarySettingsSubjects: Partial<Record<string, { loading: string; error: 
   illustrations: {
     loading: '삽화 설정을 불러오는 중이에요…',
     error: '삽화 설정을 불러오지 못했어요.',
+  },
+  'input-suggestions': {
+    loading: '다음 입력 제안 설정을 불러오는 중이에요…',
+    error: '다음 입력 제안 설정을 불러오지 못했어요.',
   },
 };
 
@@ -743,6 +748,12 @@ export function AppSettingsPanel({
                         onSaveHandlerChange={saveGroup.registrations.illustration}
                         onOpenModels={() => select('models')}
                         onOpenAgents={() => select('agent-permissions')}
+                      />
+                    )}
+                    {key === 'input-suggestions' && state.library && (
+                      <InputSuggestionSettingsTab
+                        library={state.library}
+                        onOpenModels={() => select('models', false, 'inputSuggestionModel')}
                       />
                     )}
                     {key === 'data' && (

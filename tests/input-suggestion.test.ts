@@ -817,9 +817,9 @@ test('concurrent requests, late edits, legacy settings upgrade and deleted custo
 });
 
 test('custom timeoutSeconds validates bounds, preserves across omitted updates, and caps with model timeout', async () => {
-  expect(inputSuggestionTimeoutMs('preset', null)).toBe(35_000);
-  expect(inputSuggestionTimeoutMs('low', null)).toBe(18_000);
-  expect(inputSuggestionTimeoutMs('high', null)).toBe(35_000);
+  expect(inputSuggestionTimeoutMs('preset', null)).toBe(120_000);
+  expect(inputSuggestionTimeoutMs('low', null)).toBe(120_000);
+  expect(inputSuggestionTimeoutMs('high', null)).toBe(120_000);
   expect(inputSuggestionTimeoutMs('low', 90)).toBe(90_000);
 
   const { app, store, chat, model, connection, settingsUrl, configure, ask, target } =
@@ -882,7 +882,7 @@ test('custom timeoutSeconds validates bounds, preserves across omitted updates, 
       expect.objectContaining({ timeoutMs: 12_000 })
     );
 
-    // Clearing timeoutSeconds back to null restores effort default (low -> 18_000ms)
+    // Clearing timeoutSeconds back to null restores default (120_000ms)
     const reset = await configure({
       model: { id: model.id },
       effort: 'low',
@@ -893,10 +893,44 @@ test('custom timeoutSeconds validates bounds, preserves across omitted updates, 
     expect(execute).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.anything(),
-      expect.objectContaining({ timeoutMs: 18_000 })
+      expect.objectContaining({ timeoutMs: 120_000 })
     );
   } finally {
     execute.mockRestore();
+  }
+});
+
+test('real provider timeout records TIMEOUT (not CANCELLED) in attempts and returns 504', async () => {
+  let release!: (text: string) => void;
+  const hang = new Promise<string>((resolve) => {
+    release = resolve;
+  });
+  const { store, chat, connection, configure, ask, target } = await setup(() => hang);
+  const head = completedSource(store, chat.id);
+  const fastTimeoutModel = store.product.model({
+    title: 'Fast timeout fixture',
+    modelId: 'fast-timeout-model',
+    connectionId: connection.id,
+    maxOutputTokens: 4_096,
+    temperature: null,
+    timeoutMs: 120,
+    tokenizer: 'openai-o200k',
+  });
+  const saved = await configure({ model: { id: fastTimeoutModel.id }, examples: [] });
+  try {
+    const res = await ask(target(head, saved.revision));
+    expect(res.statusCode).toBe(504);
+    expect(res.json().code).toBe('INPUT_SUGGESTION_TIMEOUT');
+    const row = store.db
+      .prepare(
+        `SELECT status, error FROM attempts
+         WHERE chat_id=? AND usage_kind='input-suggestion'
+         ORDER BY rowid DESC LIMIT 1`
+      )
+      .get(chat.id) as { status: string; error: string } | undefined;
+    expect(row).toEqual({ status: 'error', error: 'TIMEOUT' });
+  } finally {
+    release(completed.text);
   }
 });
 

@@ -20,9 +20,15 @@ import {
   type JudgmentPriceTarget,
   type JudgmentSelection,
 } from '../../../core/judgment-settings.js';
-import { promptEndpoints } from '#contracts';
+import {
+  personalWorkspaceEndpoints,
+  promptEndpoints,
+  type InputSuggestionModelSource,
+} from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
+import { appQueryClient, queryKeys } from '../../lib/query-client.js';
 import { usePromptWorkspace } from '../library/usePromptWorkspace.js';
+import { useInputSuggestionSettings } from '../story/input-suggestion-settings.js';
 import { useModelSelection } from './model-selection.js';
 import { modelWorkspacePatch } from './model-workspace-update.js';
 import { EditIcon, RefreshIcon, SettingsIcon } from '../../ui/ui-icons.js';
@@ -69,6 +75,8 @@ function judgmentPricesPayload(
   return entries;
 }
 
+const FOLLOW_MAIN_SUGGESTION = '__follow_main__';
+
 const judgmentProviderNames: Record<string, string> = {
   typesafe: 'TypeSafe AI / JEV',
   openai: 'OpenAI Decisions',
@@ -93,8 +101,13 @@ export function ModelWorkspaceEditor({
   onOpenGeneration?: () => void;
 }) {
   const { workspace, error, refresh } = usePromptWorkspace();
+  const suggestionQuery = useInputSuggestionSettings();
   const id = useId();
   const [draft, setDraft] = useState<EditableWorkspace | null>(null);
+  const [suggestionModelDraft, setSuggestionModelDraft] = useState<{
+    modelSource: InputSuggestionModelSource;
+    model: ModelRef | null;
+  } | null>(null);
   const [dirty, setDirty] = useState(false);
   const [judgmentEdited, setJudgmentEdited] = useState(false);
   const [operationKind, setOperationKind] = useState<'save' | 'reload'>('save');
@@ -127,9 +140,17 @@ export function ModelWorkspaceEditor({
             })
       );
   }, [workspace, dirty, busy]);
+  const suggestionSettings = suggestionQuery.data;
+  const suggestionDirty = Boolean(
+    suggestionModelDraft &&
+      suggestionSettings &&
+      (suggestionModelDraft.modelSource !== suggestionSettings.modelSource ||
+        (suggestionModelDraft.model?.id ?? null) !== (suggestionSettings.model?.id ?? null))
+  );
+  const hasChanges = dirty || suggestionDirty;
   useEffect(() => {
-    onDirtyChange(dirty || busy);
-  }, [dirty, busy, onDirtyChange]);
+    onDirtyChange(hasChanges || busy);
+  }, [hasChanges, busy, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   useSettingsSaveHandler(onSaveHandlerChange, async () => (!draft ? false : save()));
   if (!draft)
@@ -176,10 +197,12 @@ export function ModelWorkspaceEditor({
       (!judgmentConnection || !judgment.modelId.trim()));
   async function save() {
     if (!draft || workspaceAction.isRunning() || invalid) return false;
-    if (!dirty) return true;
-    if (Object.keys(update).length === 0) {
+    if (!hasChanges) return true;
+    const workspaceChanged = Object.keys(update).length > 0;
+    if (!workspaceChanged && !suggestionDirty) {
       setJudgmentEdited(false);
       setDirty(false);
+      setSuggestionModelDraft(null);
       setMessage('역할별 모델 설정을 저장했어요.');
       return true;
     }
@@ -187,12 +210,33 @@ export function ModelWorkspaceEditor({
     const ok = await workspaceAction.run(
       async () => {
         setMessage(null);
-        const accepted = await callEndpoint(promptEndpoints.updateModelWorkspace, update);
-        setDraft(editable(accepted as ModelWorkspace));
-        setJudgmentEdited(false);
-        setDirty(false);
+        if (workspaceChanged) {
+          const accepted = await callEndpoint(promptEndpoints.updateModelWorkspace, update);
+          setDraft(editable(accepted as ModelWorkspace));
+          setJudgmentEdited(false);
+          setDirty(false);
+          void refresh();
+        }
+        if (suggestionDirty && suggestionSettings && suggestionModelDraft) {
+          const { modelSource, model } = suggestionModelDraft;
+          const mode = modelSource === 'custom' && !model ? 'off' : suggestionSettings.mode;
+          const savedSuggestion = await callEndpoint(
+            personalWorkspaceEndpoints.updateInputSuggestionSettings,
+            {
+              mode,
+              modelSource,
+              model,
+              effort: suggestionSettings.effort,
+              voiceScope: suggestionSettings.voiceScope,
+              timeoutSeconds: suggestionSettings.timeoutSeconds,
+              examples: suggestionSettings.examples,
+              expectedRevision: suggestionSettings.revision,
+            }
+          );
+          appQueryClient.setQueryData(queryKeys.inputSuggestionSettings, savedSuggestion);
+          setSuggestionModelDraft(null);
+        }
         setMessage('역할별 모델 설정을 저장했어요.');
-        void refresh();
         return true;
       },
       {
@@ -221,9 +265,11 @@ export function ModelWorkspaceEditor({
         setDraft(editable(accepted));
         setJudgmentEdited(false);
         setDirty(false);
+        setSuggestionModelDraft(null);
         setMessage(null);
         setConfirmReload(false);
         void refresh();
+        void suggestionQuery.refetch();
       } catch {
         setReloadError('설정을 불러오지 못했어요.');
       }
@@ -347,6 +393,113 @@ export function ModelWorkspaceEditor({
               (ref) => change({ ...draft, scriptModel: ref }),
               '카드 Lua 스크립트 호출용'
             )}
+            {(() => {
+              const effective =
+                suggestionModelDraft ??
+                (suggestionSettings
+                  ? {
+                      modelSource: suggestionSettings.modelSource,
+                      model: suggestionSettings.model,
+                    }
+                  : null);
+              const followMain = effective?.modelSource === 'follow-main';
+              const customRef = !followMain ? (effective?.model ?? null) : null;
+              const customModel = customRef
+                ? library.models.find((item) => item.id === customRef.id)
+                : undefined;
+              const unavailable = Boolean(customRef && (!customModel || !canSelect(customModel)));
+              const label = settingFields.inputSuggestionModel[0];
+              const fieldId = `${id}-model-inputSuggestionModel`;
+              const visibleModels = library.models.filter(
+                (item) => canSelect(item) || item.id === customRef?.id
+              );
+              return (
+                <div
+                  className="settings-row model-role-setting"
+                  data-setting="inputSuggestionModel"
+                >
+                  <div className="settings-row-copy">
+                    <label htmlFor={fieldId}>{label}</label>
+                    {unavailable ? (
+                      <small role="status">
+                        {'이 모델은 사용할 수 없어요. 프리셋과 프로바이더 설정을 확인해 주세요.'}
+                      </small>
+                    ) : (
+                      <small>{'입력창 다음 메시지 제안용'}</small>
+                    )}
+                  </div>
+                  <div className="settings-row-control">
+                    <select
+                      id={fieldId}
+                      aria-label={label}
+                      disabled={!effective}
+                      value={
+                        !effective
+                          ? ''
+                          : followMain
+                            ? FOLLOW_MAIN_SUGGESTION
+                            : (customRef?.id ?? '')
+                      }
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setMessage(null);
+                        if (value === FOLLOW_MAIN_SUGGESTION) {
+                          setSuggestionModelDraft({ modelSource: 'follow-main', model: null });
+                        } else if (!value) {
+                          setSuggestionModelDraft({ modelSource: 'custom', model: null });
+                        } else {
+                          setSuggestionModelDraft({
+                            modelSource: 'custom',
+                            model: { id: value },
+                          });
+                        }
+                      }}
+                    >
+                      {!effective ? (
+                        <option value="">
+                          {suggestionQuery.isError ? '불러오기 실패' : '불러오는 중…'}
+                        </option>
+                      ) : (
+                        <>
+                          <option value={FOLLOW_MAIN_SUGGESTION}>
+                            {'현재 채팅 본문 모델 따르기'}
+                          </option>
+                          <option value="">{'모델 미지정'}</option>
+                        </>
+                      )}
+                      {customRef && !customModel && (
+                        <option value={customRef.id}>{'선택한 모델 (삭제됐거나 확인 필요)'}</option>
+                      )}
+                      {visibleModels.map((item) => (
+                        <option key={item.id} value={item.id} disabled={!canSelect(item)}>
+                          {modelOptionLabel(item, library, {
+                            includeAsync: false,
+                            unavailable: !canSelect(item),
+                            candidates: visibleModels,
+                          })}
+                        </option>
+                      ))}
+                    </select>
+                    <IconButton
+                      icon={EditIcon}
+                      label={`${label}의 선택 모델 편집`}
+                      title={
+                        customModel
+                          ? `${label}의 선택 모델 편집`
+                          : followMain
+                            ? '현재 채팅 본문 모델을 따라가요'
+                            : '선택한 모델이 없어요'
+                      }
+                      className="secondary model-role-edit"
+                      disabled={!customModel}
+                      onClick={() => {
+                        if (customModel) onEditModel(customModel.id);
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </fieldset>
         <details className="settings-disclosure-panel full model-secondary-settings">
@@ -544,9 +697,9 @@ export function ModelWorkspaceEditor({
           </p>
         )}
         <div
-          className={`form-actions settings-save-actions settings-sticky-bar full${!dirty ? ' is-clean' : ''}`}
+          className={`form-actions settings-save-actions settings-sticky-bar full${!hasChanges ? ' is-clean' : ''}`}
         >
-          {dirty ? (
+          {hasChanges ? (
             <span className="settings-sticky-status">{'저장하지 않은 변경이 있어요.'}</span>
           ) : (
             choices.length > 0 && (
@@ -556,7 +709,7 @@ export function ModelWorkspaceEditor({
               </button>
             )
           )}
-          {dirty && (
+          {hasChanges && (
             <button
               type="button"
               className="secondary"
@@ -573,7 +726,7 @@ export function ModelWorkspaceEditor({
             type="button"
             label={'역할별 모델 설정 저장'}
             aria-busy={operation === 'save'}
-            disabled={!dirty || invalid}
+            disabled={!hasChanges || invalid}
             onClick={() => void save()}
           />
         </div>

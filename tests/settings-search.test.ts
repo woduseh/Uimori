@@ -83,6 +83,7 @@ describe('settings search', () => {
       'generation',
       'lore',
       'illustrations',
+      'input-suggestions',
       'usage',
       'data',
       'diagnostics',
@@ -105,6 +106,9 @@ describe('settings search', () => {
       ['배경 이미지', 'themes', '테마와 색상'],
       ['번역 프롬프트', 'prompts', '기본 프롬프트'],
       ['삽화 프리셋', 'illustrations', '삽화'],
+      ['다음 입력 제안 모델', 'models', '역할별 모델 › 보조 작업'],
+      ['응답 시간 제한', 'input-suggestions', '다음 입력 제안'],
+      ['말투 참고 범위', 'input-suggestions', '다음 입력 제안'],
     ])
       expect(searchSettings(app, query)[0], query).toMatchObject({ key, path });
     expect(searchSettings(chat, '이야기 UI 스타일')[0]).toMatchObject({
