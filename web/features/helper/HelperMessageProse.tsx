@@ -75,7 +75,7 @@ export const HelperMessageProse = memo(function HelperMessageProse({
         language: [...code.classList].find((name) => name.startsWith('language-'))?.slice(9) ?? '',
       };
     });
-    setSlots(next);
+    setSlots((previous) => (previous.length === 0 && next.length === 0 ? previous : next));
     return () => {
       for (const slot of next) slot.host.remove();
     };

@@ -1,4 +1,4 @@
-import { useEffect, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { useEffect, useLayoutEffect, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { isImeCompositionEvent } from '../lib/keyboard-submit.js';
 
 const FOCUSABLE_SELECTOR =
@@ -89,6 +89,14 @@ export function SidePanelHost({
   onClose,
   children,
 }: SidePanelHostProps) {
+  useLayoutEffect(() => {
+    if (!open || !modal) return;
+    const panel = document.getElementById(id);
+    const shell = panel?.closest<HTMLElement>('.app-shell');
+    const width = shell?.style.getPropertyValue('--panel-w');
+    if (panel && width) panel.style.setProperty('--panel-w', width);
+  }, [open, modal, id]);
+
   useEffect(() => {
     if (!open || !modal) return;
     const panel = document.getElementById(id);
