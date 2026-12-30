@@ -1,11 +1,11 @@
 /* Leave the manuscript laid out behind the editor so each theme keeps its own scroll position. */
-.reader-stage:has([data-scene-editing])
+.reader-stage[data-scene-editing-active="true"]
 > :is(.scene-navigator, .reader-gallery, .pinned-board-dock),
-.reader:has(> [data-scene-editing]) > :not([data-scene-editing]),
+.reader-stage[data-scene-editing-active="true"] .reader > :not([data-scene-editing]),
 .source[data-scene-editing] > .theme-frame {
   visibility: hidden;
 }
-.reader-scrollport:has([data-scene-editing]) {
+.reader-stage[data-scene-editing-active="true"] > .reader-scrollport {
   overflow: hidden;
 }
 .scene-editor-workspace {

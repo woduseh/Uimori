@@ -24,7 +24,7 @@
   margin-block: 0.6rem;
 }
 
-.reading-markdown-content > p:has(> [data-uimori-asset-removed]:only-child) {
+.reading-markdown-content > p[data-asset-removed-only="true"] {
   margin-block: 0;
   font-size: 0;
   line-height: 0;

@@ -1,7 +1,29 @@
+@property --panel-w {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 384px;
+}
+@property --sidebar-w {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 256px;
+}
+@property --nav-w {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 248px;
+}
+@property --reader-shift {
+  syntax: "<length-percentage>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 @layer shell {
   .app-shell {
     display: grid;
     grid-template-columns: var(--nav-w) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     height: min(var(--app-height, 100dvh), 100dvh);
     overflow: clip;
   }
@@ -103,8 +125,10 @@
     flex-direction: column;
   }
   /* Use the spare margin before shifting the manuscript for a docked panel.
-     Percentages resolve against the same workspace for the stage and composer. */
-  .app-shell.panel-docked > .story-workspace {
+     Keep --panel-w and --reader-shift non-inheriting so resizing a docked panel
+     only updates the shell containers instead of recalculating every prose node. */
+  .app-shell.panel-docked
+  :is(.reader-scrollport, .composer-dock, .scene-stage-dock, .pinned-board-dock) {
     --reader-shift: clamp(
       0px,
       (100% - var(--reader-column, var(--reading-width)) - 216px) /
@@ -287,7 +311,7 @@
     pointer-events: none;
   }
   .composer-dock:has(.composer[hidden])::before,
-  .story-workspace:has(.theme-background) .composer-dock::before {
+  .story-workspace[data-has-theme-background="true"] .composer-dock::before {
     display: none;
   }
   .destination-scroll {
@@ -354,6 +378,9 @@
     text-decoration: none;
   }
   @media (max-width: 1000px) {
+    .app-shell {
+      --nav-w: 225px;
+    }
     .workspace-header {
       padding: max(6px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 6px
         max(16px, env(safe-area-inset-left));

@@ -1,4 +1,4 @@
-import { memo, useState, type CSSProperties } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type {
   NativeFigureScale,
   NativeFigureStyleName,
@@ -31,8 +31,20 @@ export const InlineBeatCut = memo(function InlineBeatCut({
 }) {
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [failed, setFailed] = useState(false);
+  const inlineRef = useRef<HTMLSpanElement>(null);
+  const safeSrc = isSafeVisualImageUrl(src);
 
-  if (!isSafeVisualImageUrl(src)) return null;
+  useLayoutEffect(() => {
+    const node = inlineRef.current;
+    if (!inline || !safeSrc || !node) return;
+    const paragraph = node.closest('p');
+    paragraph?.setAttribute('data-has-inline-cut', 'true');
+    return () => {
+      paragraph?.removeAttribute('data-has-inline-cut');
+    };
+  }, [inline, safeSrc]);
+
+  if (!safeSrc) return null;
 
   const effectiveScale: NativeFigureScale =
     density === 'subtle' && scale === 'lg'
@@ -83,6 +95,7 @@ export const InlineBeatCut = memo(function InlineBeatCut({
     <>
       {inline ? (
         <span
+          ref={inlineRef}
           className="inline-beat-cut is-inline"
           data-frame={frame}
           data-scale={effectiveScale}

@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { type CSSProperties, useLayoutEffect, useRef } from 'react';
 import {
   resolveThemeBackground,
   type ThemeBackground as Background,
@@ -19,6 +19,22 @@ export function backgroundStyle(value: Background): CSSProperties {
 export function ThemeBackground() {
   const { catalog, scope, disabled } = useThemes();
   const value = resolveThemeBackground(catalog.preferences, scope);
-  if (disabled || !value.imageHash) return null;
-  return <div className="theme-background" aria-hidden="true" style={backgroundStyle(value)} />;
+  const active = !disabled && Boolean(value.imageHash);
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!active || !node) return;
+    const stage = node.closest<HTMLElement>('.reader-stage');
+    const workspace = node.closest<HTMLElement>('.story-workspace');
+    stage?.setAttribute('data-has-theme-background', 'true');
+    workspace?.setAttribute('data-has-theme-background', 'true');
+    return () => {
+      stage?.removeAttribute('data-has-theme-background');
+      workspace?.removeAttribute('data-has-theme-background');
+    };
+  }, [active]);
+  if (!active) return null;
+  return (
+    <div ref={ref} className="theme-background" aria-hidden="true" style={backgroundStyle(value)} />
+  );
 }

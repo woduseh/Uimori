@@ -1,5 +1,9 @@
 import type { DirectingSection } from '../story/DirectingPanel.js';
-import { memo, useMemo } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef } from 'react';
+import {
+  readWorkspaceChromeInsets,
+  writeChromeInsetsToElement,
+} from '../workspace/chrome-insets.js';
 import type {
   CustomViewMetaContext,
   NativeCustomViewDefinition,
@@ -68,10 +72,25 @@ export const WorkStageLayer = memo(function WorkStageLayer({
     return map;
   }, [stageViews]);
 
+  const layerRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!stageViews.length) return;
+    const layer = layerRef.current;
+    const workspace = layer?.closest<HTMLElement>('.story-workspace');
+    if (layer && workspace) {
+      writeChromeInsetsToElement(layer, readWorkspaceChromeInsets(workspace));
+    }
+  }, [stageViews.length]);
+
   if (stageViews.length === 0) return null;
 
   return (
-    <div className="work-stage-layer" data-work-stage-layer="" data-testid="work-stage-layer">
+    <div
+      ref={layerRef}
+      className="work-stage-layer"
+      data-work-stage-layer=""
+      data-testid="work-stage-layer"
+    >
       {stageViews.map((view) => (
         <CustomViewSurface
           key={`stage-surface:${chatId}:${view.tag}`}

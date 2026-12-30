@@ -18,6 +18,8 @@ import {
   type AcpEditorPayload,
   type AcpImageAttachment,
   type AcpImageMimeType,
+  type AcpMessage,
+  type AcpPermissionRequest,
   type AcpSelectionPayload,
   type AcpSession,
   type AcpSessionSummary,
@@ -89,6 +91,9 @@ import { useAcpSessionStream } from './useAcpSessionStream.js';
 import './helper.css';
 
 export type { HelperHandoff };
+
+const EMPTY_MESSAGES: AcpMessage[] = [];
+const EMPTY_PERMISSIONS: AcpPermissionRequest[] = [];
 
 const SUPPORTED_IMAGE_MIME = new Set<AcpImageMimeType>([
   'image/png',
@@ -526,9 +531,9 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   const problem = acpStatus && helperConnectionProblem(acpStatus);
   const acpBlocked = !acpStatus || Boolean(problem) || Boolean(selectedSessionId && !detail);
   const switchingDisabled = sending || creating || configuring;
-  const messages = detail?.messages ?? [];
+  const messages = detail?.messages ?? EMPTY_MESSAGES;
   const running = detail?.running ?? false;
-  const pendingPermissions = detail?.pendingPermissions ?? [];
+  const pendingPermissions = detail?.pendingPermissions ?? EMPTY_PERMISSIONS;
   const usage: AcpUsageState | null = detail?.usage ?? null;
 
   const configOptions = useMemo(

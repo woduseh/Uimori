@@ -22,7 +22,12 @@ export type LiveEnvironment = {
   online(): boolean;
   listen(event: 'visibilitychange' | 'online' | 'offline', listener: () => void): void;
 };
-export type LiveChatHandler = { open(): void; error(): void; message(data: string): void };
+export type LiveChatMessageMeta = { acpReattach?: boolean };
+export type LiveChatHandler = {
+  open(): void;
+  error(): void;
+  message(data: string, meta?: LiveChatMessageMeta): void;
+};
 export type LiveAcpHandler = { open(): void; error(): void; message(data: string): void };
 
 export const liveDelay = {
@@ -37,6 +42,8 @@ export function createLiveStream(environment: LiveEnvironment) {
   let source: LiveSource | undefined;
   let responses: ReturnType<typeof openResponseStreamChannel> | undefined;
   let chat: { chatId: string; handler: LiveChatHandler } | undefined;
+  let connectedChat: typeof chat;
+  let acpReattachChat: typeof chat;
   let acp: { sessionId: string; handler: LiveAcpHandler } | undefined;
   let current: LiveState = 'connecting';
   let paused = false;
@@ -80,6 +87,7 @@ export function createLiveStream(environment: LiveEnvironment) {
       if (!source) return;
       const attached = chat;
       const attachedAcp = acp;
+      acpReattachChat = undefined;
       responses?.disconnected();
       attached?.handler.error();
       attachedAcp?.handler.error();
@@ -107,6 +115,7 @@ export function createLiveStream(environment: LiveEnvironment) {
   const close = () => {
     clearTimeout(silenceTimer);
     silenceTimer = undefined;
+    connectedChat = undefined;
     const closing = source;
     source = undefined;
     closing?.close();
@@ -125,6 +134,11 @@ export function createLiveStream(environment: LiveEnvironment) {
     close();
     clearTimeout(reopenTimer);
     reopenTimer = undefined;
+    const attached = chat;
+    const attachedAcp = acp;
+    const pendingAcpReattach =
+      acpReattachChat !== undefined && acpReattachChat === attached && seen !== undefined;
+    acpReattachChat = undefined;
     if (paused) return;
     if (!environment.online()) {
       clearTimeout(downTimer);
@@ -132,8 +146,8 @@ export function createLiveStream(environment: LiveEnvironment) {
       setState('down');
       return;
     }
-    const attached = chat;
-    const attachedAcp = acp;
+    let acpReattachExpected = pendingAcpReattach && seen ? { ...seen } : undefined;
+    let acpReattachVerified = false;
     const query = new URLSearchParams();
     if (attached) query.set('chat', attached.chatId);
     if (attachedAcp) query.set('acp', attachedAcp.sessionId);
@@ -149,12 +163,16 @@ export function createLiveStream(environment: LiveEnvironment) {
     own.onopen = () => {
       if (source !== own) return;
       heard();
+      connectedChat = attached;
       pushed.connected();
       attached?.handler.open();
       attachedAcp?.handler.open();
     };
     own.onerror = () => {
       if (source !== own) return;
+      connectedChat = undefined;
+      acpReattachExpected = undefined;
+      acpReattachVerified = false;
       pushed.disconnected();
       attached?.handler.error();
       attachedAcp?.handler.error();
@@ -164,7 +182,10 @@ export function createLiveStream(environment: LiveEnvironment) {
     own.onmessage = (event) => {
       if (source !== own) return;
       heard();
-      attached?.handler.message(event.data);
+      const acpReattach = acpReattachVerified;
+      acpReattachVerified = false;
+      acpReattachExpected = undefined;
+      attached?.handler.message(event.data, acpReattach ? { acpReattach: true } : undefined);
     };
     own.addEventListener('acp', (event) => {
       if (source !== own) return;
@@ -186,9 +207,21 @@ export function createLiveStream(environment: LiveEnvironment) {
       try {
         tail = parseOwnJson(event.data) as NonNullable<typeof seen>;
       } catch {
+        acpReattachExpected = undefined;
+        acpReattachVerified = false;
         signal('resync');
         return;
       }
+      if (
+        acpReattachExpected &&
+        acpReattachExpected.instanceId === tail.instanceId &&
+        acpReattachExpected.invalidations === tail.invalidations
+      ) {
+        acpReattachVerified = true;
+      } else {
+        acpReattachVerified = false;
+      }
+      acpReattachExpected = undefined;
       if (typeof tail.buildId === 'string' && tail.buildId) {
         latestBuild = {
           buildId: tail.buildId,
@@ -259,6 +292,7 @@ export function createLiveStream(environment: LiveEnvironment) {
   environment.listen('offline', () => {
     const attached = chat;
     const attachedAcp = acp;
+    acpReattachChat = undefined;
     close();
     clearTimeout(reopenTimer);
     reopenTimer = undefined;
@@ -288,23 +322,31 @@ export function createLiveStream(environment: LiveEnvironment) {
     attachChat(chatId: string, handler: LiveChatHandler) {
       const attached = { chatId, handler };
       if (current === 'open') chatSwitchPending = true;
+      acpReattachChat = undefined;
       chat = attached;
       reconnect();
       return () => {
         if (chat !== attached) return;
         if (current === 'open') chatSwitchPending = true;
+        acpReattachChat = undefined;
         chat = undefined;
         reconnect();
       };
     },
     attachAcp(sessionId: string, handler: LiveAcpHandler) {
       const attached = { sessionId, handler };
-      if (current === 'open') chatSwitchPending = true;
+      if (current === 'open') {
+        chatSwitchPending = true;
+        if (chat && chat === connectedChat && seen) acpReattachChat = chat;
+      }
       acp = attached;
       reconnect();
       return () => {
         if (acp !== attached) return;
-        if (current === 'open') chatSwitchPending = true;
+        if (current === 'open') {
+          chatSwitchPending = true;
+          if (chat && chat === connectedChat && seen) acpReattachChat = chat;
+        }
         acp = undefined;
         reconnect();
       };
@@ -321,6 +363,7 @@ export function createLiveStream(environment: LiveEnvironment) {
     },
     pause() {
       paused = true;
+      acpReattachChat = undefined;
       close();
       clearTimeout(reopenTimer);
       clearTimeout(downTimer);
@@ -329,6 +372,7 @@ export function createLiveStream(environment: LiveEnvironment) {
     },
     reopenNow() {
       paused = false;
+      acpReattachChat = undefined;
       reopenFailures = 0;
       open();
       signal('resync');

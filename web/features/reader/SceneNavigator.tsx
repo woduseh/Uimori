@@ -13,6 +13,7 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -86,10 +87,16 @@ export const SceneNavigator = memo(function SceneNavigator({
     if (!node || !orderKey) return;
     let frame = 0;
     let activeBody: HTMLElement | null = null;
+    let cachedSources: HTMLElement[] | null = null;
+    const readSources = () => {
+      if (cachedSources && cachedSources.every((el) => el.isConnected)) return cachedSources;
+      cachedSources = [...node.querySelectorAll<HTMLElement>('[data-testid="source"]')];
+      return cachedSources;
+    };
     const update = () => {
       frame = 0;
       const distance = node.scrollHeight - node.clientHeight - node.scrollTop;
-      const sources = [...node.querySelectorAll<HTMLElement>('[data-testid="source"]')];
+      const sources = readSources();
       const lastBody = themeBodyScroll(sources.at(-1) ?? null);
       const bodyDistance = lastBody
         ? lastBody.scrollHeight - lastBody.clientHeight - lastBody.scrollTop
@@ -123,7 +130,10 @@ export const SceneNavigator = memo(function SceneNavigator({
       else return;
       schedule();
     };
-    const resize = new ResizeObserver(schedule);
+    const resize = new ResizeObserver(() => {
+      cachedSources = null;
+      schedule();
+    });
     resize.observe(node);
     if (node.firstElementChild) resize.observe(node.firstElementChild);
     node.addEventListener('scroll', onScroll, { passive: true, capture: true });
@@ -134,10 +144,15 @@ export const SceneNavigator = memo(function SceneNavigator({
       node.removeEventListener('scroll', onScroll, true);
     };
   }, [reader, orderKey]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = reader.current?.parentElement;
     if (!node || compact) return;
-    const resize = new ResizeObserver(() => setStageHeight(node.clientHeight));
+    const syncHeight = () => {
+      const next = Math.round(node.clientHeight);
+      setStageHeight((prev) => (prev === next ? prev : next));
+    };
+    syncHeight();
+    const resize = new ResizeObserver(syncHeight);
     resize.observe(node);
     return () => resize.disconnect();
   }, [reader, compact]);
@@ -425,11 +440,21 @@ export const SceneNavigator = memo(function SceneNavigator({
       )}
     </Dialog>
   );
+  const stageDensity =
+    stageHeight > 0
+      ? stageHeight < 44
+        ? 'hidden'
+        : stageHeight < 104
+          ? 'minimal'
+          : stageHeight < 176
+            ? 'compact'
+            : undefined
+      : undefined;
   return (
     <>
       {compact && !open && progress}
       {!compact && showRail && (
-        <nav className="scene-navigator" aria-label={'장면 탐색'}>
+        <nav className="scene-navigator" data-stage-density={stageDensity} aria-label={'장면 탐색'}>
           <button
             type="button"
             ref={railListOpener}

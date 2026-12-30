@@ -714,6 +714,26 @@ const SourceReaderContent = memo(function SourceReaderContent({
     </>
   );
 
+  useLayoutEffect(() => {
+    if (!standaloneLauncher) return;
+    const readerEl = container.current?.closest<HTMLElement>('.reader');
+    if (!readerEl) return;
+    readerEl.dataset.hasStandaloneLauncher = 'true';
+    return () => {
+      delete readerEl.dataset.hasStandaloneLauncher;
+    };
+  }, [standaloneLauncher, container]);
+
+  useLayoutEffect(() => {
+    if (!editor) return;
+    const stage = container.current?.closest<HTMLElement>('.reader-stage');
+    if (!stage) return;
+    stage.dataset.sceneEditingActive = 'true';
+    return () => {
+      delete stage.dataset.sceneEditingActive;
+    };
+  }, [editor, container]);
+
   return (
     <article
       ref={container}

@@ -180,6 +180,7 @@ export function IllustrationFigure({ image, focus }: { image: IllustrationImage;
             width={image.width}
             height={image.height}
             loading="lazy"
+            decoding="async"
           />
         </button>
         {caption && <figcaption>{caption}</figcaption>}

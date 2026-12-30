@@ -1,6 +1,7 @@
 import {
   WORKSPACE_CHROME_INSETS_EVENT,
   readWorkspaceChromeInsets,
+  writeChromeInsetsToElement,
   type WorkspaceChromeInsets,
 } from '../workspace/chrome-insets.js';
 
@@ -216,6 +217,7 @@ export function attachRisuFixedChromeAvoidance(
       workspace = next;
       workspace?.addEventListener(WORKSPACE_CHROME_INSETS_EVENT, schedule);
     }
+    if (workspace) writeChromeInsetsToElement(host, readWorkspaceChromeInsets(workspace));
     if (nextScroll !== scrollport) {
       scrollport?.removeEventListener('scroll', onScroll);
       scrollport = nextScroll;

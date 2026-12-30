@@ -2,7 +2,14 @@ import { narrativeEndpoints } from '#contracts';
 import type { GalleryLocation } from '../illustration/IllustrationGallery.js';
 import type { DirectingSection } from '../story/DirectingPanel.js';
 import { useQuery } from '@tanstack/react-query';
-import { type ComponentProps, type CSSProperties, useMemo, useRef, useState } from 'react';
+import {
+  type ComponentProps,
+  type CSSProperties,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import {
@@ -16,7 +23,11 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { RegionErrorBoundary } from '../../ui/deferredPanel.js';
 import type { RequestPreviewDialog as RequestPreviewDialogPanel } from '../story/RequestPreviewDialog.js';
-import { SidePanelResizer } from '../../ui/SidePanelResizer.js';
+import {
+  SidePanelResizer,
+  syncShellPanelWidth,
+  syncShellSidebarWidth,
+} from '../../ui/SidePanelResizer.js';
 import { MIN_CENTER_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH } from '../../ui/side-panel.js';
 import { CloseIcon, HelperIcon } from '../../ui/ui-icons.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
@@ -136,7 +147,14 @@ export function WorkspaceShell() {
   if (optionsVisible && !optionsMounted) setOptionsMounted(true);
   const [directingMounted, setDirectingMounted] = useState(false);
   if (directingVisible && !directingMounted) setDirectingMounted(true);
+  const shellRef = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<HTMLElement>(null);
+  const shellTargetKey = `${workspacePanelOpen ? 1 : 0}:${panelModal ? 1 : 0}:${helperOpen ? 1 : 0}:${directingVisible ? 1 : 0}:${optionsVisible ? 1 : 0}:${s.destination}:${s.selected}`;
+  useLayoutEffect(() => {
+    if (!shellTargetKey) return;
+    syncShellPanelWidth(shellRef.current, shownPanelWidth);
+    syncShellSidebarWidth(shellRef.current, desktopSidebarWidth);
+  }, [shownPanelWidth, desktopSidebarWidth, shellTargetKey]);
   useWorkspaceChromeInsets(
     workspaceRef,
     s.destination === 'story' && !helperWorkspaceOpen,
@@ -179,6 +197,7 @@ export function WorkspaceShell() {
   return (
     <>
       <div
+        ref={shellRef}
         className={`app-shell ${reading ? 'focus-reading' : ''} ${sidebarHidden ? 'sidebar-collapsed' : ''} ${directingVisible ? 'directing-open' : ''} ${optionsVisible ? 'options-open' : ''} ${helperOpen ? 'helper-open' : ''} ${helperWorkspaceOpen ? 'helper-expanded' : ''} ${workspacePanelOpen ? (panelModal ? 'panel-overlay' : 'panel-docked') : ''}`}
         style={
           {

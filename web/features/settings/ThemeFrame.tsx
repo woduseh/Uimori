@@ -132,6 +132,7 @@ export function ThemeFrame({
     root.replaceChildren(style, fragment);
     const body = host.current.querySelector<HTMLElement>('[slot="body"]');
     if (body && root.querySelector('slot[name="body"][data-uimori-body-scroll]')) {
+      const scene = host.current.closest<HTMLElement>('[data-uimori-part="scene"]');
       const previous = ['tabindex', 'role', 'aria-label'].map(
         (name) => [name, body.getAttribute(name)] as const
       );
@@ -139,8 +140,10 @@ export function ThemeFrame({
       body.setAttribute('tabindex', '0');
       body.setAttribute('role', 'region');
       body.setAttribute('aria-label', bodyLabel);
+      scene?.setAttribute('data-has-body-scroll', 'true');
       return () => {
         body.removeAttribute('data-uimori-body-scroll');
+        scene?.removeAttribute('data-has-body-scroll');
         for (const [name, value] of previous) {
           if (value === null) body.removeAttribute(name);
           else body.setAttribute(name, value);

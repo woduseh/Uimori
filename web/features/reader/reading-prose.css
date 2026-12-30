@@ -1,5 +1,5 @@
 /* Chromium disables line-breakable <ruby> inside text-wrap: pretty/balance blocks. */
-[data-uimori-prose]:has(ruby) {
+[data-uimori-prose][data-has-ruby="true"] {
   text-wrap: wrap;
 }
 ruby[data-reading-inline],

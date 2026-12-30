@@ -50,9 +50,21 @@ export function TransientNoticeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const node = host.current!;
     if (notices.length) {
+      if (document.querySelector('dialog:modal')) {
+        node.removeAttribute('data-anchor');
+      } else if (
+        document.querySelector('.app-shell.helper-open:is(.panel-overlay, .helper-expanded)')
+      ) {
+        node.dataset.anchor = 'helper';
+      } else {
+        node.dataset.anchor = 'composer';
+      }
       if (node.matches(':popover-open')) node.hidePopover();
       node.showPopover();
-    } else if (node.matches(':popover-open')) node.hidePopover();
+    } else if (node.matches(':popover-open')) {
+      node.hidePopover();
+      node.removeAttribute('data-anchor');
+    }
   }, [notices]);
   return (
     <NoticeContext value={show}>

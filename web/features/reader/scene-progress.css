@@ -16,31 +16,38 @@
   background: var(--line);
   pointer-events: none;
 }
-.scene-progress-track > span {
+.scene-progress-track > .scene-progress-fill {
   display: block;
-  position: relative;
-  height: 100%;
+  position: absolute;
+  inset: 0;
   background: currentColor;
   border-radius: inherit;
+  transform-origin: left center;
+  transform: scaleX(0);
 }
 .scene-progress-rail .scene-progress-track {
   width: 2px;
   margin-inline: auto;
 }
-.scene-progress:not(.scene-progress-strip) .scene-progress-track > span::after {
-  content: "";
+.scene-progress-rail .scene-progress-track > .scene-progress-fill {
+  transform-origin: center top;
+  transform: scaleY(0);
+}
+.scene-progress-track > .scene-progress-dot {
   position: absolute;
   background: currentColor;
   border-radius: 50%;
   width: 8px;
   height: 8px;
-  right: 0;
-  bottom: 50%;
-  transform: translate(50%, 50%);
+  left: 0;
+  top: 50%;
+  transform: translate(-50%, -50%);
 }
-.scene-progress.scene-progress-rail .scene-progress-track > span::after {
+.scene-progress.scene-progress-rail .scene-progress-track > .scene-progress-dot {
+  left: auto;
   right: 50%;
-  bottom: 0;
+  top: 0;
+  transform: translate(50%, -50%);
 }
 .scene-progress input[type="range"] {
   position: absolute;

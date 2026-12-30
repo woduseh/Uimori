@@ -100,9 +100,6 @@
   user-select: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .side-panel-resizer {
-    transition: right var(--motion-panel) var(--motion-ease-out);
-  }
   .side-panel-resizer::after {
     transition: background-color var(--motion-fast) var(--motion-ease-out);
   }

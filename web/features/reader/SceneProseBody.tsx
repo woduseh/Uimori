@@ -1,5 +1,14 @@
 import type { StoryUiSegment } from '#story-ui/scan';
-import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  memo,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { Illustration } from '../../../core/illustration.js';
 import {
   scanCustomViewTags,
@@ -636,9 +645,40 @@ export const SceneProseBody = memo(function SceneProseBody({
       canRejudgeTranslation(translation) ||
       retryable(translation.status));
 
+  const deferRender = !nativeDisplay && !editor;
+  // Latch the fallback intrinsic height per scene so live illustration or translation
+  // updates never mutate `contain-intrinsic-block-size` on an ancestor of the scroll
+  // anchor (which suppresses Chromium scroll anchoring). Once a scene renders once,
+  // `auto` makes the browser remember its exact measured block size.
+  const latchedEstimate = useRef<{ sourceId: string; style: CSSProperties } | null>(null);
+  let estimatedSceneHeight: CSSProperties | undefined;
+  if (deferRender) {
+    if (latchedEstimate.current?.sourceId !== source.id) {
+      const blockCount = canonicalBlocks.length || Math.ceil(canonicalText.length / 80);
+      const completedIllustrations = illustrations.filter(
+        (item) => item.sourceRevision === source.id && item.task === 'render' && item.images.length
+      ).length;
+      const pixels = Math.max(
+        360,
+        Math.round(blockCount * 96 + canonicalText.length * 0.25 + completedIllustrations * 520)
+      );
+      latchedEstimate.current = {
+        sourceId: source.id,
+        style: { containIntrinsicBlockSize: `auto ${pixels}px` },
+      };
+    }
+    estimatedSceneHeight = latchedEstimate.current.style;
+  }
+
   return (
     <>
-      <div ref={readingContent} className="source-reading-content" tabIndex={-1}>
+      <div
+        ref={readingContent}
+        className="source-reading-content"
+        data-defer-render={deferRender ? 'true' : undefined}
+        style={estimatedSceneHeight}
+        tabIndex={-1}
+      >
         {illustrationLayout.header}
         {mode === 'translation' && translationOutdated && !translationLoading && (
           <div

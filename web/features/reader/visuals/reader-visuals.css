@@ -73,11 +73,11 @@
   padding-top: 28px;
 }
 
-.reader-stage:has(> .theme-background) > .scene-stage-dock {
+.reader-stage[data-has-theme-background="true"] > .scene-stage-dock {
   background: transparent;
 }
 
-.reader-stage:has(> .theme-background) > .scene-stage-dock::after {
+.reader-stage[data-has-theme-background="true"] > .scene-stage-dock::after {
   display: none;
 }
 
@@ -908,7 +908,7 @@
   margin: 14px auto;
 }
 
-.prose p:has(.inline-beat-cut.is-inline) {
+.prose p[data-has-inline-cut="true"] {
   display: flow-root;
 }
 

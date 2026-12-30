@@ -470,7 +470,7 @@ export function useReaderLoader({
         sync.disconnected();
         if (alive) setConnected(false);
       },
-      message(data) {
+      message(data, meta) {
         if (!alive || navigation.current.chat !== selected) return;
         let message: {
           kind: string;
@@ -493,14 +493,28 @@ export function useReaderLoader({
           }
           return;
         }
-        if (message.kind === 'illustration-references.updated' || message.kind === 'snapshot')
+        const isSnapshot = message.kind === 'snapshot';
+        const snapshotCursor = message.seq ?? 0;
+        const cachedCursor = readerCache.current?.detail.reader.cursor ?? -1;
+        // Reopening /api/events solely to attach or detach the Helper ACP stream
+        // emits a snapshot frame for the already-open chat. Skip the full reader
+        // reload and scene invalidation when the server confirms no missed events.
+        const seamlessAcpSnapshot =
+          isSnapshot &&
+          Boolean(meta?.acpReattach) &&
+          cachedCursor >= 0 &&
+          snapshotCursor <= cachedCursor;
+        if (
+          message.kind === 'illustration-references.updated' ||
+          (isSnapshot && !seamlessAcpSnapshot)
+        )
           void appQueryClient.invalidateQueries({
             queryKey: queryKeys.illustrationReferences(selected),
           });
         if (
           message.kind === 'native.interaction.requested' ||
           message.kind === 'native.interaction.resolved' ||
-          message.kind === 'snapshot' ||
+          (isSnapshot && !seamlessAcpSnapshot) ||
           /^run\.(completed|failed|cancelled|interrupted)$/u.test(message.kind)
         )
           setNativeInteractionRevision((revision) => revision + 1);
@@ -512,7 +526,7 @@ export function useReaderLoader({
           });
           return;
         }
-        sync.request(message.seq ?? 0, message.kind === 'snapshot');
+        sync.request(snapshotCursor, isSnapshot && !seamlessAcpSnapshot);
       },
     });
     return () => {

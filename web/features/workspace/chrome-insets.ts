@@ -43,6 +43,15 @@ export function measureWorkspaceChromeInsets(workspace: HTMLElement): WorkspaceC
   };
 }
 
+const CHROME_INSET_TARGETS = '.risu-message-surface, .work-stage-layer';
+
+export function writeChromeInsetsToElement(element: HTMLElement, insets: WorkspaceChromeInsets) {
+  element.style.setProperty('--uimori-chrome-top', `${insets.top}px`);
+  element.style.setProperty('--uimori-chrome-right', `${insets.right}px`);
+  element.style.setProperty('--uimori-chrome-bottom', `${insets.bottom}px`);
+  element.style.setProperty('--uimori-chrome-left', `${insets.left}px`);
+}
+
 function applyWorkspaceChromeInsets(
   workspace: HTMLElement,
   insets: WorkspaceChromeInsets,
@@ -56,10 +65,12 @@ function applyWorkspaceChromeInsets(
   if (!insetsChanged && !viewportChanged) return;
   cachedLayout.set(workspace, { insets, width: viewport.width, height: viewport.height });
   if (insetsChanged) {
-    workspace.style.setProperty('--uimori-chrome-top', `${insets.top}px`);
-    workspace.style.setProperty('--uimori-chrome-right', `${insets.right}px`);
-    workspace.style.setProperty('--uimori-chrome-bottom', `${insets.bottom}px`);
-    workspace.style.setProperty('--uimori-chrome-left', `${insets.left}px`);
+    // Scope --uimori-chrome-* strictly to Shadow DOM / stage consumers instead of
+    // mutating inherited custom properties on .story-workspace (which would force
+    // style recalculation across thousands of native prose nodes).
+    for (const target of workspace.querySelectorAll<HTMLElement>(CHROME_INSET_TARGETS)) {
+      writeChromeInsetsToElement(target, insets);
+    }
   }
   if (notify) {
     workspace.dispatchEvent(
