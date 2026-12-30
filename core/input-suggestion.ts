@@ -1,4 +1,6 @@
 import {
+  INPUT_SUGGESTION_DEFAULT_TIMEOUT_SECONDS,
+  INPUT_SUGGESTION_LOW_EFFORT_TIMEOUT_SECONDS,
   INPUT_SUGGESTION_MAX_CANDIDATES,
   INPUT_SUGGESTION_MAX_CHARS,
   INPUT_SUGGESTION_MAX_TURNS,
@@ -23,8 +25,8 @@ import {
 import { countTextTokens, textHeadTailTokenExcerpt, textTokenExcerpt } from './text-tokens.js';
 import type { ProviderRequest, ProviderResult } from './transport.js';
 
-export const INPUT_SUGGESTION_TIMEOUT_MS = 35_000;
-const LOW_EFFORT_TIMEOUT_MS = 18_000;
+export const INPUT_SUGGESTION_TIMEOUT_MS = INPUT_SUGGESTION_DEFAULT_TIMEOUT_SECONDS * 1_000;
+const LOW_EFFORT_TIMEOUT_MS = INPUT_SUGGESTION_LOW_EFFORT_TIMEOUT_SECONDS * 1_000;
 const MAX_SUGGESTION_OUTPUT_TOKENS = 12_288;
 
 // Leave headroom for JSON wire serialization, protocol wrappers, and assertContextBudget's 1.1x guard.
@@ -86,7 +88,11 @@ export type InputSuggestionSource = {
   effort?: InputSuggestionEffort;
 };
 
-export function inputSuggestionTimeoutMs(effort: InputSuggestionEffort = 'preset'): number {
+export function inputSuggestionTimeoutMs(
+  effort: InputSuggestionEffort = 'preset',
+  timeoutSeconds?: number | null
+): number {
+  if (typeof timeoutSeconds === 'number') return timeoutSeconds * 1_000;
   return effort === 'low' ? LOW_EFFORT_TIMEOUT_MS : INPUT_SUGGESTION_TIMEOUT_MS;
 }
 

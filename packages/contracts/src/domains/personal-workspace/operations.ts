@@ -4,7 +4,11 @@ import { revision } from '../revision.js';
 import { nonBlank } from '../text.js';
 import { BOOKMARK_NOTE_MAX_CHARS, BOOKMARK_TITLE_MAX_CHARS } from './bookmark-limits.js';
 import { USAGE_KINDS } from './usage-kinds.js';
-import { INPUT_STYLE_EXAMPLES_MAX_CHARS } from '../reader/limits.js';
+import {
+  INPUT_STYLE_EXAMPLES_MAX_CHARS,
+  INPUT_SUGGESTION_MAX_TIMEOUT_SECONDS,
+  INPUT_SUGGESTION_MIN_TIMEOUT_SECONDS,
+} from '../reader/limits.js';
 
 const calendarDate = z
   .string()
@@ -66,12 +70,20 @@ const suggestionExamples = z
   .array(nonBlank(INPUT_STYLE_EXAMPLES_MAX_CHARS))
   .refine((items) => items.join('').length <= INPUT_STYLE_EXAMPLES_MAX_CHARS);
 
+const suggestionTimeoutSeconds = z
+  .number()
+  .int()
+  .min(INPUT_SUGGESTION_MIN_TIMEOUT_SECONDS)
+  .max(INPUT_SUGGESTION_MAX_TIMEOUT_SECONDS)
+  .nullable();
+
 const suggestionFields = {
   mode: z.enum(['off', 'manual', 'auto']),
   modelSource: z.enum(INPUT_SUGGESTION_MODEL_SOURCES),
   model: z.strictObject({ id: nonBlank(100) }).nullable(),
   effort: z.enum(INPUT_SUGGESTION_EFFORTS),
   voiceScope: z.enum(INPUT_SUGGESTION_VOICE_SCOPES),
+  timeoutSeconds: suggestionTimeoutSeconds,
   examples: suggestionExamples,
 };
 export const inputSuggestionSettings = z.strictObject({ revision, ...suggestionFields });
@@ -83,6 +95,7 @@ const updateInputSuggestionSettings = z.strictObject({
   model: z.strictObject({ id: nonBlank(100) }).nullable(),
   effort: z.enum(INPUT_SUGGESTION_EFFORTS).optional(),
   voiceScope: z.enum(INPUT_SUGGESTION_VOICE_SCOPES).optional(),
+  timeoutSeconds: suggestionTimeoutSeconds.optional(),
   examples: suggestionExamples,
 });
 export type UpdateInputSuggestionSettings = z.infer<typeof updateInputSuggestionSettings>;

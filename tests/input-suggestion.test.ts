@@ -7,6 +7,7 @@ import { assertContextBudget } from '../core/context-budget.js';
 import {
   alignedPriorWindowStart,
   inputSuggestionRequest,
+  inputSuggestionTimeoutMs,
   readInputSuggestion,
   readInputSuggestions,
 } from '../core/input-suggestion.js';
@@ -431,6 +432,7 @@ test('no auto draft, no writing secrets or omitted scenes, only usage kept for e
     model: null,
     effort: 'preset',
     voiceScope: 'workspace',
+    timeoutSeconds: null,
     revision: 0,
     examples: [],
   });
@@ -770,6 +772,7 @@ test('concurrent requests, late edits, legacy settings upgrade and deleted custo
     model: { id: model.id },
     effort: 'preset',
     voiceScope: 'workspace',
+    timeoutSeconds: null,
     examples: ['LEGACY'],
   });
 
@@ -811,6 +814,90 @@ test('concurrent requests, late edits, legacy settings upgrade and deleted custo
     dismissed: 1,
     discarded: 1,
   });
+});
+
+test('custom timeoutSeconds validates bounds, preserves across omitted updates, and caps with model timeout', async () => {
+  expect(inputSuggestionTimeoutMs('preset', null)).toBe(35_000);
+  expect(inputSuggestionTimeoutMs('low', null)).toBe(18_000);
+  expect(inputSuggestionTimeoutMs('high', null)).toBe(35_000);
+  expect(inputSuggestionTimeoutMs('low', 90)).toBe(90_000);
+
+  const { app, store, chat, model, connection, settingsUrl, configure, ask, target } =
+    await setup();
+  const head = completedSource(store, chat.id);
+
+  // Reject out-of-range and non-integer values
+  for (const invalid of [4, 301, 12.5, 0, -5]) {
+    const res = await app.inject({
+      method: 'PUT',
+      url: settingsUrl,
+      payload: {
+        mode: 'manual',
+        modelSource: 'custom',
+        model: { id: model.id },
+        effort: 'preset',
+        voiceScope: 'pinned',
+        timeoutSeconds: invalid,
+        examples: [],
+      },
+    });
+    expect(res.statusCode).toBe(400);
+  }
+
+  // Save custom timeout (90s)
+  const saved = await configure({ effort: 'low', timeoutSeconds: 90, examples: [] });
+  expect(saved.timeoutSeconds).toBe(90);
+
+  // Omitting timeoutSeconds preserves previously stored value
+  const preserved = await configure({ effort: 'high', examples: [] });
+  expect(preserved.timeoutSeconds).toBe(90);
+
+  // Provider call receives custom timeout (90_000ms)
+  const execute = vi
+    .spyOn(transport, 'executeProvider')
+    .mockResolvedValue({ ...uncertainAttemptResult(), ...completed });
+  try {
+    expect((await ask(target(head, preserved.revision))).statusCode).toBe(200);
+    expect(execute).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ timeoutMs: 90_000 })
+    );
+
+    // Shorter model preset timeout still caps suggestion timeout
+    const shortModel = store.product.model({
+      title: 'Short timeout model',
+      modelId: 'short-model',
+      connectionId: connection.id,
+      maxOutputTokens: 4_096,
+      temperature: null,
+      timeoutMs: 12_000,
+      tokenizer: 'openai-o200k',
+    });
+    const withShort = await configure({ model: { id: shortModel.id }, timeoutSeconds: 90 });
+    expect((await ask(target(head, withShort.revision))).statusCode).toBe(200);
+    expect(execute).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ timeoutMs: 12_000 })
+    );
+
+    // Clearing timeoutSeconds back to null restores effort default (low -> 18_000ms)
+    const reset = await configure({
+      model: { id: model.id },
+      effort: 'low',
+      timeoutSeconds: null,
+    });
+    expect(reset.timeoutSeconds).toBeNull();
+    expect((await ask(target(head, reset.revision))).statusCode).toBe(200);
+    expect(execute).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ timeoutMs: 18_000 })
+    );
+  } finally {
+    execute.mockRestore();
+  }
 });
 
 test('small context budgets, consecutive omitted user turns, draft echo filtering, single-pass masking and inactive branch exclusion', async () => {

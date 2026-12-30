@@ -1,11 +1,15 @@
 import {
+  INPUT_SUGGESTION_DEFAULT_TIMEOUT_SECONDS,
+  INPUT_SUGGESTION_LOW_EFFORT_TIMEOUT_SECONDS,
+  INPUT_SUGGESTION_MAX_TIMEOUT_SECONDS,
+  INPUT_SUGGESTION_MIN_TIMEOUT_SECONDS,
   personalWorkspaceEndpoints as endpoints,
   type InputSuggestionEffort,
   type InputSuggestionSettings,
   type InputSuggestionVoiceScope,
 } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { Library, ModelPreset } from '../../../core/product.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -33,6 +37,12 @@ export function InputSuggestionSettingsPanel({
   const query = useInputSuggestionSettings();
   const { save, busy, error } = useSaveInputSuggestionSettings();
   const [editing, setEditing] = useState(false);
+  const [timeoutDraft, setTimeoutDraft] = useState<string | null>(null);
+  const [timeoutError, setTimeoutError] = useState<string | null>(null);
+  const committingTimeout = useRef(false);
+  const timeoutId = useId();
+  const timeoutHelpId = useId();
+  const timeoutErrorId = useId();
   const { data: stats } = useQuery({
     queryKey: queryKeys.inputSuggestionStats,
     queryFn: ({ signal }) => callEndpoint(endpoints.readInputSuggestionStats, {}, signal),
@@ -57,16 +67,56 @@ export function InputSuggestionSettingsPanel({
     ? library?.models.find((model) => model.id === selectedId)
     : undefined;
   const hasModelSelection = followMain || Boolean(settings.model?.id);
+  const defaultTimeoutSeconds =
+    settings.effort === 'low'
+      ? INPUT_SUGGESTION_LOW_EFFORT_TIMEOUT_SECONDS
+      : INPUT_SUGGESTION_DEFAULT_TIMEOUT_SECONDS;
+  const timeoutValue =
+    timeoutDraft ?? (settings.timeoutSeconds === null ? '' : String(settings.timeoutSeconds));
+  const displayError = timeoutError ?? error;
+
+  async function commitTimeout(badInput = false) {
+    if (!settings || busy || committingTimeout.current) return;
+    if (badInput) {
+      setTimeoutError(
+        `응답 시간 제한은 ${INPUT_SUGGESTION_MIN_TIMEOUT_SECONDS}~${INPUT_SUGGESTION_MAX_TIMEOUT_SECONDS}초 사이의 정수로 입력해 주세요.`
+      );
+      return;
+    }
+    if (timeoutDraft === null) return;
+    const trimmed = timeoutDraft.trim();
+    const next = trimmed === '' ? null : Number(trimmed);
+    if (next === settings.timeoutSeconds) {
+      setTimeoutDraft(null);
+      setTimeoutError(null);
+      return;
+    }
+    if (
+      next !== null &&
+      (!Number.isInteger(next) ||
+        next < INPUT_SUGGESTION_MIN_TIMEOUT_SECONDS ||
+        next > INPUT_SUGGESTION_MAX_TIMEOUT_SECONDS)
+    ) {
+      setTimeoutError(
+        `응답 시간 제한은 ${INPUT_SUGGESTION_MIN_TIMEOUT_SECONDS}~${INPUT_SUGGESTION_MAX_TIMEOUT_SECONDS}초 사이의 정수로 입력해 주세요.`
+      );
+      return;
+    }
+    setTimeoutError(null);
+    committingTimeout.current = true;
+    try {
+      const ok = await save({ ...settings, timeoutSeconds: next });
+      if (ok) setTimeoutDraft(null);
+    } finally {
+      committingTimeout.current = false;
+    }
+  }
 
   return (
     <>
       <label className="settings-row">
         <span className="settings-row-copy">
           <strong>제안 모델</strong>
-          <small>
-            최근 장면(최대 32턴)과 페르소나, 말투 샘플을 네이티브 대화 형식으로 보내요. 제안마다
-            별도 모델 사용량이 발생해요.
-          </small>
         </span>
         <select
           aria-label="제안 모델"
@@ -111,11 +161,13 @@ export function InputSuggestionSettingsPanel({
       <label className="settings-row">
         <span className="settings-row-copy">
           <strong>제안 시점</strong>
-          <small>
-            {!hasModelSelection
-              ? '먼저 제안 모델을 선택해 주세요.'
-              : '최대 3가지 후보를 미리 보여 줘요. Alt+[ / Alt+]로 넘겨보고 Tab이나 채택 버튼으로 초안에 넣으세요.'}
-          </small>
+          {!hasModelSelection ? (
+            <small>먼저 제안 모델을 선택해 주세요.</small>
+          ) : (
+            <small>
+              <kbd>Alt+[</kbd> <kbd>Alt+]</kbd> 전환, <kbd>Tab</kbd> 채택
+            </small>
+          )}
         </span>
         <select
           aria-label="제안 시점"
@@ -137,9 +189,6 @@ export function InputSuggestionSettingsPanel({
       <label className="settings-row">
         <span className="settings-row-copy">
           <strong>추론 깊이</strong>
-          <small>
-            깊게 추론할수록 말투와 맥락 적중률이 높아지지만 응답 시간이 조금 더 걸릴 수 있어요.
-          </small>
         </span>
         <select
           aria-label="추론 깊이"
@@ -154,13 +203,43 @@ export function InputSuggestionSettingsPanel({
           <option value="high">깊게 (높은 추론)</option>
         </select>
       </label>
+      <div className="settings-row">
+        <div className="settings-row-copy">
+          <label htmlFor={timeoutId}>응답 시간 제한 (초)</label>
+          <small id={timeoutHelpId}>
+            {`${INPUT_SUGGESTION_MIN_TIMEOUT_SECONDS}~${INPUT_SUGGESTION_MAX_TIMEOUT_SECONDS}초, 비우면 기본값(${defaultTimeoutSeconds}초)`}
+          </small>
+        </div>
+        <div className="settings-row-control">
+          <input
+            id={timeoutId}
+            type="number"
+            inputMode="numeric"
+            min={INPUT_SUGGESTION_MIN_TIMEOUT_SECONDS}
+            max={INPUT_SUGGESTION_MAX_TIMEOUT_SECONDS}
+            step={1}
+            enterKeyHint="done"
+            disabled={busy}
+            placeholder={String(defaultTimeoutSeconds)}
+            value={timeoutValue}
+            aria-invalid={timeoutError ? true : undefined}
+            aria-describedby={timeoutError ? `${timeoutHelpId} ${timeoutErrorId}` : timeoutHelpId}
+            onChange={(event) => {
+              setTimeoutDraft(event.target.value);
+              if (timeoutError) setTimeoutError(null);
+            }}
+            onBlur={(event) => void commitTimeout(event.currentTarget.validity.badInput)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                void commitTimeout(event.currentTarget.validity.badInput);
+              }
+            }}
+          />
+        </div>
+      </div>
       <label className="settings-row">
         <span className="settings-row-copy">
           <strong>말투 참고 범위</strong>
-          <small>
-            지난 내 입력에서 짧은 반응, 대사, 지시 등을 매번 다양하게 뽑아 최신 말투를 반영해요. 타
-            작품 이름은 자동으로 가려요.
-          </small>
         </span>
         <select
           aria-label="말투 참고 범위"
@@ -179,10 +258,7 @@ export function InputSuggestionSettingsPanel({
       <div className="settings-row">
         <div className="settings-row-copy">
           <strong>내 말투 예시</strong>
-          <small>
-            자동 갱신 모드에서도 항상 함께 참고하는 고정 예시예요. 지난 요청 메뉴에서도 추가할 수
-            있어요.
-          </small>
+          <small>항상 함께 참고하는 고정 예시</small>
         </div>
         <button
           type="button"
@@ -198,13 +274,12 @@ export function InputSuggestionSettingsPanel({
           <div className="settings-row-copy">
             <strong>제안 사용 기록</strong>
             <small>{`표시 ${formatNumber(stats.shown)}회, 그대로 전송 ${formatNumber(stats.sent)}회, 수정 후 전송 ${formatNumber(stats.edited)}회, 닫거나 지움 ${formatNumber(stats.dismissed)}회, 표시 전 폐기 ${formatNumber(stats.discarded)}회`}</small>
-            <small>횟수만 저장해요. 토큰과 비용은 작업실 사용량에서 확인하세요.</small>
           </div>
         </div>
       )}
-      {error && (
-        <p className="error" role="alert">
-          {error}
+      {displayError && (
+        <p id={timeoutError ? timeoutErrorId : undefined} className="error" role="alert">
+          {displayError}
         </p>
       )}
       {editing && <InputStyleExamples onClose={() => setEditing(false)} />}

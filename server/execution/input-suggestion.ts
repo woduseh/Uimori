@@ -183,7 +183,10 @@ async function suggest(
     hash: store.sourceMetadata(entry.revision).hash,
     revision: entry.sceneContext?.revision ?? 0,
   }));
-  const timeoutMs = Math.min(modelTimeoutMs(model), inputSuggestionTimeoutMs(settings.effort));
+  const timeoutMs = Math.min(
+    modelTimeoutMs(model),
+    inputSuggestionTimeoutMs(settings.effort, settings.timeoutSeconds)
+  );
   const timeout = AbortSignal.timeout(timeoutMs);
   const signal = AbortSignal.any([options.signal, disconnected, timeout]);
   const authorize = () => {
