@@ -17,6 +17,10 @@ import { countTextTokens } from '../core/text-tokens.js';
 import * as transport from '../core/transport.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
 import { createApp } from '../server/app.js';
+import {
+  mergeSuggestionHistory,
+  readStoredInputSuggestions,
+} from '../server/chat/input-suggestion-store.js';
 import { maskForeignNames } from '../server/chat/input-suggestion-voice.js';
 import { updateSceneContext } from '../server/chat/scene-context.js';
 import { sceneCosts } from '../server/execution/task-trace.js';
@@ -454,6 +458,12 @@ test('no auto draft, no writing secrets or omitted scenes, only usage kept for e
   expect(result.json()).toEqual({
     suggestion: 'CANDIDATE_CANARY',
     suggestions: ['CANDIDATE_CANARY', 'SECOND_CANDIDATE'],
+    stored: {
+      draftPrefix: '',
+      items: ['CANDIDATE_CANARY', 'SECOND_CANDIDATE'],
+      activeIndex: 0,
+      updatedAt: expect.any(String),
+    },
   });
   expect(peer.requests).toHaveLength(1);
   const body = peer.requests[0]!.body;
@@ -738,7 +748,7 @@ test('automatic admission uses the actual successful writing call once, never re
   store.db.prepare("UPDATE attempts SET status='completed' WHERE id='writer'").run();
   const result = await ask(scope);
   expect(result.statusCode, result.body).toBe(200);
-  expect(result.json()).toEqual({ suggestion: null, suggestions: [] });
+  expect(result.json()).toEqual({ suggestion: null, suggestions: [], stored: null });
   expect((await ask(scope)).statusCode).toBe(409);
   expect(peer.requests).toHaveLength(1);
   queued(store, chat.id);
@@ -1043,4 +1053,146 @@ test('small context budgets, consecutive omitted user turns, draft echo filterin
   expect(wireText).toContain('[인물]의 비밀 표식을 확인해 보자.');
   expect(wireText).not.toContain('OMITTED_OTHER_CHAT_CANARY');
   expect(wireText).not.toContain('ABANDONED_BRANCH_CANARY');
+});
+
+test('mergeSuggestionHistory deduplicates, focuses newest batch, and caps at maxHistory', () => {
+  expect(mergeSuggestionHistory(['첫 번째', '두 번째'], ['두 번째', '세 번째', '네 번째'])).toEqual(
+    {
+      items: ['첫 번째', '두 번째', '세 번째', '네 번째'],
+      activeIndex: 2,
+    }
+  );
+  // All duplicates keep order and point at the first returned match
+  expect(mergeSuggestionHistory(['첫 번째', '두 번째'], ['  두   번째 '])).toEqual({
+    items: ['첫 번째', '두 번째'],
+    activeIndex: 1,
+  });
+  // Overflow trims oldest candidates first and adjusts activeIndex accordingly
+  const existing = Array.from({ length: 11 }, (_, i) => `후보-${i + 1}`);
+  const capped = mergeSuggestionHistory(existing, ['후보-12', '후보-13', '후보-14'], 12);
+  expect(capped.items).toHaveLength(12);
+  expect(capped.items[0]).toBe('후보-3');
+  expect(capped.items.at(-1)).toBe('후보-14');
+  expect(capped.activeIndex).toBe(9);
+  expect(capped.items[capped.activeIndex]).toBe('후보-12');
+});
+
+test('stored suggestions persist in SQLite, accumulate rerolls, isolate empty/draft slots, invalidate on source edits, and prune old scenes', async () => {
+  let callIndex = 0;
+  const batches = [
+    JSON.stringify({ suggestions: ['첫 제안 A', '첫 제안 B'] }),
+    JSON.stringify({ suggestions: ['첫 제안 B', '리롤 제안 C'] }),
+    JSON.stringify({ suggestions: ['초안 완성 1'] }),
+    JSON.stringify({ suggestions: ['초안 완성 2'] }),
+    JSON.stringify({ suggestions: ['수정된 장면용 새 제안'] }),
+  ];
+  const { app, store, chat, configure, ask, target } = await setup(
+    () => batches[callIndex++] ?? JSON.stringify({ suggestions: [`추가 제안 ${callIndex}`] })
+  );
+  const head = completedSource(store, chat.id, '항구에 안개가 깔렸다.');
+  const savedSettings = await configure({ voiceScope: 'off', examples: [] });
+  const readUrl = `/api/chats/${chat.id}/input-suggestion?sourceId=${head.id}`;
+
+  // Empty before any generation
+  expect((await app.inject(readUrl)).json()).toEqual({
+    sourceId: head.id,
+    sourceHash: head.hash,
+    empty: null,
+    draft: null,
+  });
+
+  // Initial empty-composer suggestion is persisted
+  const first = await ask(target(head, savedSettings.revision));
+  expect(first.statusCode, first.body).toBe(200);
+  expect(first.json().stored).toMatchObject({
+    draftPrefix: '',
+    items: ['첫 제안 A', '첫 제안 B'],
+    activeIndex: 0,
+  });
+
+  // Reroll accumulates onto the same empty slot and focuses the newly generated candidate
+  const second = await ask({
+    ...target(head, savedSettings.revision),
+    avoid: ['첫 제안 A', '첫 제안 B'],
+  });
+  expect(second.statusCode, second.body).toBe(200);
+  expect(second.json().stored).toMatchObject({
+    draftPrefix: '',
+    items: ['첫 제안 A', '첫 제안 B', '리롤 제안 C'],
+    activeIndex: 2,
+  });
+
+  // Draft continuation stores into the separate draft slot without clobbering empty slot
+  const draftFirst = await ask({
+    ...target(head, savedSettings.revision),
+    draftPrefix: '등대 쪽으로',
+  });
+  expect(draftFirst.statusCode, draftFirst.body).toBe(200);
+  expect(draftFirst.json().stored).toMatchObject({
+    draftPrefix: '등대 쪽으로',
+    items: ['초안 완성 1'],
+    activeIndex: 0,
+  });
+  const draftReroll = await ask({
+    ...target(head, savedSettings.revision),
+    draftPrefix: '등대 쪽으로',
+    avoid: ['초안 완성 1'],
+  });
+  expect(draftReroll.statusCode, draftReroll.body).toBe(200);
+  expect(draftReroll.json().stored).toMatchObject({
+    draftPrefix: '등대 쪽으로',
+    items: ['초안 완성 1', '초안 완성 2'],
+    activeIndex: 1,
+  });
+
+  // GET returns both isolated slots
+  const both = (await app.inject(readUrl)).json();
+  expect(both.empty.items).toEqual(['첫 제안 A', '첫 제안 B', '리롤 제안 C']);
+  expect(both.empty.activeIndex).toBe(2);
+  expect(both.draft.draftPrefix).toBe('등대 쪽으로');
+  expect(both.draft.items).toEqual(['초안 완성 1', '초안 완성 2']);
+  expect(both.draft.activeIndex).toBe(1);
+
+  // Editing the scene changes source_hash -> old suggestions automatically invalidated on read
+  const edited = await app.inject({
+    method: 'PUT',
+    url: `/api/sources/${head.id}/text`,
+    payload: { text: '항구에 거센 바람이 불었다.', expectedRevision: 0 },
+  });
+  expect(edited.statusCode, edited.body).toBe(200);
+  const editedHash = edited.json().hash as string;
+  expect((await app.inject(readUrl)).json()).toEqual({
+    sourceId: head.id,
+    sourceHash: editedHash,
+    empty: null,
+    draft: null,
+  });
+
+  // Saving for the edited scene replaces stale items instead of accumulating across hashes
+  const afterEdit = await ask({
+    ...target({ id: head.id, hash: editedHash }, savedSettings.revision),
+  });
+  expect(afterEdit.statusCode, afterEdit.body).toBe(200);
+  expect(afterEdit.json().stored).toMatchObject({
+    draftPrefix: '',
+    items: ['수정된 장면용 새 제안'],
+    activeIndex: 0,
+  });
+
+  // Generating across >8 distinct scenes prunes oldest scenes per chat to bound table growth
+  for (let i = 0; i < 10; i++) {
+    const nextScene = completedSource(store, chat.id, `장면 ${i + 2}`);
+    const res = await ask(target(nextScene, savedSettings.revision));
+    expect(res.statusCode, res.body).toBe(200);
+  }
+  const distinctScenes = store.db
+    .prepare('SELECT COUNT(DISTINCT source_id) AS n FROM chat_input_suggestions WHERE chat_id=?')
+    .get(chat.id) as { n: number };
+  expect(distinctScenes.n).toBeLessThanOrEqual(8);
+
+  // Direct store read defaults to current chat head when sourceId is omitted
+  const currentHead = store.chat(chat.id).headRevision!;
+  const headRead = readStoredInputSuggestions(store, chat.id);
+  expect(headRead.sourceId).toBe(currentHead);
+  expect(headRead.empty?.items.length).toBe(1);
 });

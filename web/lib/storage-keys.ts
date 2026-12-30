@@ -158,6 +158,7 @@ export const storageKeys = {
   activityHidden: keyed('activity-hidden:', session, 'transient', one),
   turnActivity: keyed('turn-activity:', session, 'transient', joined),
   readingSuggestion: keyed('uimori:reading-suggestion:', session, 'transient', one),
+  inputSuggestionUi: keyed('uimori:input-suggestion-ui:', session, 'transient', joined),
   editorTabScope: exact('uimori:editor-tab-scope', session, 'transient'),
   themeDisabled: exact('uimori:theme-disabled', session, 'setting'),
 };
@@ -296,6 +297,10 @@ export function forgetChatStorage(chatId: string) {
   removeOptionalStorage('session', storageKeys.draft(chatId));
   removeOptionalStorage('session', storageKeys.queuedRequest(chatId));
   for (const key of sessionKeys()) {
+    if (key.startsWith(`${storageKeys.inputSuggestionUi.prefix}${chatId}:`)) {
+      removeOptionalStorage('session', key);
+      continue;
+    }
     if (!key.startsWith(storageKeys.textDraft.prefix)) continue;
     const value = readOptionalJson('session', key, null) as { chatId?: unknown } | null;
     if (value?.chatId === chatId) removeOptionalStorage('session', key);

@@ -91,7 +91,8 @@
   font-size: var(--font-small);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-  min-width: 22px;
+  min-width: 28px;
+  padding-inline: 2px;
   text-align: center;
 }
 .input-suggestion-actions > button.secondary {
@@ -112,4 +113,19 @@
 .composer .input-suggestion-request {
   color: var(--muted);
   flex-shrink: 0;
+  position: relative;
+}
+.composer .input-suggestion-request[data-saved="true"] {
+  color: var(--accent-text);
+}
+.composer .input-suggestion-request[data-saved="true"]::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  pointer-events: none;
 }

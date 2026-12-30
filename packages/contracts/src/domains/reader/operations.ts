@@ -14,6 +14,7 @@ import {
   INPUT_SUGGESTION_MAX_AVOID,
   INPUT_SUGGESTION_MAX_CANDIDATES,
   INPUT_SUGGESTION_MAX_CHARS,
+  INPUT_SUGGESTION_MAX_HISTORY,
   INPUT_TRANSLATION_LANGUAGE_CODES,
   REQUEST_IMAGE_DIMENSION_MAX,
   REQUEST_IMAGE_MAX_COUNT,
@@ -150,6 +151,27 @@ const suggestInput = z
     path: ['draftPrefix'],
   });
 export type SuggestInput = z.infer<typeof suggestInput>;
+
+const suggestionText = z
+  .string()
+  .min(1)
+  .refine((s) => [...s].length <= INPUT_SUGGESTION_MAX_CHARS);
+
+export const storedInputSuggestionSlot = z.strictObject({
+  draftPrefix: z.string().max(INPUT_SUGGESTION_DRAFT_PREFIX_MAX_CHARS),
+  items: z.array(suggestionText).min(1).max(INPUT_SUGGESTION_MAX_HISTORY),
+  activeIndex: z.int().nonnegative(),
+  updatedAt: z.string(),
+});
+export type StoredInputSuggestionSlot = z.infer<typeof storedInputSuggestionSlot>;
+
+export const storedInputSuggestions = z.strictObject({
+  sourceId: id.nullable(),
+  sourceHash: hash.nullable(),
+  empty: storedInputSuggestionSlot.nullable(),
+  draft: storedInputSuggestionSlot.nullable(),
+});
+export type StoredInputSuggestions = z.infer<typeof storedInputSuggestions>;
 
 export const inputTranslationInput = z.strictObject({
   chatId: id,
@@ -399,6 +421,11 @@ export const readerOperations = {
     selectionRevisionInput,
     selectionRevisionResult
   ),
+  readInputSuggestions: defineOperation(
+    'reader.readInputSuggestions',
+    z.strictObject({ chatId: id, sourceId: id.optional() }),
+    storedInputSuggestions
+  ),
   suggestInput: defineOperation(
     'reader.suggestInput',
     suggestInput,
@@ -407,14 +434,8 @@ export const readerOperations = {
         .string()
         .refine((s) => [...s].length <= INPUT_SUGGESTION_MAX_CHARS)
         .nullable(),
-      suggestions: z
-        .array(
-          z
-            .string()
-            .min(1)
-            .refine((s) => [...s].length <= INPUT_SUGGESTION_MAX_CHARS)
-        )
-        .max(INPUT_SUGGESTION_MAX_CANDIDATES),
+      suggestions: z.array(suggestionText).max(INPUT_SUGGESTION_MAX_CANDIDATES),
+      stored: storedInputSuggestionSlot.nullable(),
     })
   ),
   translateInput: defineOperation(

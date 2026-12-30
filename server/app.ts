@@ -556,6 +556,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     resolveCredential,
     executeCodex,
     track: (work) => runtime.track(work),
+    publish,
   });
   inputTranslationRoutes(app, store, {
     signal: runtime.signal,

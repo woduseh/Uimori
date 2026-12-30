@@ -242,6 +242,17 @@ export function initWorkspaceAuxiliarySchema(db: DatabaseSync): void {
       bot_id TEXT PRIMARY KEY,
       body TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS chat_input_suggestions (
+      chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+      source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK(kind IN ('empty','draft')),
+      source_hash TEXT NOT NULL,
+      draft_prefix TEXT NOT NULL DEFAULT '',
+      items_json TEXT NOT NULL,
+      active_index INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY(chat_id, source_id, kind)
+    );
   `);
 }
 

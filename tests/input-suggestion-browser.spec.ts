@@ -23,7 +23,10 @@ const proposal = '거기 잠깐만요…!\n\n그 편지, 누구한테서 온 거
 const proposalAlt = '봉투의 배 그림을 가만히 매만지며 말없이 고개를 끄덕인다.';
 const proposalReroll = '일단 주머니에 편지를 넣고 항구 끝 등대 쪽으로 발걸음을 옮긴다.';
 const manual = (page: Page) => page.getByRole('button', { name: '다음 입력 제안 받기' });
+const savedManual = (page: Page) => page.getByRole('button', { name: '저장된 입력 제안 보기' });
 const draftManual = (page: Page) => page.getByRole('button', { name: '초안 이어쓰기 제안 받기' });
+const savedDraftManual = (page: Page) =>
+  page.getByRole('button', { name: '저장된 초안 이어쓰기 제안 보기' });
 const field = (page: Page) => page.getByRole('textbox', { name: '다음 장면 요청', exact: true });
 const accept = (page: Page) => page.getByRole('button', { name: '제안 채택', exact: true });
 
@@ -252,11 +255,24 @@ test('manual multi-candidate cycle, reroll with avoid, draft continuation, Tab/m
   await field(page).press('Alt+[');
   await expect(page.locator('.input-suggestion-preview')).toHaveText(proposal);
 
-  // Reroll passes rejected candidates in avoid and displays fresh proposal
+  // Reroll passes rejected candidates in avoid, accumulates history, and focuses the fresh proposal
   await page.getByRole('button', { name: '다른 제안 받기', exact: true }).click();
   await expect(page.locator('.input-suggestion-preview')).toHaveText(proposalReroll);
+  await expect(page.locator('.input-suggestion-count')).toHaveText('3/3');
   expect(calls).toHaveLength(2);
   expect(calls[1]!).toContain(proposalAlt);
+
+  // Cycling back through accumulated reroll history requires zero extra provider calls
+  await field(page).press('Alt+[');
+  await expect(page.locator('.input-suggestion-preview')).toHaveText(proposalAlt);
+  await expect(page.locator('.input-suggestion-count')).toHaveText('2/3');
+  await field(page).press('Alt+[');
+  await expect(page.locator('.input-suggestion-preview')).toHaveText(proposal);
+  await expect(page.locator('.input-suggestion-count')).toHaveText('1/3');
+  await field(page).press('Alt+[');
+  await expect(page.locator('.input-suggestion-preview')).toHaveText(proposalReroll);
+  await expect(page.locator('.input-suggestion-count')).toHaveText('3/3');
+  expect(calls).toHaveLength(2);
 
   await field(page).press('Tab');
   await expect(field(page)).toHaveValue(proposalReroll);
@@ -370,7 +386,8 @@ test('automatic suggestion pauses while tab is hidden, resumes on return, and pr
   const attempts: string[] = [];
   for (const tab of [page, another]) {
     tab.on('request', (item) => {
-      if (item.url().endsWith('/input-suggestion')) attempts.push(item.postDataJSON().trigger);
+      if (item.method() === 'POST' && item.url().endsWith('/input-suggestion'))
+        attempts.push(item.postDataJSON().trigger);
     });
   }
   await another.goto(`/?chat=${chat.id}`);
@@ -396,10 +413,19 @@ test('automatic suggestion pauses while tab is hidden, resumes on return, and pr
 
   await field(page).press('Escape');
   await expect(accept(page)).toHaveCount(0);
+  await expect(savedManual(page)).toBeVisible();
   await expect.poll(async () => (await stats()).dismissed).toBe(before.dismissed + 1);
   await page.reload();
-  await expect(manual(page)).toBeVisible();
+  await expect(savedManual(page)).toBeVisible();
   await page.clock.fastForward(4000);
+  expect(attempts).toEqual(['auto']);
+  // Reopening a collapsed suggestion uses the persisted copy with zero extra provider calls
+  await savedManual(page).click();
+  await expect(accept(page)).toBeVisible();
+  await expect(page.locator('.input-suggestion-preview')).toHaveText(proposal);
+  expect(attempts).toEqual(['auto']);
+  await field(page).press('Escape');
+  await expect(savedManual(page)).toBeVisible();
   await send(page, '잠깐만요!', 2);
   await field(page).dispatchEvent('compositionstart', { data: 'ㄱ' });
   await field(page).dispatchEvent('compositionend', { data: '' });
@@ -440,7 +466,8 @@ test('a late frame delays one automatic call, and never revives it after IME or 
   const url = `/api/chats/${chat.id}/narrative-frame`;
   const attempts: number[] = [];
   page.on('request', (item) => {
-    if (item.url().endsWith('/input-suggestion')) attempts.push(item.postDataJSON().frameRevision);
+    if (item.method() === 'POST' && item.url().endsWith('/input-suggestion'))
+      attempts.push(item.postDataJSON().frameRevision);
   });
   for (const [index, action] of ['wait', 'ime', 'escape'].entries()) {
     let release!: () => void;
@@ -488,7 +515,8 @@ test('manual requests preempt the timer, queued turns and navigating away never 
   const { calls, chat } = await setup(page, request, 'auto');
   const triggers: string[] = [];
   page.on('request', (item) => {
-    if (item.url().endsWith('/input-suggestion')) triggers.push(item.postDataJSON().trigger);
+    if (item.method() === 'POST' && item.url().endsWith('/input-suggestion'))
+      triggers.push(item.postDataJSON().trigger);
   });
   await send(page, '첫 번째 편지.', 1);
   await manual(page).click();
@@ -542,6 +570,10 @@ test('typing during a request aborts it and a late response never overwrites or 
     release = resolve;
   });
   await page.route('**/input-suggestion', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.continue();
+      return;
+    }
     const response = await route.fetch();
     await wait;
     await route.fulfill({ response }).catch(() => {});
@@ -555,5 +587,88 @@ test('typing during a request aborts it and a late response never overwrites or 
   await expect(field(page)).toHaveValue('직접 쓴 초안');
   await field(page).fill('');
   await expect(accept(page)).toHaveCount(0);
-  await expect(manual(page)).toBeVisible();
+  await expect(savedManual(page).or(manual(page))).toBeVisible();
+});
+
+test('persisted suggestions survive reload, chat switching, accidental typing, Escape collapse, and cross-tab viewing', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const { calls, chat } = await setup(page, request, 'manual');
+  const other = await body<Chat>(
+    await request.post('/api/chats', {
+      data: { botId: chat.botId, title: `잠시 들렀다 올 채팅 ${randomUUID().slice(0, 6)}` },
+    })
+  );
+  await send(page, '부두 끝에서 종소리가 울렸다.', 1);
+
+  await manual(page).click();
+  await expect(page.locator('.input-suggestion-preview')).toHaveText(proposal);
+  await expect(page.locator('.input-suggestion-count')).toHaveText('1/2');
+  await page.getByRole('button', { name: '다른 제안 받기', exact: true }).click();
+  await expect(page.locator('.input-suggestion-preview')).toHaveText(proposalReroll);
+  await expect(page.locator('.input-suggestion-count')).toHaveText('3/3');
+  expect(calls).toHaveLength(2);
+
+  // Accidental typing hides the preview temporarily; clearing restores it with 0 provider calls
+  await field(page).fill('ㅁ');
+  await expect(accept(page)).toHaveCount(0);
+  await field(page).fill('');
+  await expect(accept(page)).toBeVisible();
+  await expect(page.locator('.input-suggestion-preview')).toHaveText(proposalReroll);
+  await expect(page.locator('.input-suggestion-count')).toHaveText('3/3');
+  expect(calls).toHaveLength(2);
+
+  // Draft continuation stores independently and does not overwrite the saved empty-composer history
+  await field(page).fill('잠깐, 거기');
+  await draftManual(page).click();
+  await expect(page.locator('.input-suggestion-draft-card')).toBeVisible();
+  expect(calls).toHaveLength(3);
+  await field(page).press('Escape');
+  await expect(savedDraftManual(page)).toBeVisible();
+  await savedDraftManual(page).click();
+  await expect(page.locator('.input-suggestion-draft-card')).toBeVisible();
+  expect(calls).toHaveLength(3);
+  await field(page).fill('');
+  await expect(page.locator('.input-suggestion-preview')).toHaveText(proposalReroll);
+  await expect(page.locator('.input-suggestion-count')).toHaveText('3/3');
+
+  // Navigating to another chat and back preserves the suggestion and active index
+  await page.getByTestId('bot-navigation').getByText(other.title, { exact: true }).click();
+  await expect(page.getByRole('heading', { name: other.title, exact: true })).toBeVisible();
+  await page.getByTestId('bot-navigation').getByText(chat.title, { exact: true }).click();
+  await expect(page.locator('.input-suggestion-preview')).toHaveText(proposalReroll);
+  await expect(page.locator('.input-suggestion-count')).toHaveText('3/3');
+
+  // Reload preserves the uncollapsed proposal and selected index
+  await field(page).press('Alt+[');
+  await expect(page.locator('.input-suggestion-preview')).toHaveText(proposalAlt);
+  await expect(page.locator('.input-suggestion-count')).toHaveText('2/3');
+  await page.reload();
+  await expect(page.locator('.input-suggestion-preview')).toHaveText(proposalAlt);
+  await expect(page.locator('.input-suggestion-count')).toHaveText('2/3');
+  expect(calls).toHaveLength(3);
+
+  // Escape collapses to the saved indicator button without discarding; clicking restores instantaneously
+  await field(page).press('Escape');
+  await expect(accept(page)).toHaveCount(0);
+  await expect(savedManual(page)).toBeVisible();
+  await expect(savedManual(page)).toHaveAttribute('data-saved', 'true');
+  if (visualReview)
+    await page.screenshot({ path: test.info().outputPath('suggestion-collapsed-saved.png') });
+  await savedManual(page).click();
+  await expect(page.locator('.input-suggestion-preview')).toHaveText(proposalAlt);
+  expect(calls).toHaveLength(3);
+
+  // Another tab/device sees the same persisted suggestion immediately with zero extra calls
+  const secondTab = await page.context().newPage();
+  try {
+    await secondTab.goto(`/?chat=${chat.id}`);
+    await expect(secondTab.locator('.input-suggestion-preview')).toHaveText(proposalReroll);
+    await expect(secondTab.locator('.input-suggestion-count')).toHaveText('3/3');
+    expect(calls).toHaveLength(3);
+  } finally {
+    await secondTab.close();
+  }
 });

@@ -595,3 +595,20 @@ test('schema 30 -> current migration creates VACUUM INTO backup, drops acp_sessi
   const fresh = open(databasePath());
   expect(normalizedSchema(migrated.db)).toEqual(normalizedSchema(fresh.db));
 });
+
+test('schema 34 -> current migration adds chat_input_suggestions and matches fresh schema', () => {
+  const path = databasePath();
+  const seed = new Store(path);
+  try {
+    seed.db.exec('DROP TABLE chat_input_suggestions; PRAGMA user_version=34;');
+  } finally {
+    seed.close();
+  }
+
+  const migrated = open(path);
+  expect(databaseSchemaVersion(migrated.db)).toBe(DATABASE_SCHEMA_VERSION);
+  expect(preMigrationBackups(path, 34)).toHaveLength(1);
+  expect(migrated.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  expect(migrated.db.prepare('PRAGMA integrity_check').get()!.integrity_check).toBe('ok');
+  expect(normalizedSchema(migrated.db)).toEqual(normalizedSchema(open(databasePath()).db));
+});

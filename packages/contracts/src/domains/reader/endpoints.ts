@@ -50,6 +50,11 @@ export const readerEndpoints = {
     bodyLimit: 32 * 1024 * 1024,
     cache: 'no-store',
   }),
+  readInputSuggestions: defineEndpoint<typeof operations.readInputSuggestions>()({
+    operation: 'reader.readInputSuggestions',
+    method: 'GET',
+    path: '/chats/:chatId/input-suggestion',
+  }),
   suggestInput: defineEndpoint<typeof operations.suggestInput>()({
     operation: 'reader.suggestInput',
     method: 'POST',
