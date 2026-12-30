@@ -136,23 +136,20 @@
   place-items: center;
   padding: 6px;
 }
-/* Leave the list opener in reach as the rail gets shorter. Even with a hidden
-   rail the chat menu still opens the scene list. */
-@container reader-stage (height < 176px) {
-  .scene-navigator .scene-marks,
-  .scene-navigator .scene-list-toggle span {
-    display: none;
-  }
+/* Leave the list opener in reach as the rail gets shorter. Driven from
+   ResizeObserver height instead of @container reader-stage so Blink's 0px
+   two-pass flex measurement never tears down and rebuilds the rail on every layout. */
+.scene-navigator[data-stage-density="compact"] .scene-marks,
+.scene-navigator[data-stage-density="compact"] .scene-list-toggle span,
+.scene-navigator[data-stage-density="minimal"] .scene-marks,
+.scene-navigator[data-stage-density="minimal"] .scene-list-toggle span {
+  display: none;
 }
-@container reader-stage (height < 104px) {
-  .scene-navigator .scene-latest {
-    display: none;
-  }
+.scene-navigator[data-stage-density="minimal"] .scene-latest {
+  display: none;
 }
-@container reader-stage (height < 44px) {
-  .scene-navigator {
-    display: none;
-  }
+.scene-navigator[data-stage-density="hidden"] {
+  display: none;
 }
 @media (hover: hover) {
   .scene-navigator button:hover {
@@ -297,7 +294,7 @@
     box-shadow: none;
     color: var(--muted);
   }
-  .story-workspace:has(.composer-dock textarea:focus) .scene-latest-inline {
+  .story-workspace[data-composer-focused="true"] .scene-latest-inline {
     visibility: hidden;
     pointer-events: none;
   }

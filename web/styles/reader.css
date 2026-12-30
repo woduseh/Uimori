@@ -165,8 +165,23 @@
     text-wrap: pretty;
   }
   /* Chromium disables line-breakable <ruby> inside text-wrap: pretty/balance blocks. */
-  .prose :is(p, li, blockquote, h4, h5, h6):has(ruby) {
+  .prose :is(p, li, blockquote, h4, h5, h6)[data-has-ruby="true"] {
     text-wrap: wrap;
+  }
+  /* Defer layout and paint for off-screen native/plain scenes without trapping Risu fixed overlays. */
+  :root:not([data-uimori-theme-framed="true"])
+    .source:not([data-scene-editing]):not([data-standalone-launcher="true"])
+    .source-reading-content[data-defer-render="true"]:not([data-nav-target="true"]) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 1200px;
+    overflow-clip-margin: 16px;
+  }
+  @supports not (content-visibility: auto) {
+    :root:not([data-uimori-theme-framed="true"])
+      .source:not([data-scene-editing]):not([data-standalone-launcher="true"])
+      .source-reading-content[data-defer-render="true"] {
+      contain: layout style;
+    }
   }
   .prose pre {
     background: var(--panel);
@@ -249,17 +264,46 @@
     color: var(--muted);
   }
   @media (hover: hover) and (pointer: fine) {
-    .app-shell:not(.focus-reading)
-      .source:not(:hover):not(:focus-within):not(:has(.action-menu[open])):not(
-        :has([aria-pressed="true"])
-      )
-      .source-actions {
+    .app-shell:not(.focus-reading) .source-actions {
       opacity: 0;
     }
+    .app-shell:not(.focus-reading) .source:hover > .theme-frame > .source-actions,
+    .app-shell:not(.focus-reading) .source:focus-within > .theme-frame > .source-actions,
+    .app-shell:not(.focus-reading) .source:hover > .standalone-launcher-frame > .source-actions,
     .app-shell:not(.focus-reading)
-      .source:not(:hover):not(:focus-within):not(:has(.action-menu[open]))
-      .scene-representation-control {
+      .source:focus-within
+      > .standalone-launcher-frame
+      > .source-actions,
+    .app-shell:not(.focus-reading) .source-actions:has(.action-menu[open], [aria-pressed="true"]) {
+      opacity: 1;
+    }
+    .app-shell:not(.focus-reading) .scene-representation-control {
       opacity: 0.78;
+    }
+    .app-shell:not(.focus-reading)
+      .source:hover
+      > .theme-frame
+      > [slot="heading"]
+      .scene-representation-control,
+    .app-shell:not(.focus-reading)
+      .source:focus-within
+      > .theme-frame
+      > [slot="heading"]
+      .scene-representation-control,
+    .app-shell:not(.focus-reading)
+      .source:hover
+      > .standalone-launcher-frame
+      > [slot="heading"]
+      .scene-representation-control,
+    .app-shell:not(.focus-reading)
+      .source:focus-within
+      > .standalone-launcher-frame
+      > [slot="heading"]
+      .scene-representation-control,
+    .app-shell:not(.focus-reading)
+      .scene-header:has(.action-menu[open])
+      .scene-representation-control {
+      opacity: 1;
     }
   }
   @media (prefers-reduced-motion: no-preference) {
@@ -340,14 +384,22 @@
     color: var(--accent-text);
     white-space: nowrap;
   }
-  .focus-reading .source:focus-within .source-actions,
-  .focus-reading .source:focus-within .scene-header,
+  .focus-reading .source:focus-within > .theme-frame > .source-actions,
+  .focus-reading .source:focus-within > .standalone-launcher-frame > .source-actions,
+  .focus-reading .source:focus-within > .theme-frame > [slot="heading"] > .scene-header,
+  .focus-reading
+    .source:focus-within
+    > .standalone-launcher-frame
+    > [slot="heading"]
+    > .scene-header,
   .focus-reading .scene-header:has(.turn-activity[data-open]) {
     opacity: 1;
   }
   @media (hover: hover) {
-    .focus-reading .source:hover .source-actions,
-    .focus-reading .source:hover .scene-header {
+    .focus-reading .source:hover > .theme-frame > .source-actions,
+    .focus-reading .source:hover > .standalone-launcher-frame > .source-actions,
+    .focus-reading .source:hover > .theme-frame > [slot="heading"] > .scene-header,
+    .focus-reading .source:hover > .standalone-launcher-frame > [slot="heading"] > .scene-header {
       opacity: 1;
     }
   }
@@ -577,6 +629,6 @@
   }
 }
 
-.reader-scrollport > .reader:has(> .source[data-standalone-launcher="true"]) {
+.reader-scrollport > .reader[data-has-standalone-launcher="true"] {
   width: min(100%, max(calc(var(--reading-width) + 40px), 920px));
 }

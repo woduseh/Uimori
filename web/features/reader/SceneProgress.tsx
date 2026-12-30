@@ -1,6 +1,13 @@
 import { Bookmark, Image } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { useBookmarks } from './Bookmarks.js';
 import {
@@ -13,63 +20,6 @@ import {
   type SceneTrack,
 } from './scene-progress.js';
 import './scene-progress.css';
-
-function useSceneTrack(reader: RefObject<HTMLDivElement | null>, sourceId: string) {
-  const [track, setTrack] = useState<SceneTrack | null>(null);
-  const [fraction, setFraction] = useState(0);
-  // Mount the track before the scene dialog paints so its controls stay in place.
-  useLayoutEffect(() => {
-    const node = reader.current;
-    const source = document.getElementById('source-' + sourceId);
-    if (!node || !source || !node.contains(source)) return;
-    let frame = 0;
-    let layout: SceneTrack | null = null;
-    let resized = true;
-    const update = () => {
-      frame = 0;
-      if (resized) {
-        resized = false;
-        layout = sceneTrack(node, source);
-        setTrack(layout);
-      }
-      if (layout) setFraction(trackFraction(layout));
-    };
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(update);
-    };
-    const measure = () => {
-      resized = true;
-      schedule();
-    };
-    const resize = new ResizeObserver(measure);
-    resize.observe(node);
-    if (node.firstElementChild) resize.observe(node.firstElementChild);
-    resize.observe(source);
-    for (const body of source.querySelectorAll('[slot="body"], .source-reading-content'))
-      resize.observe(body);
-    const changes = new MutationObserver(measure);
-    changes.observe(source, {
-      subtree: true,
-      childList: true,
-      attributeFilter: [
-        'data-representation',
-        'data-content-hash',
-        'data-uimori-body-scroll',
-        'hidden',
-        'open',
-      ],
-    });
-    node.addEventListener('scroll', schedule, { passive: true, capture: true });
-    update();
-    return () => {
-      node.removeEventListener('scroll', schedule, true);
-      cancelAnimationFrame(frame);
-      resize.disconnect();
-      changes.disconnect();
-    };
-  }, [reader, sourceId]);
-  return { track, fraction };
-}
 
 function percent(fraction: number) {
   return `${Math.round(fraction * 100)}%`;
@@ -92,7 +42,138 @@ export function SceneProgress({
   progressHost: HTMLSpanElement | null;
   onDone: () => void;
 }) {
-  const { track, fraction } = useSceneTrack(reader, sourceId);
+  const [track, setTrack] = useState<SceneTrack | null>(null);
+  const [dialogFraction, setDialogFraction] = useState(0);
+  const fractionRef = useRef(0);
+  const lastPercentRef = useRef(-1);
+  const fillRef = useRef<HTMLSpanElement>(null);
+  const dotRef = useRef<HTMLSpanElement>(null);
+  const rangeRef = useRef<HTMLInputElement>(null);
+  const rail = useRef<HTMLDivElement>(null);
+  const vertical = layout === 'rail';
+
+  const applyRangeValue = useCallback((f: number) => {
+    const input = rangeRef.current;
+    if (!input) return;
+    const nextValue = String(f * 100);
+    if (input.value !== nextValue) input.value = nextValue;
+    const label = percent(f);
+    if (input.getAttribute('aria-valuetext') !== label) {
+      input.setAttribute('aria-valuetext', label);
+    }
+  }, []);
+
+  const applyVisualFraction = useCallback(
+    (f: number, syncRange = false) => {
+      fractionRef.current = f;
+      const fill = fillRef.current;
+      if (fill) {
+        fill.style.transform = vertical ? `scaleY(${f})` : `scaleX(${f})`;
+      }
+      const dot = dotRef.current;
+      if (dot) {
+        if (vertical) {
+          dot.style.transform = `translate(50%, calc(${f * height}px - 50%))`;
+        } else {
+          dot.style.left = `${f * 100}%`;
+        }
+      }
+      const pct = Math.round(f * 100);
+      if (progressHost && pct !== lastPercentRef.current) {
+        lastPercentRef.current = pct;
+        progressHost.textContent = `${pct}%`;
+      }
+      if (syncRange) applyRangeValue(f);
+      if (layout === 'dialog') {
+        setDialogFraction((prev) => (Math.abs(prev - f) < 0.0005 ? prev : f));
+      }
+    },
+    [vertical, height, progressHost, applyRangeValue, layout]
+  );
+
+  // Mount the track before the scene dialog paints so its controls stay in place.
+  useLayoutEffect(() => {
+    const node = reader.current;
+    const source = document.getElementById('source-' + sourceId);
+    if (!node || !source || !node.contains(source)) return;
+    let frame = 0;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    let currentTrack: SceneTrack | null = null;
+    let resized = true;
+    const supportsScrollEnd = 'onscrollend' in globalThis;
+    const syncSlider = () => {
+      clearTimeout(settleTimer);
+      settleTimer = undefined;
+      applyRangeValue(fractionRef.current);
+    };
+    const update = (syncRange = false) => {
+      frame = 0;
+      if (resized) {
+        resized = false;
+        currentTrack = sceneTrack(node, source);
+        setTrack(currentTrack);
+      }
+      if (currentTrack) {
+        applyVisualFraction(trackFraction(currentTrack), syncRange);
+      }
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(() => update(false));
+      if (!supportsScrollEnd) {
+        clearTimeout(settleTimer);
+        settleTimer = setTimeout(syncSlider, 120);
+      }
+    };
+    const measure = () => {
+      resized = true;
+      if (!frame) frame = requestAnimationFrame(() => update(true));
+    };
+    const resize = new ResizeObserver(measure);
+    resize.observe(node);
+    if (node.firstElementChild) resize.observe(node.firstElementChild);
+    resize.observe(source);
+    for (const body of source.querySelectorAll('[slot="body"], .source-reading-content'))
+      resize.observe(body);
+    const changes = new MutationObserver(measure);
+    changes.observe(source, {
+      subtree: true,
+      childList: true,
+      attributeFilter: [
+        'data-representation',
+        'data-content-hash',
+        'data-uimori-body-scroll',
+        'hidden',
+        'open',
+      ],
+    });
+    node.addEventListener('scroll', schedule, { passive: true, capture: true });
+    if (supportsScrollEnd) {
+      node.addEventListener('scrollend', syncSlider, { passive: true, capture: true });
+    }
+    update(true);
+    return () => {
+      node.removeEventListener('scroll', schedule, true);
+      if (supportsScrollEnd) node.removeEventListener('scrollend', syncSlider, true);
+      cancelAnimationFrame(frame);
+      clearTimeout(settleTimer);
+      resize.disconnect();
+      changes.disconnect();
+    };
+  }, [reader, sourceId, applyVisualFraction, applyRangeValue]);
+
+  useLayoutEffect(() => {
+    if (!track) return;
+    lastPercentRef.current = -1;
+    applyVisualFraction(trackFraction(track), true);
+  }, [track, applyVisualFraction]);
+
+  useEffect(
+    () => () => {
+      if (progressHost) progressHost.textContent = '';
+    },
+    [progressHost]
+  );
+
   const interactive = layout !== 'strip';
   const { data: bookmarks } = useBookmarks(chatId, !!track && interactive);
   const stops = useMemo(
@@ -101,7 +182,6 @@ export function SceneProgress({
   );
   const [hover, setHover] = useState<number | SceneStop | null>(null);
   const [width, setWidth] = useState(0);
-  const rail = useRef<HTMLDivElement>(null);
   const measureWidth = layout === 'dialog' && !!stops.length;
   useEffect(() => {
     const node = rail.current;
@@ -115,9 +195,9 @@ export function SceneProgress({
     [stops, height, width, layout]
   );
   if (!track) return null;
-  const vertical = layout === 'rail';
   const position = (f: number) => (vertical ? { top: `${f * 100}%` } : { left: `${f * 100}%` });
   const jump = (f: number) => {
+    const clamped = Math.max(0, Math.min(1, f));
     const outer = reader.current;
     if (outer && track.viewport !== outer) {
       const body = track.viewport.getBoundingClientRect();
@@ -125,12 +205,16 @@ export function SceneProgress({
       if (body.top < bounds.top) outer.scrollTop += body.top - bounds.top;
       else if (body.bottom > bounds.bottom) outer.scrollTop += body.bottom - bounds.bottom;
     }
-    track.viewport.scrollTop = track.start + f * track.span;
+    track.viewport.scrollTop = track.start + clamped * track.span;
+    applyVisualFraction(clamped, true);
   };
   const stop = typeof hover === 'object' ? hover : null;
-  const preview = typeof hover === 'number' ? hover : (stop?.fraction ?? fraction);
-  const line =
-    hover !== null || layout === 'dialog' ? (stop?.label ?? sceneExcerpt(track, preview)) : '';
+  const showPreview = hover !== null || layout === 'dialog';
+  const preview =
+    typeof hover === 'number'
+      ? hover
+      : (stop?.fraction ?? (layout === 'dialog' ? dialogFraction : fractionRef.current));
+  const line = showPreview ? (stop?.label ?? sceneExcerpt(track, preview)) : '';
   const stopButton = (mark: SceneStop, grouped: boolean) => (
     <button
       type="button"
@@ -170,23 +254,24 @@ export function SceneProgress({
       className={`scene-progress scene-progress-${layout}`}
       style={vertical ? { height } : undefined}
     >
-      {progressHost && createPortal(percent(fraction), progressHost)}
       <div className="scene-progress-track" aria-hidden="true">
-        <span
-          style={vertical ? { height: `${fraction * 100}%` } : { width: `${fraction * 100}%` }}
-        />
+        <span ref={fillRef} className="scene-progress-fill" />
+        {interactive && <span ref={dotRef} className="scene-progress-dot" />}
       </div>
       {interactive && (
         <>
           <input
+            ref={rangeRef}
             type="range"
             min={0}
             max={100}
             step="any"
-            value={fraction * 100}
+            defaultValue={fractionRef.current * 100}
             aria-label="장면 안에서 이동"
-            aria-valuetext={percent(fraction)}
+            aria-valuetext={percent(fractionRef.current)}
             aria-orientation={vertical ? 'vertical' : 'horizontal'}
+            onFocus={() => applyRangeValue(fractionRef.current)}
+            onPointerEnter={() => applyRangeValue(fractionRef.current)}
             onChange={(e) => jump(e.currentTarget.valueAsNumber / 100)}
             onKeyDown={(e) => {
               if (e.key === 'Home' || e.key === 'End') {
@@ -224,15 +309,17 @@ export function SceneProgress({
               )}
             </div>
           ))}
-          <span
-            className="scene-progress-preview"
-            aria-hidden="true"
-            style={vertical ? position(preview) : undefined}
-          >
-            <strong>{percent(preview)}</strong>
-            {vertical && stop?.thumbnail && <img src={stop.thumbnail} alt="" />}
-            {line && <span>{line}</span>}
-          </span>
+          {showPreview && (
+            <span
+              className="scene-progress-preview"
+              aria-hidden="true"
+              style={vertical ? position(preview) : undefined}
+            >
+              <strong>{percent(preview)}</strong>
+              {vertical && stop?.thumbnail && <img src={stop.thumbnail} alt="" />}
+              {line && <span>{line}</span>}
+            </span>
+          )}
         </>
       )}
     </div>

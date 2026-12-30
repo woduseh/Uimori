@@ -150,6 +150,12 @@ export const Prose = memo(function Prose({
         foundMedia.push({ slot, element });
       }
     }
+    for (const marker of content.current.querySelectorAll<HTMLElement>(
+      ':scope > p > [data-uimori-asset-removed]:only-child'
+    )) {
+      const parent = marker.parentElement;
+      if (parent && parent.tagName === 'P') parent.dataset.assetRemovedOnly = 'true';
+    }
     setSlots((current) => (found.length || current.length ? found : current));
     setUiSlots((current) => (foundUi.length || current.length ? foundUi : current));
     setMediaPortalSlots((current) => (foundMedia.length || current.length ? foundMedia : current));

@@ -148,7 +148,12 @@ export const AcpAssistantMessageRow = memo(function AcpAssistantMessageRow({
                 onClick={() => onPreviewImage(image)}
                 aria-label={image.caption ? `${image.caption} 크게 보기` : '생성 이미지 크게 보기'}
               >
-                <img src={image.url} alt={image.caption ?? '생성된 이미지'} loading="lazy" />
+                <img
+                  src={image.url}
+                  alt={image.caption ?? '생성된 이미지'}
+                  loading="lazy"
+                  decoding="async"
+                />
               </button>
               {(image.caption || image.targetLabel) && (
                 <figcaption className="acp-generated-image-caption">

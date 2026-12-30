@@ -51,7 +51,7 @@
   margin: 0;
   font-size: var(--font-small);
 }
-.reader.reader-awaiting:has(> .reader-loading-error) {
+.reader.reader-awaiting[data-reader-error="true"] {
   display: flex;
   align-items: center;
   justify-content: center;

@@ -38,12 +38,19 @@ export function retainReaderNavigation(
     );
   };
 
+  const navTarget =
+    position.kind === 'source'
+      ? position.element.querySelector<HTMLElement>('.source-reading-content')
+      : null;
+  if (navTarget) navTarget.dataset.navTarget = 'true';
+
   const stop = () => {
     if (stopped) return;
     stopped = true;
     cancelAnimationFrame(frame);
     resize.disconnect();
     mutations.disconnect();
+    if (navTarget) delete navTarget.dataset.navTarget;
     node.removeEventListener('scroll', onScroll, true);
     document.removeEventListener('wheel', stop, true);
     document.removeEventListener('touchstart', stop, true);

@@ -7,6 +7,7 @@
   background: var(--panel);
   border-left: var(--hairline) solid var(--line);
   overflow: hidden;
+  contain: layout style;
 }
 
 .helper-panel[hidden] {
@@ -187,6 +188,14 @@
 .helper-message {
   min-width: 0;
   overflow-wrap: anywhere;
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 180px;
+}
+
+@supports not (content-visibility: auto) {
+  .helper-message {
+    contain: layout style;
+  }
 }
 
 .helper-message > strong {
@@ -1074,7 +1083,9 @@
 }
 
 .acp-composer-input {
+  field-sizing: content;
   width: 100%;
+  height: auto;
   min-height: var(--control-h);
   max-height: min(240px, calc(var(--app-height, 100dvh) * 0.3));
   resize: none;

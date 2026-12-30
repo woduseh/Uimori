@@ -1,4 +1,4 @@
-.reader-stage:has(> .theme-background) {
+.reader-stage[data-has-theme-background="true"] {
   position: relative;
 }
 .theme-background {
@@ -29,13 +29,13 @@ html[data-theme="dark"] .theme-background::after,
 html[data-theme="dark"] .theme-background-preview::after {
   background: rgb(0 0 0 / var(--theme-background-dark));
 }
-.reader-stage:has(> .theme-background) > .reader-scrollport {
+.reader-stage[data-has-theme-background="true"] > .reader-scrollport {
   background: transparent !important;
 }
-.reader-stage:has(> .theme-background) [data-uimori-part="body"] {
+.reader-stage[data-has-theme-background="true"] [data-uimori-part="body"] {
   background-color: var(--panel);
 }
-.reader-stage:has(> .theme-background) .story-context {
+.reader-stage[data-has-theme-background="true"] .story-context {
   background: var(--panel);
   border-radius: var(--radius-control);
   padding: 8px;
@@ -91,8 +91,8 @@ html[data-theme="dark"] .theme-background-preview::after {
   color: var(--muted);
 }
 
-.reader-stage:has(> .theme-background)
-  [data-uimori-part="scene"]:not(:has([data-uimori-body-scroll])) {
+.reader-stage[data-has-theme-background="true"]
+  [data-uimori-part="scene"]:not([data-has-body-scroll="true"]) {
   background: var(--panel);
   border-radius: var(--radius-panel);
   padding: 16px;

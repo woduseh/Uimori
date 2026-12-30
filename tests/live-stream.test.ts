@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createLiveStream,
   liveDelay,
+  type LiveChatMessageMeta,
   type LiveEnvironment,
   type LiveSignal,
   type LiveSource,
@@ -13,6 +14,7 @@ type FakeSource = LiveSource & {
   closed: boolean;
   emitOpen(): void;
   emitError(readyState?: number): void;
+  emitMessage(data: string): void;
   emitEvent(type: string, data: string): void;
 };
 
@@ -51,6 +53,9 @@ function createFakeEnvironment() {
         emitError(readyState = 2) {
           source.readyState = readyState;
           source.onerror?.(new Event('error'));
+        },
+        emitMessage(data) {
+          source.onmessage?.({ data } as MessageEvent);
         },
         emitEvent(type, data) {
           const event = { data } as MessageEvent;
@@ -221,5 +226,73 @@ describe('createLiveStream silence timeout and visibility recovery', () => {
     fake.setHidden(false);
     fake.dispatch('visibilitychange');
     expect(fake.sources).toHaveLength(3);
+  });
+
+  it('marks only the initial snapshot as acpReattach when attaching or detaching ACP on an open chat stream', async () => {
+    const fake = createFakeEnvironment();
+    const stream = createLiveStream(fake.env);
+    const received: Array<{ data: string; meta?: LiveChatMessageMeta }> = [];
+
+    stream.attachChat('chat-1', {
+      open: () => {},
+      error: () => {},
+      message: (data, meta) => received.push({ data, meta }),
+    });
+
+    await Promise.resolve();
+    const first = fake.sources[0]!;
+    first.emitOpen();
+    first.emitEvent(
+      'live',
+      JSON.stringify({ instanceId: 'inst-1', chatsSeq: 5, invalidations: 1 })
+    );
+    first.emitMessage(JSON.stringify({ kind: 'snapshot', seq: 5 }));
+    expect(received.at(-1)?.meta).toBeUndefined();
+
+    // Attaching ACP reopens /api/events for the same live chat and marks only the initial snapshot.
+    const detachAcp = stream.attachAcp('acp-1', {
+      open: () => {},
+      error: () => {},
+      message: () => {},
+    });
+    await Promise.resolve();
+    const second = fake.sources[1]!;
+    second.emitOpen();
+    second.emitEvent(
+      'live',
+      JSON.stringify({ instanceId: 'inst-1', chatsSeq: 5, invalidations: 1 })
+    );
+    second.emitMessage(JSON.stringify({ kind: 'snapshot', seq: 5 }));
+    second.emitMessage(JSON.stringify({ kind: 'source.updated', seq: 6 }));
+    expect(received[1]?.meta).toEqual({ acpReattach: true });
+    expect(received[2]?.meta).toBeUndefined();
+
+    // Detaching ACP also preserves acpReattach when the server instance matches.
+    detachAcp();
+    await Promise.resolve();
+    const third = fake.sources[2]!;
+    third.emitOpen();
+    third.emitEvent(
+      'live',
+      JSON.stringify({ instanceId: 'inst-1', chatsSeq: 6, invalidations: 1 })
+    );
+    third.emitMessage(JSON.stringify({ kind: 'snapshot', seq: 6 }));
+    expect(received[3]?.meta).toEqual({ acpReattach: true });
+
+    // Server restart (instanceId change) or real socket error clears acpReattach.
+    stream.attachAcp('acp-2', {
+      open: () => {},
+      error: () => {},
+      message: () => {},
+    });
+    await Promise.resolve();
+    const fourth = fake.sources[3]!;
+    fourth.emitOpen();
+    fourth.emitEvent(
+      'live',
+      JSON.stringify({ instanceId: 'inst-2', chatsSeq: 6, invalidations: 1 })
+    );
+    fourth.emitMessage(JSON.stringify({ kind: 'snapshot', seq: 6 }));
+    expect(received[4]?.meta).toBeUndefined();
   });
 });

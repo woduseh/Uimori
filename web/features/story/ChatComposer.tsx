@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -41,6 +42,11 @@ export function useComposerGrown(): boolean {
   return useContext(ComposerGrownState);
 }
 
+const SUPPORTS_FIELD_SIZING =
+  typeof CSS !== 'undefined' && typeof CSS.supports === 'function'
+    ? CSS.supports('field-sizing', 'content')
+    : false;
+
 export function ChatComposer({ className = '', children, ...props }: ComponentProps<'form'>) {
   const [grown, setGrown] = useState(false);
   return (
@@ -54,24 +60,61 @@ export function ChatComposer({ className = '', children, ...props }: ComponentPr
   );
 }
 
-function wraps(node: HTMLTextAreaElement) {
+function measureSingleLineHeight(node: HTMLTextAreaElement) {
   const style = getComputedStyle(node);
-  const single = Math.max(
-    Number.parseFloat(style.minHeight),
-    Number.parseFloat(style.lineHeight) +
-      Number.parseFloat(style.paddingTop) +
-      Number.parseFloat(style.paddingBottom)
+  return Math.max(
+    Number.parseFloat(style.minHeight) || 0,
+    (Number.parseFloat(style.lineHeight) || 0) +
+      (Number.parseFloat(style.paddingTop) || 0) +
+      (Number.parseFloat(style.paddingBottom) || 0)
   );
+}
+
+function wraps(node: HTMLTextAreaElement, single: number) {
   return node.scrollHeight > single + 1;
 }
 
-function needsOwnRow(node: HTMLTextAreaElement, form: Element) {
-  if (!node.value) return false;
-  if (node.value.includes('\n') || wraps(node)) return true;
-  if (!form.classList.contains('grown')) return false;
+type GrowthMetrics = {
+  singleHeight: number;
+  singleHeightGrown: number;
+  width: number;
+  valueLength: number;
+};
+
+function needsOwnRow(
+  node: HTMLTextAreaElement,
+  form: Element,
+  metrics: GrowthMetrics,
+  widthGrew: boolean
+) {
+  const text = node.value;
+  if (!text) {
+    metrics.valueLength = 0;
+    return false;
+  }
+  const previousLength = metrics.valueLength;
+  metrics.valueLength = text.length;
+  if (text.includes('\n')) return true;
+
+  const isGrown = form.classList.contains('grown');
+  // Once grown, adding more characters on the same/narrower width cannot fit back on one line;
+  // skip removing/re-adding `.grown` (which forces a double style+layout pass per keystroke).
+  if (isGrown && !widthGrew && text.length >= previousLength) return true;
+
+  let currentSingle = isGrown ? metrics.singleHeightGrown : metrics.singleHeight;
+  if (currentSingle <= 0) {
+    currentSingle = measureSingleLineHeight(node);
+    if (isGrown) metrics.singleHeightGrown = currentSingle;
+    else metrics.singleHeight = currentSingle;
+  }
+  if (wraps(node, currentSingle)) return true;
+  if (!isGrown) return false;
   // Only a single visual line in the wide row might fit between the buttons.
   form.classList.remove('grown');
-  const grown = wraps(node);
+  if (metrics.singleHeight <= 0) {
+    metrics.singleHeight = measureSingleLineHeight(node);
+  }
+  const grown = wraps(node, metrics.singleHeight);
   form.classList.add('grown');
   return grown;
 }
@@ -91,6 +134,7 @@ export function ComposerInput({
   onKeyDown,
   onCompositionStart,
   onCompositionEnd,
+  onFocus,
   onBlur,
   value,
   ...props
@@ -98,6 +142,12 @@ export function ComposerInput({
   const ownRef = useRef<HTMLTextAreaElement>(null);
   const ref = inputRef ?? ownRef;
   const setGrown = useContext(ComposerGrowth);
+  const growthMetrics = useRef<GrowthMetrics>({
+    singleHeight: 0,
+    singleHeightGrown: 0,
+    width: 0,
+    valueLength: 0,
+  });
   const submitHandlers = useTextareaSubmit({
     ref,
     enterSend,
@@ -110,29 +160,45 @@ export function ComposerInput({
     onCompositionEnd,
     onBlur,
   });
-  const resize = useCallback(() => {
-    const node = ref.current;
-    if (!node) return;
-    const form = node.closest('form.composer');
-    const autoSize = form && CSS.supports('field-sizing', 'content');
-    if (!autoSize) node.style.height = 'auto';
-    if (form) setGrown(needsOwnRow(node, form));
-    if (autoSize) return;
-    const maxHeight = computeComposerMaxHeight(node.ownerDocument.defaultView);
-    node.style.height = `${Math.min(node.scrollHeight, maxHeight)}px`;
-  }, [ref, setGrown]);
+  const resize = useCallback(
+    (widthGrew = false) => {
+      const node = ref.current;
+      if (!node) return;
+      const form = node.closest('form.composer');
+      const nativeFieldSizing =
+        SUPPORTS_FIELD_SIZING && (Boolean(form) || node.classList.contains('acp-composer-input'));
+      if (!nativeFieldSizing) node.style.height = 'auto';
+      if (form) setGrown(needsOwnRow(node, form, growthMetrics.current, widthGrew));
+      if (nativeFieldSizing) return;
+      const maxHeight = computeComposerMaxHeight(node.ownerDocument.defaultView);
+      node.style.height = `${Math.min(node.scrollHeight, maxHeight)}px`;
+    },
+    [ref, setGrown]
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: Re-measure textarea height whenever value changes.
-  useLayoutEffect(resize, [resize, value]);
+  useLayoutEffect(() => {
+    resize(false);
+  }, [resize, value]);
   useLayoutEffect(() => {
     const node = ref.current;
     if (!node) return;
     let previousSize = node.getBoundingClientRect();
-    const observer = new ResizeObserver(() => {
-      const size = node.getBoundingClientRect();
-      const narrower = size.width < previousSize.width;
-      const shorter = size.height < previousSize.height;
-      if (size.width !== previousSize.width) resize();
-      previousSize = size;
+    growthMetrics.current.width = previousSize.width;
+    const observer = new ResizeObserver((entries) => {
+      const box = entries[0]?.borderBoxSize?.[0];
+      const nextWidth = box ? box.inlineSize : node.getBoundingClientRect().width;
+      const nextHeight = box ? box.blockSize : node.getBoundingClientRect().height;
+      const widthChanged = Math.abs(nextWidth - previousSize.width) > 0.5;
+      const widthGrew = nextWidth > previousSize.width + 0.5;
+      const narrower = nextWidth < previousSize.width - 0.5;
+      const shorter = nextHeight < previousSize.height - 0.5;
+      if (widthChanged) {
+        growthMetrics.current.singleHeight = 0;
+        growthMetrics.current.singleHeightGrown = 0;
+        growthMetrics.current.width = nextWidth;
+        resize(widthGrew);
+      }
+      previousSize = { ...previousSize, width: nextWidth, height: nextHeight };
       if ((narrower || shorter) && node === node.ownerDocument.activeElement) {
         revealTextareaCaret(node);
       }
@@ -142,13 +208,18 @@ export function ComposerInput({
   }, [ref, resize]);
   useLayoutEffect(() => {
     const node = ref.current;
-    if (!node || (node.closest('form.composer') && CSS.supports('field-sizing', 'content'))) return;
+    const nativeFieldSizing =
+      SUPPORTS_FIELD_SIZING &&
+      Boolean(
+        node && (node.closest('form.composer') || node.classList.contains('acp-composer-input'))
+      );
+    if (!node || nativeFieldSizing) return;
     const win = node.ownerDocument.defaultView;
     let previousViewport = getVisualViewportBounds(win);
     let frame = 0;
     const scheduleResize = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(resize);
+      frame = requestAnimationFrame(() => resize(false));
     };
     const unsubscribeViewport = subscribeVisualViewport(
       () => {
@@ -166,5 +237,34 @@ export function ComposerInput({
       unsubscribeViewport();
     };
   }, [ref, resize]);
-  return <textarea {...props} ref={ref} rows={1} value={value} {...submitHandlers} />;
+  useEffect(
+    () => () => {
+      const workspace = ref.current?.closest('.composer-dock')?.closest('.story-workspace');
+      workspace?.removeAttribute('data-composer-focused');
+    },
+    [ref]
+  );
+  return (
+    <textarea
+      {...props}
+      ref={ref}
+      rows={1}
+      value={value}
+      {...submitHandlers}
+      onFocus={(event) => {
+        const workspace = event.currentTarget
+          .closest('.composer-dock')
+          ?.closest('.story-workspace');
+        workspace?.setAttribute('data-composer-focused', 'true');
+        onFocus?.(event);
+      }}
+      onBlur={(event) => {
+        const workspace = event.currentTarget
+          .closest('.composer-dock')
+          ?.closest('.story-workspace');
+        workspace?.removeAttribute('data-composer-focused');
+        submitHandlers.onBlur(event);
+      }}
+    />
+  );
 }

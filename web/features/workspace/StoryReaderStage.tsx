@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import { memo, useMemo } from 'react';
+import { memo, useLayoutEffect, useMemo } from 'react';
+import { syncShellPanelWidth } from '../../ui/SidePanelResizer.js';
+import { useShellLayout } from './PresentationContext.js';
 import { chatEndpoints } from '#contracts';
 import type { ChatGenerationDefaults } from '../../../core/chat-settings.js';
 import { callEndpoint } from '../../lib/api.js';
@@ -56,6 +58,16 @@ function VisualStageDockHost() {
     setVisualDensity,
   } = usePresentation();
   const { activeStage, vnStageEnabled } = useVisualStageState();
+  const { panelWidth } = useShellLayout();
+  const visible = Boolean(s.detail && !sourceEditing && vnStageEnabled && activeStage);
+  useLayoutEffect(() => {
+    if (!visible) return;
+    const shell = s.reader.current?.closest<HTMLElement>('.app-shell');
+    if (shell) {
+      const current = Number.parseFloat(shell.style.getPropertyValue('--panel-w')) || panelWidth;
+      syncShellPanelWidth(shell, current);
+    }
+  }, [visible, panelWidth, s.reader]);
 
   if (!s.detail || sourceEditing || !vnStageEnabled || !activeStage) return null;
 
@@ -91,10 +103,20 @@ function PinnedBoardDockHost() {
   const { readingLanguage } = usePresentation();
   const { focus } = useFocusReading();
   const actions = useWorkspaceActions();
+  const { panelWidth } = useShellLayout();
+  const dockedPin =
+    s.detail && !focus && !sourceEditing && s.detail.chat.settings.storyUi && dockedPinSlot
+      ? storyBoard.pins.find((item) => item.slot === dockedPinSlot)
+      : undefined;
+  useLayoutEffect(() => {
+    if (!dockedPin) return;
+    const shell = s.reader.current?.closest<HTMLElement>('.app-shell');
+    if (shell) {
+      const current = Number.parseFloat(shell.style.getPropertyValue('--panel-w')) || panelWidth;
+      syncShellPanelWidth(shell, current);
+    }
+  }, [dockedPin, panelWidth, s.reader]);
 
-  if (!s.detail || focus || sourceEditing || !s.detail.chat.settings.storyUi || !dockedPinSlot)
-    return null;
-  const dockedPin = storyBoard.pins.find((item) => item.slot === dockedPinSlot);
   if (!dockedPin) return null;
 
   return (
@@ -321,6 +343,9 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
           <section
             ref={readerContent}
             className={`reader${s.selected && !s.detail ? ' reader-awaiting' : s.selected && s.readerLoading ? ' reader-transitioning' : ''}`}
+            data-reader-error={
+              s.selected && !s.detail && !s.readerLoading && s.readerLoadError ? 'true' : undefined
+            }
             aria-label={'원고'}
             aria-busy={!!s.selected && s.readerLoading}
             {...workProseAttributes}

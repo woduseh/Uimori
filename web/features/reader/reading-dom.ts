@@ -14,7 +14,25 @@ function watchRubyLayout(content: HTMLElement) {
     paragraph: ruby.closest('[data-uimori-prose]')!,
     annotations: [...ruby.querySelectorAll('rt')],
   }));
-  if (!rubies.length) return;
+  const rubyBlocks = [
+    ...new Set(
+      [...content.querySelectorAll('ruby')]
+        .map((ruby) =>
+          ruby.closest<HTMLElement>('p, li, blockquote, h4, h5, h6, [data-uimori-prose]')
+        )
+        .filter((el): el is HTMLElement => el !== null)
+    ),
+  ];
+  for (const block of rubyBlocks) block.dataset.hasRuby = 'true';
+  if (!rubies.length) {
+    if (!rubyBlocks.length) return;
+    return {
+      remeasure() {},
+      clear() {
+        for (const block of rubyBlocks) delete block.dataset.hasRuby;
+      },
+    };
+  }
   const paragraphs = [...new Set(rubies.map(({ paragraph }) => paragraph))];
   const reset = () => {
     for (const { ruby } of rubies) ruby.removeAttribute('data-reading-inline');
@@ -96,6 +114,7 @@ function watchRubyLayout(content: HTMLElement) {
       window.removeEventListener(READING_LAYOUT_CHANGE_EVENT, schedule);
       cancelAnimationFrame(frame);
       reset();
+      for (const block of rubyBlocks) delete block.dataset.hasRuby;
     },
   };
 }

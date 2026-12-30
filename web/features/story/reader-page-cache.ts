@@ -1,6 +1,7 @@
 import { replaceEqualDeep } from '@tanstack/react-query';
+import type { Illustration } from '../../../core/illustration.js';
 import type { SceneContext } from '../../../core/scene-context.js';
-import type { ReaderDetail, Source } from '../../../core/types.js';
+import type { Job, ReaderDetail, Source } from '../../../core/types.js';
 
 const MAX_READER_CACHE_ENTRIES = 24;
 const PREFETCH_FRESH_MS = 30_000;
@@ -14,36 +15,121 @@ function reuseList<T>(previous: T[], next: T[]) {
     : next;
 }
 
+function equalSourceBlocks(a: Source['blocks'], b: Source['blocks']) {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const left = a[i]!;
+    const right = b[i]!;
+    if (
+      left.anchor !== right.anchor ||
+      left.index !== right.index ||
+      left.start !== right.start ||
+      left.end !== right.end ||
+      left.text !== right.text
+    )
+      return false;
+  }
+  return true;
+}
+
+function reuseSource(previous: Source | undefined, next: Source): Source {
+  if (
+    previous &&
+    previous.id === next.id &&
+    previous.chatId === next.chatId &&
+    previous.parentRevision === next.parentRevision &&
+    previous.runId === next.runId &&
+    previous.hash === next.hash &&
+    previous.editRevision === next.editRevision &&
+    previous.translationRevision === next.translationRevision &&
+    previous.requestText === next.requestText &&
+    previous.isOpening === next.isOpening &&
+    previous.text === next.text &&
+    replaceEqualDeep(previous.sceneContext, next.sceneContext) === previous.sceneContext &&
+    equalSourceBlocks(previous.blocks, next.blocks)
+  )
+    return previous;
+  return next;
+}
+
+function reuseJob(previous: Job | undefined, next: Job): Job {
+  if (
+    !previous ||
+    previous.status !== next.status ||
+    previous.attempt !== next.attempt ||
+    previous.revision !== next.revision ||
+    previous.sourceHash !== next.sourceHash ||
+    previous.error !== next.error
+  )
+    return next;
+  return replaceEqualDeep(previous, next);
+}
+
+function reuseIllustration(previous: Illustration | undefined, next: Illustration): Illustration {
+  if (
+    !previous ||
+    previous.updatedAt !== next.updatedAt ||
+    previous.status !== next.status ||
+    previous.attempt !== next.attempt ||
+    previous.sourceHash !== next.sourceHash ||
+    previous.error !== next.error ||
+    previous.images.length !== next.images.length
+  )
+    return next;
+  return replaceEqualDeep(previous, next);
+}
+
+function reuseWorkPresentation(cached: ReaderDetail['reader'], update: ReaderDetail['reader']) {
+  if (
+    cached.workPresentation &&
+    update.workPresentation &&
+    cached.workPresentationHash &&
+    cached.workPresentationHash === update.workPresentationHash
+  )
+    return cached.workPresentation;
+  return replaceEqualDeep(cached.workPresentation, update.workPresentation);
+}
+
 /** Each list in the response replaces all rows for the indicated scenes, even on deletion. */
 export function mergeReaderPage(cached: ReaderDetail | null, update: ReaderDetail): ReaderDetail {
   if (!cached || cached.chat.id !== update.chat.id) return update;
   const { order, navigationUnchanged, illustrationSourceIds } = update.reader;
   const visible = new Set(order);
   const changed = new Set(update.sources.map((source) => source.id));
-  const available = new Map(
-    [...cached.sources, ...update.sources].map((source) => [source.id, source])
-  );
-  function mergeRows<T extends { sourceRevision: string }>(
+  const previousSources = new Map(cached.sources.map((source) => [source.id, source]));
+  const available = new Map<string, Source>(previousSources);
+  for (const source of update.sources) {
+    available.set(source.id, reuseSource(previousSources.get(source.id), source));
+  }
+  function mergeRows<T extends { id: string; sourceRevision: string }>(
     previous: T[],
     incoming: T[],
-    replaced: Set<string>
+    replaced: Set<string>,
+    reuseItem: (prev: T | undefined, next: T) => T
   ) {
+    const previousById = new Map(previous.map((row) => [row.id, row]));
     return reuseList(previous, [
       ...previous.filter(
         (row) => visible.has(row.sourceRevision) && !replaced.has(row.sourceRevision)
       ),
-      ...incoming,
+      ...incoming.map((row) => reuseItem(previousById.get(row.id), row)),
     ]);
   }
   return {
     ...update,
-    // The server sends fresh metadata alongside every illustration update. Preserve
-    // unchanged rows without traversing manuscript text, jobs or image payloads.
+    // Preserve references for unchanged scenes, jobs, illustrations and page metadata
+    // so full refreshes never trigger markdown recompilation or DOM decoration teardown.
+    chat: replaceEqualDeep(cached.chat, update.chat),
     runs: replaceEqualDeep(cached.runs, update.runs),
     profile: replaceEqualDeep(cached.profile, update.profile),
     reader: {
       ...update.reader,
-      navigation: navigationUnchanged ? cached.reader.navigation : update.reader.navigation,
+      navigation: navigationUnchanged
+        ? cached.reader.navigation
+        : replaceEqualDeep(cached.reader.navigation, update.reader.navigation),
+      pendingRunIds: replaceEqualDeep(cached.reader.pendingRunIds, update.reader.pendingRunIds),
+      activity: replaceEqualDeep(cached.reader.activity, update.reader.activity),
       branchTree: replaceEqualDeep(cached.reader.branchTree, update.reader.branchTree),
       responseActivity: replaceEqualDeep(
         cached.reader.responseActivity,
@@ -53,14 +139,20 @@ export function mergeReaderPage(cached: ReaderDetail | null, update: ReaderDetai
         cached.reader.presentationRevisions,
         update.reader.presentationRevisions
       ),
+      risuOnboarding: replaceEqualDeep(cached.reader.risuOnboarding, update.reader.risuOnboarding),
+      workPresentation: reuseWorkPresentation(cached.reader, update.reader),
+      imageAliases: replaceEqualDeep(cached.reader.imageAliases, update.reader.imageAliases),
     },
-    assets: update.assets ?? cached.assets ?? [],
+    assets: update.assets
+      ? replaceEqualDeep(cached.assets ?? [], update.assets)
+      : (cached.assets ?? []),
     sources: reuseList(cached.sources, order.map((id) => available.get(id)!).filter(Boolean)),
-    jobs: mergeRows(cached.jobs, update.jobs, changed),
+    jobs: mergeRows(cached.jobs, update.jobs, changed, reuseJob),
     illustrations: mergeRows(
       cached.illustrations ?? [],
       update.illustrations ?? [],
-      illustrationSourceIds ? new Set(illustrationSourceIds) : changed
+      illustrationSourceIds ? new Set(illustrationSourceIds) : changed,
+      reuseIllustration
     ),
   };
 }

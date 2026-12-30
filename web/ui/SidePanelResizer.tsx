@@ -1,5 +1,27 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import { SIDE_PANEL_KEY_STEP } from './side-panel.js';
+
+const PANEL_WIDTH_TARGETS =
+  '.reader-scrollport, .composer-dock, .scene-stage-dock, .pinned-board-dock, .side-panel-resizer[data-side="right"], .panel-overlay > :is(.helper-panel, .chat-prompt-options, .directing-panel)';
+const SIDEBAR_WIDTH_TARGETS = '.side-panel-resizer[data-side="left"]';
+
+export function syncShellPanelWidth(shell: HTMLElement | null, width: number) {
+  if (!shell) return;
+  const value = `${width}px`;
+  shell.style.setProperty('--panel-w', value);
+  for (const target of shell.querySelectorAll<HTMLElement>(PANEL_WIDTH_TARGETS)) {
+    target.style.setProperty('--panel-w', value);
+  }
+}
+
+export function syncShellSidebarWidth(shell: HTMLElement | null, width: number) {
+  if (!shell) return;
+  const value = `${width}px`;
+  shell.style.setProperty('--sidebar-w', value);
+  for (const target of shell.querySelectorAll<HTMLElement>(SIDEBAR_WIDTH_TARGETS)) {
+    target.style.setProperty('--nav-w', value);
+  }
+}
 
 type Drag = {
   pointerId: number;
@@ -7,6 +29,7 @@ type Drag = {
   startWidth: number;
   width: number;
   shell: HTMLElement | null;
+  frame: number;
 };
 
 export function SidePanelResizer({
@@ -27,32 +50,46 @@ export function SidePanelResizer({
   const drag = useRef<Drag | null>(null);
   const left = side === 'left';
   const direction = left ? 1 : -1;
-  const property = left ? '--sidebar-w' : '--panel-w';
   const clamp = (value: number) => Math.round(Math.min(maximum, Math.max(minimum, value)));
-  const show = (active: Drag, value: number) =>
-    active.shell?.style.setProperty(property, `${value}px`);
+  const show = (active: Drag, value: number) => {
+    if (left) syncShellSidebarWidth(active.shell, value);
+    else syncShellPanelWidth(active.shell, value);
+  };
   const finish = (commit: boolean) => {
     const active = drag.current;
     if (!active) return;
+    if (active.frame) {
+      cancelAnimationFrame(active.frame);
+      active.frame = 0;
+    }
     drag.current = null;
     delete document.documentElement.dataset.panelResizing;
-    if (commit && active.width !== active.startWidth) onResize(active.width);
-    else show(active, active.startWidth);
+    if (commit && active.width !== active.startWidth) {
+      show(active, active.width);
+      onResize(active.width);
+    } else show(active, active.startWidth);
   };
   useEffect(
     () => () => {
       const active = drag.current;
       if (!active) return;
-      active.shell?.style.setProperty(property, `${active.startWidth}px`);
+      if (active.frame) cancelAnimationFrame(active.frame);
+      if (left) syncShellSidebarWidth(active.shell, active.startWidth);
+      else syncShellPanelWidth(active.shell, active.startWidth);
       delete document.documentElement.dataset.panelResizing;
       drag.current = null;
     },
-    [property]
+    [left]
   );
   return (
     <div
       className="side-panel-resizer"
       data-side={side}
+      style={
+        left
+          ? ({ '--nav-w': `${width}px` } as CSSProperties)
+          : ({ '--panel-w': `${width}px` } as CSSProperties)
+      }
       role="separator"
       tabIndex={0}
       aria-orientation="vertical"
@@ -71,6 +108,7 @@ export function SidePanelResizer({
           startWidth: width,
           width,
           shell: event.currentTarget.closest('.app-shell'),
+          frame: 0,
         };
         document.documentElement.dataset.panelResizing = side;
       }}
@@ -78,7 +116,12 @@ export function SidePanelResizer({
         const active = drag.current;
         if (!active || active.pointerId !== event.pointerId) return;
         active.width = clamp(active.startWidth + direction * (event.clientX - active.startX));
-        show(active, active.width);
+        if (!active.frame) {
+          active.frame = requestAnimationFrame(() => {
+            active.frame = 0;
+            if (drag.current === active) show(active, active.width);
+          });
+        }
       }}
       onPointerUp={(event) => {
         if (drag.current?.pointerId === event.pointerId) finish(true);

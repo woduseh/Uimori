@@ -68,13 +68,12 @@
 .helper-panel .helper-composer {
   anchor-name: --notice-helper;
 }
-body:not(:has(dialog:modal)) .transient-notices:popover-open {
+.transient-notices[data-anchor="composer"]:popover-open {
   position-anchor: --notice-composer;
   position-try-fallbacks: --notice-viewport-top;
   bottom: calc(anchor(--notice-composer top, calc(var(--notice-bottom) - 8px)) + 8px);
 }
-body:has(.app-shell.helper-open:is(.panel-overlay, .helper-expanded)):not(:has(dialog:modal))
-  .transient-notices:popover-open {
+.transient-notices[data-anchor="helper"]:popover-open {
   position-anchor: --notice-helper;
   position-try-fallbacks: --notice-viewport-top;
   bottom: calc(anchor(--notice-helper top, calc(var(--notice-bottom) - 8px)) + 8px);
