@@ -217,10 +217,19 @@ export function useReadingSync(options: {
     };
     const scroll = (event: Event) => {
       const node = current.current.reader.current;
+      if (!node) return;
       const target = event.target;
-      const body =
-        target instanceof HTMLElement && target.matches(THEME_BODY_SCROLL_SELECTOR) ? target : null;
-      if (!node || (target !== node && (!body || !node.contains(body)))) return;
+      let body: HTMLElement | null = null;
+      if (target !== node) {
+        if (
+          !(target instanceof HTMLElement) ||
+          !('uimoriBodyScroll' in target.dataset) ||
+          !node.contains(target) ||
+          !target.matches(THEME_BODY_SCROLL_SELECTOR)
+        )
+          return;
+        body = target;
+      }
       pendingScroll = {
         target: body ?? node,
         user: performance.now() <= userUntil && document.visibilityState === 'visible',
@@ -256,7 +265,7 @@ export function useReadingSync(options: {
       if (loaded) void save();
       else if (navigator.onLine) resync();
     }, 10_000);
-    document.addEventListener('scroll', scroll, true);
+    document.addEventListener('scroll', scroll, { capture: true, passive: true });
     for (const type of ['wheel', 'touchmove', 'pointerdown'])
       document.addEventListener(type, input, { capture: true, passive: true });
     document.addEventListener('keydown', keyboard, true);

@@ -59,6 +59,7 @@ export const AcpUserMessageRow = memo(function AcpUserMessageRow({
               src={`data:${image.mimeType};base64,${image.data}`}
               alt={image.name ?? `첨부 이미지 ${imgIndex + 1}`}
               className="acp-message-thumb"
+              decoding="async"
             />
           ))}
         </div>

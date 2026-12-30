@@ -192,9 +192,15 @@ export function attachRisuFixedChromeAvoidance(
   let frame = 0;
   let activeThemeCss: string | undefined;
   let hasFixedHint = mayContainFixedStyles(authorStyle, content, activeThemeCss);
+  // Cache elements with `position: fixed` so scroll and resize frames do not call
+  // getComputedStyle() across every node in heavy Risu Shadow DOM trees.
+  let knownFixed: HTMLElement[] | null = null;
 
   const onScroll = () => {
-    if (hasTopOverlap) schedule();
+    if (hasTopOverlap) schedule(false);
+  };
+  const onChromeInsets = () => {
+    schedule(false);
   };
 
   const restoreAll = () => {
@@ -213,9 +219,9 @@ export function attachRisuFixedChromeAvoidance(
     const next = host.closest<HTMLElement>('.story-workspace');
     const nextScroll = next?.querySelector<HTMLElement>('.reader-scrollport') ?? null;
     if (next !== workspace) {
-      workspace?.removeEventListener(WORKSPACE_CHROME_INSETS_EVENT, schedule);
+      workspace?.removeEventListener(WORKSPACE_CHROME_INSETS_EVENT, onChromeInsets);
       workspace = next;
-      workspace?.addEventListener(WORKSPACE_CHROME_INSETS_EVENT, schedule);
+      workspace?.addEventListener(WORKSPACE_CHROME_INSETS_EVENT, onChromeInsets);
     }
     if (workspace) writeChromeInsetsToElement(host, readWorkspaceChromeInsets(workspace));
     if (nextScroll !== scrollport) {
@@ -225,12 +231,52 @@ export function attachRisuFixedChromeAvoidance(
     }
   };
 
+  const discoverFixedElements = () => {
+    const fixedElements: { el: HTMLElement; style: CSSStyleDeclaration }[] = [];
+    const fixedSet = new Set<HTMLElement>();
+    if (knownFixed !== null) {
+      let stale = false;
+      for (const el of knownFixed) {
+        if (!el.isConnected) {
+          stale = true;
+          break;
+        }
+        const style = getComputedStyle(el);
+        if (style.position !== 'fixed') continue;
+        fixedSet.add(el);
+        if (style.display === 'none' || style.visibility === 'hidden') continue;
+        if (!hasInteractiveSurface(el, style)) continue;
+        fixedElements.push({ el, style });
+      }
+      if (!stale) return { fixedElements, fixedSet };
+    }
+    const discovered: HTMLElement[] = [];
+    for (const el of content.querySelectorAll<HTMLElement>('*')) {
+      const style = getComputedStyle(el);
+      if (style.position !== 'fixed') continue;
+      discovered.push(el);
+      fixedSet.add(el);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      if (!hasInteractiveSurface(el, style)) continue;
+      fixedElements.push({ el, style });
+    }
+    knownFixed = discovered;
+    return { fixedElements, fixedSet };
+  };
+
   const sync = () => {
     frame = 0;
     hasTopOverlap = false;
-    restoreAll();
     bindWorkspace();
-    if (!workspace || !hasFixedHint) return;
+    if (!workspace || !hasFixedHint) {
+      restoreAll();
+      return;
+    }
+    if (knownFixed !== null && knownFixed.length === 0) {
+      if (tracked.size) restoreAll();
+      return;
+    }
+    restoreAll();
 
     const chrome = readWorkspaceChromeInsets(workspace);
     const win = host.ownerDocument.defaultView;
@@ -240,16 +286,7 @@ export function attachRisuFixedChromeAvoidance(
       height: docEl.clientHeight || win?.innerHeight || 0,
     };
 
-    const fixedElements: { el: HTMLElement; style: CSSStyleDeclaration }[] = [];
-    const fixedSet = new Set<HTMLElement>();
-    for (const el of content.querySelectorAll<HTMLElement>('*')) {
-      const style = getComputedStyle(el);
-      if (style.position !== 'fixed') continue;
-      fixedSet.add(el);
-      if (style.display === 'none' || style.visibility === 'hidden') continue;
-      if (!hasInteractiveSurface(el, style)) continue;
-      fixedElements.push({ el, style });
-    }
+    const { fixedElements, fixedSet } = discoverFixedElements();
     if (!fixedElements.length) return;
 
     const avoidRects: (RectBox & { freeLeft?: number })[] = [];
@@ -357,12 +394,14 @@ export function attachRisuFixedChromeAvoidance(
     }
   };
 
-  function schedule() {
+  function schedule(invalidate = true) {
+    if (invalidate) knownFixed = null;
     if (!hasFixedHint && !tracked.size) return;
+    if (!invalidate && knownFixed !== null && knownFixed.length === 0 && !tracked.size) return;
     if (!frame) frame = requestAnimationFrame(sync);
   }
 
-  const onInteractiveChange = () => schedule();
+  const onInteractiveChange = () => schedule(true);
   root.addEventListener('change', onInteractiveChange, true);
   root.addEventListener('click', onInteractiveChange, true);
   root.addEventListener('toggle', onInteractiveChange, true);
@@ -376,21 +415,24 @@ export function attachRisuFixedChromeAvoidance(
         cancelAnimationFrame(frame);
         frame = 0;
       }
+      knownFixed = null;
       restoreAll();
     },
     refreshAfterUpdate(themeCss?: string) {
       if (themeCss !== undefined) activeThemeCss = themeCss;
       hasFixedHint = mayContainFixedStyles(authorStyle, content, activeThemeCss);
+      knownFixed = null;
       bindWorkspace();
       if (hasFixedHint) sync();
     },
     destroy() {
       if (frame) cancelAnimationFrame(frame);
-      workspace?.removeEventListener(WORKSPACE_CHROME_INSETS_EVENT, schedule);
+      workspace?.removeEventListener(WORKSPACE_CHROME_INSETS_EVENT, onChromeInsets);
       scrollport?.removeEventListener('scroll', onScroll);
       root.removeEventListener('change', onInteractiveChange, true);
       root.removeEventListener('click', onInteractiveChange, true);
       root.removeEventListener('toggle', onInteractiveChange, true);
+      knownFixed = null;
       restoreAll();
     },
   };

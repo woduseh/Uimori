@@ -60,14 +60,45 @@ function VisualStageDockHost() {
   const { activeStage, vnStageEnabled } = useVisualStageState();
   const { panelWidth } = useShellLayout();
   const visible = Boolean(s.detail && !sourceEditing && vnStageEnabled && activeStage);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Collapsing or expanding SceneStage replaces the .scene-stage-dock element that holds --reader-stage-h and data-stage-tight.
   useLayoutEffect(() => {
     if (!visible) return;
-    const shell = s.reader.current?.closest<HTMLElement>('.app-shell');
+    const readerNode = s.reader.current;
+    const shell = readerNode?.closest<HTMLElement>('.app-shell');
     if (shell) {
       const current = Number.parseFloat(shell.style.getPropertyValue('--panel-w')) || panelWidth;
       syncShellPanelWidth(shell, current);
     }
-  }, [visible, panelWidth, s.reader]);
+    const stage = readerNode?.closest<HTMLElement>('.reader-stage');
+    if (!stage) return;
+    let lastHeight = 0;
+    let lastTight: boolean | null = null;
+    const syncStageMetrics = () => {
+      const dock = stage.querySelector<HTMLElement>('.scene-stage-dock');
+      if (!dock) return;
+      const rect = stage.getBoundingClientRect();
+      const h = Math.round(rect.height);
+      const w = Math.round(rect.width);
+      if (h <= 0 || w <= 0) return;
+      if (h !== lastHeight) {
+        lastHeight = h;
+        dock.style.setProperty('--reader-stage-h', `${h}px`);
+      } else if (!dock.style.getPropertyValue('--reader-stage-h')) {
+        dock.style.setProperty('--reader-stage-h', `${h}px`);
+      }
+      const tight = h < 200 || (w <= 640 && h < 228);
+      if (tight !== lastTight || dock.dataset.stageTight !== (tight ? 'true' : undefined)) {
+        lastTight = tight;
+        if (tight) dock.dataset.stageTight = 'true';
+        else delete dock.dataset.stageTight;
+      }
+    };
+    syncStageMetrics();
+    if (typeof ResizeObserver !== 'function') return;
+    const observer = new ResizeObserver(syncStageMetrics);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [visible, panelWidth, visualStageCollapsed, s.reader]);
 
   if (!s.detail || sourceEditing || !vnStageEnabled || !activeStage) return null;
 

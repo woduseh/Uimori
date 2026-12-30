@@ -25,6 +25,34 @@ function percent(fraction: number) {
   return `${Math.round(fraction * 100)}%`;
 }
 
+function sameSceneTrack(a: SceneTrack | null, b: SceneTrack | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.source === b.source &&
+    a.viewport === b.viewport &&
+    Math.abs(a.start - b.start) < 0.5 &&
+    Math.abs(a.span - b.span) < 0.5
+  );
+}
+
+const TRACK_MUTATION_SELECTOR =
+  '[data-illustration-id], [data-block-anchor], [data-uimori-body-scroll], .illustration-preview-trigger';
+
+function mutationAffectsTrack(records: MutationRecord[]): boolean {
+  for (const record of records) {
+    if (record.type === 'attributes') return true;
+    for (const list of [record.addedNodes, record.removedNodes]) {
+      for (const item of list) {
+        if (!(item instanceof Element)) continue;
+        if (item.matches(TRACK_MUTATION_SELECTOR) || item.querySelector(TRACK_MUTATION_SELECTOR))
+          return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function SceneProgress({
   reader,
   sourceId,
@@ -100,6 +128,7 @@ export function SceneProgress({
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
     let currentTrack: SceneTrack | null = null;
     let resized = true;
+    let forceTrackRefresh = true;
     const supportsScrollEnd = 'onscrollend' in globalThis;
     const syncSlider = () => {
       clearTimeout(settleTimer);
@@ -110,8 +139,13 @@ export function SceneProgress({
       frame = 0;
       if (resized) {
         resized = false;
-        currentTrack = sceneTrack(node, source);
-        setTrack(currentTrack);
+        const nextTrack = sceneTrack(node, source);
+        const force = forceTrackRefresh;
+        forceTrackRefresh = false;
+        currentTrack = nextTrack;
+        setTrack((previous) =>
+          !force && sameSceneTrack(previous, nextTrack) ? previous : nextTrack
+        );
       }
       if (currentTrack) {
         applyVisualFraction(trackFraction(currentTrack), syncRange);
@@ -124,17 +158,20 @@ export function SceneProgress({
         settleTimer = setTimeout(syncSlider, 120);
       }
     };
-    const measure = () => {
+    const measure = (force = false) => {
       resized = true;
+      if (force) forceTrackRefresh = true;
       if (!frame) frame = requestAnimationFrame(() => update(true));
     };
-    const resize = new ResizeObserver(measure);
+    const resize = new ResizeObserver(() => measure(false));
     resize.observe(node);
     if (node.firstElementChild) resize.observe(node.firstElementChild);
     resize.observe(source);
     for (const body of source.querySelectorAll('[slot="body"], .source-reading-content'))
       resize.observe(body);
-    const changes = new MutationObserver(measure);
+    const changes = new MutationObserver((records) => {
+      if (mutationAffectsTrack(records)) measure(true);
+    });
     changes.observe(source, {
       subtree: true,
       childList: true,

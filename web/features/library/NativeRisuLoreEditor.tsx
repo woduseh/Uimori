@@ -1,5 +1,15 @@
 import { formatNumber } from '../../lib/format.js';
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type ReactNode,
+} from 'react';
+import { useStableHandler } from '../../ui/useStableHandler.js';
 import { Switch } from '../../ui/BooleanControls.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DelimitedListInput } from '../../ui/DelimitedListInput.js';
@@ -36,6 +46,89 @@ import { EditorHelperItemAction } from '../helper/EditorHelperAction.js';
 import './native-risu-lore.css';
 import '../../ui/deletion.css';
 import { EmptyState } from '../../ui/EmptyState.js';
+
+type LoreRowItemProps = {
+  index: number;
+  depth: number;
+  title: string;
+  subtitle: string;
+  isFolder: boolean;
+  folderKey: string;
+  closed: boolean;
+  selected: boolean;
+  dragging: boolean;
+  dropPosition?: LoreDropPosition;
+  onSelect: (index: number) => void;
+  onToggleCollapse: (folderKey: string, closed: boolean) => void;
+  onDragStart: (event: DragEvent<HTMLElement>, index: number) => void;
+  onDragEnd: () => void;
+  onDragOver: (event: DragEvent<HTMLElement>, index: number) => void;
+  onDrop: (event: DragEvent<HTMLElement>, index: number) => void;
+};
+
+const LoreRowItem = memo(function LoreRowItem({
+  index,
+  depth,
+  title,
+  subtitle,
+  isFolder,
+  folderKey,
+  closed,
+  selected,
+  dragging,
+  dropPosition,
+  onSelect,
+  onToggleCollapse,
+  onDragStart,
+  onDragEnd,
+  onDragOver,
+  onDrop,
+}: LoreRowItemProps) {
+  return (
+    <div
+      className={`nl-row${selected ? ' is-selected' : ''}`}
+      data-studio-item={index}
+      style={{ paddingLeft: Math.min(depth, 5) * 14 }}
+      data-dragging={dragging ? 'true' : undefined}
+      data-drop-position={dropPosition}
+      draggable
+      onDragStart={(event) => onDragStart(event, index)}
+      onDragEnd={onDragEnd}
+      onDragOver={(event) => onDragOver(event, index)}
+      onDrop={(event) => onDrop(event, index)}
+    >
+      {isFolder && (
+        <IconButton
+          label={closed ? `${title} 펼치기` : `${title} 접기`}
+          icon={closed ? ExpandIcon : DropdownIcon}
+          aria-expanded={!closed}
+          onClick={() => onToggleCollapse(folderKey, closed)}
+        />
+      )}
+      <button
+        type="button"
+        className="nl-select"
+        aria-label={title}
+        aria-current={selected ? 'true' : undefined}
+        onClick={() => onSelect(index)}
+      >
+        <strong>
+          {isFolder && <FolderIcon size={16} aria-hidden="true" />}
+          {title}
+        </strong>
+        <small>{subtitle}</small>
+      </button>
+      <span
+        className="nl-drag-handle"
+        title={'끌어서 순서 또는 폴더 변경'}
+        aria-hidden="true"
+        draggable
+      >
+        <DragHandleIcon size={16} />
+      </span>
+    </div>
+  );
+});
 
 export function NativeRisuLoreEditor({
   entries,
@@ -80,33 +173,64 @@ export function NativeRisuLoreEditor({
   const expandKey = useRef('');
   const index = Math.min(selected, Math.max(0, entries.length - 1));
   const entry = entries[index];
-  const parents = loreParents(entries);
-  const folders = entries.map((item, i) => ({ item, i })).filter(({ item }) => isLoreFolder(item));
+  const { parents, childrenByParent, rootIndices, folderChildCounts, folders, nonFolderCount } =
+    useMemo(() => {
+      const nextParents = loreParents(entries);
+      const nextChildren = new Map<number, number[]>();
+      const nextRoots: number[] = [];
+      const nextChildCounts = new Map<number, number>();
+      const nextFolders: { item: LoreEntry; i: number }[] = [];
+      let nextNonFolderCount = 0;
+      for (let i = 0; i < entries.length; i++) {
+        const item = entries[i]!;
+        const itemIsFolder = isLoreFolder(item);
+        if (itemIsFolder) nextFolders.push({ item, i });
+        else nextNonFolderCount++;
+        const parent = nextParents[i]!;
+        if (parent === null) {
+          nextRoots.push(i);
+        } else {
+          const list = nextChildren.get(parent);
+          if (list) list.push(i);
+          else nextChildren.set(parent, [i]);
+          if (!itemIsFolder) nextChildCounts.set(parent, (nextChildCounts.get(parent) ?? 0) + 1);
+        }
+      }
+      return {
+        parents: nextParents,
+        childrenByParent: nextChildren,
+        rootIndices: nextRoots,
+        folderChildCounts: nextChildCounts,
+        folders: nextFolders,
+        nonFolderCount: nextNonFolderCount,
+      };
+    }, [entries]);
   const folder = !!entry && isLoreFolder(entry);
   const title = entry ? loreTitle(entry) : '로어북';
   useStudioItem(entry && !folder ? index : null, entry && !folder ? loreTitle(entry) : '');
   const needle = query.trim().toLocaleLowerCase();
-  const matches = entries.map(
-    (item) =>
-      !needle ||
-      `${loreTitle(item)} ${loreText(item.content)} ${loreFolderKey(item)}`
+  const visible = useMemo(() => {
+    if (!needle) return null;
+    const next = new Set<number>();
+    for (let i = 0; i < entries.length; i++) {
+      const item = entries[i]!;
+      const matched = `${loreTitle(item)} ${loreText(item.content)} ${loreFolderKey(item)}`
         .toLocaleLowerCase()
-        .includes(needle)
-  );
-  const visible = new Set<number>();
-  matches.forEach((match, i) => {
-    if (!match) return;
-    visible.add(i);
-    let parent = parents[i];
-    while (parent !== null) {
-      visible.add(parent);
-      parent = parents[parent];
+        .includes(needle);
+      if (!matched) continue;
+      next.add(i);
+      let parent = parents[i]!;
+      while (parent !== null) {
+        next.add(parent);
+        parent = parents[parent]!;
+      }
     }
-  });
-  const select = (i: number) => {
+    return next;
+  }, [entries, needle, parents]);
+  const select = useCallback((i: number) => {
     setSelected(i);
     setShowList(false);
-  };
+  }, []);
   useEffect(
     () => () => {
       if (expandTimer.current) clearTimeout(expandTimer.current);
@@ -132,7 +256,10 @@ export function NativeRisuLoreEditor({
         return result;
       });
   };
-  const siblings = entries.map((_, i) => i).filter((i) => parents[i] === parents[index]);
+  const siblings = useMemo(() => {
+    const parent = parents[index] ?? null;
+    return parent === null ? rootIndices : (childrenByParent.get(parent) ?? []);
+  }, [parents, index, rootIndices, childrenByParent]);
   const position = siblings.indexOf(index);
   const move = (delta: number) => {
     const destination = siblings[position + delta];
@@ -233,95 +360,70 @@ export function NativeRisuLoreEditor({
           : loreTitle(entries[target.index]);
     setMoveAnnouncement({ title: sourceTitle, destination });
   };
+  const handleToggleCollapse = useCallback((folderKey: string, currentlyClosed: boolean) => {
+    setCollapsed((old) => {
+      const next = new Set(old);
+      if (currentlyClosed) next.delete(folderKey);
+      else next.add(folderKey);
+      return next;
+    });
+  }, []);
+  const handleRowDragStart = useStableHandler((event: DragEvent<HTMLElement>, i: number) => {
+    if ((event.target as HTMLElement).closest('.icon-button')) {
+      event.preventDefault();
+      return;
+    }
+    setSelected(i);
+    draggedRef.current = i;
+    setDragged(i);
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', String(i));
+  });
+  const handleRowDragEnd = useStableHandler(() => clearDrag());
+  const handleRowDragOver = useStableHandler((event: DragEvent<HTMLElement>, i: number) =>
+    over(event, i)
+  );
+  const handleRowDrop = useStableHandler((event: DragEvent<HTMLElement>, i: number) =>
+    commitDrop(
+      event,
+      dropTargetRef.current?.index === i ? dropTargetRef.current : targetFor(event, i)
+    )
+  );
   const row = (i: number, depth: number): ReactNode => {
-    if (!visible.has(i)) return null;
-    const item = entries[i],
+    if (visible && !visible.has(i)) return null;
+    const item = entries[i]!,
       isFolder = isLoreFolder(item),
       key = loreFolderKey(item);
     const closed = collapsed.has(key) && !needle;
+    const subtitle = isFolder
+      ? `로어 ${formatNumber(folderChildCounts.get(i) ?? 0)}개`
+      : item.enabled === false
+        ? '사용 안 함'
+        : (moduleLore ? item.alwaysActive : item.constant)
+          ? '항상 포함'
+          : '필요할 때';
+    const children = isFolder && !closed ? childrenByParent.get(i) : undefined;
     return (
       <div key={i} className="nl-tree-node">
-        <div
-          className={`nl-row${index === i ? ' is-selected' : ''}`}
-          data-studio-item={i}
-          style={{ paddingLeft: Math.min(depth, 5) * 14 }}
-          data-dragging={dragged === i ? 'true' : undefined}
-          data-drop-position={dropTarget?.index === i ? dropTarget.position : undefined}
-          draggable
-          onDragStart={(event) => {
-            if ((event.target as HTMLElement).closest('.icon-button')) {
-              event.preventDefault();
-              return;
-            }
-            setSelected(i);
-            draggedRef.current = i;
-            setDragged(i);
-            event.dataTransfer.effectAllowed = 'move';
-            event.dataTransfer.setData('text/plain', String(i));
-          }}
-          onDragEnd={clearDrag}
-          onDragOver={(event) => over(event, i)}
-          onDrop={(event) =>
-            commitDrop(
-              event,
-              dropTargetRef.current?.index === i ? dropTargetRef.current : targetFor(event, i)
-            )
-          }
-        >
-          {isFolder && (
-            <IconButton
-              label={closed ? `${loreTitle(item)} 펼치기` : `${loreTitle(item)} 접기`}
-              icon={closed ? ExpandIcon : DropdownIcon}
-              aria-expanded={!closed}
-              onClick={() =>
-                setCollapsed((old) => {
-                  const next = new Set(old);
-                  if (closed) next.delete(key);
-                  else next.add(key);
-                  return next;
-                })
-              }
-            />
-          )}
-          <button
-            type="button"
-            className="nl-select"
-            aria-label={loreTitle(item)}
-            aria-current={index === i ? 'true' : undefined}
-            onClick={() => select(i)}
-          >
-            <strong>
-              {isFolder && <FolderIcon size={16} aria-hidden="true" />}
-              {loreTitle(item)}
-            </strong>
-            <small>
-              {isFolder
-                ? `로어 ${formatNumber(
-                    Number(
-                      parents.filter(
-                        (parent, child) => parent === i && !isLoreFolder(entries[child])
-                      ).length
-                    )
-                  )}개`
-                : item.enabled === false
-                  ? '사용 안 함'
-                  : (moduleLore ? item.alwaysActive : item.constant)
-                    ? '항상 포함'
-                    : '필요할 때'}
-            </small>
-          </button>
-          <span
-            className="nl-drag-handle"
-            title={'끌어서 순서 또는 폴더 변경'}
-            aria-hidden="true"
-            draggable
-          >
-            <DragHandleIcon size={16} />
-          </span>
-        </div>
-        {isFolder &&
-          !closed &&
-          entries.map((_, child) => (parents[child] === i ? row(child, depth + 1) : null))}
+        <LoreRowItem
+          index={i}
+          depth={depth}
+          title={loreTitle(item)}
+          subtitle={subtitle}
+          isFolder={isFolder}
+          folderKey={key}
+          closed={closed}
+          selected={index === i}
+          dragging={dragged === i}
+          dropPosition={dropTarget?.index === i ? dropTarget.position : undefined}
+          onSelect={select}
+          onToggleCollapse={handleToggleCollapse}
+          onDragStart={handleRowDragStart}
+          onDragEnd={handleRowDragEnd}
+          onDragOver={handleRowDragOver}
+          onDrop={handleRowDrop}
+        />
+        {children?.map((child) => row(child, depth + 1))}
       </div>
     );
   };
@@ -345,14 +447,12 @@ export function NativeRisuLoreEditor({
           onChange={(e) => setQuery(e.target.value)}
         />
         <div className="native-list-heading">
-          <strong>
-            {`로어북: 항목 ${formatNumber(Number(entries.filter((item) => !isLoreFolder(item)).length))}개`}
-          </strong>
+          <strong>{`로어북: 항목 ${formatNumber(nonFolderCount)}개`}</strong>
           <IconButton label={'폴더 추가'} icon={FolderAddIcon} onClick={() => add(true)} />
           <IconButton label={'로어 추가'} icon={AddIcon} onClick={() => add(false)} />
         </div>
         <div className="nl-tree">
-          {entries.map((_, i) => (parents[i] === null ? row(i, 0) : null))}
+          {rootIndices.map((i) => row(i, 0))}
           {dragged !== null && (
             <div
               className="nl-root-drop"
@@ -373,7 +473,9 @@ export function NativeRisuLoreEditor({
               {'최상위로 이동'}
             </div>
           )}
-          {!visible.size && entries.length > 0 && <p className="muted">{'검색 결과가 없어요.'}</p>}
+          {visible && !visible.size && entries.length > 0 && (
+            <p className="muted">{'검색 결과가 없어요.'}</p>
+          )}
         </div>
         <p className="sr-only" role="status" aria-live="polite">
           {moveAnnouncement &&

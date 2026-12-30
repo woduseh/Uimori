@@ -24,7 +24,7 @@ function Thumbnail({
         aria-label={`${image.name} 확대`}
         onClick={() => setOpen(true)}
       >
-        <img src={image.url} alt={image.name} loading="lazy" />
+        <img src={image.url} alt={image.name} loading="lazy" decoding="async" />
       </button>
       {remove && (
         <IconButton
