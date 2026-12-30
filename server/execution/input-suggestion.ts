@@ -2,9 +2,9 @@ import { INPUT_SUGGESTION_MAX_TURNS, readerEndpoints, type SuggestInput } from '
 import { readerOperations } from '#contracts/operations';
 import type { FastifyInstance } from 'fastify';
 import {
-  INPUT_SUGGESTION_TIMEOUT_MS,
   inputSuggestionRequest,
-  readInputSuggestion,
+  inputSuggestionTimeoutMs,
+  readInputSuggestions,
 } from '../../core/input-suggestion.js';
 import { modelTimeoutMs } from '../../core/product.js';
 import {
@@ -14,9 +14,16 @@ import {
 } from '../../core/transport.js';
 import { AppError, HttpError } from '../app-errors.js';
 import { inputSuggestionSettings } from '../chat/input-suggestion-settings.js';
+import {
+  countVisibleBranchScenes,
+  readCompletedSceneTranslations,
+  readPersonaSummary,
+  sampleVoicePalette,
+} from '../chat/input-suggestion-voice.js';
 import { readEnabledSceneRequests, readSceneContext } from '../chat/scene-context.js';
 import { assertNoActiveRuns } from '../chat/scene-tree.js';
 import { registerEndpoint } from '../endpoint.js';
+import { promptWorkspace } from '../library/prompt-workspace.js';
 import { uncertainAttemptResult } from '../providers/usage-accounting.js';
 import type { Store } from '../store.js';
 
@@ -29,14 +36,29 @@ function stale(): never {
   throw new AppError(409, 'INPUT_SUGGESTION_STALE');
 }
 
+function resolveModelId(
+  store: Store,
+  settings: ReturnType<typeof inputSuggestionSettings>,
+  profilePinnedMainId: string | undefined
+): { modelId: string; workspaceRevision?: number } {
+  if (settings.modelSource === 'custom') {
+    if (!settings.model?.id) stale();
+    return { modelId: settings.model.id };
+  }
+  const workspace = promptWorkspace(store);
+  const modelId = profilePinnedMainId ?? workspace.modelRoutes.main?.id;
+  if (!modelId) stale();
+  return { modelId, workspaceRevision: workspace.revision };
+}
+
 function currentScope(store: Store, input: SuggestInput) {
   const { chatId, sourceId } = input;
   const settings = inputSuggestionSettings(store.db);
   if (
     settings.revision !== input.suggestionRevision ||
-    !settings.model ||
     settings.mode === 'off' ||
-    (input.trigger === 'auto' && settings.mode !== 'auto')
+    (input.trigger === 'auto' && settings.mode !== 'auto') ||
+    (settings.modelSource === 'custom' && !settings.model)
   )
     stale();
   const chat = store.chat(chatId);
@@ -55,7 +77,21 @@ function currentScope(store: Store, input: SuggestInput) {
     frame.defaults.sceneOverrides?.[sourceId]?.kind === 'omitted'
   )
     stale();
-  return { chat, head, frame, modelId: settings.model.id, examples: settings.examples };
+  const profile = store.profiles.get(chat.id, chat);
+  const { modelId, workspaceRevision } = resolveModelId(
+    store,
+    settings,
+    profile.pinned?.mainModel?.id
+  );
+  return {
+    chat,
+    head,
+    frame,
+    profile,
+    modelId,
+    workspaceRevision,
+    settings,
+  };
 }
 
 function assertAutomaticAdmission(store: Store, runId: string | null, sourceId: string) {
@@ -72,40 +108,72 @@ function assertAutomaticAdmission(store: Store, runId: string | null, sourceId: 
     stale();
 }
 
+function readChatBotId(store: Store, chatId: string, fallbackBotId?: string): string | null {
+  const row = store.db
+    .prepare('SELECT bot_id AS botId FROM chat_organization WHERE chat_id=?')
+    .get(chatId) as { botId: string } | undefined;
+  return row?.botId ?? fallbackBotId ?? null;
+}
+
 async function suggest(
   store: Store,
   input: SuggestInput,
   options: Options,
   disconnected: AbortSignal
-) {
-  const { chat, head, frame, modelId, examples } = currentScope(store, input);
+): Promise<string[]> {
+  const { chat, head, frame, profile, modelId, workspaceRevision, settings } = currentScope(
+    store,
+    input
+  );
   if (input.trigger === 'auto') assertAutomaticAdmission(store, head.runId, head.id);
   const model = store.product.modelSnapshot(modelId, 'inputSuggestion', true, {
     executionMode: 'realtime',
   });
-  const profile = store.profiles.get(chat.id, chat);
-  const persona = profile.packageAttachments?.find((ref) => ref.role === 'persona');
+  const personaRef = profile.packageAttachments?.find((ref) => ref.role === 'persona');
+  const persona = readPersonaSummary(store, personaRef);
+
   // Only the visible branch and explicitly enabled requests. Never compile a writer snapshot
   // here: it may carry privileged lore, alternate responses and one-turn author directions.
   const recent = store.sources.history(head.id, {
     maxScenes: INPUT_SUGGESTION_MAX_TURNS,
     sceneOverrides: frame.defaults.sceneOverrides,
   });
-  const requests = readEnabledSceneRequests(
-    store,
-    recent.map((entry) => entry.revision)
-  );
-  const request = inputSuggestionRequest(model, {
-    persona: persona
-      ? store.product.stored('content', persona.id, persona.revision).title
-      : undefined,
-    turns: recent.map((entry) => ({
-      user: requests.get(entry.revision) ?? '',
-      scene: entry.text,
-    })),
-    styleExamples: examples,
+  const recentIds = recent.map((entry) => entry.revision);
+  const requests = readEnabledSceneRequests(store, recentIds);
+  const translations =
+    input.preferTranslation === false
+      ? new Map<string, string>()
+      : readCompletedSceneTranslations(store, chat.id, recentIds);
+  const totalVisibleTurns = countVisibleBranchScenes(store, head.id, frame.defaults.sceneOverrides);
+  const botId = readChatBotId(store, chat.id, chat.botId);
+  const voicePalette = sampleVoicePalette(store, {
+    chatId: chat.id,
+    botId,
+    personaId: personaRef?.id ?? null,
+    headSourceId: head.id,
+    sceneOverrides: frame.defaults.sceneOverrides,
+    windowSourceIds: new Set(recentIds),
+    recentWindowUserTexts: recentIds.map((id) => requests.get(id) ?? '').filter(Boolean),
+    scope: settings.voiceScope,
+    pinnedExamples: settings.examples,
   });
-  if (!request) return null;
+
+  const request = inputSuggestionRequest(model, {
+    persona,
+    turns: recent.map((entry) => ({
+      id: entry.revision,
+      hash: entry.contentHash,
+      user: requests.get(entry.revision) ?? '',
+      scene: translations.get(entry.revision) ?? entry.text,
+    })),
+    totalVisibleTurns,
+    voicePalette,
+    avoid: input.avoid,
+    draftPrefix: input.trigger === 'manual' ? input.draftPrefix : undefined,
+    effort: settings.effort,
+  });
+  if (!request) return [];
+
   // Credential resolution and the provider response are both asynchronous. A prior
   // scene can be edited or excluded without changing the head in either interval.
   const prior = recent.slice(0, -1).map((entry) => ({
@@ -113,13 +181,18 @@ async function suggest(
     hash: store.sourceMetadata(entry.revision).hash,
     revision: entry.sceneContext?.revision ?? 0,
   }));
-  const timeoutMs = Math.min(modelTimeoutMs(model), INPUT_SUGGESTION_TIMEOUT_MS);
+  const timeoutMs = Math.min(modelTimeoutMs(model), inputSuggestionTimeoutMs(settings.effort));
   const timeout = AbortSignal.timeout(timeoutMs);
   const signal = AbortSignal.any([options.signal, disconnected, timeout]);
   const authorize = () => {
     if (timeout.aborted) throw new AppError(504, 'INPUT_SUGGESTION_TIMEOUT');
     if (signal.aborted) stale();
-    currentScope(store, input);
+    const checked = currentScope(store, input);
+    if (
+      checked.modelId !== modelId ||
+      (workspaceRevision !== undefined && checked.workspaceRevision !== workspaceRevision)
+    )
+      stale();
     for (const scene of prior) {
       if (
         readSceneContext(store.db, scene.id).revision !== scene.revision ||
@@ -160,7 +233,7 @@ async function suggest(
     authorize();
     if (result.error?.code === 'TIMEOUT') throw new AppError(504, 'INPUT_SUGGESTION_TIMEOUT');
     if (result.status === 'error') throw new AppError(502, 'INPUT_SUGGESTION_FAILED');
-    return readInputSuggestion(result);
+    return readInputSuggestions(result);
   } catch (error) {
     if (attemptId && !finished)
       store.attempts.finish(attemptId, uncertainAttemptResult(signal.aborted));
@@ -191,7 +264,8 @@ export function inputSuggestionRoutes(app: FastifyInstance, store: Store, option
             () => {}
           )
         );
-        return { suggestion: await work };
+        const suggestions = await work;
+        return { suggestion: suggestions[0] ?? null, suggestions };
       } finally {
         reply.raw.off('close', onClose);
         pending.delete(input.chatId);

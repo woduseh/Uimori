@@ -2,8 +2,11 @@ import type { FastifyInstance } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
 import {
   personalWorkspaceEndpoints as endpoints,
+  type InputSuggestionEffort,
+  type InputSuggestionModelSource,
   type InputSuggestionSettings,
   type InputSuggestionStats,
+  type InputSuggestionVoiceScope,
   type UpdateInputSuggestionSettings,
 } from '#contracts';
 import {
@@ -20,6 +23,9 @@ import type { Store } from '../store.js';
 const SETTINGS = 'input-suggestion-settings';
 const STATS = 'input-suggestion-stats';
 
+const DEFAULT_EFFORT: InputSuggestionEffort = 'preset';
+const DEFAULT_VOICE_SCOPE: InputSuggestionVoiceScope = 'workspace';
+
 function read(db: DatabaseSync, key: string) {
   const row = db.prepare('SELECT value FROM app_metadata WHERE key=?').get(key);
   return row ? JSON.parse(String(row.value)) : null;
@@ -35,11 +41,39 @@ function write(
   ).run(key, JSON.stringify(value));
 }
 
+function normalizeStoredSettings(raw: unknown): InputSuggestionSettings {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {
+      revision: 0,
+      mode: 'off',
+      modelSource: 'follow-main',
+      model: null,
+      effort: DEFAULT_EFFORT,
+      voiceScope: DEFAULT_VOICE_SCOPE,
+      examples: [],
+    };
+  }
+  const obj = raw as Record<string, unknown>;
+  const model = obj.model ?? null;
+  const modelSource: InputSuggestionModelSource =
+    obj.modelSource === 'follow-main' || obj.modelSource === 'custom'
+      ? obj.modelSource
+      : model !== null
+        ? 'custom'
+        : 'follow-main';
+  return settingsSchema.parse({
+    revision: obj.revision ?? 0,
+    mode: obj.mode ?? 'off',
+    modelSource,
+    model: modelSource === 'custom' ? model : null,
+    effort: obj.effort ?? DEFAULT_EFFORT,
+    voiceScope: obj.voiceScope ?? DEFAULT_VOICE_SCOPE,
+    examples: obj.examples ?? [],
+  });
+}
+
 export function inputSuggestionSettings(db: DatabaseSync): InputSuggestionSettings {
-  const saved = read(db, SETTINGS);
-  return saved === null
-    ? { revision: 0, mode: 'off', model: null, examples: [] }
-    : settingsSchema.parse(saved);
+  return normalizeStoredSettings(read(db, SETTINGS));
 }
 
 export function saveInputSuggestionSettings(
@@ -49,10 +83,23 @@ export function saveInputSuggestionSettings(
   return store.transaction(() => {
     const previous = inputSuggestionSettings(store.db);
     if (expectedRevision !== undefined) assertRevision(previous.revision, expectedRevision);
-    if (values.mode !== 'off' && !values.model)
+    const modelSource: InputSuggestionModelSource =
+      values.modelSource ?? (values.model ? 'custom' : previous.modelSource);
+    const model = modelSource === 'custom' ? values.model : null;
+    if (values.mode !== 'off' && modelSource === 'custom' && !model)
       throw new AppError(400, 'MODEL_REQUIRED', { role: 'inputSuggestion' });
-    assertModelSelection(store.product, values.model, previous.model);
-    const next = { ...values, revision: previous.revision + 1 };
+    if (modelSource === 'custom') {
+      assertModelSelection(store.product, model, previous.model);
+    }
+    const next: InputSuggestionSettings = {
+      revision: previous.revision + 1,
+      mode: values.mode,
+      modelSource,
+      model,
+      effort: values.effort ?? previous.effort,
+      voiceScope: values.voiceScope ?? previous.voiceScope,
+      examples: values.examples,
+    };
     write(store.db, SETTINGS, next);
     store.invalidated('settings');
     return next;
@@ -61,7 +108,11 @@ export function saveInputSuggestionSettings(
 
 export function clearHiddenSuggestionModel(store: Store) {
   const current = inputSuggestionSettings(store.db);
-  if (current.model && store.product.isHidden('model', current.model.id)) {
+  if (
+    current.modelSource === 'custom' &&
+    current.model &&
+    store.product.isHidden('model', current.model.id)
+  ) {
     write(store.db, SETTINGS, {
       ...current,
       mode: 'off',

@@ -1,14 +1,22 @@
 import { join } from 'node:path';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import type { SuggestInput } from '#contracts';
-import { inputSuggestionRequest, readInputSuggestion } from '../core/input-suggestion.js';
+import { encodeAnthropic } from '../core/anthropic-protocol.js';
+import { buildCodexTurn } from '../core/codex-protocol.js';
+import {
+  alignedPriorWindowStart,
+  inputSuggestionRequest,
+  readInputSuggestion,
+  readInputSuggestions,
+} from '../core/input-suggestion.js';
 import { encodeResponses } from '../core/openai-protocol.js';
+import { NATIVE_PERSONA_FORMAT } from '../core/product.js';
 import { countTextTokens } from '../core/text-tokens.js';
 import * as transport from '../core/transport.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
-import { sceneCosts } from '../server/execution/task-trace.js';
 import { createApp } from '../server/app.js';
 import { updateSceneContext } from '../server/chat/scene-context.js';
+import { sceneCosts } from '../server/execution/task-trace.js';
 import { deleteLibraryItem } from '../server/library/library-deletion.js';
 import { uncertainAttemptResult } from '../server/providers/usage-accounting.js';
 import { usageReport, usageReportDate } from '../server/providers/usage-report.js';
@@ -22,42 +30,80 @@ const completed = {
   refusal: null,
   error: null,
   toolCalls: [],
-  text: JSON.stringify({ suggestion: '다음에 또 보자!\n\n  진짜로.' }),
+  text: JSON.stringify({ suggestions: ['다음에 또 보자!\n\n  진짜로.', '잠깐, 그건 좀 다른데.'] }),
 };
-test('only a single short proposal is eligible, with the writer’s line breaks intact', () => {
+
+test('parser accepts 1 to 3 proposals, preserves line breaks, deduplicates and filters unsafe outputs', () => {
+  expect(readInputSuggestions(completed)).toEqual([
+    '다음에 또 보자!\n\n  진짜로.',
+    '잠깐, 그건 좀 다른데.',
+  ]);
   expect(readInputSuggestion(completed)).toBe('다음에 또 보자!\n\n  진짜로.');
+  // Legacy single-suggestion payload remains supported.
+  expect(
+    readInputSuggestions({
+      ...completed,
+      text: JSON.stringify({ suggestion: '하나짜리 응답도 통과.' }),
+    })
+  ).toEqual(['하나짜리 응답도 통과.']);
+  // Deduplication and max-3 cap
+  expect(
+    readInputSuggestions({
+      ...completed,
+      text: JSON.stringify({
+        suggestions: ['첫째', '첫째', '둘째', '셋째', '넷째'],
+      }),
+    })
+  ).toEqual(['첫째', '둘째', '셋째']);
+  // Up to 1,000 Unicode code points allowed, 1,001 rejected
+  expect(
+    readInputSuggestion({
+      ...completed,
+      text: JSON.stringify({ suggestions: ['🌙'.repeat(1_000)] }),
+    })
+  ).toHaveLength(2_000);
+  expect(
+    readInputSuggestion({
+      ...completed,
+      text: JSON.stringify({ suggestions: ['가'.repeat(1_001)] }),
+    })
+  ).toBeNull();
   for (const text of [
     'plain text',
     "I'm sorry, I cannot help",
     'null',
     '[]',
     '{"suggestion":null}',
+    '{"suggestions":[]}',
     '{"suggestion":"  "}',
     '{"suggestion":true}',
     '{"suggestion":"ok","why":"extra"}',
-    '{"suggestion":"I cannot assist with that."}',
-    '{"suggestion":"죄송하지만 이 요청은 거절합니다."}',
-    '{"suggestion":"{{setvar::hidden::1}}"}',
-    JSON.stringify({ suggestion: '가'.repeat(241) }),
+    '{"suggestions":["I cannot assist with that."]}',
+    '{"suggestions":["죄송하지만 이 요청은 거절합니다."]}',
+    '{"suggestions":["{{setvar::hidden::1}}"]}',
+    '{"suggestions":["```json\\n{}"]}',
   ])
-    expect(readInputSuggestion({ ...completed, text })).toBeNull();
+    expect(readInputSuggestions({ ...completed, text })).toEqual([]);
   for (const status of ['refused', 'partial', 'cancelled', 'error'] as const)
-    expect(readInputSuggestion({ ...completed, status })).toBeNull();
-  expect(readInputSuggestion({ ...completed, refusal: 'BLOCKED' })).toBeNull();
-  expect(readInputSuggestion({ ...completed, error: { code: 'BAD' } })).toBeNull();
+    expect(readInputSuggestions({ ...completed, status })).toEqual([]);
+  expect(readInputSuggestions({ ...completed, refusal: 'BLOCKED' })).toEqual([]);
+  expect(readInputSuggestions({ ...completed, error: { code: 'BAD' } })).toEqual([]);
   expect(
-    readInputSuggestion({ ...completed, toolCalls: [{ id: 'a', name: 'b', arguments: {} }] })
-  ).toBeNull();
-  expect(
-    readInputSuggestion({ ...completed, text: JSON.stringify({ suggestion: '🌙'.repeat(240) }) })
-  ).toHaveLength(480);
+    readInputSuggestions({
+      ...completed,
+      toolCalls: [{ id: 'a', name: 'b', arguments: {} }],
+    })
+  ).toEqual([]);
 });
 
 test('only a standalone unlabelled or JSON fence can wrap a valid proposal', () => {
   const fence = (json: string, language = 'json') => ['```' + language, json, '```'].join('\r\n');
   for (const language of ['json', 'JSON', '']) {
     const text = '  \n' + fence(completed.text, language) + '\n ';
-    expect(readInputSuggestion({ ...completed, text })).toBe('다음에 또 보자!\n\n  진짜로.');
+    expect(readInputSuggestions({ ...completed, text })).toEqual([
+      '다음에 또 보자!\n\n  진짜로.',
+      '잠깐, 그건 좀 다른데.',
+    ]);
   }
   const valid = fence(completed.text);
   for (const text of [
@@ -66,15 +112,32 @@ test('only a standalone unlabelled or JSON fence can wrap a valid proposal', () 
     valid + '\n' + valid,
     valid.slice(0, -1),
     fence(completed.text, 'js'),
-    fence('{"suggestion":"ok","explanation":"no"}'),
-    fence('{"suggestion":"{{setvar::hidden::1}}"}'),
-    fence('{"suggestion":"I cannot assist with that."}'),
+    fence('{"suggestions":["ok"],"explanation":"no"}'),
+    fence('{"suggestions":["{{setvar::hidden::1}}"]}'),
+    fence('{"suggestions":["I cannot assist with that."]}'),
   ])
-    expect(readInputSuggestion({ ...completed, text })).toBeNull();
+    expect(readInputSuggestions({ ...completed, text })).toEqual([]);
+});
+
+test('alignedPriorWindowStart keeps Zone-2 prefix stable across 7 of every 8 turns', () => {
+  // Turns 1..32 keep start=0
+  for (let total = 1; total <= 32; total++) {
+    expect(alignedPriorWindowStart(total, total - 1)).toBe(0);
+  }
+  // Turn 33 slides once by 8 turns (global start = 8), staying at 8 through turn 40
+  for (let total = 33; total <= 40; total++) {
+    const availablePrior = 31;
+    const globalAvailableStart = total - 1 - availablePrior;
+    const offset = alignedPriorWindowStart(total, availablePrior);
+    expect(globalAvailableStart + offset).toBe(8);
+  }
+  // Turn 41 slides to global start = 16
+  expect(40 - 31 + alignedPriorWindowStart(41, 31)).toBe(16);
 });
 
 async function setup(
-  reply: (call: number) => Promise<string> | string = () => '{"suggestion":"CANDIDATE_CANARY"}'
+  reply: (call: number) => Promise<string> | string = () =>
+    '{"suggestions":["CANDIDATE_CANARY","SECOND_CANDIDATE"]}'
 ) {
   const temp = createTestDirectory('uimori-suggestion-');
   const app = await createApp({
@@ -106,7 +169,7 @@ async function setup(
     title: 'Fixture writer',
     modelId: 'test-model',
     connectionId: connection.id,
-    maxOutputTokens: 8192,
+    maxOutputTokens: 16_384,
     temperature: null,
     tokenizer: 'openai-o200k',
   });
@@ -118,7 +181,15 @@ async function setup(
     const result = await app.inject({
       method: 'PUT',
       url: settingsUrl,
-      payload: { mode: 'manual', model: { id: model.id }, examples: ['STYLE_CANARY'], ...patch },
+      payload: {
+        mode: 'manual',
+        modelSource: 'custom',
+        model: { id: model.id },
+        effort: 'preset',
+        voiceScope: 'pinned',
+        examples: ['STYLE_CANARY'],
+        ...patch,
+      },
     });
     expect(result.statusCode, result.body).toBe(200);
     return result.json();
@@ -141,63 +212,178 @@ async function setup(
     settingsRevision: chat.settingsRevision,
     suggestionRevision,
   });
-  return { app, store, peer, chat, model, settingsUrl, statsUrl, configure, ask, target };
+  return {
+    app,
+    store,
+    peer,
+    chat,
+    bot,
+    model,
+    connection,
+    settingsUrl,
+    statsUrl,
+    configure,
+    ask,
+    target,
+  };
 }
 
-test('the suggestion contract reserves recent human messages, caps cost and has no tools or raw overrides', async () => {
+test('3-zone native multi-turn prompt preserves cache-stable spine, effort tiers and provider encoding', async () => {
   const { store, model } = await setup();
   const selected = store.product.modelSnapshot(model.id);
+  const turns = Array.from({ length: 12 }, (_, index) => ({
+    id: `src-${index}`,
+    user: `user-${index}`,
+    scene: '호숫가에 긴 그림자가 늘어졌다. '.repeat(320) + `last-${index}`,
+  }));
   const request = inputSuggestionRequest(
     {
       ...selected,
       providerOptions: { tools: ['unexpected'], max_tokens: 65536 },
     },
     {
-      turns: Array.from({ length: 12 }, (_, index) => ({
-        user: `user-${index}`,
-        scene: '호숫가에 긴 그림자가 늘어졌다. '.repeat(320) + `last-${index}`,
-      })),
-      styleExamples: ['알았어…'],
+      persona: { title: '소라', profile: '말수가 적고 직설적인 반말을 쓴다.' },
+      turns,
+      totalVisibleTurns: turns.length,
+      voicePalette: {
+        pinnedExamples: ['알았어…'],
+        earlierInThisChat: ['아까 그 얘기 다시 해봐.'],
+        otherChatSamples: ['[인물] 쪽을 슬쩍 쳐다본다.'],
+      },
+      avoid: ['이미 거절된 문장'],
+      draftPrefix: '잠깐만, 거기',
+      effort: 'preset',
     }
   )!;
   expect(request.role).toBe('inputSuggestion');
   expect(request.stable.tools).toEqual([]);
-  expect(request.generation?.maxOutputTokens).toBe(2048);
+  expect(request.generation?.maxOutputTokens).toBe(12_288);
   expect(request.providerOptions).toBeUndefined();
   expect(request.webSearch).toBeUndefined();
-  const task = JSON.parse(JSON.stringify(request.input));
-  expect(task.source.turns).toHaveLength(10);
-  expect(task.source.turns[0].user).toBe('user-2');
-  expect(task.source.turns.at(-1).scene).toContain('last-11');
-  expect(countTextTokens(JSON.stringify(request.input.source))).toBeLessThan(5100);
-  expect(task.source.styleExamples).toEqual(['알았어…']);
-  const carbon = inputSuggestionRequest(
+  expect(request.prompt).toBeDefined();
+  const messages = request.prompt!.messages;
+  expect(messages[0]?.role).toBe('system');
+  expect(messages[0]?.content[0]).toMatchObject({
+    type: 'text',
+    text: expect.stringContaining('소라'),
+  });
+  expect(messages[0]?.content[0]).toMatchObject({
+    type: 'text',
+    text: expect.stringContaining('말수가 적고 직설적인'),
+  });
+  // Zone 2 prior turns are real alternating user/assistant messages with a cache anchor at the end
+  expect(request.prompt!.cachePlan).toHaveLength(1);
+  const anchorId = request.prompt!.cachePlan[0]!.afterMessageId;
+  expect(anchorId).toBe('suggestion.t.src-10.s');
+  // Zone 3 head turn and final prediction request come AFTER the cache anchor
+  const anchorIndex = messages.findIndex((m) => m.id === anchorId);
+  expect(messages[anchorIndex + 1]?.id).toBe('suggestion.head.src-11.u');
+  expect(messages[anchorIndex + 2]?.id).toBe('suggestion.head.src-11.s');
+  const finalMsg = messages.at(-1)!;
+  expect(finalMsg.id).toBe('suggestion.request');
+  expect(finalMsg.role).toBe('user');
+  const finalText = finalMsg.content[0]!.type === 'text' ? finalMsg.content[0]!.text : '';
+  expect(finalText).toContain('알았어…');
+  expect(finalText).toContain('아까 그 얘기 다시 해봐.');
+  expect(finalText).toContain('[인물] 쪽을 슬쩍 쳐다본다.');
+  expect(finalText).toContain('이미 거절된 문장');
+  expect(finalText).toContain('잠깐만, 거기');
+
+  // Consecutive turn preserves byte-identical Zone 1 + Zone 2 prefix up to turn 10
+  const nextTurnReq = inputSuggestionRequest(selected, {
+    persona: { title: '소라', profile: '말수가 적고 직설적인 반말을 쓴다.' },
+    turns: [...turns, { id: 'src-12', user: 'user-12', scene: '새로운 장면' }],
+    totalVisibleTurns: turns.length + 1,
+  })!;
+  const beforePrefix = messages.slice(0, anchorIndex + 1);
+  const afterPrefix = nextTurnReq.prompt!.messages.slice(0, anchorIndex + 1);
+  expect(afterPrefix).toEqual(beforePrefix);
+  expect(countTextTokens(JSON.stringify(request.prompt))).toBeLessThan(36_000);
+
+  // Verify effort tiers and native wire encodings across Vertex, OpenAI Responses, Anthropic, Codex
+  const baseSource = {
+    turns: [
+      { id: 't0', user: '문득 생각났다.', scene: '오래전의 약속이었다.' },
+      { id: 't1', user: '그게 뭐였지?', scene: '창밖으로 눈이 내렸다.' },
+    ],
+  };
+  const vertexHigh = inputSuggestionRequest(
+    {
+      ...selected,
+      modelId: 'gemini-4-carbon',
+      thinkingLevel: 'MEDIUM',
+      connection: { ...selected.connection, protocol: 'vertex-gemini-v1' },
+    },
+    { ...baseSource, effort: 'high' }
+  )!;
+  const { body: vertexWire } = encodeVertex(vertexHigh, 'vertex-gemini-v1', {
+    executionMode: 'realtime',
+  });
+  expect(vertexWire).toMatchObject({
+    model: 'gemini-4-carbon',
+    store: false,
+    stream: true,
+    generation_config: { thinking_level: 'high', max_output_tokens: 12_288 },
+  });
+  expect(vertexWire).not.toHaveProperty('tools');
+
+  const vertexLow = inputSuggestionRequest(
     {
       ...selected,
       modelId: 'gemini-4-carbon',
       thinkingLevel: 'HIGH',
       connection: { ...selected.connection, protocol: 'vertex-gemini-v1' },
     },
-    {
-      turns: [{ user: '문득 생각났다.', scene: '오래전의 약속이었다.' }],
-      styleExamples: [],
-    }
+    { ...baseSource, effort: 'low' }
   )!;
-  const { body: wire } = encodeVertex(carbon, 'vertex-gemini-v1', { executionMode: 'realtime' });
-  expect(wire).toMatchObject({
-    model: 'gemini-4-carbon',
-    store: false,
-    stream: true,
-    generation_config: { thinking_level: 'low', max_output_tokens: 2048 },
+  expect(
+    encodeVertex(vertexLow, 'vertex-gemini-v1', { executionMode: 'realtime' }).body
+  ).toMatchObject({
+    generation_config: { thinking_level: 'low' },
   });
-  expect(wire).not.toHaveProperty('tools');
-  expect(JSON.stringify(wire)).toContain('문득 생각났다.');
+
+  const openaiPreset = inputSuggestionRequest(
+    {
+      ...selected,
+      modelId: 'gpt-6.3-astra',
+      reasoningEffort: 'high',
+      reasoningMode: 'pro',
+      serviceTier: 'flex',
+      connection: { ...selected.connection, protocol: 'openai-responses-v1' },
+    },
+    { ...baseSource, effort: 'preset' }
+  )!;
+  const { body: openaiWire } = encodeResponses(openaiPreset);
+  expect(openaiWire).toMatchObject({
+    service_tier: 'flex',
+    reasoning: { effort: 'high' },
+    prompt_cache_options: { mode: 'implicit' },
+  });
+  expect(openaiWire).not.toHaveProperty('reasoning.mode');
+
+  const anthropicPreset = inputSuggestionRequest(
+    {
+      ...selected,
+      modelId: 'claude-fable-5-2',
+      outputEffort: 'high',
+      connection: { ...selected.connection, protocol: 'anthropic-messages-v1' },
+    },
+    { ...baseSource, effort: 'preset' }
+  )!;
+  const { body: anthropicWire } = encodeAnthropic(anthropicPreset);
+  expect(anthropicWire).toMatchObject({
+    cache_control: { type: 'ephemeral' },
+  });
+  expect(JSON.stringify(anthropicWire)).toContain('cache_control');
+
+  const codexTurn = buildCodexTurn(openaiPreset);
+  expect(codexTurn.inputText).toContain('orderedMessages');
 });
 
-test('suggestions leave the writer preset intact and keep the selected service tier', async () => {
+test('suggestions leave writer sampling presets intact while keeping service tier', async () => {
   const { store, model } = await setup();
   const selected = store.product.modelSnapshot(model.id);
-  const source = { turns: [{ user: '돌아봐.', scene: '문이 열렸다.' }], styleExamples: [] };
+  const source = { turns: [{ id: 's1', user: '돌아봐.', scene: '문이 열렸다.' }] };
   const writer = {
     ...selected,
     temperature: 1.9,
@@ -209,7 +395,7 @@ test('suggestions leave the writer preset intact and keep the selected service t
   const request = inputSuggestionRequest(writer, source)!;
   expect(request.generation).toEqual({
     temperature: null,
-    maxOutputTokens: 2048,
+    maxOutputTokens: 12_288,
     serviceTier: 'flex',
   });
   expect(writer.stopSequences).toEqual(['}', '\n']);
@@ -218,23 +404,9 @@ test('suggestions leave the writer preset intact and keep the selected service t
   expect(google).toMatchObject({ service_tier: 'flex' });
   for (const key of ['temperature', 'top_p', 'stop_sequences'])
     expect(google).not.toHaveProperty(`generation_config.${key}`);
-  const openai = inputSuggestionRequest(
-    {
-      ...selected,
-      modelId: 'gpt-6-astra',
-      reasoningEffort: 'high',
-      reasoningMode: 'pro',
-      serviceTier: 'flex',
-      connection: { ...selected.connection, protocol: 'openai-responses-v1' },
-    },
-    source
-  )!;
-  const { body } = encodeResponses(openai);
-  expect(body).toMatchObject({ service_tier: 'flex', reasoning: { effort: 'low' } });
-  expect(body).not.toHaveProperty('reasoning.mode');
 });
 
-test('no draft in, no writing secrets or alternate scenes out, only usage kept for an ephemeral result', async () => {
+test('no auto draft, no writing secrets or omitted scenes, only usage kept for ephemeral results', async () => {
   const { app, store, peer, chat, settingsUrl, configure, ask, target } = await setup();
   const first = completedSource(store, chat.id, 'OMITTED_SCENE_CANARY');
   updateSceneContext(store, first.id, { expectedRevision: 0, sceneEnabled: false });
@@ -253,13 +425,19 @@ test('no draft in, no writing secrets or alternate scenes out, only usage kept f
   const scope = { ...target(head), contextRevision: 1 };
   expect((await app.inject(settingsUrl)).json()).toEqual({
     mode: 'off',
+    modelSource: 'follow-main',
     model: null,
+    effort: 'preset',
+    voiceScope: 'workspace',
     revision: 0,
     examples: [],
   });
   expect((await ask({ ...scope, suggestionRevision: 0 })).statusCode).toBe(409);
   await configure();
   expect((await ask(scope, { draft: 'NEVER_SENT' })).statusCode).toBe(400);
+  expect((await ask({ ...scope, trigger: 'auto', draftPrefix: 'NEVER_AUTO' })).statusCode).toBe(
+    400
+  );
   expect((await ask(scope, { trigger: 'auto' })).statusCode).toBe(409);
   expect((await ask(scope, { sourceHash: 'old' })).statusCode).toBe(409);
   expect((await ask(scope, { sourceId: first.id })).statusCode).toBe(409);
@@ -269,18 +447,40 @@ test('no draft in, no writing secrets or alternate scenes out, only usage kept f
   expect(peer.requests).toHaveLength(0);
   const result = await ask(scope);
   expect(result.statusCode, result.body).toBe(200);
-  expect(result.json()).toEqual({ suggestion: 'CANDIDATE_CANARY' });
+  expect(result.json()).toEqual({
+    suggestion: 'CANDIDATE_CANARY',
+    suggestions: ['CANDIDATE_CANARY', 'SECOND_CANDIDATE'],
+  });
   expect(peer.requests).toHaveLength(1);
   const body = peer.requests[0]!.body;
   expect(body).not.toContain(originalRequest);
   expect(body).not.toMatch(/BOT_PRIVATE|OMITTED|ASSET_CANARY|NEVER_SENT/u);
-  expect(JSON.parse(body).input.source).toEqual({
-    turns: [
-      { user: '', scene: 'Allowed scene' },
-      { user: 'UPDATED_REQUEST_CANARY', scene: 'SCENE_CANARY' },
-    ],
-    styleExamples: ['STYLE_CANARY'],
+  const sentMessages = JSON.parse(body).prompt.messages as {
+    role: string;
+    content: { text: string }[];
+  }[];
+  expect(
+    sentMessages.some((m) => m.role === 'assistant' && m.content[0]?.text === 'Allowed scene')
+  ).toBe(true);
+  expect(
+    sentMessages.some((m) => m.role === 'user' && m.content[0]?.text === 'UPDATED_REQUEST_CANARY')
+  ).toBe(true);
+  expect(
+    sentMessages.some((m) => m.role === 'assistant' && m.content[0]?.text === 'SCENE_CANARY')
+  ).toBe(true);
+  expect(sentMessages.at(-1)?.content[0]?.text).toContain('STYLE_CANARY');
+
+  // Manual draftPrefix and avoid work on manual trigger
+  const draftResult = await ask({
+    ...scope,
+    draftPrefix: '손을 뻗어 보지만',
+    avoid: ['CANDIDATE_CANARY'],
   });
+  expect(draftResult.statusCode, draftResult.body).toBe(200);
+  const secondFinal = JSON.parse(peer.requests[1]!.body).prompt.messages.at(-1).content[0].text;
+  expect(secondFinal).toContain('손을 뻗어 보지만');
+  expect(secondFinal).toContain('CANDIDATE_CANARY');
+
   const attempt = store.db
     .prepare("SELECT * FROM attempts WHERE usage_kind='input-suggestion'")
     .get()!;
@@ -293,7 +493,7 @@ test('no draft in, no writing secrets or alternate scenes out, only usage kept f
   expect(JSON.stringify(attempt)).not.toContain('CANARY');
   const scene = sceneCosts(store, chat.id).get(head.runId)!;
   expect(scene.estimatedCost.attemptCount).toBe(0);
-  expect(scene.sceneCost.attemptCount).toBe(1);
+  expect(scene.sceneCost.attemptCount).toBe(2);
   const { date, timeZone } = usageReportDate(new Date().toISOString());
   expect(JSON.stringify(usageReport(store, { from: date, to: date, timeZone }))).toContain(
     'input-suggestion'
@@ -303,7 +503,156 @@ test('no draft in, no writing secrets or alternate scenes out, only usage kept f
   expect(store.history(head.id)).toHaveLength(3);
 });
 
-test('omitted scenes, flashback anchors and a different chat never supply evidence or consume the frame', async () => {
+test('follow-main model inheritance, persona profile excerpt, completed translations, and dynamic 3-ring voice masking', async () => {
+  const { app, store, peer, chat, model, connection, configure, ask, target } = await setup();
+  const pinnedMain = store.product.model({
+    title: 'Pinned chat main',
+    modelId: 'pinned-main-model',
+    connectionId: connection.id,
+    maxOutputTokens: 16_384,
+    temperature: null,
+    tokenizer: 'openai-o200k',
+  });
+  const globalMain = store.product.model({
+    title: 'Global main',
+    modelId: 'global-main-model',
+    connectionId: connection.id,
+    maxOutputTokens: 16_384,
+    temperature: null,
+    tokenizer: 'openai-o200k',
+  });
+  const workspaceRes = await app.inject('/api/model-workspace');
+  expect(workspaceRes.statusCode).toBe(200);
+  const workspace = workspaceRes.json();
+  const saveWs = await app.inject({
+    method: 'PUT',
+    url: '/api/model-workspace',
+    payload: {
+      expectedRevision: workspace.revision,
+      routes: { main: { id: globalMain.id }, translation: null },
+      titleModel: null,
+      translationPolicy: workspace.translationPolicy,
+    },
+  });
+  expect(saveWs.statusCode, saveWs.body).toBe(200);
+
+  // Attach native persona with profileMd and library-only note (note MUST NOT leak)
+  const persona = store.product.content({
+    kind: 'persona',
+    format: NATIVE_PERSONA_FORMAT,
+    title: '은하',
+    description: '',
+    persona: {
+      version: 1,
+      profileMd: '무심하지만 따뜻한 말투의 기사.',
+      note: 'PRIVATE_LIBRARY_NOTE_CANARY',
+      images: [],
+    },
+  });
+  const currentProfile = store.profiles.get(chat.id, chat);
+  store.profiles.update(chat.id, {
+    expectedRevision: currentProfile.revision,
+    pinned: { ...currentProfile.pinned, mainModel: { id: pinnedMain.id } },
+    packageAttachments: [
+      ...(currentProfile.packageAttachments ?? []),
+      { id: persona.id, revision: persona.revision, role: 'persona' },
+    ],
+  });
+
+  // Create another bot + chat with a foreign character name that should be masked in workspace voice scope
+  const foreignBot = store.product.content(
+    fixtureBotInput('칼리온 연대기', 'FOREIGN_SECRET_CANARY')
+  );
+  const foreignChat = createFixtureChat(store, 'Other Story', { botId: foreignBot.id });
+  const foreignScene = completedSource(store, foreignChat.id, 'FOREIGN_SCENE_TEXT_MUST_NOT_LEAK');
+  updateSceneContext(store, foreignScene.id, {
+    expectedRevision: 0,
+    requestText: '칼리온 연대기 쪽으로 걸어가며 "야, 기다려!" 하고 외친다.',
+  });
+  const excludedForeign = completedSource(store, foreignChat.id, 'Other scene 2');
+  updateSceneContext(store, excludedForeign.id, {
+    expectedRevision: 0,
+    requestText: 'EXCLUDED_FOREIGN_REQUEST_CANARY',
+    requestEnabled: false,
+  });
+
+  // Create a scene in current chat + a valid completed translation
+  const head = completedSource(store, chat.id, 'The rain fell softly over the harbor.');
+  const headMeta = store.sourceMetadata(head.id);
+  const jobId = 'job-trans-1';
+  store.db
+    .prepare(
+      `INSERT INTO jobs(id,chat_id,source_revision,source_hash,kind,status,generation,created_at,updated_at,revision)
+       VALUES(?,?,?,?,'translation','completed',1,datetime('now'),datetime('now'),1)`
+    )
+    .run(jobId, chat.id, head.id, headMeta.hash);
+  store.db
+    .prepare(
+      `INSERT INTO job_results(job_id,generation,result,created_at) VALUES(?,1,?,datetime('now'))`
+    )
+    .run(
+      jobId,
+      JSON.stringify({
+        mock: false,
+        sourceRevision: head.id,
+        sourceHash: headMeta.hash,
+        text: '항구 위로 빗방울이 잔잔하게 내렸다.',
+      })
+    );
+
+  // Configure follow-main + workspace dynamic voice scope
+  await configure({
+    mode: 'manual',
+    modelSource: 'follow-main',
+    model: null,
+    voiceScope: 'workspace',
+    examples: ['고정 예시야.'],
+  });
+
+  const res = await ask(target(head));
+  expect(res.statusCode, res.body).toBe(200);
+  const wire = JSON.parse(peer.requests[0]!.body);
+  // Uses pinned chat main model
+  expect(wire.modelId).toBe('pinned-main-model');
+  const wireText = JSON.stringify(wire.prompt.messages);
+  // Persona profile included, library-only note excluded
+  expect(wireText).toContain('무심하지만 따뜻한 말투의 기사.');
+  expect(wireText).not.toContain('PRIVATE_LIBRARY_NOTE_CANARY');
+  // Completed translation used by default
+  expect(wireText).toContain('항구 위로 빗방울이 잔잔하게 내렸다.');
+  expect(wireText).not.toContain('The rain fell softly over the harbor.');
+  // Foreign chat request sampled with foreign bot title masked, excluded request & scene text omitted
+  expect(wireText).toContain('[인물] 쪽으로 걸어가며');
+  expect(wireText).not.toContain('칼리온 연대기');
+  expect(wireText).not.toContain('FOREIGN_SECRET_CANARY');
+  expect(wireText).not.toContain('FOREIGN_SCENE_TEXT_MUST_NOT_LEAK');
+  expect(wireText).not.toContain('EXCLUDED_FOREIGN_REQUEST_CANARY');
+  // Pinned example also included
+  expect(wireText).toContain('고정 예시야.');
+
+  // preferTranslation=false uses original scene text
+  const origRes = await ask({ ...target(head), preferTranslation: false });
+  expect(origRes.statusCode, origRes.body).toBe(200);
+  expect(JSON.stringify(JSON.parse(peer.requests[1]!.body).prompt.messages)).toContain(
+    'The rain fell softly over the harbor.'
+  );
+
+  // Unpinning chat main model falls back to global main model
+  const updatedProfile = store.profiles.get(chat.id, chat);
+  store.profiles.update(chat.id, {
+    expectedRevision: updatedProfile.revision,
+    pinned: {},
+  });
+  const globalRes = await ask(target(head));
+  expect(globalRes.statusCode, globalRes.body).toBe(200);
+  expect(JSON.parse(peer.requests[2]!.body).modelId).toBe('global-main-model');
+
+  // Deleting an unrelated custom model does not turn off follow-main mode
+  deleteLibraryItem(store, 'model', model.id, { expectedRevision: model.revision });
+  expect((await ask(target(head))).statusCode).toBe(200);
+});
+
+test('omitted scenes, flashback anchors and a different chat never supply evidence in pinned scope or consume the frame', async () => {
   const { store, peer, chat, configure, ask, target } = await setup();
   const other = createFixtureChat(store, 'Other');
   completedSource(store, other.id, 'SIBLING_SECRET');
@@ -312,7 +661,7 @@ test('omitted scenes, flashback anchors and a different chat never supply eviden
   store.transaction(() =>
     store.narrativeLedger.recordSceneOverrideInTransaction(chat.id, past.id, { kind: 'omitted' })
   );
-  await configure();
+  await configure({ voiceScope: 'pinned' });
   expect((await ask(target(head))).statusCode).toBe(200);
   expect(peer.requests[0]!.body).not.toMatch(/FLASHBACK_SECRET|SIBLING_SECRET/u);
   store.narrativeLedger.updateFrame(chat.id, {
@@ -324,10 +673,10 @@ test('omitted scenes, flashback anchors and a different chat never supply eviden
   expect(peer.requests).toHaveLength(1);
 });
 
-test('exclusions do not displace the ten most recent visible turns', async () => {
+test('exclusions do not displace the thirty-two most recent visible turns', async () => {
   const { store, peer, chat, configure, ask, target } = await setup();
-  for (let i = 0; i < 11; i++) completedSource(store, chat.id, 'visible-' + i);
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 33; i++) completedSource(store, chat.id, 'visible-' + i);
+  for (let i = 0; i < 10; i++) {
     const scene = completedSource(store, chat.id, 'hidden-' + i);
     if (i % 2) updateSceneContext(store, scene.id, { expectedRevision: 0, sceneEnabled: false });
     else
@@ -337,14 +686,20 @@ test('exclusions do not displace the ten most recent visible turns', async () =>
         })
       );
   }
-  const head = completedSource(store, chat.id, 'visible-11');
-  await configure();
+  const head = completedSource(store, chat.id, 'visible-33');
+  await configure({ voiceScope: 'pinned', examples: [] });
   expect((await ask(target(head))).statusCode).toBe(200);
-  const { turns } = JSON.parse(peer.requests[0]!.body).input.source;
-  expect(turns.map((turn: { scene: string }) => turn.scene)).toEqual(
-    Array.from({ length: 10 }, (_, i) => 'visible-' + (i + 2))
-  );
-  expect(store.history(head.id)).toHaveLength(24);
+  const messages = JSON.parse(peer.requests[0]!.body).prompt.messages as {
+    role: string;
+    content: { text: string }[];
+  }[];
+  const scenes = messages
+    .filter((m) => m.role === 'assistant')
+    .map((m) => m.content[0]?.text ?? '');
+  // 34 visible scenes total -> chunk-aligned start = 8 -> prior 8..32 (25 turns) + head 33 = 26 scenes
+  expect(scenes[0]).toBe('visible-8');
+  expect(scenes.at(-1)).toBe('visible-33');
+  expect(scenes.some((s) => s.includes('hidden-'))).toBe(false);
 });
 
 test('a provider timeout arriving before the outer deadline is still a 504 without retry', async () => {
@@ -368,7 +723,7 @@ test('a provider timeout arriving before the outer deadline is still a 504 witho
 test('automatic admission uses the actual successful writing call once, never retries malformed responses', async () => {
   const { store, peer, chat, configure, ask, target } = await setup(() => 'invalid');
   const head = completedSource(store, chat.id);
-  await configure({ mode: 'auto', examples: [] });
+  await configure({ mode: 'auto', voiceScope: 'off', examples: [] });
   const scope = { ...target(head), trigger: 'auto' as const };
   expect((await ask(scope)).statusCode).toBe(409);
   store.db
@@ -379,16 +734,15 @@ test('automatic admission uses the actual successful writing call once, never re
   store.db.prepare("UPDATE attempts SET status='completed' WHERE id='writer'").run();
   const result = await ask(scope);
   expect(result.statusCode, result.body).toBe(200);
-  expect(result.json()).toEqual({ suggestion: null });
+  expect(result.json()).toEqual({ suggestion: null, suggestions: [] });
   expect((await ask(scope)).statusCode).toBe(409);
   expect(peer.requests).toHaveLength(1);
-  expect(JSON.parse(peer.requests[0]!.body).input.source).not.toHaveProperty('styleExamples');
   queued(store, chat.id);
   expect((await ask(target(head))).statusCode).toBe(409);
   expect(peer.requests).toHaveLength(1);
 });
 
-test('concurrent requests, late edits and deleted models do not lead to a stale result or a fallback', async () => {
+test('concurrent requests, late edits, legacy settings upgrade and deleted custom models behave safely', async () => {
   let finish!: (text: string) => void;
   const wait = new Promise<string>((resolve) => {
     finish = resolve;
@@ -397,11 +751,31 @@ test('concurrent requests, late edits and deleted models do not lead to a stale 
     await setup(() => wait);
   const prior = completedSource(store, chat.id, 'Former scene');
   const head = completedSource(store, chat.id);
-  await configure();
-  const first = ask(target(head)).then((response) => response);
+
+  // Legacy settings stored without modelSource/effort/voiceScope load cleanly
+  store.db
+    .prepare(
+      `INSERT INTO app_metadata(key,value) VALUES('input-suggestion-settings',?)
+       ON CONFLICT(key) DO UPDATE SET value=excluded.value`
+    )
+    .run(
+      JSON.stringify({ revision: 3, mode: 'manual', model: { id: model.id }, examples: ['LEGACY'] })
+    );
+  expect((await app.inject(settingsUrl)).json()).toEqual({
+    revision: 3,
+    mode: 'manual',
+    modelSource: 'custom',
+    model: { id: model.id },
+    effort: 'preset',
+    voiceScope: 'workspace',
+    examples: ['LEGACY'],
+  });
+
+  await configure({ expectedRevision: 3 });
+  const first = ask(target(head, 4)).then((response) => response);
   try {
     await expect.poll(() => peer.requests.length).toBe(1);
-    expect((await ask(target(head))).statusCode).toBe(409);
+    expect((await ask(target(head, 4))).statusCode).toBe(409);
     updateSceneContext(store, prior.id, { expectedRevision: 0, sceneEnabled: false });
   } finally {
     finish(completed.text);
@@ -411,6 +785,7 @@ test('concurrent requests, late edits and deleted models do not lead to a stale 
   deleteLibraryItem(store, 'model', model.id, { expectedRevision: model.revision });
   expect((await app.inject(settingsUrl)).json()).toMatchObject({
     mode: 'off',
+    modelSource: 'custom',
     model: null,
     examples: ['STYLE_CANARY'],
   });

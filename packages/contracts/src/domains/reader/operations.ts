@@ -10,6 +10,9 @@ import {
 } from '../limits.js';
 import { turnDirectionSchema } from '../narrative/operations.js';
 import {
+  INPUT_SUGGESTION_DRAFT_PREFIX_MAX_CHARS,
+  INPUT_SUGGESTION_MAX_AVOID,
+  INPUT_SUGGESTION_MAX_CANDIDATES,
   INPUT_SUGGESTION_MAX_CHARS,
   INPUT_TRANSLATION_LANGUAGE_CODES,
   REQUEST_IMAGE_DIMENSION_MAX,
@@ -128,16 +131,24 @@ export type SelectionRevisionInput = z.infer<typeof selectionRevisionInput>;
 export const selectionRevisionResult = z.strictObject({ text: z.string() });
 export type SelectionRevisionResult = z.infer<typeof selectionRevisionResult>;
 
-const suggestInput = z.strictObject({
-  chatId: id,
-  sourceId: id,
-  sourceHash: hash,
-  contextRevision: revision,
-  frameRevision: revision,
-  settingsRevision: revision,
-  suggestionRevision: revision,
-  trigger: z.enum(['manual', 'auto']),
-});
+const suggestInput = z
+  .strictObject({
+    chatId: id,
+    sourceId: id,
+    sourceHash: hash,
+    contextRevision: revision,
+    frameRevision: revision,
+    settingsRevision: revision,
+    suggestionRevision: revision,
+    trigger: z.enum(['manual', 'auto']),
+    avoid: z.array(nonBlank(INPUT_SUGGESTION_MAX_CHARS)).max(INPUT_SUGGESTION_MAX_AVOID).optional(),
+    draftPrefix: nonBlank(INPUT_SUGGESTION_DRAFT_PREFIX_MAX_CHARS).optional(),
+    preferTranslation: z.boolean().optional(),
+  })
+  .refine((input) => input.trigger !== 'auto' || input.draftPrefix === undefined, {
+    message: 'Automatic suggestions cannot include draft text',
+    path: ['draftPrefix'],
+  });
 export type SuggestInput = z.infer<typeof suggestInput>;
 
 export const inputTranslationInput = z.strictObject({
@@ -396,6 +407,14 @@ export const readerOperations = {
         .string()
         .refine((s) => [...s].length <= INPUT_SUGGESTION_MAX_CHARS)
         .nullable(),
+      suggestions: z
+        .array(
+          z
+            .string()
+            .min(1)
+            .refine((s) => [...s].length <= INPUT_SUGGESTION_MAX_CHARS)
+        )
+        .max(INPUT_SUGGESTION_MAX_CANDIDATES),
     })
   ),
   translateInput: defineOperation(
