@@ -2,6 +2,9 @@
   .app-shell {
     --nav-w: var(--sidebar-w);
   }
+  .app-shell > .sidebar {
+    contain: layout style;
+  }
 }
 .app-shell.sidebar-collapsed {
   --nav-w: var(--rail-w);
