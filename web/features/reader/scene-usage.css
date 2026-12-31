@@ -12,8 +12,33 @@
 }
 .scene-context {
   display: grid;
-  gap: 4px;
+  gap: 6px;
+  min-width: 0;
   font-variant-numeric: tabular-nums;
+}
+.scene-context-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-width: 0;
+}
+.scene-context .context-breakdown-legend {
+  flex-wrap: nowrap;
+  gap: 0 10px;
+}
+.scene-context .context-breakdown-legend > li {
+  flex: none;
+}
+.scene-context .scroll-strip-button {
+  width: 24px;
+}
+@media (min-width: 761px) and (hover: hover) and (pointer: fine) {
+  .scene-context .scroll-strip[data-overflow-start] > .scroll-strip-button.start,
+  .scene-context .scroll-strip[data-overflow-end] > .scroll-strip-button.end {
+    background: color-mix(in srgb, var(--settings-surface) 92%, transparent);
+  }
 }
 .scene-context-bar {
   position: relative;

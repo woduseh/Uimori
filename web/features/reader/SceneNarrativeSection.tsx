@@ -2,13 +2,12 @@ import { narrativeEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import type {
-  ChatNarrativeDefaults,
   ChatTurnFrameState,
   NarrativeLedgerEvent,
   NarrativeReadScope,
   NarrativeReceipt,
 } from '../../../core/narrative-ledger.js';
-import { activeFlashback, changeFlashback } from '../story/flashback.js';
+import { activeFlashback, changeFlashback, clearSceneOmission } from '../story/flashback.js';
 import type { Source } from '../../../core/types.js';
 import {
   isWorkSelectCustomValue,
@@ -16,15 +15,14 @@ import {
   type FrozenWorkDirection,
   type WorkSession,
 } from '../../../core/work-fields.js';
-import { ApiError, callEndpoint } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { formatNumber } from '../../lib/format.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { Badge } from '../../ui/Badge.js';
+import { InlineMarkdown } from '../../ui/InlineMarkdown.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
-import { HistoryIcon } from '../../ui/ui-icons.js';
 import {
   DISCLOSURE_POLICY_LABELS,
   HOLDER_STATE_LABELS,
@@ -32,8 +30,6 @@ import {
   formatLedgerEventOpLabel,
   formatPerspectiveSummary,
 } from '../story/narrative-labels.js';
-
-type SceneOverrideMode = 'verbatim' | 'omitted';
 
 export function SceneNarrativeSection({
   chatId,
@@ -45,8 +41,6 @@ export function SceneNarrativeSection({
   workSession,
   frame,
   frameLoaded = true,
-  frameError = null,
-  onRetryFrame,
 }: {
   chatId: string;
   source?: Source;
@@ -57,8 +51,6 @@ export function SceneNarrativeSection({
   workSession?: WorkSession;
   frame?: ChatTurnFrameState;
   frameLoaded?: boolean;
-  frameError?: string | null;
-  onRetryFrame?: () => void;
 }) {
   const queryClient = useQueryClient();
   const contentId = receipt?.contentId;
@@ -76,94 +68,42 @@ export function SceneNarrativeSection({
     [graphQuery.data]
   );
 
-  const existingOverride = source ? frame?.defaults.sceneOverrides?.[source.id] : undefined;
-  const currentMode: SceneOverrideMode =
-    existingOverride?.kind === 'omitted' ? 'omitted' : 'verbatim';
+  const isOmitted = Boolean(
+    source && frame?.defaults.sceneOverrides?.[source.id]?.kind === 'omitted'
+  );
+  const activeTimeAnchor = activeFlashback(frame);
+  const isAnchoredHere = Boolean(source && activeTimeAnchor?.sourceId === source.id);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-
   const controlsDisabled = busy || !frameLoaded || !frame;
-  const activeTimeAnchor = activeFlashback(frame);
-  const isAnchoredHere = Boolean(source && activeTimeAnchor?.sourceId === source.id);
 
-  async function toggleFlashbackAnchorHere() {
-    if (!source || busy || !frameLoaded || !frame) return;
+  async function clearFlashbackAnchorHere() {
+    if (!source || !isAnchoredHere || busy || !frameLoaded || !frame) return;
     setBusy(true);
     setError(null);
     setNotice(null);
-    const next = isAnchoredHere ? null : { sourceId: source.id, sourceHash: source.hash };
     try {
-      await changeFlashback(queryClient, frame, next);
-      setNotice(
-        next
-          ? '이 장면 직후 시점을 회상 기준으로 잡았어요. 입력창에서 회상 장면을 이어 써 보세요.'
-          : '회상 시점 설정을 해제하고 현재 시점으로 되돌렸어요.'
-      );
+      await changeFlashback(queryClient, frame, null);
+      setNotice('회상 시점 설정을 해제하고 현재 시점으로 되돌렸어요.');
     } catch (caught) {
-      setError(toUiMessage(caught, '회상 시점을 설정하지 못했어요.'));
+      setError(toUiMessage(caught, '회상 시점을 해제하지 못했어요.'));
     } finally {
       setBusy(false);
     }
   }
 
-  async function saveSceneOverride(nextMode: SceneOverrideMode) {
-    if (!source || busy || !frameLoaded || !frame) return;
+  async function restoreSceneVisibility() {
+    if (!source || !isOmitted || busy || !frameLoaded || !frame) return;
     setBusy(true);
     setError(null);
     setNotice(null);
-    const submitOnce = async (latest: ChatTurnFrameState): Promise<ChatTurnFrameState> => {
-      const nextDefaults: ChatNarrativeDefaults = { ...latest.defaults };
-      const overrides = { ...(nextDefaults.sceneOverrides ?? {}) };
-      if (nextMode === 'verbatim') {
-        delete overrides[source.id];
-      } else {
-        overrides[source.id] = { kind: 'omitted' };
-      }
-      if (Object.keys(overrides).length > 0) nextDefaults.sceneOverrides = overrides;
-      else delete nextDefaults.sceneOverrides;
-
-      return (await callEndpoint(narrativeEndpoints.updateTurnFrame, {
-        chatId,
-        defaults: nextDefaults,
-        expectedFrameRevision: latest.revision,
-        ...(latest.chatHeadRevision !== undefined
-          ? { expectedHeadRevision: latest.chatHeadRevision }
-          : {}),
-      })) as ChatTurnFrameState;
-    };
     try {
-      // Always merge against fresh server defaults with optimistic revision guard
-      let latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
-        chatId,
-      })) as ChatTurnFrameState;
-      let updated: ChatTurnFrameState;
-      try {
-        updated = await submitOnce(latest);
-      } catch (caught) {
-        if (
-          caught instanceof ApiError &&
-          caught.status === 409 &&
-          caught.code === 'REVISION_CONFLICT'
-        ) {
-          latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
-            chatId,
-          })) as ChatTurnFrameState;
-          updated = await submitOnce(latest);
-        } else {
-          throw caught;
-        }
-      }
-      queryClient.setQueryData(queryKeys.narrativeFrame(chatId), updated);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix });
-      setNotice(
-        nextMode === 'verbatim'
-          ? '이 장면을 원문 그대로 참고하도록 되돌렸어요.'
-          : '이 장면을 다음 서사 범위에서 제외했어요.'
-      );
+      await clearSceneOmission(queryClient, chatId, source.id);
+      setNotice('이 장면을 다음 서사 범위에 다시 포함했어요.');
     } catch (caught) {
-      setError(toUiMessage(caught, '장면 공개 범위를 저장하지 못했어요.'));
+      setError(toUiMessage(caught, '장면 공개 범위를 되돌리지 못했어요.'));
     } finally {
       setBusy(false);
     }
@@ -194,47 +134,83 @@ export function SceneNarrativeSection({
     });
   }, [workDirection, workSession]);
 
+  const effectiveReadScope = readScope ?? receipt?.readScope;
+  const isFlashbackScene = Boolean(receipt?.timeAnchor) || effectiveReadScope?.mode === 'flashback';
+  const isBaselineFlashback =
+    effectiveReadScope?.mode === 'flashback' && effectiveReadScope.readThroughRevision === null;
+
+  const showPerspective = Boolean(receipt?.effectivePerspective);
+  const showCast = Boolean(receipt?.cast && receipt.cast.length > 0);
+  const hasNonDefaultEpistemicMode = Boolean(
+    receipt?.epistemicMode && receipt.epistemicMode !== 'dramatic_irony'
+  );
+  const hasEpistemicActivity = Boolean(
+    receipt && ((receipt.withheldSecretCount ?? 0) > 0 || receipt.authorizedSecretIds.length > 0)
+  );
+  const showEpistemic = hasNonDefaultEpistemicMode || hasEpistemicActivity;
+  const showWorkDirection = workDirectionItems.length > 0;
+  const hasReceiptRows = showPerspective || showCast || showEpistemic || showWorkDirection;
+
+  if (
+    sourceEvents.length === 0 &&
+    !hasReceiptRows &&
+    !isFlashbackScene &&
+    !isAnchoredHere &&
+    !isOmitted &&
+    !error &&
+    !notice
+  ) {
+    return null;
+  }
+
+  const heading = sourceEvents.length > 0 ? '이 장면의 상태 변화' : '서사 기록';
+
   return (
     <section
       className="scene-inspector-region scene-narrative-region"
-      aria-label="이 장면의 상태 변화"
+      aria-label={heading}
       data-testid="scene-narrative-changes"
     >
       <div className="scene-narrative-head">
-        <strong>{'이 장면의 상태 변화'}</strong>
+        <strong>{heading}</strong>
         {sourceEvents.length > 0 && (
-          <Badge tone="outline">{`${formatNumber(sourceEvents.length)}건`}</Badge>
+          <span className="scene-narrative-count">{`${formatNumber(sourceEvents.length)}건`}</span>
         )}
-        {receipt?.compilerVersion === 'uimori-semantic-ir-1' && (
-          <Badge tone="accent">{'Semantic IR'}</Badge>
+        {isFlashbackScene && (
+          <Badge tone="info">{isBaselineFlashback ? '회상 장면 (초기 기준)' : '회상 장면'}</Badge>
         )}
-        {(() => {
-          const effectiveReadScope = readScope ?? receipt?.readScope;
-          const isFlashbackScene =
-            Boolean(receipt?.timeAnchor) || effectiveReadScope?.mode === 'flashback';
-          if (!isFlashbackScene) return null;
-          const isBaseline =
-            effectiveReadScope?.mode === 'flashback' &&
-            effectiveReadScope.readThroughRevision === null;
-          return <Badge tone="info">{isBaseline ? '회상 장면 (초기 기준)' : '회상 장면'}</Badge>;
-        })()}
+        {isAnchoredHere && (
+          <span className="scene-narrative-status-pill" data-testid="scene-flashback-active-status">
+            <Badge tone="accent">{'회상 기준점'}</Badge>
+            <button
+              type="button"
+              className="scene-narrative-inline-action"
+              data-testid="scene-flashback-clear-inline"
+              disabled={controlsDisabled}
+              onClick={() => void clearFlashbackAnchorHere()}
+            >
+              {'해제'}
+            </button>
+          </span>
+        )}
+        {isOmitted && (
+          <span className="scene-narrative-status-pill" data-testid="scene-visibility-omitted">
+            <Badge tone="info">{'서사 범위에서 제외됨'}</Badge>
+            <button
+              type="button"
+              className="scene-narrative-inline-action"
+              data-testid="scene-visibility-restore"
+              disabled={controlsDisabled}
+              onClick={() => void restoreSceneVisibility()}
+            >
+              {'다시 포함'}
+            </button>
+          </span>
+        )}
       </div>
 
-      {source && (
-        <div className="scene-flashback-action">
-          <button
-            type="button"
-            className="secondary"
-            data-testid="scene-flashback-anchor-button"
-            aria-pressed={isAnchoredHere}
-            disabled={controlsDisabled}
-            onClick={() => void toggleFlashbackAnchorHere()}
-          >
-            <HistoryIcon size={14} aria-hidden="true" />
-            {isAnchoredHere ? '회상 시점 해제' : '이 장면 시점으로 회상 쓰기'}
-          </button>
-        </div>
-      )}
+      {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
+      <TransientNotice content={notice} />
 
       {sourceEvents.length > 0 && (
         <ul className="scene-narrative-events">
@@ -256,22 +232,24 @@ export function SceneNarrativeSection({
                   {ev.origin === 'writer' && <Badge tone="accent">{'집필 반영'}</Badge>}
                   {editedAfter && <Badge tone="warning">{'원문 수정 확인 필요'}</Badge>}
                 </div>
-                <p className="scene-narrative-event-text">{summary}</p>
+                <p className="scene-narrative-event-text">
+                  <InlineMarkdown text={summary} />
+                </p>
               </li>
             );
           })}
         </ul>
       )}
 
-      {(receipt || workDirection) && (
+      {hasReceiptRows && (
         <dl className="scene-narrative-receipt">
-          {receipt?.effectivePerspective && (
+          {showPerspective && receipt?.effectivePerspective && (
             <div>
               <dt>{'시점'}</dt>
               <dd>{formatPerspectiveSummary(receipt.effectivePerspective, entityNameById)}</dd>
             </div>
           )}
-          {receipt?.cast && receipt.cast.length > 0 && (
+          {showCast && receipt?.cast && (
             <div>
               <dt>{'참고한 인물과 설정'}</dt>
               <dd className="scene-narrative-cast-chips">
@@ -286,94 +264,39 @@ export function SceneNarrativeSection({
               </dd>
             </div>
           )}
-          {receipt &&
-            (receipt.epistemicMode ||
-              (receipt.withheldSecretCount ?? 0) > 0 ||
-              receipt.authorizedSecretIds.length > 0) && (
-              <div>
-                <dt>{'인식 경계'}</dt>
-                <dd className="scene-narrative-cast-chips">
-                  {receipt.epistemicMode && (
-                    <Badge tone="outline">{DISCLOSURE_POLICY_LABELS[receipt.epistemicMode]}</Badge>
-                  )}
-                  {(receipt.withheldSecretCount ?? 0) > 0 && (
-                    <Badge tone="warning">
-                      {`비공개 비밀 ${formatNumber(receipt.withheldSecretCount!)}건 차단`}
-                    </Badge>
-                  )}
-                  {receipt.authorizedSecretIds.length > 0 && (
-                    <Badge tone="accent">
-                      {`이번 장면 공개 허용 ${formatNumber(receipt.authorizedSecretIds.length)}건`}
-                    </Badge>
-                  )}
-                </dd>
-              </div>
-            )}
-          {workDirection && (
-            <div data-testid="scene-work-direction">
-              <dt>{'작품 설정'}</dt>
-              <dd className="scene-work-direction-chips">
-                {workDirectionItems.length > 0 ? (
-                  workDirectionItems.map((item) => (
-                    <Badge key={item.key} tone="outline">
-                      {item.text}
-                    </Badge>
-                  ))
-                ) : (
-                  <Badge tone="outline">{'기본 설정'}</Badge>
+          {showEpistemic && receipt && (
+            <div>
+              <dt>{'인식 경계'}</dt>
+              <dd className="scene-narrative-cast-chips">
+                {hasNonDefaultEpistemicMode && receipt.epistemicMode && (
+                  <span>{DISCLOSURE_POLICY_LABELS[receipt.epistemicMode]}</span>
+                )}
+                {(receipt.withheldSecretCount ?? 0) > 0 && (
+                  <Badge tone="warning">
+                    {`비공개 비밀 ${formatNumber(receipt.withheldSecretCount!)}건 차단`}
+                  </Badge>
+                )}
+                {receipt.authorizedSecretIds.length > 0 && (
+                  <Badge tone="accent">
+                    {`이번 장면 공개 허용 ${formatNumber(receipt.authorizedSecretIds.length)}건`}
+                  </Badge>
                 )}
               </dd>
             </div>
           )}
+          {showWorkDirection && (
+            <div data-testid="scene-work-direction">
+              <dt>{'작품 설정'}</dt>
+              <dd className="scene-narrative-cast-chips">
+                {workDirectionItems.map((item) => (
+                  <Badge key={item.key} tone="outline">
+                    {item.text}
+                  </Badge>
+                ))}
+              </dd>
+            </div>
+          )}
         </dl>
-      )}
-
-      {source && (
-        <details
-          className="scene-visibility-disclosure"
-          open={currentMode !== 'verbatim'}
-          data-testid="scene-visibility-control"
-        >
-          <summary>
-            <span>{'이 장면의 공개 범위'}</span>
-            {currentMode !== 'verbatim' && <Badge tone="info">{'범위에서 제외'}</Badge>}
-          </summary>
-          <div className="scene-visibility-body">
-            {frameError && (
-              <NoticeBanner
-                tone="error"
-                actions={
-                  onRetryFrame && (
-                    <button type="button" className="secondary" onClick={onRetryFrame}>
-                      {'다시 시도'}
-                    </button>
-                  )
-                }
-              >
-                {frameError}
-              </NoticeBanner>
-            )}
-            {!frameLoaded && !frameError && (
-              <p className="muted">{'장면 공개 설정을 불러오는 중이에요…'}</p>
-            )}
-            {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
-            <TransientNotice content={notice} />
-            <SegmentedControl
-              label="이 장면의 공개 범위"
-              size="compact"
-              fullWidth
-              value={currentMode}
-              disabled={controlsDisabled}
-              options={[
-                { value: 'verbatim', label: '원문 사용' },
-                { value: 'omitted', label: '범위에서 제외' },
-              ]}
-              onChange={(nextMode: SceneOverrideMode) => {
-                void saveSceneOverride(nextMode);
-              }}
-            />
-          </div>
-        </details>
       )}
     </section>
   );

@@ -1,4 +1,5 @@
-import { readerEndpoints, type SceneContextChange } from '#contracts';
+import { narrativeEndpoints, readerEndpoints, type SceneContextChange } from '#contracts';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, Languages } from 'lucide-react';
 import {
   type ComponentProps,
@@ -12,6 +13,7 @@ import {
   useState,
 } from 'react';
 import { extractStandaloneCustomViewTag } from '../../../core/custom-views.js';
+import type { ChatTurnFrameState } from '../../../core/narrative-ledger.js';
 import type { Illustration } from '../../../core/illustration.js';
 import type { ReaderNavigationTarget } from './reader-navigation.js';
 import type { Job, ReaderRun, SceneBranchInfo, Source } from '../../../core/types.js';
@@ -19,6 +21,8 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { formatNumber } from '../../lib/format.js';
 import { removeOptionalStorage } from '../../lib/optional-storage.js';
+import { queryKeys } from '../../lib/query-client.js';
+import { activeFlashback, changeFlashback, clearSceneOmission } from '../story/flashback.js';
 import { usePackagePresentation } from '../library/PackagePresentation.js';
 import type { PackageStartSelection } from '../library/PackageStartPicker.js';
 import { RequestMessage } from '../story/RequestMessage.js';
@@ -266,8 +270,23 @@ const SourceReaderContent = memo(function SourceReaderContent({
     [source, nativeActionMeta, refresh, onError, onNativeNotice]
   );
 
+  const queryClient = useQueryClient();
+  const narrativeFrameQuery = useQuery<ChatTurnFrameState>({
+    queryKey: queryKeys.narrativeFrame(source.chatId),
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        narrativeEndpoints.readTurnFrame,
+        { chatId: source.chatId },
+        signal
+      ) as Promise<ChatTurnFrameState>,
+    enabled: Boolean(source.chatId),
+  });
   const context = source.sceneContext;
   const sceneEnabled = context?.sceneEnabled !== false;
+  const isSceneOmitted =
+    narrativeFrameQuery.data?.defaults.sceneOverrides?.[source.id]?.kind === 'omitted';
+  const sceneExcluded = !sceneEnabled || isSceneOmitted;
+  const isFlashbackAnchoredHere = activeFlashback(narrativeFrameQuery.data)?.sourceId === source.id;
   const effectiveRequest = context?.requestText ?? request ?? '';
   const saveSceneContext = async (
     change: SceneContextChange,
@@ -285,6 +304,40 @@ const SourceReaderContent = memo(function SourceReaderContent({
       if (mounted.current) onError('변경 사항은 저장했지만 화면을 새로 불러오지 못했어요.');
     }
     return current;
+  };
+  const toggleSceneContext = async () => {
+    if (sceneExcluded) {
+      if (!sceneEnabled) {
+        await saveSceneContext({ sceneEnabled: true });
+      }
+      if (isSceneOmitted) {
+        await clearSceneOmission(queryClient, source.chatId, source.id);
+      }
+      return;
+    }
+    await saveSceneContext({ sceneEnabled: false });
+  };
+  const toggleFlashbackAnchor = async () => {
+    const frame =
+      narrativeFrameQuery.data ??
+      ((await queryClient.fetchQuery({
+        queryKey: queryKeys.narrativeFrame(source.chatId),
+        queryFn: ({ signal }) =>
+          callEndpoint(
+            narrativeEndpoints.readTurnFrame,
+            { chatId: source.chatId },
+            signal
+          ) as Promise<ChatTurnFrameState>,
+      })) as ChatTurnFrameState);
+    const next = isFlashbackAnchoredHere ? null : { sourceId: source.id, sourceHash: source.hash };
+    await changeFlashback(queryClient, frame, next);
+    if (mounted.current) {
+      showNotice(
+        next
+          ? '이 장면 직후 시점을 회상 기준으로 잡았어요. 입력창에서 회상 장면을 이어 써 보세요.'
+          : '회상 시점 설정을 해제하고 현재 시점으로 되돌렸어요.'
+      );
+    }
   };
 
   const requestPending = useRef(false);
@@ -630,16 +683,14 @@ const SourceReaderContent = memo(function SourceReaderContent({
           pending={pending}
           latest={latest}
           copied={copied}
-          opening={opening}
-          request={effectiveRequest || request}
-          requestImages={requestImages}
           translationText={translationText}
           canRetranslate={canRetranslate}
           rewritable={rewritable}
           retryDisabled={retryDisabled}
           onCheckRequest={onCheckRequest}
           illustrations={illustrations}
-          sceneEnabled={sceneEnabled}
+          sceneExcluded={sceneExcluded}
+          isFlashbackAnchoredHere={isFlashbackAnchoredHere}
           startSelection={startSelection}
           hasActivityNode={hasActivityNode}
           deletionDisabled={deletionDisabled}
@@ -655,7 +706,8 @@ const SourceReaderContent = memo(function SourceReaderContent({
           }}
           onFork={onFork}
           onRewindBranch={onRewindBranch}
-          onSaveSceneContext={saveSceneContext}
+          onToggleFlashback={toggleFlashbackAnchor}
+          onToggleSceneContext={toggleSceneContext}
           onAction={action}
           onRefresh={refresh}
           onOpenDetails={openDetails}

@@ -845,7 +845,10 @@ test('NARRUI03 turn frame API, semantic request preview, one-shot reveal consump
   await expect(inspector).toBeVisible();
   const sceneNarrative = inspector.getByTestId('scene-narrative-changes');
   await expect(sceneNarrative).toBeVisible();
-  await expect(sceneNarrative).toContainText('이 장면의 상태 변화');
+  await expect(sceneNarrative).toContainText('서사 기록');
+  await expect(sceneNarrative).not.toContainText('Semantic IR');
+  await expect(sceneNarrative.getByTestId('scene-visibility-control')).toHaveCount(0);
+  await expect(sceneNarrative.getByTestId('scene-flashback-anchor-button')).toHaveCount(0);
   await expect(sceneNarrative).toContainText('3인칭 제한, 유진');
   await expect(sceneNarrative).toContainText('참고한 인물과 설정');
   await expect(sceneNarrative.getByText('서하', { exact: true })).toBeVisible();
@@ -857,26 +860,24 @@ test('NARRUI03 turn frame API, semantic request preview, one-shot reveal consump
   );
   await expect(sceneNarrative).toContainText('이번 장면 공개 허용 1건');
 
-  const visibilityControl = sceneNarrative.getByTestId('scene-visibility-control');
-  await visibilityControl.locator('> summary').click();
-  await expect(visibilityControl.getByLabel('이 장면의 공개 대체문', { exact: true })).toHaveCount(
-    0
-  );
-  await expect(
-    visibilityControl.getByRole('radio', { name: '대체문 사용', exact: true })
-  ).toHaveCount(0);
-  await visibilityControl.getByRole('radio', { name: '범위에서 제외', exact: true }).click();
-  await expect(visibilityControl).toContainText('범위에서 제외');
+  // Auto-omitted or frame-omitted scenes show an inline omitted status with 1-click restore in the inspector
+  const detailAfterScene = await apiJson<ChatDetail>(request, 'GET', `/api/chats/${chat.id}`);
+  const firstScene = detailAfterScene.sources[0]!;
+  await apiJson(request, 'PUT', `/api/chats/${chat.id}/narrative-frame`, {
+    defaults: {
+      sceneOverrides: {
+        [firstScene.id]: { kind: 'omitted' },
+      },
+    },
+  });
 
   await page.reload();
   const reloadedInspector = await openSceneInspector();
-  await expect(reloadedInspector.getByTestId('scene-visibility-control')).toContainText(
-    '범위에서 제외'
+  await expect(reloadedInspector.getByTestId('scene-visibility-omitted')).toContainText(
+    '서사 범위에서 제외됨'
   );
 
-  // Retired `restricted` override kind is rejected by the API; switching back to verbatim clears omitted cleanly
-  const detailAfterScene = await apiJson<ChatDetail>(request, 'GET', `/api/chats/${chat.id}`);
-  const firstScene = detailAfterScene.sources[0]!;
+  // Retired `restricted` override kind is rejected by the API; restoring clears omitted cleanly
   const retiredRes = await request.put(`/api/chats/${chat.id}/narrative-frame`, {
     data: {
       defaults: {
@@ -892,9 +893,21 @@ test('NARRUI03 turn frame API, semantic request preview, one-shot reveal consump
   });
   expect(retiredRes.status()).toBe(400);
 
-  const reloadedControl = reloadedInspector.getByTestId('scene-visibility-control');
-  await reloadedControl.getByRole('radio', { name: '원문 사용', exact: true }).click();
-  await expect(reloadedControl).toContainText('원문 사용');
+  await reloadedInspector.getByTestId('scene-visibility-restore').click();
+  await expect(reloadedInspector.getByTestId('scene-visibility-omitted')).toHaveCount(0);
+
+  // Manual scene exclusion lives in the scene action menu (`더 보기`)
+  const firstSceneCard = page.getByTestId('source').first();
+  await firstSceneCard.getByLabel('장면 작업 메뉴', { exact: true }).click();
+  await firstSceneCard.getByRole('button', { name: '더 보기', exact: true }).click();
+  await firstSceneCard
+    .getByRole('button', { name: '장면을 컨텍스트에서 제외', exact: true })
+    .click();
+  await expect(firstSceneCard.getByText('컨텍스트에서 제외됨', { exact: true })).toBeVisible();
+  await firstSceneCard.getByLabel('장면 작업 메뉴', { exact: true }).click();
+  await firstSceneCard.getByRole('button', { name: '더 보기', exact: true }).click();
+  await firstSceneCard.getByRole('button', { name: '장면을 컨텍스트에 포함', exact: true }).click();
+  await expect(firstSceneCard.getByText('컨텍스트에서 제외됨', { exact: true })).toHaveCount(0);
 });
 
 test('NARRUI04 directing panel narrative state CRUD, edit-stale detection, and branch isolation', async ({
@@ -1230,26 +1243,38 @@ test('NARRUI07 flashback anchor, zero-LLM character eyes inspector, and manuscri
   await page.reload();
   await expect(page.getByTestId('composer-flashback-banner')).toHaveCount(0);
 
-  // 1. Anchor flashback from Scene 1's Inspector
+  // 1. Latest scene omits flashback action; anchor flashback from past Scene 1's action menu
+  const scene2Card = page.getByTestId('source').last();
+  await scene2Card.getByLabel('장면 작업 메뉴', { exact: true }).click();
+  await expect(scene2Card.getByTestId('scene-flashback-anchor-button')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
   const scene1Card = page.getByTestId('source').first();
+  await scene1Card.getByLabel('장면 작업 메뉴', { exact: true }).click();
+  await expect(scene1Card.getByTestId('scene-flashback-anchor-button')).toBeVisible();
+  await scene1Card.getByTestId('scene-flashback-anchor-button').click();
+
+  const flashbackBanner = page.getByTestId('composer-flashback-banner');
+  await expect(flashbackBanner).toBeVisible();
+  await expect(flashbackBanner).toContainText('회상 시점 적용 중: 1장 직후 기준');
+
   const scene1Trigger = scene1Card.getByTestId('turn-activity').locator('.turn-activity-trigger');
   await expect(scene1Trigger).toBeVisible();
   if ((await scene1Trigger.getAttribute('aria-expanded')) !== 'true') {
     await scene1Trigger.click();
   }
   const scene1Inspector = scene1Card.getByTestId('scene-inspector');
-  await expect(scene1Inspector.getByTestId('scene-flashback-anchor-button')).toBeVisible();
-  await scene1Inspector.getByTestId('scene-flashback-anchor-button').click();
-
-  const flashbackBanner = page.getByTestId('composer-flashback-banner');
-  await expect(flashbackBanner).toBeVisible();
-  await expect(flashbackBanner).toContainText('회상 시점 적용 중: 1장 직후 기준');
+  await expect(scene1Inspector.getByTestId('scene-flashback-active-status')).toContainText(
+    '회상 기준점'
+  );
 
   // Toggle via slim composer banner back to present and re-arm on Scene 1
   await flashbackBanner.getByTestId('composer-clear-flashback').click();
   await expect(flashbackBanner).toHaveCount(0);
+  await expect(scene1Inspector.getByTestId('scene-flashback-active-status')).toHaveCount(0);
 
-  await scene1Inspector.getByTestId('scene-flashback-anchor-button').click();
+  await scene1Card.getByLabel('장면 작업 메뉴', { exact: true }).click();
+  await scene1Card.getByTestId('scene-flashback-anchor-button').click();
   await expect(flashbackBanner).toContainText('회상 시점 적용 중: 1장 직후 기준');
 
   // 2. "인물의 눈으로 보기" in DirectingPanel (follows active flashback anchor!)

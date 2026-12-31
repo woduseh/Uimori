@@ -1,4 +1,3 @@
-import type { SceneContext } from '#contracts';
 import {
   Check,
   Eye,
@@ -11,7 +10,6 @@ import {
 } from 'lucide-react';
 import { useCallback, useId, useState, type RefObject } from 'react';
 import type { Illustration } from '../../../core/illustration.js';
-import type { RequestImage } from '../../../core/request-images.js';
 import type { Source } from '../../../core/types.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { BookmarkButton } from './Bookmarks.js';
@@ -27,6 +25,7 @@ import {
   EditIcon,
   ExpandIcon,
   HelperIcon,
+  HistoryIcon,
   IllustrationIcon,
   RefreshIcon,
 } from '../../ui/ui-icons.js';
@@ -43,16 +42,14 @@ export function SceneActionBar({
   pending,
   latest,
   copied,
-  opening,
-  request,
-  requestImages,
   translationText,
   canRetranslate,
   rewritable,
   retryDisabled,
   onCheckRequest,
   illustrations,
-  sceneEnabled,
+  sceneExcluded,
+  isFlashbackAnchoredHere = false,
   startSelection,
   hasActivityNode,
   deletionDisabled,
@@ -64,7 +61,8 @@ export function SceneActionBar({
   onOpenIllustrationDialog,
   onFork,
   onRewindBranch,
-  onSaveSceneContext,
+  onToggleFlashback,
+  onToggleSceneContext,
   onAction,
   onRefresh,
   onOpenDetails,
@@ -81,16 +79,14 @@ export function SceneActionBar({
   pending: string;
   latest?: boolean;
   copied: boolean;
-  opening: boolean;
-  request?: string;
-  requestImages?: RequestImage[];
   translationText: string;
   canRetranslate: boolean;
   rewritable: boolean;
   retryDisabled?: boolean;
   onCheckRequest?: () => Promise<boolean>;
   illustrations: Illustration[];
-  sceneEnabled: boolean;
+  sceneExcluded: boolean;
+  isFlashbackAnchoredHere?: boolean;
   startSelection?: PackageStartSelection;
   hasActivityNode: boolean;
   deletionDisabled?: boolean;
@@ -102,7 +98,8 @@ export function SceneActionBar({
   onOpenIllustrationDialog: () => void;
   onFork: (sourceId: string) => Promise<void>;
   onRewindBranch?: (toSourceId: string) => Promise<void>;
-  onSaveSceneContext: (change: { sceneEnabled: boolean }) => Promise<SceneContext>;
+  onToggleFlashback?: () => Promise<void>;
+  onToggleSceneContext: () => Promise<void>;
   onAction: (name: string, operation: () => Promise<unknown>) => Promise<void>;
   onRefresh: () => Promise<void>;
   onOpenDetails: (button: HTMLButtonElement) => void;
@@ -270,6 +267,21 @@ export function SceneActionBar({
               {pending === 'rewind' ? '갈림길 준비 중…' : '여기서 새 갈림길 쓰기'}
             </button>
           )}
+          {(!latest || isFlashbackAnchoredHere) && onToggleFlashback && (
+            <button
+              type="button"
+              className="secondary"
+              data-testid="scene-flashback-anchor-button"
+              aria-pressed={isFlashbackAnchoredHere}
+              disabled={!!editor || !!pending}
+              onClick={() => {
+                void onAction('flashback', onToggleFlashback);
+              }}
+            >
+              <HistoryIcon size={18} aria-hidden="true" />
+              {isFlashbackAnchoredHere ? '회상 시점 해제' : '이 장면 시점으로 회상 쓰기'}
+            </button>
+          )}
           <button
             type="button"
             className="secondary"
@@ -344,25 +356,19 @@ export function SceneActionBar({
                   {'첫 메시지 바꾸기'}
                 </button>
               )}
-              {(opening || (!request && !requestImages?.length)) && (
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={!!editor || !!pending || retryDisabled}
-                  onClick={() =>
-                    void onAction('scene-context', () =>
-                      onSaveSceneContext({ sceneEnabled: !sceneEnabled })
-                    )
-                  }
-                >
-                  {sceneEnabled ? (
-                    <EyeOff size={18} aria-hidden="true" />
-                  ) : (
-                    <Eye size={18} aria-hidden="true" />
-                  )}
-                  {sceneEnabled ? '장면을 컨텍스트에서 제외' : '장면을 컨텍스트에 포함'}
-                </button>
-              )}
+              <button
+                type="button"
+                className="secondary"
+                disabled={!!editor || !!pending || retryDisabled}
+                onClick={() => void onAction('scene-context', onToggleSceneContext)}
+              >
+                {sceneExcluded ? (
+                  <Eye size={18} aria-hidden="true" />
+                ) : (
+                  <EyeOff size={18} aria-hidden="true" />
+                )}
+                {sceneExcluded ? '장면을 컨텍스트에 포함' : '장면을 컨텍스트에서 제외'}
+              </button>
               <button
                 type="button"
                 className="secondary"
