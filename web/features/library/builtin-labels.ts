@@ -40,6 +40,7 @@ const providerLimitationKeys: Record<ProviderProtocol, readonly string[]> = {
   ],
   'openai-responses-v1': [
     '서버에서 허용한 HTTPS 주소나 이 컴퓨터의 로컬 HTTP 주소를 사용할 수 있어요.',
+    'OpenAI 공식 API의 지원 모델은 본문과 번역을 Batch로 예약할 수 있어요. 요청당 최대 24시간이 걸려요.',
   ],
   'anthropic-messages-v1': [
     '공식 API 기본 주소와 API 키 인증을 사용해요.',
@@ -54,7 +55,10 @@ const providerLimitationKeys: Record<ProviderProtocol, readonly string[]> = {
     'V4 Pro와 V4.1 Flash를 지원해요. Reasoning Effort의 none은 사고를 끄며 기본값은 high예요.',
     '사고를 켜면 temperature를 사용할 수 없어요.',
   ],
-  'openai-chat-v1': ['서버에서 허용한 HTTPS 주소나 이 컴퓨터의 로컬 HTTP 주소를 사용할 수 있어요.'],
+  'openai-chat-v1': [
+    '서버에서 허용한 HTTPS 주소나 이 컴퓨터의 로컬 HTTP 주소를 사용할 수 있어요.',
+    'Batch 실행에는 API 키와 OpenAI Files API와 Batch API를 지원하는 연결이 필요해요.',
+  ],
 };
 export const providerLabel = (protocol: ProviderProtocol): string => providerLabels[protocol]();
 export const providerLimitations = (protocol: ProviderProtocol): string[] =>

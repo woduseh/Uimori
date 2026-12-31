@@ -11,17 +11,7 @@ import { validateProviderEndpoint } from '../../core/product.js';
 import { providerCacheBoundaries } from '../../core/provider-cache-diagnostics.js';
 import { redactDiagnosticJson } from '../../core/provider-diagnostic-json.js';
 import { ProviderContractError } from '../../core/provider-errors.js';
-import {
-  fetchProviderOnce,
-  waitForProviderCooldown,
-  overNetwork,
-  ProviderTransportError,
-  readProviderBody,
-} from '../../core/provider-fetch.js';
-import {
-  readProviderErrorObjectDiagnostic,
-  readProviderHttpDiagnostic,
-} from '../../core/provider-http-error.js';
+import { readProviderErrorObjectDiagnostic } from '../../core/provider-http-error.js';
 import { requestImages } from '../../core/provider-image-reference.js';
 import {
   ANTHROPIC_REQUEST_MAX_BYTES,
@@ -36,14 +26,14 @@ import type {
   WireRecord,
 } from '../../core/transport.js';
 import {
-  BatchHttpTimeoutError,
   batchFailure,
-  withBatchHttpTimeout,
   type BatchProtocolAdapter,
-  type BatchResultFetchContext,
-  type BatchResultFetchOutcome,
   type PreparedBatchCall,
 } from './provider-batch-types.js';
+
+function resultsPath(batchId: string) {
+  return '/messages/batches/' + encodeURIComponent(batchId) + '/results';
+}
 
 function batchResult(value: unknown): { customId: string; result: Record<string, unknown> } | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -114,7 +104,6 @@ function anthropicHeaders(secret: string): Record<string, string> {
 }
 
 export const anthropicBatchAdapter: BatchProtocolAdapter = {
-  protocol: 'anthropic-messages-v1',
   errorPrefix: 'ANTHROPIC_BATCH',
 
   async prepare(
@@ -220,7 +209,7 @@ export const anthropicBatchAdapter: BatchProtocolAdapter = {
       batchId: body.id,
       status,
       done: status === 'ended',
-      needsResultFetch: status === 'ended',
+      resultPaths: status === 'ended' ? [resultsPath(body.id)] : undefined,
     };
   },
 
@@ -237,108 +226,8 @@ export const anthropicBatchAdapter: BatchProtocolAdapter = {
     )
       return { kind: 'invalid' };
     const status = String(body.processing_status);
-    if (status === 'ended') return { kind: 'done', status, needsResultFetch: true };
+    if (status === 'ended') return { kind: 'done', status, resultPaths: [resultsPath(batchId)] };
     return { kind: 'pending', status };
-  },
-
-  async fetchResult(
-    prepared: PreparedBatchCall,
-    batchId: string,
-    customId: string,
-    context: BatchResultFetchContext
-  ): Promise<BatchResultFetchOutcome> {
-    let text = '';
-    for (let attempt = 0; ; attempt++) {
-      if (context.signal.aborted) throw context.signal.reason;
-      try {
-        await waitForProviderCooldown(context.bucketKey, context.signal);
-        const fetched = await withBatchHttpTimeout(
-          context.signal,
-          context.requestTimeoutMs,
-          async (requestSignal) => {
-            const resultResponse = await fetchProviderOnce(
-              `${prepared.endpoint}/messages/batches/${encodeURIComponent(batchId)}/results`,
-              {
-                method: 'GET',
-                headers: prepared.headers,
-                signal: requestSignal,
-                redirect: 'error',
-              },
-              context.bucketKey
-            );
-            if (!resultResponse.ok) {
-              if (
-                context.transientStatuses.has(resultResponse.status) &&
-                attempt < context.maxTransientFailures
-              ) {
-                void resultResponse.body?.cancel().catch(() => undefined);
-                return {
-                  kind: 'retry' as const,
-                  retryAfter: resultResponse.headers.get('retry-after'),
-                };
-              }
-              const diagnostic = await readProviderHttpDiagnostic(
-                resultResponse,
-                requestSignal,
-                prepared.secret
-              );
-              return {
-                kind: 'failure' as const,
-                result: batchFailure(`HTTP_${resultResponse.status}`, 'error', diagnostic),
-              };
-            }
-            const bodyText = new TextDecoder().decode(
-              await overNetwork(readProviderBody(resultResponse, requestSignal))
-            );
-            return { kind: 'ok' as const, text: bodyText };
-          }
-        );
-        if (fetched.kind === 'retry') {
-          await context.wait(
-            context.backoffMs(attempt + 1, fetched.retryAfter, context.maxBackoffMs),
-            context.signal
-          );
-          continue;
-        }
-        if (fetched.kind === 'failure') {
-          return { kind: 'failure', result: fetched.result };
-        }
-        text = fetched.text;
-        break;
-      } catch (error) {
-        if (context.signal.aborted) throw error;
-        if (
-          (error instanceof ProviderTransportError || error instanceof BatchHttpTimeoutError) &&
-          attempt < context.maxTransientFailures
-        ) {
-          await context.wait(
-            context.backoffMs(attempt + 1, null, context.maxBackoffMs),
-            context.signal
-          );
-          continue;
-        }
-        throw error;
-      }
-    }
-    let match: unknown | undefined;
-    for (const line of text.split(/\r?\n/u)) {
-      if (!line.trim()) continue;
-      let value: unknown;
-      try {
-        value = JSON.parse(line);
-      } catch {
-        return { kind: 'failure', result: batchFailure('ANTHROPIC_BATCH_INVALID_RESULT') };
-      }
-      const parsed = batchResult(value);
-      if (parsed?.customId === customId) {
-        if (match !== undefined)
-          return { kind: 'failure', result: batchFailure('ANTHROPIC_BATCH_RESULT_MISMATCH') };
-        match = value;
-      }
-    }
-    if (match === undefined)
-      return { kind: 'failure', result: batchFailure('ANTHROPIC_BATCH_RESULT_MISMATCH') };
-    return { kind: 'ok', storedResult: match };
   },
 
   cancelUrl(endpoint: string, batchId: string) {

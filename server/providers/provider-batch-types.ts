@@ -78,9 +78,16 @@ export type PreparedBatchCall = {
     signal: AbortSignal
   ) => Promise<{ secret: string; headers: Record<string, string> }>;
   createUrl: string;
-  createBody: (customId: string) => string;
+  inputFile?: {
+    url: string;
+    headers: Record<string, string>;
+    form: (customId: string) => FormData;
+    parseId: (value: unknown) => string | undefined;
+  };
+  createBody: (customId: string, inputFileId?: string) => string;
   wire: WireRecord;
   requestSha256: string;
+  prepareStoredResult?: (value: unknown) => unknown;
   decode: (storedResult: unknown, customId: string) => ProviderResult;
 };
 
@@ -91,13 +98,13 @@ export type ParsedCreateResponse =
       status: string;
       done: boolean;
       storedResult?: unknown;
-      needsResultFetch?: boolean;
+      resultPaths?: string[];
     }
   | { kind: 'invalid' };
 
 export type ParsedPollResponse =
   | { kind: 'pending'; status: string }
-  | { kind: 'done'; status: string; storedResult?: unknown; needsResultFetch?: boolean }
+  | { kind: 'done'; status: string; storedResult?: unknown; resultPaths?: string[] }
   | { kind: 'invalid' }
   | { kind: 'result_mismatch' };
 
@@ -117,8 +124,7 @@ export type BatchResultFetchOutcome =
   | { kind: 'failure'; result: ProviderResult };
 
 export type BatchProtocolAdapter = {
-  readonly protocol: BatchProviderProtocol;
-  readonly errorPrefix: 'ANTHROPIC_BATCH' | 'VERTEX_DEFERRED';
+  readonly errorPrefix: 'ANTHROPIC_BATCH' | 'VERTEX_DEFERRED' | 'OPENAI_BATCH';
   prepare(
     connection: ProviderConnection,
     request: ProviderRequest,
@@ -127,12 +133,6 @@ export type BatchProtocolAdapter = {
   parseCreateResponse(value: unknown, customId: string): ParsedCreateResponse;
   pollUrl(endpoint: string, batchId: string): string;
   parsePollResponse(value: unknown, batchId: string, customId: string): ParsedPollResponse;
-  fetchResult?(
-    prepared: PreparedBatchCall,
-    batchId: string,
-    customId: string,
-    context: BatchResultFetchContext
-  ): Promise<BatchResultFetchOutcome>;
   cancelUrl(endpoint: string, batchId: string): string;
   cancelHeaders(secret: string): Record<string, string>;
 };

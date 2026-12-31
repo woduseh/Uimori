@@ -176,6 +176,13 @@ describe('resolveMainRunDiagnostic and resolveActivityDiagnostic', () => {
       settingsTarget: { scope: 'app', tab: 'models', label: '역할별 모델' },
     });
     expect(
+      resolveMainRunDiagnostic({ status: 'failed', error: 'OPENAI_BATCH_INPUT_TOO_LARGE' })
+    ).toMatchObject({
+      code: 'OPENAI_BATCH_INPUT_TOO_LARGE',
+      summary: expect.stringContaining('200MB'),
+      settingsTarget: { scope: 'app', tab: 'models' },
+    });
+    expect(
       resolveMainRunDiagnostic({ status: 'failed', error: 'GEMINI_BATCH_INLINE_TOO_LARGE' })
     ).toMatchObject({
       code: 'GEMINI_BATCH_INLINE_TOO_LARGE',

@@ -610,15 +610,27 @@ const providerOptionCases = [
       '추론 강도': 'high',
       '응답 상세도': 'low',
       '서비스 등급': 'flex',
+      '실행 방식': 'batch',
     },
     saved: {
       reasoningEffort: 'high',
       verbosity: 'low',
       serviceTier: 'flex',
+      executionMode: 'batch',
     },
-    badge: null as string | null,
+    badge: 'Batch' as string | null,
     absent: ['thinkingLevel'],
     hidden: ['사고 모드'],
+  },
+  {
+    protocol: 'openai-chat-v1',
+    endpoint: 'https://compatible.invalid/v1',
+    modelId: 'openai-chat-test',
+    choices: { '실행 방식': 'batch' },
+    saved: { executionMode: 'batch' },
+    badge: 'Batch' as string | null,
+    absent: ['thinkingLevel'],
+    hidden: [] as string[],
   },
   {
     protocol: 'vertex-gemini-v1',
@@ -677,13 +689,18 @@ for (const [index, item] of providerOptionCases.entries()) {
     await form.getByLabel('모델 프리셋 이름').fill(title);
     await form.getByLabel('모델 ID', { exact: true }).fill(item.modelId);
     await expect(form.getByLabel('모델 ID', { exact: true })).toBeEditable();
+    if (item.protocol.startsWith('openai-'))
+      await expect(form.getByLabel('실행 방식', { exact: true })).toHaveValue('realtime');
     for (const [label, value] of Object.entries(item.choices)) {
       await form.getByRole('button', { name: tabFor(label), exact: true }).click();
       await form.getByLabel(label, { exact: true }).selectOption(value!);
     }
     for (const label of item.hidden)
       await expect(form.getByLabel(label, { exact: true })).toHaveCount(0);
+    if (item.protocol === 'openai-chat-v1')
+      await expect(form.getByText(/Files API와 Batch API/)).toBeVisible();
     if (item.protocol === 'openai-responses-v1') {
+      await expect(form.getByText(/요청당 최대 24시간/)).toBeVisible();
       await form.getByRole('button', { name: '기본', exact: true }).click();
       const verbositySelect = form.getByLabel('응답 상세도', { exact: true });
       await expect(verbositySelect.locator('option[value="low"]')).toHaveText('낮음');
@@ -808,7 +825,7 @@ for (const [index, item] of providerOptionCases.entries()) {
       await form.getByRole('button', { name: tabFor(label), exact: true }).click();
       await expect(form.getByLabel(label, { exact: true })).toHaveValue(value!);
     }
-    if (item.protocol === 'vertex-gemini-v1' && item.saved.executionMode === 'batch') {
+    if (item.saved.executionMode === 'batch' && item.badge) {
       await form.getByRole('button', { name: '기본', exact: true }).click();
       const missingNotice = form.getByTestId('batch-pricing-missing');
       await expect(missingNotice).toBeVisible();
@@ -826,12 +843,14 @@ for (const [index, item] of providerOptionCases.entries()) {
       await pricing.getByLabel('요금 기준', { exact: true }).selectOption('manual');
       await pricing.getByLabel('Standard 입력 요금', { exact: true }).fill('4');
       await pricing.getByLabel('Standard 출력 요금', { exact: true }).fill('20');
-      const deferredToggle = pricing.getByLabel('Deferred 요금 직접 입력', { exact: true });
-      await expect(deferredToggle).toBeVisible();
-      await deferredToggle.check();
+      const rateToggle = pricing.getByLabel(item.badge + ' 요금 직접 입력', { exact: true });
+      await expect(rateToggle).toBeVisible();
+      await rateToggle.check();
       await pricing.getByRole('button', { name: 'Standard의 50%로 채우기', exact: true }).click();
-      await expect(pricing.getByLabel('Deferred 입력 요금', { exact: true })).toHaveValue('2');
-      await expect(pricing.getByLabel('Deferred 출력 요금', { exact: true })).toHaveValue('10');
+      await expect(pricing.getByLabel(item.badge + ' 입력 요금', { exact: true })).toHaveValue('2');
+      await expect(pricing.getByLabel(item.badge + ' 출력 요금', { exact: true })).toHaveValue(
+        '10'
+      );
       await expect(pricing.getByText('Standard 대비 50% 낮음').first()).toBeVisible();
       if (visualReview) {
         await pricing.getByText('Standard 대비 50% 낮음').first().scrollIntoViewIfNeeded();

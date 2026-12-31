@@ -8,6 +8,7 @@ import { AddIcon, CloseIcon } from '../../ui/ui-icons.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   isGeminiProtocol,
+  isOpenAIProtocol,
   supportsBatchExecution,
   type Connection,
 } from '../../../core/product.js';
@@ -424,6 +425,9 @@ export function ProviderModelFields({
   onOpenPricing?: () => void;
 }) {
   const protocol = connection?.protocol;
+  const openAI = isOpenAIProtocol(protocol);
+  const openAICompatible =
+    openAI && connection?.endpoint.replace(/\/+$/u, '') !== 'https://api.openai.com/v1';
   const vertex = protocol === 'vertex-gemini-v1',
     fixture = protocol === 'fixture-sse-v1',
     codex = protocol === 'codex-app-server-v1';
@@ -642,7 +646,9 @@ export function ProviderModelFields({
                   ? vertexNonGlobal
                     ? 'Deferred, 비동기, 50% 할인 (global 전용)'
                     : 'Deferred, 비동기, 50% 할인'
-                  : 'Batch, 비동기, 50% 할인'}
+                  : openAICompatible
+                    ? 'Batch, 비동기 (지원 여부 확인)'
+                    : 'Batch, 비동기, 50% 할인'}
               </option>
             </select>
             {vertexDeferredLocationError ? (
@@ -650,6 +656,13 @@ export function ProviderModelFields({
             ) : vertexNonGlobal ? (
               <small className="muted">
                 {'Deferred(비동기, 50% 할인)는 위치가 global인 연결에서만 사용할 수 있어요.'}
+              </small>
+            ) : openAI && value.executionMode === 'batch' ? (
+              <small className="muted">
+                {openAICompatible
+                  ? '연결한 서비스가 Files API와 Batch API를 모두 지원해야 해요. 요금과 파일 보관 기간을 확인해 주세요.'
+                  : '본문과 번역은 OpenAI에 입력 파일을 올려 처리해요. 요청당 최대 24시간이 걸려요.'}
+                {' 서비스 등급은 도우미와 연결 테스트 등 실시간 호출에만 적용돼요.'}
               </small>
             ) : value.executionMode === 'batch' ? (
               <small className="muted">
@@ -659,6 +672,23 @@ export function ProviderModelFields({
               </small>
             ) : null}
           </label>
+        )}
+        {protocol && (sends('serviceTier') || value.serviceTier) && (
+          <ModelOptionSelect
+            label={'서비스 등급'}
+            hint={'API: service_tier'}
+            value={value.serviceTier}
+            choices={capability?.serviceTiers ?? protocolServiceTiers(protocol)}
+            vocabulary={
+              !sends('serviceTier')
+                ? []
+                : isGeminiProtocol(protocol)
+                  ? protocolServiceTiers(protocol)
+                  : undefined
+            }
+            onChange={(serviceTier) => update({ serviceTier })}
+            format={serviceTierLabel}
+          />
         )}
         {batchPricingMissing && (
           <div
@@ -677,23 +707,6 @@ export function ProviderModelFields({
               </div>
             )}
           </div>
-        )}
-        {protocol && (sends('serviceTier') || value.serviceTier) && (
-          <ModelOptionSelect
-            label={'서비스 등급'}
-            hint={'API: service_tier'}
-            value={value.serviceTier}
-            choices={capability?.serviceTiers ?? protocolServiceTiers(protocol)}
-            vocabulary={
-              !sends('serviceTier')
-                ? []
-                : isGeminiProtocol(protocol)
-                  ? protocolServiceTiers(protocol)
-                  : undefined
-            }
-            onChange={(serviceTier) => update({ serviceTier })}
-            format={serviceTierLabel}
-          />
         )}
       </div>
       <div

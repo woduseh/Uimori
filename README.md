@@ -9,7 +9,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, write flashback scenes, branch within a chat, or fork into an independent copy.
 - Keep story memory, author notes, scene illustrations, and portable/full backups.
 
-> **Current version `v1.8.0` · DB schema 35**
+> **Current version `v1.8.0` · DB schema 36**
 >
 > Eliminates additional latent rendering bottlenecks across Risu fixed-HUD avoidance caching, full removal of `.reader-stage` size container queries, scoped `SceneProgress` mutation filtering, dirty-paragraph `<ruby>` remeasurement, O(N) memoized lorebook trees, passive scroll listeners, deferred gallery plates, and initial scroll-restore race protection. **On Windows portable v1.5.6 or v1.6.0, download a full workspace backup before updating.** [Updates and recovery](docs/UPDATES.md) · [Changelog](CHANGELOG.md) · [Compatibility](docs/COMPATIBILITY.md)
 
@@ -119,7 +119,7 @@ Use [Uifumi](https://github.com/woduseh/Uifumi) to edit RisuAI cards, modules an
 | Guide | Covers |
 | --- | --- |
 | [Model roles](docs/GLOBAL-MODELS.md) · [Generation settings](docs/MODEL-PARAMETERS.md) · [Pricing](docs/MODEL-PRICING.md) | Writing, translation and auxiliary models, prompt caching, response tests and cost estimates |
-| [Providers](docs/PROVIDERS.md) | Vertex (Interactions & Deferred) and Google AI Studio Gemini, Responses/Chat-compatible APIs, Anthropic realtime and Batch, Vercel, DeepSeek, Codex and synthetic tests |
+| [Providers](docs/PROVIDERS.md) | Vertex (Interactions & Deferred) and Google AI Studio Gemini, OpenAI Responses/Chat Completions and Anthropic Messages with realtime and Batch, Vercel, DeepSeek, Codex and synthetic tests |
 | [Self-hosting](docs/SELF-HOST.md) · [Tailscale deploy](docs/TAILSCALE-DEPLOY.md) | Docker Compose, Nginx HTTPS or Tailscale Serve/Funnel, sign-in, persistent data, agent CLIs and updates |
 | [Automatic backups](docs/AUTOMATIC-BACKUPS.md) · [Data migrations](docs/DATA-MIGRATIONS.md) · [Compatibility](docs/COMPATIBILITY.md) · [Updates](docs/UPDATES.md) | Daily KST snapshots, verified `backup:restore`, 1.x compatibility guarantees, schema upgrades, manual updates and rollback |
 | [Security policy](SECURITY.md) · [Changelog](CHANGELOG.md) | Authentication, API key storage, sandbox boundaries, vulnerability reporting, and milestone summary |
@@ -136,7 +136,7 @@ Use [Uifumi](https://github.com/woduseh/Uifumi) to edit RisuAI cards, modules an
 **Database and backups**
 
 - The default database is `data/uimori.sqlite` in the Windows portable package, `.local/uimori.sqlite` when running from source, and `/data/uimori.sqlite` inside Compose containers. If you set `UIMORI_DB`, check that path instead.
-- Uimori opens empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전) (schema 35) directly, and automatically upgrades schema 30–34 databases to schema 35 after creating a `VACUUM INTO` pre-migration backup. For schemas 27–29, open a copy in `v0.67.0` first. Schemas 15–26 need `v0.61.0` before `v0.67.0`. See the [upgrade paths](docs/UPDATES.md#구형-db-이관-경로). Full SQLite workspace restores accept schema 30–35 backups, while portable `.uimori` and `.chat.uimori` imports remain compatible with files exported by v0.18.0 or later. Keep older DB backups together with the app version that created them.
+- Uimori opens empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전) (schema 36) directly, and automatically upgrades schema 30–35 databases to schema 36 after creating a `VACUUM INTO` pre-migration backup. For schemas 27–29, open a copy in `v0.67.0` first. Schemas 15–26 need `v0.61.0` before `v0.67.0`. See the [upgrade paths](docs/UPDATES.md#구형-db-이관-경로). Full SQLite workspace restores accept schema 30–36 backups, while portable `.uimori` and `.chat.uimori` imports remain compatible with files exported by v0.18.0 or later. Keep older DB backups together with the app version that created them.
 - Download a SQLite backup under **Settings → Backup and restore**. [Restore to a new folder](docs/AUTOMATIC-BACKUPS.md#새-폴더에-전체-작업실-복원하기) using the bundled Node runtime on Windows portable or `npm run backup:restore` on a source install. Individual resources and chats can be imported as new copies in the app. [Backups and isolated databases](docs/USAGE.md)
 - To reset a disposable development database, stop the server and run `npm run reset:dev`.
 
