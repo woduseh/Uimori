@@ -19,7 +19,7 @@ import {
 import { buildNativeVisualCatalog, renderNativeWorkVisualGuide } from '../core/native-visuals.js';
 import { createEmptyNativeWork, validateNativeWork } from '../core/native-work.js';
 import { resolveOpeningCoverImage } from '../core/opening-gallery.js';
-import { executeTool } from '../core/provider.js';
+import { executeTool } from '../core/writer-tools.js';
 import { ASSET_SEARCH_TOOL_NAME } from '../core/read-tools.js';
 import { sha256Hex } from '../core/sha256.js';
 import { splitSourceBlocks } from '../core/source-blocks.js';

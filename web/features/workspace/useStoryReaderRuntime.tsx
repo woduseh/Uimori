@@ -36,7 +36,7 @@ export function useStoryReaderRuntime(
   refreshCurrentChat: () => Promise<void>
 ) {
   const {
-    s,
+    story,
     sourceEditing,
     onSourceEditing,
     optionsBusy,
@@ -51,14 +51,14 @@ export function useStoryReaderRuntime(
   const queryClient = useQueryClient();
   const actions = useWorkspaceActions();
   const sceneDeletionChatId = sceneDeletion?.chatId;
-  const onStartChanged = useStableHandler(() => s.setNotice('첫 메시지를 바꿨어요.'));
-  const readComposerDraft = useStableHandler(() => s.composerDraft.read());
+  const onStartChanged = useStableHandler(() => story.setNotice('첫 메시지를 바꿨어요.'));
+  const readComposerDraft = useStableHandler(() => story.composerDraft.read());
   const onApplyComposerPrefill = useStableHandler((mode: 'insert' | 'replace', text: string) => {
-    const next = applyComposerPrefillText(s.composerDraft.read(), mode, text);
-    s.editDraft(next);
+    const next = applyComposerPrefillText(story.composerDraft.read(), mode, text);
+    story.editDraft(next);
     setFocus(false);
     requestAnimationFrame(() => {
-      const node = s.input.current;
+      const node = story.input.current;
       if (!node) return;
       node.focus({ preventScroll: true });
       node.setSelectionRange(next.length, next.length);
@@ -67,16 +67,16 @@ export function useStoryReaderRuntime(
   const onOpenDirectingPanel = useStableHandler((panel: DirectingSection, pinSlot?: string) =>
     actions.showSidePanel('directing', panel, pinSlot)
   );
-  const activeWorkPresentation = s.detail?.reader.workPresentation;
-  const activeChatId = s.detail?.chat.id;
-  const activeHeadRevision = s.detail?.chat.headRevision ?? null;
+  const activeWorkPresentation = story.detail?.reader.workPresentation;
+  const activeChatId = story.detail?.chat.id;
+  const activeHeadRevision = story.detail?.chat.headRevision ?? null;
   const shouldLoadWorkState = Boolean(
     activeChatId &&
-      s.detail?.reader.isNativeWork &&
+      story.detail?.reader.isNativeWork &&
       (activeWorkPresentation?.views?.length ||
         activeWorkPresentation?.audio?.tracks?.length ||
         activeWorkPresentation?.scripts?.modules.length ||
-        s.detail?.profile?.workSession?.fields.length)
+        story.detail?.profile?.workSession?.fields.length)
   );
   const workStateQuery = useQuery({
     queryKey: queryKeys.workState(activeChatId ?? '', activeHeadRevision),
@@ -141,8 +141,8 @@ export function useStoryReaderRuntime(
   const customViewScriptRuntime = useMemo<CustomViewScriptRuntimeEnv | undefined>(() => {
     if (!activeWorkPresentation?.scripts?.modules.length) return undefined;
     return {
-      workId: s.detail?.chat.botId ?? s.bot?.id ?? '',
-      workTitle: s.bot?.title ?? '',
+      workId: story.detail?.chat.botId ?? story.bot?.id ?? '',
+      workTitle: story.bot?.title ?? '',
       bundle: activeWorkPresentation.scripts,
       images: activeWorkPresentation.scriptImages,
       entities: activeWorkPresentation.scriptEntities,
@@ -166,9 +166,9 @@ export function useStoryReaderRuntime(
           }
         : undefined,
     };
-  }, [activeWorkPresentation, s.detail?.chat.botId, s.bot?.id, s.bot?.title]);
+  }, [activeWorkPresentation, story.detail?.chat.botId, story.bot?.id, story.bot?.title]);
 
-  const firstSource = s.sources[0];
+  const firstSource = story.sources[0];
   const firstRun = firstSource?.runId ? runsById.get(firstSource.runId) : undefined;
   const hasAuthoredOpening = firstRun?.packageStart?.mode === 'authored';
   const authoredOpeningId = hasAuthoredOpening ? (firstRun?.packageStart?.startId ?? null) : null;
@@ -176,27 +176,27 @@ export function useStoryReaderRuntime(
     ? (firstRun?.packageStart?.title ?? null)
     : null;
   const customViewMeta = useMemo<CustomViewMetaContext | undefined>(() => {
-    if (!s.detail?.reader.isNativeWork) return undefined;
+    if (!story.detail?.reader.isNativeWork) return undefined;
     const openingTitle = authoredOpeningId
       ? (activeWorkPresentation?.openings?.find((o) => o.id === authoredOpeningId)?.title ??
         authoredOpeningFallbackTitle)
       : null;
-    const sceneCount = s.detail.reader.total ?? s.sources.length;
+    const sceneCount = story.detail.reader.total ?? story.sources.length;
     const turnNumber = Math.max(0, sceneCount - (hasAuthoredOpening ? 1 : 0));
     const bgm =
       typeof workStateQuery.data?.workState?.bgm === 'string'
         ? workStateQuery.data.workState.bgm
         : null;
-    const latestScene = s.sources.at(-1);
-    const recentScenes = s.sources.slice(-3).map((src) => ({
+    const latestScene = story.sources.at(-1);
+    const recentScenes = story.sources.slice(-3).map((src) => ({
       sourceId: src.id,
       text: src.text,
     }));
     return {
-      canChangeOpening: Boolean(s.detail.reader.canChangePackageStart),
+      canChangeOpening: Boolean(story.detail.reader.canChangePackageStart),
       openingId: authoredOpeningId,
       openingTitle,
-      userName: s.persona?.title?.trim() || 'User',
+      userName: story.persona?.title?.trim() || 'User',
       sceneCount,
       turnNumber,
       bgm,
@@ -205,40 +205,40 @@ export function useStoryReaderRuntime(
       recentScenes,
     };
   }, [
-    s.detail?.reader.isNativeWork,
-    s.detail?.reader.canChangePackageStart,
-    s.detail?.reader.total,
-    s.sources,
+    story.detail?.reader.isNativeWork,
+    story.detail?.reader.canChangePackageStart,
+    story.detail?.reader.total,
+    story.sources,
     hasAuthoredOpening,
     authoredOpeningId,
     authoredOpeningFallbackTitle,
     activeWorkPresentation?.openings,
-    s.persona?.title,
+    story.persona?.title,
     workStateQuery.data?.workState?.bgm,
   ]);
 
   const sourceReaderEnv = useMemo<SourceReaderEnv>(() => {
     const portrait =
-      s.attachmentsReady && s.bot ? (
-        <ReaderGallery scene bot={s.bot} persona={s.persona} />
+      story.attachmentsReady && story.bot ? (
+        <ReaderGallery scene bot={story.bot} persona={story.persona} />
       ) : undefined;
     const requestPersona =
-      s.attachmentsReady && s.bot && s.persona ? (
-        <ReaderGallery requestPersona bot={s.bot} persona={s.persona} />
+      story.attachmentsReady && story.bot && story.persona ? (
+        <ReaderGallery requestPersona bot={story.bot} persona={story.persona} />
       ) : undefined;
     return {
-      botId: s.detail?.chat.botId ?? s.bot?.id,
+      botId: story.detail?.chat.botId ?? story.bot?.id,
       portrait,
       requestPersona,
       illustrationsCollapsed,
-      assets: s.detail?.assets ?? EMPTY_ASSETS,
+      assets: story.detail?.assets ?? EMPTY_ASSETS,
       refresh: refreshCurrentChat,
-      onSceneContextSaved: s.onSceneContextSaved,
-      onError: s.setError,
+      onSceneContextSaved: story.onSceneContextSaved,
+      onError: story.setError,
       onNativeNotice: pushNativeNotices,
-      onFork: s.fork,
-      onSelectBranch: s.selectBranch,
-      onRewindBranch: s.rewindBranch,
+      onFork: story.fork,
+      onSelectBranch: story.selectBranch,
+      onRewindBranch: story.rewindBranch,
       onDeleteScene: openSceneDeletion,
       onModelSettings: actions.openModelSettings,
       onEditingChange: onSourceEditing,
@@ -246,14 +246,14 @@ export function useStoryReaderRuntime(
       onRegisterLore: actions.registerLoreSelection,
       onOpenChatBulkReplace: actions.openChatBulkReplace,
       onStartChanged,
-      beginStoryUiAdmission: s.beginStoryUiAdmission,
-      storyUiStyle: s.detail?.chat.settings.storyUiStyle,
-      storyUiEnabled: Boolean(s.detail?.chat.settings.storyUi),
+      beginStoryUiAdmission: story.beginStoryUiAdmission,
+      storyUiStyle: story.detail?.chat.settings.storyUiStyle,
+      storyUiEnabled: Boolean(story.detail?.chat.settings.storyUi),
       botAssetsEnabled: effectiveBotAssetsEnabled,
-      imageAliases: effectiveBotAssetsEnabled ? s.detail?.reader.imageAliases : undefined,
-      isNativeWork: s.detail?.reader.isNativeWork,
-      hasNarrativeGraph: s.detail?.reader.hasNarrativeGraph,
-      hasWorkControls: Boolean(s.detail?.profile?.workSession?.fields.length),
+      imageAliases: effectiveBotAssetsEnabled ? story.detail?.reader.imageAliases : undefined,
+      isNativeWork: story.detail?.reader.isNativeWork,
+      hasNarrativeGraph: story.detail?.reader.hasNarrativeGraph,
+      hasWorkControls: Boolean(story.detail?.profile?.workSession?.fields.length),
       resolvedWorkPresentation,
       workPresentation: activeWorkPresentation,
       workVisualDefaults,
@@ -263,56 +263,60 @@ export function useStoryReaderRuntime(
       onOpenDirectingPanel,
     };
   }, [
-    s.attachmentsReady,
-    s.bot,
-    s.persona,
+    story.attachmentsReady,
+    story.bot,
+    story.persona,
     illustrationsCollapsed,
-    s.detail?.assets,
-    s.detail?.chat.botId,
-    s.detail?.chat.settings.storyUi,
-    s.detail?.chat.settings.storyUiStyle,
-    s.detail?.reader.isNativeWork,
-    s.detail?.reader.hasNarrativeGraph,
-    s.detail?.reader.imageAliases,
-    s.detail?.profile?.workSession?.fields.length,
+    story.detail?.assets,
+    story.detail?.chat.botId,
+    story.detail?.chat.settings.storyUi,
+    story.detail?.chat.settings.storyUiStyle,
+    story.detail?.reader.isNativeWork,
+    story.detail?.reader.hasNarrativeGraph,
+    story.detail?.reader.imageAliases,
+    story.detail?.profile?.workSession?.fields.length,
     resolvedWorkPresentation,
     activeWorkPresentation,
     workVisualDefaults,
     customViewScriptRuntime,
     effectiveBotAssetsEnabled,
     refreshCurrentChat,
-    s.onSceneContextSaved,
-    s.setError,
+    story.onSceneContextSaved,
+    story.setError,
     onStartChanged,
     pushNativeNotices,
-    s.fork,
-    s.selectBranch,
-    s.rewindBranch,
+    story.fork,
+    story.selectBranch,
+    story.rewindBranch,
     openSceneDeletion,
     actions,
     onSourceEditing,
-    s.beginStoryUiAdmission,
+    story.beginStoryUiAdmission,
     readComposerDraft,
     onApplyComposerPrefill,
     onOpenDirectingPanel,
   ]);
 
-  const deletionDisabled = !!s.active || sourceEditing || sceneDeletionChatId === s.selected;
-  const retryDisabled = s.reuseBlocked || optionsBusy;
+  const deletionDisabled =
+    !!story.active || sourceEditing || sceneDeletionChatId === story.selected;
+  const retryDisabled = story.reuseBlocked || optionsBusy;
   const storyUiRunActive =
-    Boolean(s.active) || s.hasPendingRequest || s.submitting.includes(s.viewKey) || sourceEditing;
+    Boolean(story.active) ||
+    story.hasPendingRequest ||
+    story.submitting.includes(story.viewKey) ||
+    sourceEditing;
   const readerScenes = useMemo(
     () =>
-      s.detail?.reader.isNativeWork
-        ? s.sources.map((src) => ({ sourceId: src.id, text: src.text }))
+      story.detail?.reader.isNativeWork
+        ? story.sources.map((src) => ({ sourceId: src.id, text: src.text }))
         : undefined,
-    [s.detail?.reader.isNativeWork, s.sources]
+    [story.detail?.reader.isNativeWork, story.sources]
   );
   const sourceReaderVolatile = useMemo<SourceReaderVolatileEnv>(
     () => ({
       deletionDisabled,
       retryDisabled,
-      nativeInteractionRevision: s.nativeInteractionRevision,
+      nativeInteractionRevision: story.nativeInteractionRevision,
       storyUiRunActive,
       workState: workStateQuery.data?.workState,
       workStateReady,
@@ -324,7 +328,7 @@ export function useStoryReaderRuntime(
     [
       deletionDisabled,
       retryDisabled,
-      s.nativeInteractionRevision,
+      story.nativeInteractionRevision,
       storyUiRunActive,
       workStateQuery.data?.workState,
       workStateReady,
@@ -344,19 +348,19 @@ export function useStoryReaderRuntime(
     [firstSource, activeWorkPresentation?.views]
   );
   const hasPendingOrFailedTurn = useMemo(
-    () => s.conversation.some((entry) => entry.kind === 'pending'),
-    [s.conversation]
+    () => story.conversation.some((entry) => entry.kind === 'pending'),
+    [story.conversation]
   );
   const showWorkControlsTurn0Banner = Boolean(
     activeChatId &&
       !sourceEditing &&
       !(compact && focus) &&
-      s.detail?.reader.isNativeWork &&
-      s.detail.profile?.workSession?.fields.length &&
+      story.detail?.reader.isNativeWork &&
+      story.detail.profile?.workSession?.fields.length &&
       hasAuthoredOpening &&
       (customViewMeta?.turnNumber ?? 0) === 0 &&
-      !s.active &&
-      !s.hasPendingRequest &&
+      !story.active &&
+      !story.hasPendingRequest &&
       !hasPendingOrFailedTurn &&
       !firstSourceIsFramelessLauncher
   );

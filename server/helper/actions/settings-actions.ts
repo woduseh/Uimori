@@ -31,13 +31,13 @@ import {
 } from '../helper-prompt-combination-tools.js';
 import {
   applyHelperIllustrationPresetSelect,
-  applyHelperModelLifecycle,
-  applyHelperModelParametersUpdate,
-  applyHelperModelPricingMutation,
+  applyWorkspaceModelLifecycle,
+  applyWorkspaceModelParametersUpdate,
+  applyWorkspaceModelPricingMutation,
   applyHelperSettingsUpdate,
   commitHelperIllustrationPresetPreview,
-  deleteHelperModel,
-  listHelperModels,
+  deleteWorkspaceModel,
+  listWorkspaceModels,
   prepareHelperIllustrationPresetPreview,
   readHelperSettings,
   readHelperUsage,
@@ -393,7 +393,7 @@ export const settingsManageTool: MultiActionToolDef<
       effects: { readOnly: true, receipt: false, mcp: 'read' },
       handler: (args, ctx) => {
         forbidModelChatId(args);
-        return listHelperModels(ctx.store, omitChatAndAction(args));
+        return listWorkspaceModels(ctx.store, omitChatAndAction(args));
       },
     },
     model_register: {
@@ -401,7 +401,7 @@ export const settingsManageTool: MultiActionToolDef<
       handler: (args, ctx, rawArgs) => {
         forbidModelChatId(args);
         const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
-          applyHelperModelLifecycle(ctx.store, 'register', omitChatAndAction(args))
+          applyWorkspaceModelLifecycle(ctx.store, 'register', omitChatAndAction(args))
         );
         emitSettingsUpdated(ctx, result);
         return result;
@@ -424,7 +424,7 @@ export const settingsManageTool: MultiActionToolDef<
           delete paramArgs.parameters;
         }
         const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
-          applyHelperModelParametersUpdate(ctx.store, paramArgs)
+          applyWorkspaceModelParametersUpdate(ctx.store, paramArgs)
         );
         emitSettingsUpdated(ctx, result);
         return result;
@@ -442,7 +442,7 @@ export const settingsManageTool: MultiActionToolDef<
       handler: (args, ctx, rawArgs) => {
         forbidModelChatId(args);
         const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
-          applyHelperModelPricingMutation(ctx.store, 'update', omitChatAndAction(args))
+          applyWorkspaceModelPricingMutation(ctx.store, 'update', omitChatAndAction(args))
         );
         emitSettingsUpdated(ctx, result);
         return result;
@@ -458,10 +458,10 @@ export const settingsManageTool: MultiActionToolDef<
         forbidModelChatId(args);
         const body = omitChatAndAction(args);
         if (args.dryRun === true) {
-          return applyHelperModelPricingMutation(ctx.store, 'backfill', body);
+          return applyWorkspaceModelPricingMutation(ctx.store, 'backfill', body);
         }
         const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
-          applyHelperModelPricingMutation(ctx.store, 'backfill', body)
+          applyWorkspaceModelPricingMutation(ctx.store, 'backfill', body)
         );
         emitSettingsUpdated(ctx, result);
         return result;
@@ -479,7 +479,7 @@ export const settingsManageTool: MultiActionToolDef<
         forbidModelChatId(args);
         const body = omitChatAndAction(args);
         const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
-          deleteHelperModel(ctx.store, body)
+          deleteWorkspaceModel(ctx.store, body)
         );
         emitSettingsUpdated(ctx, result);
         return result;

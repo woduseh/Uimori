@@ -133,12 +133,14 @@ export function stripGraphOverlay(model: ResourceModel): {
   };
 }
 
+export type ResourceDocumentKind = ResourceKind | 'document';
+
 export type KeyedCollectionSpec = {
   keyField: 'id' | 'slug' | 'tag' | 'name' | 'holderEntityId';
 };
 
 export function keyedCollectionSpecForSegments(
-  kind: ResourceKind,
+  kind: ResourceDocumentKind,
   parentSegments: readonly string[]
 ): KeyedCollectionSpec | null {
   if (kind === 'content') {

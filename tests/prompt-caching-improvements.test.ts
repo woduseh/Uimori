@@ -8,7 +8,7 @@ import {
   translationInput,
   translationPromptContext,
   type SourceTimeContext,
-} from '../core/auxiliary.js';
+} from '../core/translation-execution.js';
 import { contextBudgetForModel } from '../core/context-budget.js';
 import {
   codexIllustrationPromptRequest,
@@ -23,15 +23,14 @@ import { ILLUSTRATION_PROMPT_PROFILE_THRESHOLD } from '../core/illustration-prof
 import { storyboardRequest } from '../core/illustration-storyboard.js';
 import { DEFAULT_LORE_CONTEXT } from '../core/lore-context.js';
 import {
-  helperGenerationFromModel,
+  generationWithDefaultAutomaticCache,
   lowEffortGenerationFromModel,
-  mainGenerationFromModel,
   modelCapability,
   promptCapabilities,
   validateModelOptions,
 } from '../core/model-capabilities.js';
 import { modelRequestFields } from '../core/model-request-fields.js';
-import { modelAuthorNotes } from '../core/notes.js';
+import { modelUserNotes } from '../core/notes.js';
 import { encodeResponses } from '../core/openai-protocol.js';
 import { defaultProfile, type ModelSnapshot } from '../core/product.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
@@ -47,7 +46,7 @@ import { undoResource } from '../server/library/resource-service.js';
 import {
   applyTranslationPartialContinuation,
   TRANSLATION_READ_TOOLS,
-} from '../server/library/product-auxiliary.js';
+} from '../server/execution/translation-job-helpers.js';
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { planInputContext, seedContextPlan } from '../server/story/context-planning.js';
 import { freezeLoreContext } from '../server/story/lore-context.js';
@@ -173,10 +172,10 @@ function buildTranslationWireRequest(options: {
       message.content.some((part) => part.type === 'text' && part.text.includes(value))
     );
   const generation = {
-    ...helperGenerationFromModel(options.model, options.model.connection.protocol),
+    ...generationWithDefaultAutomaticCache(options.model, options.model.connection.protocol),
     ...(options.structuredOutput ? { structuredOutput: true } : {}),
   };
-  const notes = mode !== 'source-only' ? modelAuthorNotes(options.snapshot.story?.notes ?? []) : [];
+  const notes = mode !== 'source-only' ? modelUserNotes(options.snapshot.story?.notes ?? []) : [];
   return withNativeHostContext({
     role: 'translation',
     ...modelRequestFields(options.model),
@@ -329,17 +328,15 @@ describe('GPT-6.3 Astra registration and default automatic cache propagation', (
       contextBudgetForModel({ ...astraModel, inputTokenLimit: 1_000_000 }).inputTokenLimit
     ).toBe(1_000_000);
 
-    const mainGen = mainGenerationFromModel(astraModel, 'openai-responses-v1');
-    const helperGen = helperGenerationFromModel(astraModel, 'openai-responses-v1');
+    const generation = generationWithDefaultAutomaticCache(astraModel, 'openai-responses-v1');
     const lowGen = lowEffortGenerationFromModel(astraModel, 'openai-responses-v1');
-    expect(() => validateModelOptions(mainGen, 'openai-responses-v1')).not.toThrow();
-    expect(mainGen).toMatchObject({
+    expect(() => validateModelOptions(generation, 'openai-responses-v1')).not.toThrow();
+    expect(generation).toMatchObject({
       maxOutputTokens: 50_000,
       reasoningEffort: 'xhigh',
       verbosity: 'high',
       cacheMode: 'automatic',
     });
-    expect(helperGen.cacheMode).toBe('automatic');
     expect(lowGen).toMatchObject({
       reasoningEffort: 'low',
       verbosity: 'high',
@@ -574,7 +571,7 @@ describe('Illustration shared director prefix and work-reference boundary', () =
     '%s (%s) shares identical system + Reference data (JSON) cache boundary across Scene A storyboard, Scene B storyboard, single-cut render, redraw, and continuation',
     (protocol, modelId) => {
       const model = makeHttpModel(protocol, modelId);
-      const generation = helperGenerationFromModel(model, protocol);
+      const generation = generationWithDefaultAutomaticCache(model, protocol);
       const encode = (req: ProviderRequest) =>
         protocol === 'anthropic-messages-v1'
           ? encodeAnthropic(req).body
@@ -977,8 +974,8 @@ describe('Ultra-long-form context compaction hysteresis and inherited boundary',
           ...planned10,
           loreContext: {
             ...planned10.loreContext!,
-            canonHash: store.story.notes.canonHash(
-              store.story.notes.scope(chat.id, history.at(-2)!.revision)
+            canonHash: store.authorNotes.notes.canonHash(
+              store.authorNotes.notes.scope(chat.id, history.at(-2)!.revision)
             ),
             dependencies: history.slice(0, -1).map((h) => ({
               sourceRevision: h.revision,

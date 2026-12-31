@@ -162,7 +162,7 @@ describe('O(1) checkpoint inheritance and batched chat copy/restore', () => {
     const openingId = chat.headRevision!;
 
     // Root note + scene 0 note
-    store.story.notes.write(chat.id, {
+    store.authorNotes.notes.write(chat.id, {
       text: '전체 배경 메모',
       author: 'author',
       kind: 'author-note',
@@ -171,7 +171,7 @@ describe('O(1) checkpoint inheritance and batched chat copy/restore', () => {
       atRevision: null,
       idempotencyKey: 'note-root',
     });
-    store.story.notes.write(chat.id, {
+    store.authorNotes.notes.write(chat.id, {
       text: '도입부 메모',
       author: 'author',
       kind: 'author-note',

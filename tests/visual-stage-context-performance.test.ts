@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Illustration } from '../core/illustration.js';
 import type { PresentationVisualScene } from '../core/native-visual-scene.js';
 import type { Source } from '../core/types.js';
-import { useIllustrationLayout } from '../web/features/illustration/IllustrationStrip.js';
+import { useIllustrationLayout } from '../web/features/illustration/useIllustrationLayout.js';
 import { Prose } from '../web/features/reader/Prose.js';
 import { SceneProseBody } from '../web/features/reader/SceneProseBody.js';
 import {
@@ -879,7 +879,7 @@ describe('VisualStageContext split and layout scan performance', () => {
 });
 
 describe('useIllustrationLayout memoization', () => {
-  it('keeps plainExcerptTargets, nativeTargets, inline, and inlineByKey referentially stable and avoids Prose re-renders', () => {
+  it('keeps plainExcerptTargets, risuHtmlTargets, inline, and inlineByKey referentially stable and avoids Prose re-renders', () => {
     const env = installDomEnv(() => ({
       top: 0,
       bottom: 20,
@@ -938,7 +938,7 @@ describe('useIllustrationLayout memoization', () => {
         mode: 'original',
         anchors,
         canInline: true,
-        nativeMode: false,
+        risuHtmlMode: false,
         defaultCollapsed: false,
         refresh: NOOP_ASYNC,
         onError: NOOP,
@@ -975,7 +975,7 @@ describe('useIllustrationLayout memoization', () => {
     const first = snapshots[0]!;
     const second = snapshots[snapshots.length - 1]!;
     expect(second.plainExcerptTargets).toBe(first.plainExcerptTargets);
-    expect(second.nativeTargets).toBe(first.nativeTargets);
+    expect(second.risuHtmlTargets).toBe(first.risuHtmlTargets);
     expect(second.inline).toBe(first.inline);
     expect(second.inlineByKey).toBe(first.inlineByKey);
     expect(proseRenderCount).toBe(0);

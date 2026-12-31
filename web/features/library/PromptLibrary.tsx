@@ -105,9 +105,9 @@ function savedPromptOrder(): string[] {
 }
 
 const promptRoleTabs = [
-  { id: 'all', titleKey: '전체' },
-  { id: 'main', titleKey: '창작' },
-  { id: 'translation', titleKey: '번역' },
+  { id: 'all', title: '전체' },
+  { id: 'main', title: '창작' },
+  { id: 'translation', title: '번역' },
 ] as const;
 type PromptRoleFilter = (typeof promptRoleTabs)[number]['id'];
 
@@ -888,7 +888,7 @@ ${warnings[1]}`
                         value={role}
                         options={promptRoleTabs.map((item) => ({
                           value: item.id,
-                          label: item.titleKey,
+                          label: item.title,
                         }))}
                         onChange={setRole}
                       />

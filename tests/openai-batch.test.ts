@@ -24,7 +24,7 @@ import {
   recoverableBatchRun,
 } from '../server/providers/provider-batch.js';
 import { attemptRejection, readerActivities } from '../server/chat/reader.js';
-import { auxiliaryErrorDiagnostic } from '../web/features/story/auxiliary-error.js';
+import { jobErrorDiagnostic } from '../web/features/story/job-error-diagnostics.js';
 import { resolveMainRunDiagnostic } from '../web/features/story/main-run-diagnostics.js';
 import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
 import { createTestDirectory } from './fixtures/test-directory.js';
@@ -614,7 +614,7 @@ test.each(['inline', 'error_file', 'http'] as const)(
     expect(
       attemptRejection(ctx.store, 'run_id', ctx.run.id, result.error?.code)?.providerCode
     ).toBe(error.code);
-    expect(auxiliaryErrorDiagnostic('AUXILIARY_PROVIDER_OPENAI_BATCH_ERRORED').summary).toContain(
+    expect(jobErrorDiagnostic('AUXILIARY_PROVIDER_OPENAI_BATCH_ERRORED').summary).toContain(
       '비동기'
     );
     expect(calls).toHaveLength(mode === 'inline' ? 2 : 3);

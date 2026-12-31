@@ -1,10 +1,10 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { readerEndpoints } from '#contracts';
 import type { ReaderNavigationItem } from '../../../core/types.js';
 import { callEndpoint } from '../../lib/api.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
-import { ReaderEditingContext } from './Bookmarks.js';
+import { useReaderEditing } from './ReaderEditingContext.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { CheckIcon, HelperIcon } from '../../ui/ui-icons.js';
 import { useAction } from '../../lib/useAction.js';
@@ -24,7 +24,6 @@ export function SceneTitleEditor({
   const busy = saveAction.busy || suggestAction.busy;
   const error = saveAction.error ?? suggestAction.error;
   const dirty = title !== (item.title ?? '');
-  const registerEditing = useContext(ReaderEditingContext);
   useEffect(
     () => () => {
       suggestAbortRef.current?.abort();
@@ -32,12 +31,7 @@ export function SceneTitleEditor({
     },
     []
   );
-  useLayoutEffect(() => {
-    if (!dirty && !busy) return;
-    const id = `scene-title:${item.id}`;
-    registerEditing(id, true);
-    return () => registerEditing(id, false);
-  }, [dirty, busy, item.id, registerEditing]);
+  useReaderEditing(`scene-title:${item.id}`, dirty || busy);
   function cancelSuggest() {
     suggestAbortRef.current?.abort();
     suggestAbortRef.current = null;

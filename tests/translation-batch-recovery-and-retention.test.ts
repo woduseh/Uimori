@@ -13,8 +13,8 @@ import {
 } from '../server/chat/source-editing.js';
 import { Controls } from '../server/controls.js';
 import { saveAutoTranslationDefaults } from '../server/execution/auto-translation-defaults.js';
-import { auxiliaryBridge } from '../server/execution/auxiliary-bridge.js';
-import { runAuxiliaryJob } from '../server/library/product-auxiliary.js';
+import { createTranslationJobBridge } from '../server/execution/translation-job-bridge.js';
+import { runTranslationJob } from '../server/execution/translation-executor.js';
 import {
   ENDED_EXECUTION_RETENTION_DAYS,
   pruneExpiredExecutionInputs,
@@ -653,7 +653,7 @@ describe('12-03 expired execution retention preserves translation recovery', () 
       toolEvents: [{ callId: 'c1', name: 'story.search', args: {}, result: {}, denied: false }],
     })!;
     const isContinue = kind === 'continue';
-    store.finishAuxiliary(job.id, active.generation, 'mock-worker', {
+    store.finishTranslationJob(job.id, active.generation, 'mock-worker', {
       status: 'failed',
       error: isContinue ? 'AUXILIARY_PROVIDER_PARTIAL' : 'TRANSLATION_REFUSAL_CHECK_FAILED',
       result: {
@@ -703,7 +703,7 @@ describe('12-03 expired execution retention preserves translation recovery', () 
     expect(input.translationPolicy).toBeDefined();
 
     const runtime = createProviderRuntime(store, { dbPath: store.path, codexRuntime: {} as never });
-    const bridge = auxiliaryBridge(store, new Controls(), new AbortController().signal);
+    const bridge = createTranslationJobBridge(store, new Controls(), new AbortController().signal);
     const next = continueTranslation(store, job.id, runtime.requireJobModel);
     const bundle = await bridge.load(next.id);
     expect(bundle.partialContinuation?.text).toBe('합성 번역문 일부');
@@ -735,7 +735,7 @@ describe('12-03 expired execution retention preserves translation recovery', () 
       inputs: [{ stale: true }],
       toolEvents: [{ callId: 'c2', name: 'story.search', args: {}, result: {}, denied: false }],
     })!;
-    store.finishAuxiliary(editedJob.id, activeEdited.generation, 'mock-worker', {
+    store.finishTranslationJob(editedJob.id, activeEdited.generation, 'mock-worker', {
       status: 'failed',
       error: 'AUXILIARY_PROVIDER_PARTIAL',
       result: {
@@ -779,7 +779,7 @@ describe('12-03 expired execution retention preserves translation recovery', () 
     expect(preservedInput.translationPrompt).toBeDefined();
 
     const runtime = createProviderRuntime(store, { dbPath: store.path, codexRuntime: {} as never });
-    const bridge = auxiliaryBridge(store, new Controls(), new AbortController().signal);
+    const bridge = createTranslationJobBridge(store, new Controls(), new AbortController().signal);
     const continued = continueTranslation(store, editedJob.id, runtime.requireJobModel);
     const bundle = await bridge.load(continued.id);
     expect(bundle.partialContinuation?.text).toBe('편집 원문의 부분 번역');
@@ -809,13 +809,13 @@ describe('12-03 expired execution retention preserves translation recovery', () 
     expect(prunedInput.translationPolicy).toBeDefined();
 
     const rejudged = rejudgeTranslation(store, job.id);
-    const bridge = auxiliaryBridge(store, new Controls(), new AbortController().signal);
+    const bridge = createTranslationJobBridge(store, new Controls(), new AbortController().signal);
     const bundle = await bridge.load(rejudged.id);
     expect(bundle.judgmentRecovery).toBe('합성 번역문 전체');
     expect(bundle.refusalFallbackModel).toBeUndefined();
 
     // Even if a legacy DB had already enqueued a judgmentRecovery job with stripped snapshots,
-    // auxiliaryBridge.load still loads it cleanly before execution.
+    // createTranslationJobBridge.load still loads it cleanly before execution.
     const originalRejudgeInput = store.job(rejudged.id).input as Record<string, unknown>;
     const legacyQueuedInput = {
       ...originalRejudgeInput,
@@ -844,7 +844,7 @@ describe('12-03 expired execution retention preserves translation recovery', () 
           { status: 200 }
         )
     );
-    const outcome = await runAuxiliaryJob(bridge, rejudged.id, 'rejudge-worker', {
+    const outcome = await runTranslationJob(bridge, rejudged.id, 'rejudge-worker', {
       signal: new AbortController().signal,
       jev: { credential: () => 'synthetic-jev-secret', fetch: jevFetch },
       authorize: () => {
@@ -885,7 +885,7 @@ describe('12-03 expired execution retention preserves translation recovery', () 
     const { store, source, job } = setupFailedTranslation('continue');
     const newer = requestTranslation(store, source.id, true);
     const claimed = store.claimJob(newer.id, 'mock-worker', {})!;
-    store.finishAuxiliary(newer.id, claimed.generation, 'mock-worker', {
+    store.finishTranslationJob(newer.id, claimed.generation, 'mock-worker', {
       status: 'completed',
       error: null,
       result: {

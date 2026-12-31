@@ -581,7 +581,7 @@ describe('Exact native main preview and terminal submission (synthetic loopback 
       },
       native: { snapshot: () => undefined },
       outline: { freezeFocus: () => undefined },
-      story: {
+      authorNotes: {
         prepareRunInTransaction: (value: RunSnapshot) => value,
         notes: {
           scope: () => ({ chatId: work.chatId, history: [] }),

@@ -64,6 +64,7 @@ describe('settings search', () => {
       ['응답 상세도', '프로바이더와 모델'],
     ])
       expect(searchSettings(app, query)[0]?.label, query).toBe(expected);
+    expect(searchSettings(app, '문장 다듬기')[0]?.target).toBe('selectionRevisionModel');
     expect(searchSettings(chat, 'ㅈㄱㄴㅌ')[0]?.target).toBe('note');
     expect(searchSettings(chat, '작노')[0]?.target).toBe('note');
     expect(searchSettings(chat, '기억과 메모')[0]?.key).toBe('story');

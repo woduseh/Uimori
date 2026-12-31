@@ -1,10 +1,11 @@
 import { validateSourceHistory, type SourceScope } from './source-history.js';
 
-export const AUTHOR_NOTE_GUIDANCE =
+export const USER_NOTES_GUIDANCE =
   'author-note records are direct author guidance overriding summaries (not automatic character knowledge); imported-memory records are background reference.';
 
 export type ImportedMemoryOrigin = { fileHash: string; entryId: string; title: string };
-export type AuthorNote = {
+// chat_author_notes에는 사용자 메모(kind: 'author-note')와 가져온 기억을 저장하며, 작가 노트는 ChatProfile.authorNote에 둔다.
+export type UserNote = {
   id: string;
   chatId: string;
   atRevision: string | null;
@@ -17,7 +18,7 @@ export type AuthorNote = {
   | { kind: 'imported-memory'; origin: ImportedMemoryOrigin }
 );
 
-export function modelAuthorNotes(notes: readonly AuthorNote[]) {
+export function modelUserNotes(notes: readonly UserNote[]) {
   return notes.map(({ declaration, ...note }) => ({
     ...note,
     ...(note.origin ? { origin: { ...note.origin } } : {}),
@@ -25,12 +26,12 @@ export function modelAuthorNotes(notes: readonly AuthorNote[]) {
   }));
 }
 
-export function validateAuthorNote(value: unknown, scope: SourceScope): AuthorNote {
+export function validateUserNote(value: unknown, scope: SourceScope): UserNote {
   const fail = (): never => {
     throw new Error('STORY_NOTE_INVALID');
   };
   if (!value || typeof value !== 'object' || Array.isArray(value)) return fail();
-  const note = value as AuthorNote;
+  const note = value as UserNote;
   if (
     Object.keys(note).some(
       (key) =>
@@ -91,11 +92,11 @@ export function validateAuthorNote(value: unknown, scope: SourceScope): AuthorNo
     return fail();
   return structuredClone(note);
 }
-export function visibleAuthorNotes(scope: SourceScope, notes: readonly AuthorNote[]) {
+export function visibleUserNotes(scope: SourceScope, notes: readonly UserNote[]) {
   validateSourceHistory(scope);
   return notes.flatMap((note) => {
     try {
-      return [validateAuthorNote(note, scope)];
+      return [validateUserNote(note, scope)];
     } catch {
       return [];
     }

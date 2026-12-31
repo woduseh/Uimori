@@ -14,7 +14,7 @@ import {
   executeTool,
   KNOWLEDGE_READ_TOKENS,
   KNOWLEDGE_READ_MAX_TOKENS,
-} from '../../core/provider.js';
+} from '../../core/writer-tools.js';
 import {
   precheckMainWebSearchAction,
   runMainWebSearchSubcall,

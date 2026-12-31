@@ -33,11 +33,7 @@ import {
 import { overNetwork, providerFetch, ProviderTransportError } from './provider-fetch.js';
 import type { ProviderOptions } from './provider-options.js';
 import type { ProviderCacheBoundary } from './provider-cache-diagnostics.js';
-import {
-  helperWebSearchCapability,
-  webSearchAllowed,
-  type ProviderWebSearch,
-} from './helper-web-search.js';
+import { webSearchCapability, webSearchAllowed, type ProviderWebSearch } from './web-search.js';
 export type { ProviderProgress } from './provider-progress.js';
 export { INTERNAL_FAULT, type ProviderCallFault } from './provider-call-faults.js';
 export { ProviderContractError } from './provider-errors.js';
@@ -264,7 +260,7 @@ async function dispatchProvider(
   if (requestValue.webSearch !== undefined) {
     if (requestValue.webSearch !== true || !webSearchAllowed(requestValue))
       reject('INVALID_WEB_SEARCH');
-    const capability = helperWebSearchCapability(connectionValue.protocol, requestValue.modelId);
+    const capability = webSearchCapability(connectionValue.protocol, requestValue.modelId);
     if (!capability.supported) reject('WEB_SEARCH_UNSUPPORTED');
     const onWire = options.onWire;
     if (onWire) {

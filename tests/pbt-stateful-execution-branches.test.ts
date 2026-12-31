@@ -153,8 +153,8 @@ describe('PBT (fc.commands): Scene tree, branch isolation, variable & author-not
     const chat = r.store.chat(r.chatId);
     expect(chat.headRevision).toBe(m.headId);
     expect(readChatVariables(r.store, r.chatId).values).toEqual(currentModelVars(m));
-    const liveNotes = r.store.story.notes
-      .entries(r.store.story.notes.scope(r.chatId, chat.headRevision))
+    const liveNotes = r.store.authorNotes.notes
+      .entries(r.store.authorNotes.notes.scope(r.chatId, chat.headRevision))
       .map((n) => n.text)
       .sort();
     const expectedNotes = [...currentModelNotes(m).values()].sort();
@@ -233,13 +233,13 @@ describe('PBT (fc.commands): Scene tree, branch isolation, variable & author-not
     }
     run(m: Model, r: Real) {
       const chat = r.store.chat(r.chatId);
-      const rev = r.store.story.notes.revision(r.chatId);
-      const visible = r.store.story.notes.entries(
-        r.store.story.notes.scope(r.chatId, chat.headRevision)
+      const rev = r.store.authorNotes.notes.revision(r.chatId);
+      const visible = r.store.authorNotes.notes.entries(
+        r.store.authorNotes.notes.scope(r.chatId, chat.headRevision)
       );
       const target = this.replaceExisting && visible.length > 0 ? visible[0] : undefined;
       const noteText = `${this.text}-${++m.counter}`;
-      const written = r.store.story.notes.write(r.chatId, {
+      const written = r.store.authorNotes.notes.write(r.chatId, {
         text: noteText,
         author: 'writer',
         expectedRevision: rev,
@@ -280,8 +280,8 @@ describe('PBT (fc.commands): Scene tree, branch isolation, variable & author-not
         : new Map(m.preSceneNotes);
       // Note: live notes on head remain unless switched; replace commit captures live notes on new source
       const liveNotesAfter = new Map(
-        r.store.story.notes
-          .entries(r.store.story.notes.scope(r.chatId, source.id))
+        r.store.authorNotes.notes
+          .entries(r.store.authorNotes.notes.scope(r.chatId, source.id))
           .map((n) => [n.id, n.text])
       );
       m.scenes.set(source.id, {
@@ -374,7 +374,7 @@ describe('PBT (fc.commands): Scene tree, branch isolation, variable & author-not
     const chat = createFixtureChat(store, 'Original Fork Source');
 
     // Add pre-scene note N0, append S1 (rev 0 vars!), append S2a (sets var hp=99)
-    const n0 = store.story.notes.write(chat.id, {
+    const n0 = store.authorNotes.notes.write(chat.id, {
       text: 'Base Canon Note',
       author: 'writer',
       expectedRevision: 0,
@@ -409,12 +409,14 @@ describe('PBT (fc.commands): Scene tree, branch isolation, variable & author-not
 
     // 2. Edit pre-scene note on Branch A (at fS2a), then rewind to fS1 -> Branch A edit must NOT leak!
     selectChatBranch(store, forked.id, { targetHeadRevision: fS2a });
-    const forkedNotesAtS2a = store.story.notes.entries(store.story.notes.scope(forked.id, fS2a));
+    const forkedNotesAtS2a = store.authorNotes.notes.entries(
+      store.authorNotes.notes.scope(forked.id, fS2a)
+    );
     expect(forkedNotesAtS2a[0]?.text).toBe('Base Canon Note');
-    store.story.notes.write(forked.id, {
+    store.authorNotes.notes.write(forked.id, {
       text: 'BRANCH_A_SECRET_NOTE_EDIT',
       author: 'writer',
-      expectedRevision: store.story.notes.revision(forked.id),
+      expectedRevision: store.authorNotes.notes.revision(forked.id),
       expectedHeadRevision: fS2a,
       replacesId: forkedNotesAtS2a[0]!.id,
       idempotencyKey: 'edit-n0-on-branch-a',
@@ -426,7 +428,9 @@ describe('PBT (fc.commands): Scene tree, branch isolation, variable & author-not
 
     // Rewind to fS1 must restore 'Base Canon Note', NOT 'BRANCH_A_SECRET_NOTE_EDIT'!
     rewindChatBranch(store, forked.id, { toSourceId: fS1 });
-    const notesAtS1 = store.story.notes.entries(store.story.notes.scope(forked.id, fS1));
+    const notesAtS1 = store.authorNotes.notes.entries(
+      store.authorNotes.notes.scope(forked.id, fS1)
+    );
     expect(notesAtS1.map((n) => n.text)).toEqual(['Base Canon Note']);
     expect(n0.note.text).toBe('Base Canon Note');
   });

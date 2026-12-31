@@ -221,7 +221,7 @@ button.change-review-rail-item[aria-current="true"]:hover:not(:disabled) {
   gap: 8px;
   font-size: var(--font-small);
 }
-.change-review-card-meta .helper-change-stats {
+.change-review-card-meta .text-diff-stats {
   margin-inline-start: 0;
 }
 .change-review-card-actions {
@@ -249,7 +249,7 @@ button.change-review-rail-item[aria-current="true"]:hover:not(:disabled) {
 .change-review-diff[data-mode="code"] {
   padding-block: 4px;
 }
-.change-review-diff:not([data-mode="code"]) .helper-diff-prose {
+.change-review-diff:not([data-mode="code"]) .text-diff-prose {
   padding: 10px 14px;
 }
 .change-review-placeholder {

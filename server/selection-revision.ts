@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { SOURCE_TEXT_MAX_CHARS, TRANSLATION_TEXT_MAX_CHARS } from '../core/content-limits.js';
 import { modelTimeoutMs, workspaceModelRef } from '../core/product.js';
 import { modelRequestFields } from '../core/model-request-fields.js';
-import { helperGenerationFromModel } from '../core/model-capabilities.js';
+import { generationWithDefaultAutomaticCache } from '../core/model-capabilities.js';
 import { contextBudgetForModel } from '../core/context-budget.js';
 import {
   SELECTION_REVISION_CONTRACT,
@@ -73,13 +73,13 @@ export function selectionRevisionRoutes(app: FastifyInstance, store: Store, opti
       if (!validRevisionRange(draft, start, end))
         throw new AppError(400, 'SELECTION_REVISION_RANGE_INVALID');
       const context = body.context ?? 'scene';
-      const selected = workspaceModelRef(promptWorkspace(store), 'helper');
-      if (!selected) throw new AppError(409, 'MODEL_REQUIRED', { role: 'helper' });
-      const model = store.product.modelSnapshot(selected.id, 'helper');
+      const selected = workspaceModelRef(promptWorkspace(store), 'selectionRevision');
+      if (!selected) throw new AppError(409, 'MODEL_REQUIRED', { role: 'selectionRevision' });
+      const model = store.product.modelSnapshot(selected.id, 'selectionRevision');
       const input: ProviderRequest = {
-        role: 'helper',
+        role: 'selectionRevision',
         ...modelRequestFields(model),
-        generation: helperGenerationFromModel(model, model.connection.protocol),
+        generation: generationWithDefaultAutomaticCache(model, model.connection.protocol),
         contextBudget: contextBudgetForModel(model),
         stable: { contract: SELECTION_REVISION_CONTRACT, tools: [] },
         input: {
@@ -118,7 +118,7 @@ export function selectionRevisionRoutes(app: FastifyInstance, store: Store, opti
             onWire: (wire) => {
               authorize();
               attemptId = store.attempts.start(source.chatId, null, null, wire, {
-                kind: 'helper',
+                kind: 'selection-revision',
                 retainContent: false,
               });
             },

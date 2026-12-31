@@ -1,14 +1,11 @@
 import { webSearchEnabled } from '../../core/chat-settings.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
-import {
-  resolveMainWebSearchTarget,
-  type ProviderWebSearch,
-} from '../../core/helper-web-search.js';
+import { resolveMainWebSearchTarget, type ProviderWebSearch } from '../../core/web-search.js';
 import { resolveModelPricing } from '../../core/model-pricing.js';
 import { lowEffortGenerationFromModel } from '../../core/model-capabilities.js';
 import { isGeminiProtocol, type Connection, type ModelSnapshot } from '../../core/product.js';
 import { formatProviderErrorCode } from '../../core/provider-fetch.js';
-import type { ToolAction } from '../../core/provider.js';
+import type { ToolAction } from '../../core/writer-tools.js';
 import {
   WEB_SEARCH_CONTEXT_MAX_CHARS,
   WEB_SEARCH_QUERY_MAX_CHARS,

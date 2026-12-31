@@ -12,7 +12,7 @@ import {
 import type { RunSnapshot } from '../../core/types.js';
 import { sameVertexProject } from '../../core/vertex-location.js';
 import { AppError } from '../app-errors.js';
-import { auxiliaryBridge } from '../execution/auxiliary-bridge.js';
+import { createTranslationJobBridge } from '../execution/translation-job-bridge.js';
 import {
   CodexRuntime,
   type CodexImageRequest,
@@ -31,7 +31,7 @@ import { readImage as readJevImage } from '../illustration/image-storage.js';
 import { validateTranslationJudgmentWire } from '../execution/jev-attribution.js';
 import { JevCredentialStore } from '../execution/jev-credentials.js';
 import { assertJudgmentRuntimeWire, judgmentRuntime } from '../execution/judgment-runtime.js';
-import { runAuxiliaryJob } from '../library/product-auxiliary.js';
+import { runTranslationJob } from '../execution/translation-executor.js';
 import { record } from '../request-validation.js';
 import type { ResponseStreamStore } from '../execution/response-stream.js';
 import { readSourceTranslationSelection } from '../execution/run-projections.js';
@@ -107,7 +107,7 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
   ) => {
     authorizeCodex(connection);
     const faults = createProviderCallFaults({
-      role: request.role ?? 'helper',
+      role: request.role ?? 'main',
       protocol: connection.protocol,
     });
     const hosted = { ...execution, ...faults.host(execution) };
@@ -230,10 +230,15 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
           queued.kind === 'translation'
             ? new ProviderBatchRun(store, { kind: 'job', id }, batchPollIntervalMs)
             : undefined;
-        const bridge = auxiliaryBridge(store, deps.controls, signal, (target, recovery) => {
-          if (!recovery) requireModel(target, 'translation');
-        });
-        return await runAuxiliaryJob(bridge, id, owner, {
+        const bridge = createTranslationJobBridge(
+          store,
+          deps.controls,
+          signal,
+          (target, recovery) => {
+            if (!recovery) requireModel(target, 'translation');
+          }
+        );
+        return await runTranslationJob(bridge, id, owner, {
           jev: { ...judgment, readImage: (hash) => readJevImage(store.db, hash).bytes },
           signal,
           resolveCredential,

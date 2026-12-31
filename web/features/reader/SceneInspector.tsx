@@ -5,7 +5,7 @@ import { formatNumber } from '../../lib/format.js';
 import { useState, type ReactNode } from 'react';
 import type { ChatTurnFrameState } from '../../../core/narrative-ledger.js';
 import type { Job, ReaderRun, Run, Source, ToolEvent } from '../../../core/types.js';
-import { WEB_SEARCH_TOOL_NAME } from '../../../core/helper-web-search.js';
+import { WEB_SEARCH_TOOL_NAME } from '../../../core/web-search.js';
 import { canContinueTranslation } from '../../../core/translation-recovery.js';
 import type { Illustration, IllustrationUsageReport } from '../../../core/illustration.js';
 import { callEndpoint, labels } from '../../lib/api.js';

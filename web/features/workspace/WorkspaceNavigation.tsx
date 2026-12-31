@@ -1,6 +1,6 @@
 import { Menu } from 'lucide-react';
 import { useReleaseUpdateStatus } from '../../lib/useUpdateStatus.js';
-import { BotNavigation } from './BotTreeNavigation.js';
+import { BotTreeNavigation } from './BotTreeNavigation.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { usePresentation } from './PresentationContext.js';
 import { useStoryLibrary } from './StoryContext.js';
@@ -50,7 +50,7 @@ export function WorkspaceNavigation({
   const navModalOpen = state.modal.kind === 'navigation';
 
   return (
-    <BotNavigation
+    <BotTreeNavigation
       hasUpdateBadge={hasUnseenUpdate}
       libraryError={libraryError}
       quickActions={quickActions}

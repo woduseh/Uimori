@@ -1,4 +1,4 @@
-import type { AuxiliaryInput } from './auxiliary.js';
+import type { TranslationExecutionInput } from './translation-execution.js';
 import type { RunSnapshot } from './types.js';
 import {
   isNativePromptProgram,
@@ -19,11 +19,11 @@ import {
   type PromptValue,
 } from './risu-prompt.js';
 import { packageSlots } from './package-context.js';
-import { modelAuthorNotes } from './notes.js';
+import { modelUserNotes } from './notes.js';
 import { translationSnapshot } from './translation-context.js';
 import { formatTranslationGuideForPrompt, type BotTranslationGuide } from './translation-guide.js';
 
-export function translationPromptContext(input: AuxiliaryInput) {
+export function translationPromptContext(input: TranslationExecutionInput) {
   return input.contextMode === 'source-only'
     ? {
         ...(input.context.translationGuide
@@ -57,7 +57,7 @@ function splitTranslationContext(context: ReturnType<typeof translationPromptCon
 
 function formatTranslationAdditionalInfo(
   context: ReturnType<typeof translationPromptContext>,
-  notes: ReturnType<typeof modelAuthorNotes>,
+  notes: ReturnType<typeof modelUserNotes>,
   sourceOnly: boolean
 ): string {
   const { translationGuide, restContext } = splitTranslationContext(context);
@@ -71,8 +71,8 @@ function formatTranslationAdditionalInfo(
 
 function formatNativeTranslationWorkContext(
   context: ReturnType<typeof translationPromptContext>,
-  notes: ReturnType<typeof modelAuthorNotes>,
-  catalog: AuxiliaryInput['catalog'],
+  notes: ReturnType<typeof modelUserNotes>,
+  catalog: TranslationExecutionInput['catalog'],
   sourceOnly: boolean
 ): string {
   const { translationGuide, staticWorkContext } = splitTranslationContext(context);
@@ -122,14 +122,13 @@ export function isTranslationContextDelivered(
 }
 
 export function compileTranslationPrompt(
-  input: AuxiliaryInput,
+  input: TranslationExecutionInput,
   snapshot: RunSnapshot,
   task: string
 ): PromptCompilation | undefined {
-  if (input.role !== 'translation') return undefined;
   snapshot = translationSnapshot(snapshot, input.contextMode ?? 'full');
   const context = translationPromptContext(input);
-  const notes = modelAuthorNotes(snapshot.story?.notes ?? []);
+  const notes = modelUserNotes(snapshot.story?.notes ?? []);
   const preset = snapshot.profile?.promptPresets?.translation;
   if (
     preset &&

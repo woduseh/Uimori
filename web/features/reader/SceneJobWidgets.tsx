@@ -7,7 +7,7 @@ import type { Job } from '../../../core/types.js';
 import { callEndpoint, labels } from '../../lib/api.js';
 import { formatNumber } from '../../lib/format.js';
 import { useAction } from '../../lib/useAction.js';
-import { auxiliaryErrorDiagnostic } from '../story/auxiliary-error.js';
+import { jobErrorDiagnostic } from '../story/job-error-diagnostics.js';
 import { LazyDiagnostics } from '../story/LazyDiagnostics.js';
 import { ProviderRejectionNotice } from '../providers/provider-rejection.js';
 import { endpointRecord, type RecordSource } from '../../lib/query-client.js';
@@ -118,7 +118,7 @@ export const jobPayloadRecord = (value: Job & { input?: unknown }) =>
       jobId: value.id,
       sourceRevision: value.sourceRevision,
       sourceHash: value.sourceHash,
-      error: auxiliaryErrorDiagnostic(value.error).code,
+      error: jobErrorDiagnostic(value.error).code,
       input: value.input,
     },
     null,
@@ -174,7 +174,7 @@ export function JobCard({
 }
 
 export function AuxiliaryError({ error }: { error: string }) {
-  const diagnostic = auxiliaryErrorDiagnostic(error);
+  const diagnostic = jobErrorDiagnostic(error);
   return (
     <div className="error" role="alert">
       <p>{diagnostic.summary}</p>

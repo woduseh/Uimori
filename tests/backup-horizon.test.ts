@@ -8,14 +8,14 @@ import { BackupService } from '../server/db/backup-service.js';
 import { restoreBackup } from '../server/db/restore-backup.js';
 import { hasWorkspaceBackupMarker } from '../server/db/workspace-backup.js';
 import { createApp } from '../server/app.js';
-import { compileTranslationPrompt, translationInput } from '../core/auxiliary.js';
+import { compileTranslationPrompt, translationInput } from '../core/translation-execution.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import type { BotTranslationGuide } from '../core/translation-guide.js';
 import {
   resolveJobPrompt,
   readSourceTranslationSelection,
 } from '../server/execution/run-projections.js';
-import { sourceTimeContext } from '../server/library/product-auxiliary.js';
+import { sourceTimeContext } from '../server/execution/translation-job-helpers.js';
 import { promptWorkspace } from '../server/library/prompt-workspace.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 import { completedSource } from './fixtures/story.js';
@@ -342,12 +342,7 @@ test('legacy BotTranslationGuide snapshots without sources remain compatible dur
   const resolved = resolveJobPrompt(readSourceTranslationSelection(store, source, {}), {
     translationGuide: legacyGuide,
   });
-  const input = translationInput(
-    source,
-    sourceTimeContext(resolved, 'translation'),
-    resolved,
-    'source-only'
-  );
+  const input = translationInput(source, sourceTimeContext(resolved), resolved, 'source-only');
   expect(input.context.translationGuide).toEqual(legacyGuide);
   const compiled = compileTranslationPrompt(input, resolved, 'Translate.')!;
   expect(

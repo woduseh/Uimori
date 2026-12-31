@@ -7,7 +7,7 @@ const base: ModelWorkspace = {
   revision: 3,
   routes: { main: { id: 'original' }, translation: null },
   translationPolicy: translationPolicy(),
-  helperModel: { id: 'helper' },
+  selectionRevisionModel: { id: 'selectionRevision' },
   illustrationPromptModel: { id: 'inherited' },
   judgment: { provider: 'typesafe' },
   judgmentPricing: [],
@@ -23,8 +23,8 @@ describe('role model updates', () => {
   });
 
   test('retains explicit clears and omits untouched roles and judgment settings', () => {
-    expect(modelWorkspacePatch(base, { ...base, helperModel: null })).toEqual({
-      helperModel: null,
+    expect(modelWorkspacePatch(base, { ...base, selectionRevisionModel: null })).toEqual({
+      selectionRevisionModel: null,
     });
     const selection = {
       provider: 'openai' as const,

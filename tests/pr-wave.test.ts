@@ -134,7 +134,7 @@ describe('pr-wave helpers', () => {
         [
           'tests/browser.spec.ts',
           'tests/provider-management-browser.spec.ts',
-          'web/features/illustration/IllustrationStrip.tsx',
+          'web/features/illustration/useIllustrationLayout.ts',
           'server/risu/risu-import.ts',
         ],
         featureMap,

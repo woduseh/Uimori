@@ -11,7 +11,7 @@ import { renderNarrativeTurnFrame } from '../core/entity-projection.js';
 import { replayNarrativeLedger } from '../core/narrative-ledger.js';
 import { evaluateNarrativeVisibility } from '../core/narrative-visibility.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
-import { buildMainInput } from '../core/provider.js';
+import { buildMainInput } from '../core/writer-tools.js';
 import { selectVoicesForCast } from '../core/voice-selection.js';
 import { createApp } from '../server/app.js';
 import { buildSemanticHostContext } from '../server/execution/main-host-context.js';

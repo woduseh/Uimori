@@ -39,33 +39,33 @@ const StoryBoardContext = createContext<StoryBoardContextValue | null>(null);
 const DirectingStatusLabelContext = createContext<string>('');
 
 export function StoryBoardProvider({ children }: { children: ReactNode }) {
-  const { s } = useStoryContext();
+  const { story } = useStoryContext();
   const { directingVisible } = useWorkspaceNavState();
 
   const subscribeReadingSource = useMemo(
-    () => (directingVisible ? s.readingSourceStore.subscribe : noopSubscribe),
-    [directingVisible, s.readingSourceStore]
+    () => (directingVisible ? story.readingSourceStore.subscribe : noopSubscribe),
+    [directingVisible, story.readingSourceStore]
   );
   const readReadingSource = useMemo(
-    () => (directingVisible ? s.readingSourceStore.read : readUndefined),
-    [directingVisible, s.readingSourceStore]
+    () => (directingVisible ? story.readingSourceStore.read : readUndefined),
+    [directingVisible, story.readingSourceStore]
   );
   const readingSourceId = useSyncExternalStore(subscribeReadingSource, readReadingSource);
 
-  const storyPanels = s.destination === 'story' && !!s.selected;
-  const activeChatId = storyPanels ? s.selected : '';
+  const storyPanels = story.destination === 'story' && !!story.selected;
+  const activeChatId = storyPanels ? story.selected : '';
   const generationDefaultsQuery = useQuery<ChatGenerationDefaults>({
     queryKey: queryKeys.chatGenerationDefaults,
     queryFn: ({ signal }) => callEndpoint(chatEndpoints.readGenerationDefaults, {}, signal),
     enabled: Boolean(activeChatId),
   });
   const effectiveBotAssets =
-    s.detail?.chat.settings.botAssets ?? generationDefaultsQuery.data?.botAssets ?? true;
-  const activeBotId = s.detail?.chat.botId;
+    story.detail?.chat.settings.botAssets ?? generationDefaultsQuery.data?.botAssets ?? true;
+  const activeBotId = story.detail?.chat.botId;
   const liveWorkRevision = activeBotId
-    ? s.library?.contents.find((item) => item.id === activeBotId)?.revision
+    ? story.library?.contents.find((item) => item.id === activeBotId)?.revision
     : undefined;
-  const attachedWorkRevision = s.detail?.profile?.packageAttachments?.find(
+  const attachedWorkRevision = story.detail?.profile?.packageAttachments?.find(
     (item) => item.role === 'bot'
   )?.revision;
   const workRevision = liveWorkRevision ?? attachedWorkRevision;
@@ -73,20 +73,20 @@ export function StoryBoardProvider({ children }: { children: ReactNode }) {
   const trackedAt =
     directingVisible &&
     readingSourceId &&
-    s.detail?.sources.some((source) => source.id === readingSourceId)
+    story.detail?.sources.some((source) => source.id === readingSourceId)
       ? readingSourceId
       : undefined;
 
   const storyBoard = useStoryBoard(
     activeChatId,
     trackedAt,
-    !!s.detail?.chat.settings.storyUi,
-    s.detail?.sources ?? noSources,
-    s.detail?.jobs,
+    !!story.detail?.chat.settings.storyUi,
+    story.detail?.sources ?? noSources,
+    story.detail?.jobs,
     {
       botAssets: effectiveBotAssets,
       workRevision,
-      headRevision: s.detail?.chat.headRevision,
+      headRevision: story.detail?.chat.headRevision,
     }
   );
 

@@ -20,7 +20,7 @@ import { encodeChat } from '../core/openai-chat-protocol.js';
 import { encodeResponses } from '../core/openai-protocol.js';
 import { buildPrefixFingerprint, diffPrefixFingerprints } from '../core/prefix-fingerprint.js';
 import { sha256Hex } from '../core/sha256.js';
-import { buildMainInput } from '../core/provider.js';
+import { buildMainInput } from '../core/writer-tools.js';
 import { splitNativeHostContext } from '../core/provider-messages.js';
 import { providerPromptFromCompilation } from '../core/provider-prompt.js';
 import type { ProviderRequest } from '../core/transport.js';

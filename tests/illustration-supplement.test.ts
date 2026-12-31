@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Illustration } from '../core/illustration.js';
-import { describeFallbackSupplement } from '../web/features/illustration/IllustrationStrip.js';
+import { describeFallbackSupplement } from '../web/features/illustration/useIllustrationLayout.js';
 
 function cut(status: Illustration['status']) {
   return {

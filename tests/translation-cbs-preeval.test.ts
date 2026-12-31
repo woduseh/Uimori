@@ -1,17 +1,17 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
-import type { AuxiliaryInput } from '../core/auxiliary.js';
+import type { TranslationExecutionInput } from '../core/translation-execution.js';
 import type { Content } from '../core/product.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import type { WireRecord } from '../core/transport.js';
 import { ChatOptionsStore } from '../server/chat/chat-options.js';
 import { readChatVariables, writeChatVariables } from '../server/chat/chat-variables.js';
 import { Controls } from '../server/controls.js';
-import { auxiliaryBridge } from '../server/execution/auxiliary-bridge.js';
+import { createTranslationJobBridge } from '../server/execution/translation-job-bridge.js';
 import { validateTranslationJudgmentWire } from '../server/execution/jev-attribution.js';
 import { readJudgmentRequest } from '../server/execution/judgment.js';
 import { createPackageStart } from '../server/library/package-start.js';
-import { runAuxiliaryJob } from '../server/library/product-auxiliary.js';
+import { runTranslationJob } from '../server/execution/translation-executor.js';
 import {
   modelWorkspace,
   promptWorkspace,
@@ -125,9 +125,9 @@ function appendNormalScene(store: Store, chatId: string, request: string, text: 
 
 async function runScriptedTranslation(store: Store, sourceId: string) {
   const job = store.requestTranslation(sourceId);
-  const inputs: AuxiliaryInput[] = [];
-  await runAuxiliaryJob(
-    auxiliaryBridge(store, new Controls(), new AbortController().signal),
+  const inputs: TranslationExecutionInput[] = [];
+  await runTranslationJob(
+    createTranslationJobBridge(store, new Controls(), new AbortController().signal),
     job.id,
     'cbs-preeval-test',
     {
@@ -411,8 +411,8 @@ describe('translation CBS pre-evaluation', () => {
       )) as typeof fetch;
 
     try {
-      const outcome = await runAuxiliaryJob(
-        auxiliaryBridge(store, new Controls(), new AbortController().signal),
+      const outcome = await runTranslationJob(
+        createTranslationJobBridge(store, new Controls(), new AbortController().signal),
         job.id,
         'jev-verbatim-test',
         {

@@ -10,7 +10,7 @@ import type { RequestActivity } from '../story/useStory.js';
 import type { ActivityNotifications as ActivityNotificationsPanel } from './ActivityNotifications.js';
 import { ActivityBar } from './ActivityBar.js';
 import { asyncExecutionLabel } from '../providers/pricing-display.js';
-import { deferredPanel } from '../../ui/deferredPanel.js';
+import { deferredPanel } from '../../ui/DeferredPanel.js';
 import { Dialog } from '../../ui/Dialog.js';
 import {
   ELAPSED_LABEL_REFRESH_MS,

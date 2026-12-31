@@ -70,7 +70,7 @@ export const settingFields = {
   themeManage: ['테마 관리', '테마 파일'],
   main: ['본문 모델', '원문 모델', '창작 모델', '작문 모델'],
   translation: ['번역 모델'],
-  helper: ['선택 문장 수정 모델', '문장 다듬기'],
+  selectionRevisionModel: ['선택 문장 수정 모델', '문장 다듬기'],
   illustrationPrompt: ['삽화 프롬프트 모델'],
   context: ['도구 결과 정리 모델', '컨텍스트 보조 모델'],
   title: ['채팅 제목 모델'],

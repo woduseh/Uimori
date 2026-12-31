@@ -7,7 +7,7 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { codeFieldName } from '../../ui/code-field-reveal.js';
 import type { ResourceModel } from '../../../core/resource-editing.js';
 import { useEffect, useMemo, useState } from 'react';
-import { NativeCollectionEditor } from './NativeCollectionEditor.js';
+import { CollectionMasterDetailEditor } from './CollectionMasterDetailEditor.js';
 import {
   useBufferedEditorState,
   useUnappliedEditorField,
@@ -96,7 +96,7 @@ export function NativeRisuRegexEditor({
   return (
     <section className="native-regex-editor" aria-label={'정규식 편집기'}>
       <fieldset className="native-regex-fields" disabled={disabled || pending}>
-        <NativeCollectionEditor
+        <CollectionMasterDetailEditor
           focus={focus}
           label={'정규식'}
           items={value.map((entry, index) => ({
@@ -295,7 +295,7 @@ export function NativeRisuRegexEditor({
               </div>
             );
           }}
-        </NativeCollectionEditor>
+        </CollectionMasterDetailEditor>
       </fieldset>
       <details
         className="native-regex-raw native-advanced"

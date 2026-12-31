@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isSourceOnlyTranscript } from '../../core/authored-history.js';
 import { validateSourceIdentity } from '../../core/source-blocks.js';
-import type { AuxiliaryFailureDiagnostic } from '../../core/auxiliary-diagnostic.js';
+import type { TranslationFailureDiagnostic } from '../../core/translation-diagnostic.js';
 import { failureLabel } from '../../core/failure-label.js';
 import { canRecoverMainJudgment } from '../../core/main-judgment-recovery.js';
 import { canAcceptPartialRun } from '../../core/partial-run-recovery.js';
@@ -523,7 +523,7 @@ export class RunStore {
       const jobId = randomUUID();
       const time = now();
       const code = 'AUTO_TRANSLATION_PREPARE_FAILED';
-      const failureDiagnostic: AuxiliaryFailureDiagnostic = {
+      const failureDiagnostic: TranslationFailureDiagnostic = {
         stage: 'preparation',
         code,
         failureLabel:

@@ -1,7 +1,7 @@
 import { modelRequestFields } from '../../core/model-request-fields.js';
 import { botAssetsEnabled } from '../../core/chat-settings.js';
 import { storyUiPrompt } from '../story/story-ui.js';
-import { mainGenerationFromModel } from '../../core/model-capabilities.js';
+import { generationWithDefaultAutomaticCache } from '../../core/model-capabilities.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { contextBudgetForModel, estimateContextInput } from '../../core/context-budget.js';
 import {
@@ -14,7 +14,7 @@ import { compileSnapshotPrompt } from '../library/prompt-snapshot.js';
 import { nativeRisuPresetPending } from '../risu/risu-native-preset.js';
 import { nativeRisuPending } from '../risu/risu-native-run.js';
 import { attachMainHostContext, requestInput } from './main-host-context.js';
-import { buildMainInput, type MainInput } from '../../core/provider.js';
+import { buildMainInput, type MainInput } from '../../core/writer-tools.js';
 import type { RunSnapshot, ToolEvent } from '../../core/types.js';
 import {
   isGeminiProtocol,
@@ -192,7 +192,7 @@ export function buildMainProviderRequest(
           : []),
       ],
     },
-    generation: mainGenerationFromModel(target, target.connection.protocol),
+    generation: generationWithDefaultAutomaticCache(target, target.connection.protocol),
     contextBudget: contextBudgetForModel(target),
     input: providerInput,
     ...(resolvedPrompt ? { prompt: resolvedPrompt } : {}),

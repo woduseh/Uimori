@@ -3,7 +3,7 @@ import type { RunSnapshot } from '../core/types.js';
 import { sourceHash } from '../core/source-history.js';
 import { executeStoryRead } from '../core/story-context.js';
 import { translationReader } from '../core/translation-context.js';
-import { sourceTimeContext } from '../server/library/product-auxiliary.js';
+import { sourceTimeContext } from '../server/execution/translation-job-helpers.js';
 
 function manuscript(mask: number): RunSnapshot {
   const history = Array.from({ length: 6 }, (_, index) => ({
@@ -83,9 +83,10 @@ test('story pages count visible matches but read by original scene number across
 
 test('translation context and lookup skip excluded originals and their translations', () => {
   const snapshot = manuscript(0b101000);
-  expect(
-    sourceTimeContext(snapshot, 'translation').previousSources.map((item) => item.revision)
-  ).toEqual(['scene-3', 'scene-5']);
+  expect(sourceTimeContext(snapshot).previousSources.map((item) => item.revision)).toEqual([
+    'scene-3',
+    'scene-5',
+  ]);
   const references = snapshot.history.map((item) => ({
     id: item.revision,
     revision: 1,

@@ -134,7 +134,7 @@ export type ModelWorkspace = {
   mainJudgmentThreshold?: number;
   mainJudgmentEnabled?: boolean;
   titleModel?: ModelRef | null;
-  helperModel?: ModelRef | null;
+  selectionRevisionModel?: ModelRef | null;
   illustrationPromptModel?: ModelRef | null;
   contextModel?: ModelRef | null;
   scriptModel?: ModelRef | null;
@@ -148,7 +148,7 @@ export type PromptWorkspace = {
   mainJudgmentThreshold?: number;
   mainJudgmentEnabled?: boolean;
   titleModel?: ModelRef | null;
-  helperModel?: ModelRef | null;
+  selectionRevisionModel?: ModelRef | null;
   illustrationPromptModel?: ModelRef | null;
   contextModel?: ModelRef | null;
   scriptModel?: ModelRef | null;
@@ -167,7 +167,7 @@ export const MODEL_ROLES = [
   'image',
   'script',
   'context',
-  'helper',
+  'selectionRevision',
   'illustrationPrompt',
   'title',
   'illustration',
@@ -179,8 +179,8 @@ export function workspaceModelRef(
   role: WorkspaceModelRole
 ): ModelRef | null {
   switch (role) {
-    case 'helper':
-      return workspace.helperModel ?? null;
+    case 'selectionRevision':
+      return workspace.selectionRevisionModel ?? null;
     case 'illustrationPrompt':
       return workspace.illustrationPromptModel ?? null;
     case 'context':
@@ -262,8 +262,8 @@ export type ProfileSnapshot = ChatProfile & {
   chatOptions?: import('./chat-options.js').ChatOptionResolution;
   contextModel?: ModelSnapshot;
   contextModelUnavailable?: true;
-  helperModel?: ModelSnapshot;
-  helperModelUnavailable?: true;
+  selectionRevisionModel?: ModelSnapshot;
+  selectionRevisionModelUnavailable?: true;
   scriptModel?: ModelSnapshot;
   scriptModelUnavailable?: true;
   prompts?: Partial<Record<PromptRole, ContentRef | null>>;

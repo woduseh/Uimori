@@ -129,7 +129,7 @@ export function ModelWorkspaceEditor({
               judgment: workspace.judgment ?? DEFAULT_JUDGMENT_SELECTION,
               judgmentPricing: workspace.judgmentPricing ?? [],
               titleModel: workspace.titleModel ?? null,
-              helperModel: workspace.helperModel ?? null,
+              selectionRevisionModel: workspace.selectionRevisionModel ?? null,
               illustrationPromptModel: workspace.illustrationPromptModel ?? null,
               contextModel: workspace.contextModel ?? null,
               scriptModel: workspace.scriptModel ?? null,
@@ -370,9 +370,9 @@ export function ModelWorkspaceEditor({
           <legend>{'보조 작업'}</legend>
           <div className="settings-group-body">
             {selector(
-              'helper',
-              draft.helperModel ?? null,
-              (ref) => change({ ...draft, helperModel: ref }),
+              'selectionRevisionModel',
+              draft.selectionRevisionModel ?? null,
+              (ref) => change({ ...draft, selectionRevisionModel: ref }),
               '본문에서 선택한 문장 다듬기용'
             )}
             {selector(

@@ -40,7 +40,7 @@ class StoryUiErrorBoundary extends Component<BoundaryProps, BoundaryState> {
   }
 }
 
-export const StoryUi = memo(function StoryUi(props: ComponentProps<typeof Surface>) {
+export const LazyStoryUi = memo(function LazyStoryUi(props: ComponentProps<typeof Surface>) {
   const resetKey = `${props.segment.id}:${props.segment.markup}`;
   return (
     <StoryUiErrorBoundary resetKey={resetKey} text={props.segment.markup}>

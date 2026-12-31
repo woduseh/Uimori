@@ -26,7 +26,7 @@ import { promptControls } from '../../../core/risu-prompt.js';
 import type { SceneDeletionResult } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { workControlsQuery } from '../story/work-controls-query.js';
-import { ReaderEditingContext } from '../reader/Bookmarks.js';
+import { ReaderEditingContext } from '../reader/ReaderEditingContext.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { isModelSelectable } from '../providers/model-selection.js';
 import { watchPresentationWriteFailure } from '../../lib/presentation-settings.js';
@@ -46,7 +46,7 @@ type SceneDeletionState = {
 };
 
 type StoryWorkspaceContextValue = {
-  s: StoryState;
+  story: StoryState;
   readerContent: RefObject<HTMLElement | null>;
   sourceEditing: boolean;
   optionsDirty: boolean;
@@ -131,35 +131,39 @@ function StorySeenRunsProvider({
 
 export function StoryProvider({ children }: { children: ReactNode }) {
   const { testMode, workDesignEnabled } = usePresentation();
-  const s = useStory();
+  const story = useStory();
   const readerContent = useRef<HTMLElement>(null);
   const readerFollow = useBottomFollow(
-    s.reader,
+    story.reader,
     readerContent,
-    !!s.active || s.submitting.includes(s.viewKey),
+    !!story.active || story.submitting.includes(story.viewKey),
     false
   );
   const generate: StoryState['generate'] = useStableHandler(
     (...args: Parameters<StoryState['generate']>) => {
       readerFollow.follow();
-      return s.generate(...args);
+      return story.generate(...args);
     }
   );
   const readerFollowing = readerFollow.following;
   // biome-ignore lint/correctness/useExhaustiveDependencies: Changing the chat ends following the previous chat.
   useEffect(() => {
     readerFollowing.current = false;
-  }, [s.viewKey]);
+  }, [story.viewKey]);
 
   const { setScope: setThemeScope } = useThemes();
-  const themeChatId = s.destination === 'story' ? s.selected : undefined;
+  const themeChatId = story.destination === 'story' ? story.selected : undefined;
   const themeBotId = themeChatId
-    ? s.chats.find((chat) => chat.id === themeChatId)?.botId
+    ? story.chats.find((chat) => chat.id === themeChatId)?.botId
     : undefined;
   const themeWorkPresentation =
-    themeChatId && s.detail?.chat.id === themeChatId ? s.detail.reader.workPresentation : undefined;
+    themeChatId && story.detail?.chat.id === themeChatId
+      ? story.detail.reader.workPresentation
+      : undefined;
   const workSession =
-    themeChatId && s.detail?.chat.id === themeChatId ? s.detail.profile?.workSession : undefined;
+    themeChatId && story.detail?.chat.id === themeChatId
+      ? story.detail.profile?.workSession
+      : undefined;
   const hasVisualVariants = Boolean(
     themeWorkPresentation?.visuals?.variants?.length && workSession?.fields.length
   );
@@ -205,11 +209,11 @@ export function StoryProvider({ children }: { children: ReactNode }) {
   useEffect(
     () =>
       watchPresentationWriteFailure(() =>
-        s.setError(
+        story.setError(
           '이 브라우저에 설정을 저장하지 못했어요. 새로고침하면 이전 값으로 돌아가요. 브라우저의 사이트 저장 공간을 확인해 주세요.'
         )
       ),
-    [s.setError]
+    [story.setError]
   );
 
   const [nativeNotices, setNativeNotices] = useState<string[]>([]);
@@ -220,7 +224,7 @@ export function StoryProvider({ children }: { children: ReactNode }) {
 
   const [sceneDeletion, setSceneDeletion] = useState<SceneDeletionState | null>(null);
   const openSceneDeletion = useStableHandler((chatId: string, sourceId: string) => {
-    setSceneDeletion({ chatId, sourceId, onDeleted: s.sceneDeletionCompletion(chatId) });
+    setSceneDeletion({ chatId, sourceId, onDeleted: story.sceneDeletionCompletion(chatId) });
   });
   const closeSceneDeletion = useCallback((target: SceneDeletionState) => {
     setSceneDeletion((current) => (current === target ? null : current));
@@ -257,18 +261,18 @@ export function StoryProvider({ children }: { children: ReactNode }) {
   const [optionsDirty, setOptionsDirty] = useState(false);
   const [optionsBusy, setOptionsBusy] = useState(false);
 
-  const sceneCount = s.detail?.reader.navigation.length ?? 0;
-  const currentPrompt = s.currentPrompt;
-  const pinned = s.detail?.profile?.pinned;
+  const sceneCount = story.detail?.reader.navigation.length ?? 0;
+  const currentPrompt = story.currentPrompt;
+  const pinned = story.detail?.profile?.pinned;
   const promptAvailable = !pinned?.mainPromptPresetId || !!currentPrompt;
-  const selectedDetail = s.detail?.chat.id === s.selected ? s.detail : null;
+  const selectedDetail = story.detail?.chat.id === story.selected ? story.detail : null;
   const chatOptions = useChatOptions(
-    s.selected,
-    s.destination === 'story',
+    story.selected,
+    story.destination === 'story',
     selectedDetail
       ? `${selectedDetail.chat.settingsRevision}:${selectedDetail.profile?.revision ?? ''}`
       : null,
-    selectedDetail ? `${selectedDetail.chat.headRevision}:${s.active?.id ?? ''}` : null
+    selectedDetail ? `${selectedDetail.chat.headRevision}:${story.active?.id ?? ''}` : null
   ).data;
   const hasCreativeOptions =
     optionsDirty ||
@@ -276,7 +280,7 @@ export function StoryProvider({ children }: { children: ReactNode }) {
       (chatOptions?.controls ?? promptControls(currentPrompt.program)).length > 0);
   const creativePresets = useMemo(
     () =>
-      s.library?.promptCombinations?.filter(
+      story.library?.promptCombinations?.filter(
         (item) =>
           currentPrompt &&
           matchesPromptCombination(
@@ -286,31 +290,34 @@ export function StoryProvider({ children }: { children: ReactNode }) {
             currentPrompt.program
           )
       ) ?? [],
-    [s.library?.promptCombinations, currentPrompt]
+    [story.library?.promptCombinations, currentPrompt]
   );
 
-  const chatsByBot = useMemo(() => indexChatsByBot(s.chats), [s.chats]);
+  const chatsByBot = useMemo(() => indexChatsByBot(story.chats), [story.chats]);
 
-  const copyingChats = useMemo(() => s.forking.map((key) => key.split(':')[0]), [s.forking]);
+  const copyingChats = useMemo(
+    () => story.forking.map((key) => key.split(':')[0]),
+    [story.forking]
+  );
 
-  const mainModelRef = pinned?.mainModel ?? s.promptWorkspace?.modelRoutes.main;
-  const mainModel = s.library?.models.find((item) => item.id === mainModelRef?.id);
+  const mainModelRef = pinned?.mainModel ?? story.promptWorkspace?.modelRoutes.main;
+  const mainModel = story.library?.models.find((item) => item.id === mainModelRef?.id);
   const mainAvailable =
     !!mainModel &&
-    !!s.library &&
-    isModelSelectable(mainModel, s.library.models, s.library.connections);
-  const mainConnection = s.library?.connections.find(
+    !!story.library &&
+    isModelSelectable(mainModel, story.library.models, story.library.connections);
+  const mainConnection = story.library?.connections.find(
     (connection) => connection.id === mainModel?.connectionId
   );
   const imageSupport =
     mainModel && mainConnection
       ? imageInputSupported(mainConnection.protocol, mainModel.modelId)
       : null;
-  const modelCheckReady = !!s.detail && !!s.library && !!s.promptWorkspace;
+  const modelCheckReady = !!story.detail && !!story.library && !!story.promptWorkspace;
   const mainDescription = !modelCheckReady
     ? '본문 모델을 확인하고 있어요'
     : mainModel
-      ? `${modelLabel(mainModel, s.library)}${mainAvailable ? '' : ', 사용 불가'}`
+      ? `${modelLabel(mainModel, story.library)}${mainAvailable ? '' : ', 사용 불가'}`
       : mainModelRef
         ? '선택한 본문 모델: 확인 필요'
         : '본문 모델을 선택해 주세요';
@@ -323,27 +330,30 @@ export function StoryProvider({ children }: { children: ReactNode }) {
         : '모델 선택';
 
   const inputTranslationDisabled =
-    optionsBusy || !s.detail || s.hasPendingRequest || s.submitting.includes(s.viewKey);
+    optionsBusy ||
+    !story.detail ||
+    story.hasPendingRequest ||
+    story.submitting.includes(story.viewKey);
 
   const composerStatus = [
-    s.hasPendingRequest && !s.submitting.includes(s.viewKey)
+    story.hasPendingRequest && !story.submitting.includes(story.viewKey)
       ? '이전 요청이 접수됐는지 확인해 주세요.'
       : '',
-    s.cancelling ? '원문 생성 취소 중…' : '',
-    s.imagesDecoding ? '참고 이미지를 준비하고 있어요…' : '',
-    s.draftImages.length && !testMode && imageSupport === false
+    story.cancelling ? '원문 생성 취소 중…' : '',
+    story.imagesDecoding ? '참고 이미지를 준비하고 있어요…' : '',
+    story.draftImages.length && !testMode && imageSupport === false
       ? '선택한 모델은 이미지 입력을 지원하지 않아요.'
       : '',
-    s.profileDirty ? '채팅 설정에 저장하지 않은 변경이 있어요.' : '',
+    story.profileDirty ? '채팅 설정에 저장하지 않은 변경이 있어요.' : '',
   ]
     .filter(Boolean)
     .join(' ');
 
   const syncReaderScrolled = useCallback(() => {
-    const reader = s.reader.current;
+    const reader = story.reader.current;
     const workspace = reader?.closest('.story-workspace');
     if (workspace) workspace.toggleAttribute('data-reader-scrolled', (reader?.scrollTop ?? 0) > 4);
-  }, [s.reader]);
+  }, [story.reader]);
 
   const onReaderScroll = useStableHandler(() => {
     readerFollow.onScroll();
@@ -353,11 +363,11 @@ export function StoryProvider({ children }: { children: ReactNode }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: Reset header scroll chrome when switching chats or views.
   useEffect(() => {
     syncReaderScrolled();
-  }, [s.viewKey, s.selected, s.destination, syncReaderScrolled]);
+  }, [story.viewKey, story.selected, story.destination, syncReaderScrolled]);
 
   const workspace = useMemo<StoryWorkspaceContextValue>(
     () => ({
-      s,
+      story,
       readerContent,
       sourceEditing,
       optionsDirty,
@@ -389,7 +399,7 @@ export function StoryProvider({ children }: { children: ReactNode }) {
       pushNativeNotices,
     }),
     [
-      s,
+      story,
       sourceEditing,
       optionsDirty,
       optionsBusy,
@@ -420,32 +430,32 @@ export function StoryProvider({ children }: { children: ReactNode }) {
 
   const libraryValue = useMemo<StoryLibraryContextValue>(
     () => ({
-      chats: s.chats,
-      library: s.library,
-      libraryError: s.libraryError,
-      selected: s.selected,
-      destination: s.destination,
-      viewKey: s.viewKey,
-      tasks: s.tasks,
-      copyChat: s.copyChat,
-      loadChats: s.loadChats,
-      retryLibrary: s.retryLibrary,
-      setError: s.setError,
+      chats: story.chats,
+      library: story.library,
+      libraryError: story.libraryError,
+      selected: story.selected,
+      destination: story.destination,
+      viewKey: story.viewKey,
+      tasks: story.tasks,
+      copyChat: story.copyChat,
+      loadChats: story.loadChats,
+      retryLibrary: story.retryLibrary,
+      setError: story.setError,
       chatsByBot,
       copyingChats,
     }),
     [
-      s.chats,
-      s.library,
-      s.libraryError,
-      s.selected,
-      s.destination,
-      s.viewKey,
-      s.tasks,
-      s.copyChat,
-      s.loadChats,
-      s.retryLibrary,
-      s.setError,
+      story.chats,
+      story.library,
+      story.libraryError,
+      story.selected,
+      story.destination,
+      story.viewKey,
+      story.tasks,
+      story.copyChat,
+      story.loadChats,
+      story.retryLibrary,
+      story.setError,
       chatsByBot,
       copyingChats,
     ]
@@ -453,20 +463,20 @@ export function StoryProvider({ children }: { children: ReactNode }) {
 
   const editorFlagsValue = useMemo<StoryEditorFlagsContextValue>(
     () => ({
-      composerDraft: s.composerDraft,
+      composerDraft: story.composerDraft,
       sourceEditing,
       optionsDirty,
-      profileDirty: s.profileDirty,
+      profileDirty: story.profileDirty,
     }),
-    [s.composerDraft, sourceEditing, optionsDirty, s.profileDirty]
+    [story.composerDraft, sourceEditing, optionsDirty, story.profileDirty]
   );
 
   return (
     <StoryLibraryContext value={libraryValue}>
       <StoryEditorFlagsContext value={editorFlagsValue}>
         <StoryWorkspaceContext value={workspace}>
-          <StorySeenRunsProvider viewKey={s.viewKey} onRunSeenRef={onRunSeenRef}>
-            <TransientNotice content={s.notice} />
+          <StorySeenRunsProvider viewKey={story.viewKey} onRunSeenRef={onRunSeenRef}>
+            <TransientNotice content={story.notice} />
             <ReaderEditingContext value={onSourceEditing}>{children}</ReaderEditingContext>
             <Dialog
               open={nativeNotices.length > 0}

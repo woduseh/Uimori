@@ -37,7 +37,7 @@ import type { ThemeSubTab } from './ThemeSettings.js';
 import { readSettingsLocation, rememberSettingsLocation } from './settings-location.js';
 import {
   AboutSettingsTab,
-  AgentPermissionSettingsTab,
+  AgentsAndSubscriptionsSettingsTab,
   ConnectionSettingsTab,
   DataSettingsTab,
   DiagnosticsSettingsTab,
@@ -715,7 +715,7 @@ export function AppSettingsPanel({
                       </div>
                     )}
                     {key === 'agent-permissions' && (
-                      <AgentPermissionSettingsTab
+                      <AgentsAndSubscriptionsSettingsTab
                         active={active === 'agent-permissions' && showingDetail}
                         onDirtyChange={setAgentPermissionsDirty}
                         onSaveHandlerChange={saveGroup.registrations.agentPermissions}

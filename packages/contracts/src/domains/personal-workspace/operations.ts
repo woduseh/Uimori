@@ -446,7 +446,6 @@ export const personalWorkspaceOperations = {
     z.looseObject({
       items: z.array(z.looseObject({ chatId: z.string(), acknowledgementKey: z.string() })),
       running: z.array(z.looseObject({ chatId: z.string() })),
-      helpers: z.array(z.looseObject({ id: z.string() })).optional(),
     })
   ),
   acknowledgeChatActivity: defineOperation(

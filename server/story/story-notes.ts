@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { validateAuthorNote, visibleAuthorNotes, type AuthorNote } from '../../core/notes.js';
+import { validateUserNote, visibleUserNotes, type UserNote } from '../../core/notes.js';
 import { sourceHash, type SourceScope } from '../../core/source-history.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
 import {
@@ -44,20 +44,18 @@ export class StoryNotes {
       )?.revision ?? 0
     );
   }
-  private storedNotes(chatId: string): AuthorNote[] {
+  private storedNotes(chatId: string): UserNote[] {
     const row = this.db
       .prepare('SELECT notes FROM chat_author_notes WHERE chat_id=?')
       .get(chatId) as Row | undefined;
     if (!row) return [];
     const parsed = JSON.parse(String(row.notes));
-    return Array.isArray(parsed) ? (parsed as AuthorNote[]) : [];
+    return Array.isArray(parsed) ? (parsed as UserNote[]) : [];
   }
-  entries(scope: SourceScope): AuthorNote[] {
-    return visibleAuthorNotes(scope, this.storedNotes(scope.chatId)).filter(
-      (note) => !note.retired
-    );
+  entries(scope: SourceScope): UserNote[] {
+    return visibleUserNotes(scope, this.storedNotes(scope.chatId)).filter((note) => !note.retired);
   }
-  branchEntries(scope: SourceScope, currentHead: string | null): AuthorNote[] {
+  branchEntries(scope: SourceScope, currentHead: string | null): UserNote[] {
     const target = scope.history.at(-1)?.revision ?? null;
     if (target === currentHead) return this.entries(scope);
     let saved = readSceneCheckpoint(
@@ -70,8 +68,8 @@ export class StoryNotes {
         .authorNotes;
     }
     if (saved === undefined) return this.entries(scope);
-    const notes: AuthorNote[] = saved ? JSON.parse(saved.notes) : [];
-    return visibleAuthorNotes(scope, notes).filter((note) => !note.retired);
+    const notes: UserNote[] = saved ? JSON.parse(saved.notes) : [];
+    return visibleUserNotes(scope, notes).filter((note) => !note.retired);
   }
 
   private inactiveAnchor(scope: SourceScope, noteId: string): string | undefined {
@@ -98,7 +96,7 @@ export class StoryNotes {
     head: string | null,
     revision: number,
     updatedAt: string,
-    patch: (notes: AuthorNote[]) => AuthorNote[]
+    patch: (notes: UserNote[]) => UserNote[]
   ) {
     const ids = this.db
       .prepare(
@@ -118,7 +116,7 @@ export class StoryNotes {
       // A sparse descendant already inherits the patched snapshot from its parent.
       if (checkpoint?.authorNotes === undefined && id !== anchor) continue;
       const saved = checkpoint?.authorNotes;
-      const notes: AuthorNote[] =
+      const notes: UserNote[] =
         saved === undefined
           ? this.branchEntries(this.scope(chatId, id), head)
           : saved
@@ -136,7 +134,7 @@ export class StoryNotes {
   canonHash(scope: SourceScope): string {
     return sourceHash(JSON.stringify(this.entries(scope).sort((a, b) => a.id.localeCompare(b.id))));
   }
-  write(chatId: string, value: unknown): { note: AuthorNote; revision: number } {
+  write(chatId: string, value: unknown): { note: UserNote; revision: number } {
     const body = record(value);
     fields(body, [
       'text',
@@ -229,9 +227,9 @@ export class StoryNotes {
           validationScope = this.scope(chatId, atRevision);
         }
       }
-      let note: AuthorNote;
+      let note: UserNote;
       try {
-        note = validateAuthorNote(
+        note = validateUserNote(
           {
             id: randomUUID(),
             chatId,
@@ -248,7 +246,7 @@ export class StoryNotes {
       } catch {
         throw new HttpError(400, 'Invalid note kind or origin');
       }
-      const patch = (notes: AuthorNote[]) => {
+      const patch = (notes: UserNote[]) => {
         if (!replacesId) return [...notes, note];
         if (!notes.some((item) => item.id === replacesId)) return notes;
         return body.retired

@@ -328,7 +328,7 @@ test('card imports preserve all lore, trimmed like the Risu decorator reader, an
     expect(resources.find((item) => item.id.endsWith(':lore:lore-1'))?.text).toBe(
       'Earlier travel with {{user}}.'
     );
-    expect(store.story.notes.revision(result.chat.id)).toBe(0);
+    expect(store.authorNotes.notes.revision(result.chat.id)).toBe(0);
     expect(JSON.stringify(bot)).not.toContain(source.base64);
     const selectedBody = { ...body, idempotencyKey: 'with-memory', memoryIds: ['lore-1'] };
     await expect(applyRisuImport(store, selectedBody)).rejects.toThrow('Unknown request field');
@@ -343,7 +343,7 @@ test('card imports preserve all lore, trimmed like the Risu decorator reader, an
         .resources(secondChat.id, store.profiles.snapshot(secondChat.id))
         .find((item) => item.id.endsWith(':lore:lore-1'))?.text
     ).toBe('Earlier travel with {{user}}.');
-    expect(store.story.notes.revision(secondChat.id)).toBe(0);
+    expect(store.authorNotes.notes.revision(secondChat.id)).toBe(0);
 
     expect(await applyRisuImport(store, body)).toMatchObject({
       receipt: { id: result.receipt.id, created: false },

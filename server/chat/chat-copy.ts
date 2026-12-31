@@ -42,7 +42,7 @@ import { normalizeStoredSceneOverride } from '../db/narrative-frame-compat.js';
 import { sha256Hex } from '../../core/sha256.js';
 import { mapJsonStrings } from '../../core/portable-media-refs.js';
 import { assertValidWorkState } from '../../core/work-state-actions.js';
-import { visibleAuthorNotes, type AuthorNote } from '../../core/notes.js';
+import { visibleUserNotes, type UserNote } from '../../core/notes.js';
 import { validateChatVariableState } from '../../core/chat-variables.js';
 import { exportChatTranscript, importChatTranscript } from './chat-transcript.js';
 import { readChatVariables } from './chat-variables.js';
@@ -560,17 +560,17 @@ function restoreCopiedState(
       'SELECT revision, notes, updated_at AS updatedAt FROM chat_author_notes WHERE chat_id=?'
     )
     .get(chatId) as { revision: number; notes: string; updatedAt: string } | undefined;
-  const restoredNotes: AuthorNote[] = restoredNotesRow
-    ? (JSON.parse(String(restoredNotesRow.notes)) as AuthorNote[])
+  const restoredNotes: UserNote[] = restoredNotesRow
+    ? (JSON.parse(String(restoredNotesRow.notes)) as UserNote[])
     : [];
-  const validNotes = restoredNotesRow ? visibleAuthorNotes({ chatId, history }, restoredNotes) : [];
-  const notesByRevision = new Map<string | null, AuthorNote[]>();
+  const validNotes = restoredNotesRow ? visibleUserNotes({ chatId, history }, restoredNotes) : [];
+  const notesByRevision = new Map<string | null, UserNote[]>();
   for (const note of validNotes) {
     const bucket = notesByRevision.get(note.atRevision);
     if (bucket) bucket.push(note);
     else notesByRevision.set(note.atRevision, [note]);
   }
-  const runningVisibleNotes: AuthorNote[] = [...(notesByRevision.get(null) ?? [])];
+  const runningVisibleNotes: UserNote[] = [...(notesByRevision.get(null) ?? [])];
   let runningVisibleNotesJson = restoredNotesRow ? JSON.stringify(runningVisibleNotes) : '';
   const notesRevision = restoredNotesRow ? Number(restoredNotesRow.revision) : 0;
   const notesUpdatedAt = restoredNotesRow ? String(restoredNotesRow.updatedAt) : '';

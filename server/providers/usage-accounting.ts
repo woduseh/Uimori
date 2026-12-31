@@ -5,7 +5,7 @@ import type { CostEstimate } from '../../core/pricing-types.js';
 import { reportUnexpectedFailure } from '../unexpected-failure.js';
 
 export function inferUsageKind(
-  wire: Omit<Partial<WireRecord>, 'role'> & { role: WireRecord['role'] | 'status' }
+  wire: Omit<Partial<WireRecord>, 'role'> & { role: WireRecord['role'] | 'helper' | 'status' }
 ): UsageKind {
   if (
     wire.judgment ||
@@ -25,6 +25,8 @@ export function inferUsageKind(
       return 'input-suggestion';
     case 'context':
       return 'summary';
+    case 'selectionRevision':
+      return 'selection-revision';
     case 'helper':
       return 'helper';
     case 'image':

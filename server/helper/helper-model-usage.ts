@@ -9,10 +9,10 @@ const globalRoleSettings: Record<string, string> = {
   main: 'global.mainModel',
   translation: 'global.translationModel',
   title: 'global.titleModel',
-  helper: 'global.helperModel',
+  selectionRevision: 'global.selectionRevisionModel',
   illustrationPrompt: 'global.illustrationPromptModel',
   context: 'global.contextModel',
-  extension: 'global.scriptModel',
+  script: 'global.scriptModel',
 };
 
 export function modelInUse(store: Store, modelId: string): string | null {

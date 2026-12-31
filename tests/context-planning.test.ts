@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import { DEFAULT_LORE_CONTEXT } from '../core/lore-context.js';
 import { defaultProfile, type ModelSnapshot } from '../core/product.js';
-import { executeTool } from '../core/provider.js';
+import { executeTool } from '../core/writer-tools.js';
 import type { RunSnapshot } from '../core/types.js';
 import { buildMainProviderRequest } from '../server/execution/main-request.js';
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';

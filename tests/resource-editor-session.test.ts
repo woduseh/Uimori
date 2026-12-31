@@ -15,7 +15,7 @@ import {
   type RecoveryBuffer,
 } from '../web/features/library/editor-recovery.js';
 import { ResourceEditorSession } from '../web/features/library/resource-editor-session.js';
-import { nativeContentDraft } from '../web/features/library/native-content-draft.js';
+import { risuContentDraft } from '../web/features/library/risu-content-draft.js';
 import { shownRejection } from './shown-error.js';
 
 const { api } = vi.hoisted(() => ({ api: vi.fn() }));
@@ -39,7 +39,7 @@ const model: ContentEditModel = {
   text: 'Body',
   loading: 'pinned',
   relatedIds: [],
-  package: nativeContentDraft('bot'),
+  package: risuContentDraft('bot'),
 };
 const saved = (value = model, revision = 1, id = 'one') => ({ ...value, id, revision });
 function deferred<T>() {

@@ -6,7 +6,7 @@ import type { Cut } from './illustration-progress.js';
 import { appQueryClient, queryKeys } from '../../lib/query-client.js';
 import { readingScrollport } from '../settings/theme-body-scroll.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
-import { deferredPanel } from '../../ui/deferredPanel.js';
+import { deferredPanel } from '../../ui/DeferredPanel.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';

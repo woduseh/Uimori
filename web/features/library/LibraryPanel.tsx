@@ -38,7 +38,7 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import { AddIcon, WorkIcon } from '../../ui/ui-icons.js';
 import { LibraryCatalogView } from './LibraryCatalogView.js';
-import { ContentEditor } from './LibraryContentEditor.js';
+import { LibraryContentEditor } from './LibraryContentEditor.js';
 import { NativeWorkCreator } from './NativeWorkCreator.js';
 import {
   type FolderFilter,
@@ -708,7 +708,7 @@ ${warnings[1]}`
           onRetry={() => void reload().catch(() => {})}
         />
       ) : editing ? (
-        <ContentEditor
+        <LibraryContentEditor
           key={editing.item ? refValue(editing.item) : `new-${editing.kind}`}
           library={library}
           reload={reload}

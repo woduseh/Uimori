@@ -16,7 +16,7 @@ import {
   executeTool,
   roleResources,
   knowledgeReadResults,
-} from '../../core/provider.js';
+} from '../../core/writer-tools.js';
 import type { Resource, Run, RunSnapshot } from '../../core/types.js';
 import { resolveFlashbackReadScope } from '../execution/flashback-scope.js';
 import type { Store } from '../store.js';
@@ -59,7 +59,9 @@ function loreRunIsCurrent(store: Store, run: Run): boolean {
       original.runId === run.id &&
       original.hash === current.hash &&
       run.snapshot.loreContext.canonHash ===
-        store.story.notes.canonHash(store.story.notes.scope(run.chatId, run.parentRevision))
+        store.authorNotes.notes.canonHash(
+          store.authorNotes.notes.scope(run.chatId, run.parentRevision)
+        )
     );
   } catch {
     return false;
@@ -250,8 +252,8 @@ export function freezeLoreContext(store: Store, snapshot: RunSnapshot): RunSnaps
           capturedSources: snapshot.capturedSources,
         }).readThroughRevision
       : snapshot.parentRevision;
-  const canonHash = store.story.notes.canonHash(
-    store.story.notes.scope(snapshot.chatId, readRevision)
+  const canonHash = store.authorNotes.notes.canonHash(
+    store.authorNotes.notes.scope(snapshot.chatId, readRevision)
   );
   const retained = readRevision
     ? readLoreRetention(store, snapshot.chatId, readRevision)

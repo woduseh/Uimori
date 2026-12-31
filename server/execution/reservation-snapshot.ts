@@ -14,7 +14,7 @@ import { AppError, validationAppError } from '../app-errors.js';
 import type { Store } from '../store.js';
 import { ChatOptionsStore } from '../chat/chat-options.js';
 import { freezeLoreContext } from '../story/lore-context.js';
-import { ContextPlanError, planInputContext, seedContextPlan } from '../story/context-planning.js';
+import { seedContextPlan } from '../story/context-planning.js';
 import { captureLogicalHistory, compileSnapshotPrompt } from '../library/prompt-snapshot.js';
 import { loreSelectionPending } from '../story/lore-selection.js';
 import { resolveRunVariableProfile } from '../chat/chat-variable-context.js';
@@ -32,7 +32,6 @@ export type ReservationPurpose =
       runId: string;
       supersedesRunId?: string;
     }
-  | { purpose: 'helper-context' }
   | {
       purpose: 'preview-main' | 'preview-translation';
       executionClock: () => NonNullable<RunSnapshot['executionClock']>;
@@ -51,7 +50,6 @@ export function freezeReservationSnapshot(
 
   const reserved = options.purpose === 'run' || options.purpose === 'authored';
   const authored = options.purpose === 'authored';
-  const helper = options.purpose === 'helper-context';
   const translationPreview = options.purpose === 'preview-translation';
   if (
     reserved &&
@@ -71,14 +69,7 @@ export function freezeReservationSnapshot(
 
   // Resolve NarrativeReadScope (flashback time anchor) BEFORE variables, Story Notes,
   // captureLogicalHistory, narrative ledger replay, lore retention, Story Guide, and compaction.
-  if (
-    store.narrativeLedger &&
-    !authored &&
-    !translationPreview &&
-    (options.purpose === 'run' ||
-      options.purpose === 'preview-main' ||
-      options.purpose === 'helper-context')
-  ) {
+  if (store.narrativeLedger && (options.purpose === 'run' || options.purpose === 'preview-main')) {
     let inlineDirection: RunSnapshot['turnDirection'];
     if (base.turnDirection !== undefined) {
       try {
@@ -161,14 +152,13 @@ export function freezeReservationSnapshot(
     );
     if (choices) frozen = { ...frozen, storyUiThemeChoices: choices };
   }
-  if (!authored) frozen = store.story.prepareRunInTransaction(frozen);
+  if (!authored) frozen = store.authorNotes.prepareRunInTransaction(frozen);
   frozen = { ...frozen, logicalHistory: captureLogicalHistory(store, frozen) };
   if (
     store.narrativeLedger &&
     (options.purpose === 'run' ||
       options.purpose === 'preview-main' ||
-      options.purpose === 'preview-translation' ||
-      options.purpose === 'helper-context')
+      options.purpose === 'preview-translation')
   ) {
     const { turnDirection: inlineDirection, ...withoutTurnDirection } = frozen;
     const isTranslationPreview = options.purpose === 'preview-translation';
@@ -197,16 +187,6 @@ export function freezeReservationSnapshot(
   }
   if (!translationPreview) frozen = freezeLoreContext(store, frozen);
 
-  if (helper) {
-    const seeded = seedContextPlan(frozen);
-    if (!seeded.contextPlan) return seeded;
-    try {
-      return planInputContext(seeded);
-    } catch (error) {
-      if (error instanceof ContextPlanError) return { ...seeded, contextPlan: error.plan };
-      throw error;
-    }
-  }
   return reserved ? compileSnapshotPrompt(authored ? frozen : seedContextPlan(frozen)) : frozen;
 }
 

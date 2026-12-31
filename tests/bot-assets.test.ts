@@ -15,13 +15,13 @@ import {
   detectBotAssetGuidanceTargets,
   stripBotAssetTagsForModel,
 } from '../core/bot-assets.js';
-import { translationInput } from '../core/auxiliary.js';
+import { translationInput } from '../core/translation-execution.js';
 import {
   nativeIconImageIds,
   nativePackageUsesCardImageSyntax,
   type RisuContentSource,
 } from '../core/risu-native.js';
-import { buildMainInput, executeTool } from '../core/provider.js';
+import { buildMainInput, executeTool } from '../core/writer-tools.js';
 import { ASSET_SEARCH_TOOL_NAME } from '../core/read-tools.js';
 import { NATIVE_STATIC_HOST_CONTEXT_ID } from '../core/provider-messages.js';
 import type { RisuContent } from '../core/risu-content.js';

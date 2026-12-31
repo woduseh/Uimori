@@ -13,7 +13,7 @@ import { basename, relative, sep } from 'node:path';
 import { z } from 'zod/v4';
 import { PROVIDER_PROTOCOLS } from '../core/product.js';
 import { agentPermissionRoutes } from './helper/agent-permissions.js';
-import { agentRuntimeRoutes } from './helper/agent-runtime-routes.js';
+import { agentRuntimeRoutes } from './providers/agent-runtime-routes.js';
 import { asAppError, errorWire } from './app-errors.js';
 import { APP_VERSION } from './app-version.js';
 import { autoTranslationDefaultRoutes } from './execution/auto-translation-defaults.js';
@@ -67,7 +67,8 @@ import { packageImageRoutes } from './illustration/package-images.js';
 import { packageMediaRoutes } from './library/package-media.js';
 import { createPackagePresentationRuntime } from './library/package-presentation-routes.js';
 import { revalidatePrivateJson } from './private-etag.js';
-import { productRoutes } from './library/product-routes.js';
+import { registerAuthRoutes } from './auth-routes.js';
+import { workspaceRoutes } from './library/workspace-routes.js';
 import { promptWorkspaceRoutes } from './library/prompt-workspace.js';
 import {
   connectionTestRoutes,
@@ -100,7 +101,7 @@ import { createRunExecutor } from './execution/run-executor.js';
 import { sceneDeletionRoutes } from './chat/scene-deletion.js';
 import { selectionRevisionRoutes } from './selection-revision.js';
 import { Store } from './store.js';
-import { storyRoutes } from './story/story-routes.js';
+import { authorNotesRoutes } from './story/author-notes-routes.js';
 import { storyUiRoutes } from './story/story-ui-routes.js';
 import { workStateActionRoutes } from './story/work-state-action-routes.js';
 import {
@@ -435,21 +436,23 @@ export async function createApp(options: AppOptions): Promise<App> {
       );
   });
 
-  const session = productRoutes(app, store, {
+  const session = registerAuthRoutes(app, store, {
     maintenance: () => maintenanceStatus(store, forcedClosed),
-    credentials,
-    codex,
     accessToken: options.accessToken,
     mcpToken: mcp,
     internalMcpToken,
     publicOrigin: network.publicOrigin,
-    publish,
-    onChatDeleted: chatDeleted,
-    presentationRuntime,
     onAuthChanged: () => {
       pushService?.revokeInactive();
       publishAll();
     },
+  });
+  workspaceRoutes(app, store, {
+    credentials,
+    codex,
+    publish,
+    onChatDeleted: chatDeleted,
+    presentationRuntime,
   });
   pruneExpiredSessions = session.pruneExpired;
   requestMetrics.addAuthenticationMark();
@@ -590,7 +593,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     track: (work) => runtime.track(work),
     authenticated: session.authenticated,
   });
-  storyRoutes(app, store);
+  authorNotesRoutes(app, store);
   workStateActionRoutes(app, store, publish, {
     queue: runtime,
     resolveCredential,

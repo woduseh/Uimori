@@ -40,7 +40,6 @@ export function useSelectionRevision({
   sourceId,
   identity,
 }: {
-  chatId?: string;
   sourceId: string;
   identity: string | null;
 }) {

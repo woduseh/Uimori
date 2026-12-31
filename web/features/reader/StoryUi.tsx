@@ -19,7 +19,7 @@ import {
   type StoryUiActionPayload,
   type StoryUiImagePolicy,
   StoryUiSurface,
-} from './story-ui-catalog.js';
+} from './StoryUiSurface.js';
 import { readStoryUiDraft, writeStoryUiDraft } from './story-ui-draft.js';
 import { modelStoryUiCss, scopedStoryUiCss, useStoryUiPresentation } from './story-ui-theme.js';
 import './story-ui-core.css';

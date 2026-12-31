@@ -6,7 +6,7 @@ export function readHelperChatContext(store: Store, chatId: string, value: unkno
   const args = record(value);
   fields(args, ['atSourceId']);
   const chat = store.chat(chatId);
-  const notesRevision = store.story.notes.revision(chatId);
+  const notesRevision = store.authorNotes.notes.revision(chatId);
   let notesHeadRevision: string | null = chat.headRevision;
   if (args.atSourceId !== undefined) {
     if (args.atSourceId === null) {
@@ -33,7 +33,7 @@ export function readHelperChatContext(store: Store, chatId: string, value: unkno
     headRevision: chat.headRevision,
     notesRevision,
     ...(args.atSourceId !== undefined ? { atSourceId: notesHeadRevision } : {}),
-    notes: store.story.notes.branchEntries(
+    notes: store.authorNotes.notes.branchEntries(
       {
         chatId,
         history: store.history(notesHeadRevision),

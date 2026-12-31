@@ -21,7 +21,7 @@ import { IconButton } from '../../ui/IconButton.js';
 import { IllustrationCropDialog } from './IllustrationCropDialog.js';
 import { IllustrationGenderSelect } from './IllustrationGenderSelect.js';
 import { ImageChoiceDialog } from './ImageChoiceDialog.js';
-import { NativeDeleteDialog } from '../library/NativeDeleteDialog.js';
+import { ItemDeleteDialog } from '../library/ItemDeleteDialog.js';
 
 import './illustration-appearance.css';
 
@@ -247,7 +247,7 @@ export function IllustrationAppearanceEditor({
           onClose={() => setCropping(null)}
         />
       )}
-      <NativeDeleteDialog
+      <ItemDeleteDialog
         target={removing ? removing.name.trim() || '이름' : null}
         action={'인물 삭제'}
         onCancel={() => setRemoving(null)}
@@ -427,7 +427,7 @@ function ProfileOutfits({
                 />
               )}
               {removing && (
-                <NativeDeleteDialog
+                <ItemDeleteDialog
                   target={slot.label || '복장'}
                   action="복장 삭제"
                   onCancel={() => setRemoving(false)}

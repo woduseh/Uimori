@@ -24,8 +24,8 @@ import { SectionNavigation } from '../workspace/SectionNavigation.js';
 import { SettingsPageHeader } from '../settings/SettingsPageHeader.js';
 import { ProfileEditor, type ProfileSection } from './ProfileEditor.js';
 import { AssetEditor } from '../library/AssetEditor.js';
-import { IllustrationReferencesEditor } from '../illustration/IllustrationReferences.js';
-import { SettingsEditor } from '../settings/RuntimeSettings.js';
+import { IllustrationReferencesEditor } from '../illustration/IllustrationReferencesEditor.js';
+import { ChatGenerationSettings } from '../settings/ChatGenerationSettings.js';
 import { ChatVariables } from './ChatVariables.js';
 import {
   type IllustrationPresetCatalog,
@@ -57,7 +57,7 @@ const saveSections = ['profile', 'image', 'reference', 'runtime', 'variables'] a
 const generationSections = ['profile', 'runtime'] as const;
 const discardAllSections = ['variables'] as const;
 
-export type Section = ProfileSection | 'story' | 'images' | 'packages';
+export type Section = ProfileSection | 'packages' | 'models';
 const categories = chatCategories.map(({ key, label, icon, group }) => ({
   id: key,
   title: label,
@@ -66,7 +66,7 @@ const categories = chatCategories.map(({ key, label, icon, group }) => ({
 }));
 
 const isProfile = (section: Section): section is ProfileSection =>
-  ['characters', 'prompts', 'models', 'story', 'images'].includes(section);
+  section !== 'packages' && section !== 'models';
 
 export function ChatSettingsPanel({
   state,
@@ -435,7 +435,7 @@ export function ChatSettingsPanel({
                     generationSettings={
                       visited.includes('prompts') && (
                         <div hidden={profileTab !== 'prompts'}>
-                          <SettingsEditor
+                          <ChatGenerationSettings
                             chat={detail.chat}
                             onSaved={() => state.refresh(state.selected)}
                             onError={state.setError}

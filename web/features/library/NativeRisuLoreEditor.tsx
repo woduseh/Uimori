@@ -40,7 +40,7 @@ import {
   removeLoreFolder,
   type LoreEntry,
   type LoreDropPosition,
-} from './native-lore-document.js';
+} from './risu-lore-document.js';
 import { useStudioItem } from './EditorStudio.js';
 import { EditorHelperItemAction } from '../helper/EditorHelperAction.js';
 import './native-risu-lore.css';

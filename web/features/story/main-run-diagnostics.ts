@@ -1,7 +1,7 @@
 import type { ProviderRejection } from '../../../core/provider-rejection.js';
 import { providerFailureKey } from '../providers/provider-failure.js';
 import { rejectionMessage } from '../providers/provider-rejection.js';
-import { auxiliaryErrorDiagnostic } from './auxiliary-error.js';
+import { jobErrorDiagnostic } from './job-error-diagnostics.js';
 import { knownContextError } from './context-error.js';
 import { mainJudgmentError } from './main-judgment-error.js';
 
@@ -84,7 +84,7 @@ export function isErrorCodeLike(value: string): boolean {
   return /^[A-Z][A-Z0-9_-]{2,}(?::[A-Za-z0-9_-]+)*$/u.test(value);
 }
 
-export function auxiliarySettingsTarget(code: string | null): ActivitySettingsTarget | null {
+export function jobErrorSettingsTarget(code: string | null): ActivitySettingsTarget | null {
   if (!code) return null;
   if (
     code.startsWith('MODEL_REQUIRED:') ||
@@ -270,7 +270,7 @@ export function resolveMainRunDiagnostic({
           ? { scope: 'chat', section: 'prompts', label: '생성 설정' }
           : rawError === 'MAIN_RESPONSE_REFUSED'
             ? { scope: 'app', tab: 'models', label: '역할별 모델' }
-            : auxiliarySettingsTarget(rawError),
+            : jobErrorSettingsTarget(rawError),
     };
   }
 
@@ -328,14 +328,14 @@ export function resolveMainRunDiagnostic({
     };
   }
 
-  const aux = auxiliaryErrorDiagnostic(rawError);
+  const aux = jobErrorDiagnostic(rawError);
   if (aux.code) {
     return {
       summary: aux.summary,
       action: aux.action,
       code: aux.code,
       providerDetail: rejection?.message ?? null,
-      settingsTarget: auxiliarySettingsTarget(aux.code),
+      settingsTarget: jobErrorSettingsTarget(aux.code),
     };
   }
 

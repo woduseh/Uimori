@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react';
-import { LegacyStoryUi, StoryUi } from '../reader/LazyStoryUi.js';
+import { LegacyStoryUi, LazyStoryUi } from '../reader/LazyStoryUi.js';
 import { hasStoryUi, parseStoryUiSync } from '../reader/story-ui-parser.js';
 
 export function usePreviewStoryUi(storyUiText?: string, _options?: { isNativeWork?: boolean }) {
@@ -17,7 +17,7 @@ export function usePreviewStoryUi(storyUiText?: string, _options?: { isNativeWor
       if (!part || part.kind === 'prose') return null;
       if (part.kind !== 'ui') return <LegacyStoryUi text={part.text} />;
       return (
-        <StoryUi
+        <LazyStoryUi
           key={`${part.id}:${part.markup}`}
           segment={part}
           latest={false}

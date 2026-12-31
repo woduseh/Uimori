@@ -17,7 +17,7 @@ import { loreHistory, type RetainedLore } from '../../core/lore-context.js';
 import { placeNativeRisuLore } from '../../core/risu-native-lore.js';
 import { createDefaultRisuPrompt } from '../../core/prompt-defaults.js';
 import { attachMainHostContext } from '../execution/main-host-context.js';
-import { buildMainInput, type MainInput } from '../../core/provider.js';
+import { buildMainInput, type MainInput } from '../../core/writer-tools.js';
 import {
   compileRisuPrompt,
   type PromptCompilerVersion,

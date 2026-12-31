@@ -1,10 +1,10 @@
 import type { IllustrationDiagnostic } from '../../../core/illustration.js';
 import type { ProviderRejection } from '../../../core/provider-rejection.js';
 import type { ReaderActivitySummary } from '../../../core/types.js';
-import { auxiliaryErrorDiagnostic } from '../story/auxiliary-error.js';
+import { jobErrorDiagnostic } from '../story/job-error-diagnostics.js';
 import {
   type ActivitySettingsTarget,
-  auxiliarySettingsTarget,
+  jobErrorSettingsTarget,
   isErrorCodeLike,
   resolveMainRunDiagnostic,
 } from '../story/main-run-diagnostics.js';
@@ -324,7 +324,7 @@ export function resolveActivityDiagnostic({
       return null;
     }
 
-    const aux = auxiliaryErrorDiagnostic(rawError);
+    const aux = jobErrorDiagnostic(rawError);
     const knownCode = aux.code ?? (isErrorCodeLike(rawError) ? rawError : null);
     const fallbackSummary = aux.code !== null ? aux.summary : '번역 작업을 완료하지 못했어요.';
     return {
@@ -333,7 +333,7 @@ export function resolveActivityDiagnostic({
       code: knownCode,
       providerDetail: rejection?.message ?? (!knownCode ? rawError : null),
       nodeErrors: [],
-      settingsTarget: auxiliarySettingsTarget(knownCode),
+      settingsTarget: jobErrorSettingsTarget(knownCode),
     };
   }
 

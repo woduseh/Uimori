@@ -21,9 +21,9 @@ import { projectVisibleLogicalHistory } from '../../core/narrative-visibility.js
 import { resolveWorkVisualPresentation } from '../../core/native-visual-scene.js';
 import { renderNativeWorkVisualGuide } from '../../core/native-visuals.js';
 import { renderNativeWorkAudioGuide } from '../../core/native-work.js';
-import type { AuthorNote } from '../../core/notes.js';
+import type { UserNote } from '../../core/notes.js';
 import type { ResolvedPackage } from '../../core/package-context.js';
-import { pinnedSlotSources, type MainInput } from '../../core/provider.js';
+import { pinnedSlotSources, type MainInput } from '../../core/writer-tools.js';
 import {
   serializeRisuLoreSources,
   type RisuContextSource,
@@ -66,7 +66,7 @@ export function escapeXmlAttr(value: string): string {
   );
 }
 
-export function renderStoryNotes(notes: readonly AuthorNote[]): string {
+export function renderStoryNotes(notes: readonly UserNote[]): string {
   const imported = notes.filter((note) => note.kind === 'imported-memory');
   const authored = notes.filter((note) => note.kind === 'author-note');
   const sections: string[] = [];

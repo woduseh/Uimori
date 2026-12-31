@@ -15,7 +15,7 @@ import {
 } from '../core/transport.js';
 import { loopbackProvider, sse, writeSse } from './fixtures/loopback-provider.js';
 import { defaultProfile, type Content, type Connection } from '../core/product.js';
-import { buildMainInput } from '../core/provider.js';
+import { buildMainInput } from '../core/writer-tools.js';
 import { CATALOG_READ_GUIDANCE } from '../core/read-access.js';
 import { CONTEXT_RETRIEVAL_GUIDANCE } from '../core/context-summary-policy.js';
 import type { ModelInput, RunSnapshot, ToolEvent } from '../core/types.js';
@@ -788,7 +788,7 @@ test('executeProvider rejects oversized wire bodies before credentials or networ
       credentialRef: 'UIMORI_PROVIDER_VERTEX_FILE_0123456789ABCDEF0123456789ABCDEF',
     },
     {
-      role: 'helper',
+      role: 'selectionRevision',
       modelId: 'gemini-4-argon',
       stable: { contract: 'Reply OK', tools: [] },
       input: { task: 'Reply OK', controls: {} },
@@ -805,7 +805,7 @@ test('executeProvider rejects oversized wire bodies before credentials or networ
   });
   const logged = stderr.mock.calls.map(([chunk]) => String(chunk)).join('');
   expect(logged).toContain(
-    'PROVIDER_TRANSPORT_FAILED vertex-gemini-v1 helper TRANSPORT_ERROR cause=UND_ERR_INVALID_ARG'
+    'PROVIDER_TRANSPORT_FAILED vertex-gemini-v1 selectionRevision TRANSPORT_ERROR cause=UND_ERR_INVALID_ARG'
   );
   expect(logged).not.toContain('secret-oauth-token-value');
   expect(logged).not.toContain('my-project-1');

@@ -174,7 +174,7 @@ export function ReaderSelectionTools({
   const identity = target
     ? `${target.representation}:${target.parts.source}:${target.parts.translation}`
     : null;
-  const revision = useSelectionRevision({ chatId, sourceId, identity });
+  const revision = useSelectionRevision({ sourceId, identity });
   const focusBar = useRef(false);
   const current = useRef<SceneSelection | null>(null);
   const [touch, setTouch] = useState(false);
@@ -884,7 +884,7 @@ function RevisionPopover({
                   <ProseHunk key={`${hunk.beforeOffset}:${hunk.afterOffset}`} hunk={hunk} />
                 ))
               ) : (
-                <p className="helper-diff-prose">{proposal}</p>
+                <p className="text-diff-prose">{proposal}</p>
               )}
             </div>
           )}

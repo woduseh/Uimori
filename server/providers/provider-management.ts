@@ -31,10 +31,10 @@ export function managementImpact(
     ...workspace.modelRoutes,
     title: workspaceModelRef(workspace, 'title'),
     inputSuggestion: suggestionSettings.modelSource === 'custom' ? suggestionSettings.model : null,
-    helper: workspaceModelRef(workspace, 'helper'),
+    selectionRevision: workspaceModelRef(workspace, 'selectionRevision'),
     illustrationPrompt: workspaceModelRef(workspace, 'illustrationPrompt'),
     context: workspaceModelRef(workspace, 'context'),
-    extension: workspace.scriptModel ?? null,
+    script: workspace.scriptModel ?? null,
   })
     .filter(([, ref]) => matches(ref))
     .map(([role]) => role);

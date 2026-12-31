@@ -12,21 +12,21 @@ import { useWorkspaceActions } from './WorkspaceNavContext.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 
 export function ReaderWelcome() {
-  const { s, mainAvailable } = useStoryContext();
+  const { story, mainAvailable } = useStoryContext();
   const actions = useWorkspaceActions();
-  const { library } = s;
+  const { library } = story;
   const botCount = library
     ? library.contents.filter(
         (item) => canUseContentAs(item, 'bot') && libraryCategory(library, item) === 'bot'
       ).length
     : 0;
-  if (library !== null && s.chatsLoaded && (botCount === 0 || s.chats.length === 0)) {
+  if (library !== null && story.chatsLoaded && (botCount === 0 || story.chats.length === 0)) {
     return (
       <OnboardingWelcome
         hasModels={library.models.length > 0}
         mainReady={mainAvailable}
         botCount={botCount}
-        chatCount={s.chats.length}
+        chatCount={story.chats.length}
         onOpenConnections={() => actions.openSettingsTab('connections', 'providers')}
         onOpenModels={actions.openModelSettings}
         onCreateNativeWork={actions.openNewNativeWork}
@@ -70,11 +70,11 @@ export function ReaderWelcome() {
 }
 
 export function ReaderFirstScene({ refresh }: { refresh: () => Promise<void> }) {
-  const { s } = useStoryContext();
+  const { story } = useStoryContext();
   const actions = useWorkspaceActions();
   const [emptyStartPickerOpen, setEmptyStartPickerOpen] = useState(false);
   const emptyStartSelection = useMemo<PackageStartSelection | undefined>(() => {
-    const detail = s.detail;
+    const detail = story.detail;
     if (
       !detail ||
       !detail.reader.canChangePackageStart ||
@@ -92,21 +92,21 @@ export function ReaderFirstScene({ refresh }: { refresh: () => Promise<void> }) 
       startId: null,
       expectedSettingsRevision: detail.chat.settingsRevision,
       expectedProfileRevision: detail.profile.revision,
-      userName: s.persona?.title,
+      userName: story.persona?.title,
     };
-  }, [s.detail, s.persona?.title]);
+  }, [story.detail, story.persona?.title]);
 
-  if (!s.detail) return null;
+  if (!story.detail) return null;
   return (
     <div className="first-scene">
-      {s.bot && contentPortraitUrl(s.bot) && (
-        <ContentAvatar content={s.bot} className="first-scene-avatar" fullSize />
+      {story.bot && contentPortraitUrl(story.bot) && (
+        <ContentAvatar content={story.bot} className="first-scene-avatar" fullSize />
       )}
       <h2>{'첫 장면을 들려주세요.'}</h2>
-      {s.detail?.profile?.workSession?.fields.length ? (
+      {story.detail?.profile?.workSession?.fields.length ? (
         <WorkStartSummaryCard
-          chatId={s.detail.chat.id}
-          workSession={s.detail.profile.workSession}
+          chatId={story.detail.chat.id}
+          workSession={story.detail.profile.workSession}
           onEditWorkControls={() => actions.showSidePanel('directing', 'work')}
         />
       ) : null}
@@ -123,10 +123,10 @@ export function ReaderFirstScene({ refresh }: { refresh: () => Promise<void> }) 
           <PackageStartPicker
             open={emptyStartPickerOpen}
             onClose={() => setEmptyStartPickerOpen(false)}
-            chatId={s.detail.chat.id}
+            chatId={story.detail.chat.id}
             selection={emptyStartSelection}
             refresh={refresh}
-            onError={s.setError}
+            onError={story.setError}
           />
         </>
       )}

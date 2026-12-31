@@ -41,7 +41,7 @@ import { judgmentRuntime, assertJudgmentRuntimeWire } from './judgment-runtime.j
 import { judgeMainRefusal, mainJudgmentInput, validateMainJudgmentWire } from './main-judgment.js';
 import { JevCredentialStore } from './jev-credentials.js';
 import { hasNativeEditRequestHook } from '../../core/creative-preset.js';
-import { resolveMainWebSearchTarget } from '../../core/helper-web-search.js';
+import { resolveMainWebSearchTarget } from '../../core/web-search.js';
 import { isBatchProtocol } from '../../core/product.js';
 import { SEMANTIC_PROMPT_IR_VERSION } from '../../core/semantic-prompt-ir.js';
 import {

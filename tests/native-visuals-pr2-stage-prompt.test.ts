@@ -30,7 +30,7 @@ import { encodeResponses } from '../core/openai-protocol.js';
 import type { PackageImage } from '../core/package-images.js';
 import { buildPrefixFingerprint, diffPrefixFingerprints } from '../core/prefix-fingerprint.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
-import { buildMainInput, executeTool } from '../core/provider.js';
+import { buildMainInput, executeTool } from '../core/writer-tools.js';
 import {
   NATIVE_STATIC_HOST_CONTEXT_ID,
   splitNativeHostContext,

@@ -1,27 +1,27 @@
-.helper-diff-prose {
+.text-diff-prose {
   margin: 0;
   font-size: var(--font-body);
   line-height: var(--leading-loose);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.helper-diff-prose ins,
-.helper-diff-prose del + ins,
-.helper-diff-prose ins + del {
+.text-diff-prose ins,
+.text-diff-prose del + ins,
+.text-diff-prose ins + del {
   margin-inline-start: 4px;
 }
-.helper-diff-prose del {
+.text-diff-prose del {
   border-radius: var(--radius-small);
   color: var(--text);
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
-.helper-diff-prose ins {
+.text-diff-prose ins {
   background: var(--success-bg);
   text-decoration-line: underline;
   text-decoration-color: var(--success);
 }
-.helper-diff-prose del {
+.text-diff-prose del {
   background: var(--error-bg);
   text-decoration-line: line-through;
   text-decoration-color: var(--error);
@@ -40,29 +40,29 @@
   outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: calc(var(--focus-ring-width) * -1);
 }
-.helper-diff-code {
+.text-diff-code {
   font-family: var(--font-mono);
   font-size: var(--font-small);
   line-height: var(--leading-relaxed);
 }
-.helper-diff-line {
+.text-diff-line {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr);
   gap: 4px;
   min-width: 0;
 }
-.helper-diff-line > code {
+.text-diff-line > code {
   font: inherit;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.helper-diff-line[data-op="insert"] {
+.text-diff-line[data-op="insert"] {
   background: var(--success-bg);
 }
-.helper-diff-line[data-op="delete"] {
+.text-diff-line[data-op="delete"] {
   background: var(--error-bg);
 }
-.helper-diff-gutter {
+.text-diff-gutter {
   color: var(--muted);
   text-align: center;
   user-select: none;
@@ -70,23 +70,23 @@
 .text-diff-emphasis {
   border-radius: 2px;
 }
-.helper-diff-line[data-op="delete"] .text-diff-emphasis {
+.text-diff-line[data-op="delete"] .text-diff-emphasis {
   background: var(--error-line);
 }
-.helper-diff-line[data-op="insert"] .text-diff-emphasis {
+.text-diff-line[data-op="insert"] .text-diff-emphasis {
   background: var(--success-line);
 }
 .text-diff-document {
   display: grid;
   min-width: 0;
 }
-.helper-diff-code[data-numbered] .helper-diff-line {
+.text-diff-code[data-numbered] .text-diff-line {
   grid-template-columns: var(--diff-number-w) var(--diff-number-w) 16px minmax(0, 1fr);
 }
-.text-diff-split .helper-diff-line {
+.text-diff-split .text-diff-line {
   grid-template-columns: var(--diff-number-w) 16px minmax(0, 1fr);
 }
-:is(.helper-diff-code[data-numbered], .text-diff-split) .helper-diff-line > code {
+:is(.text-diff-code[data-numbered], .text-diff-split) .text-diff-line > code {
   padding-inline-end: 10px;
 }
 .text-diff-number {
@@ -103,14 +103,14 @@
 .text-diff-split-row > :first-child {
   border-right: var(--hairline) solid var(--line);
 }
-.helper-diff-line[data-op="empty"] {
+.text-diff-line[data-op="empty"] {
   background: repeating-linear-gradient(
     135deg,
     transparent 0 6px,
     color-mix(in srgb, var(--line) 45%, transparent) 6px 7px
   );
 }
-.text-diff-split-prose .helper-diff-prose {
+.text-diff-split-prose .text-diff-prose {
   padding: 10px 14px;
 }
 .text-diff-context {
@@ -136,18 +136,18 @@
   justify-self: start;
   margin: 8px 10px;
 }
-.helper-diff-gap {
+.text-diff-gap {
   display: block;
   margin-block: 6px;
   border-top: var(--hairline) dashed var(--line);
 }
-.helper-change-stats {
+.text-diff-stats {
   display: flex;
   flex-shrink: 0;
   margin-inline-start: auto;
   font-variant-numeric: tabular-nums;
 }
-.helper-change-stats > span {
+.text-diff-stats > span {
   display: flex;
   gap: 6px;
 }

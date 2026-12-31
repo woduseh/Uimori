@@ -61,7 +61,7 @@ function closeChatMenu(event: MouseEvent<HTMLButtonElement>, focusSummary = fals
 
 export function StoryWorkspaceHeader() {
   const {
-    s,
+    story,
     sceneCount,
     optionsDirty,
     optionsBusy,
@@ -82,46 +82,46 @@ export function StoryWorkspaceHeader() {
   const { focus, setFocus } = useFocusReading();
   const { scenePosition, sceneListOpener, setSceneList, setProgressHost } = useScenePosition();
   const { state, directingVisible, helperOpen } = useWorkspaceNavState();
-  const showSceneList = compact && s.selected && sceneCount > 0;
+  const showSceneList = compact && story.selected && sceneCount > 0;
   const directingTooltipId = useId();
   const actions = useWorkspaceActions();
 
-  const pinned = s.detail?.profile?.pinned;
-  const currentChat = s.detail?.chat;
+  const pinned = story.detail?.profile?.pinned;
+  const currentChat = story.detail?.chat;
   const [branchBackupNoticeOpen, setBranchBackupNoticeOpen] = useState(false);
   const [renamingChat, setRenamingChat] = useState(false);
   const pinAction = useAction({
     fallbackError: '채팅 고정을 바꾸지 못했어요.',
-    onError: s.setError,
+    onError: story.setError,
   });
-  const hasOtherBranches = Object.keys(s.detail?.reader.branchTree ?? {}).length > 0;
+  const hasOtherBranches = Object.keys(story.detail?.reader.branchTree ?? {}).length > 0;
   const downloadChatBackup = () => {
-    const chatId = s.selected;
+    const chatId = story.selected;
     if (!chatId) return;
-    const title = s.chats.find((chat) => chat.id === chatId)?.title ?? 'chat';
+    const title = story.chats.find((chat) => chat.id === chatId)?.title ?? 'chat';
     void downloadArchive(
       `/chats/${chatId}/backup-archive`,
       `${title.replace(/[\\/:*?"<>|]/g, '_')}.chat.uimori`
-    ).catch((error: Error) => s.setError(error));
+    ).catch((error: Error) => story.setError(error));
   };
   const branchFamily = useMemo(
-    () => resolveChatBranchFamily(s.chats, currentChat),
-    [s.chats, currentChat]
+    () => resolveChatBranchFamily(story.chats, currentChat),
+    [story.chats, currentChat]
   );
   const hasOriginBranch = branchFamily.some((entry) => entry.isOrigin);
-  const currentPrompt = s.currentPrompt;
+  const currentPrompt = story.currentPrompt;
   const promptPinState = pinned?.mainPromptPresetId
     ? promptAvailable
       ? 'pinned'
       : 'unavailable'
     : 'none';
 
-  const chatContext = !s.bot?.title
+  const chatContext = !story.bot?.title
     ? ''
-    : s.bot.title !== s.detail?.chat.title
-      ? `${s.bot.title}${s.persona ? `, 페르소나 ${s.persona.title}` : ''}`
-      : s.persona
-        ? `페르소나 ${s.persona.title}`
+    : story.bot.title !== story.detail?.chat.title
+      ? `${story.bot.title}${story.persona ? `, 페르소나 ${story.persona.title}` : ''}`
+      : story.persona
+        ? `페르소나 ${story.persona.title}`
         : '';
 
   const mainModelChip = (
@@ -131,12 +131,12 @@ export function StoryWorkspaceHeader() {
       aria-haspopup="dialog"
       aria-expanded={state.modal.kind === 'model'}
       disabled={
-        !s.detail?.profile ||
-        !s.library ||
-        s.profileDirty ||
+        !story.detail?.profile ||
+        !story.library ||
+        story.profileDirty ||
         optionsDirty ||
         optionsBusy ||
-        s.hasPendingRequest
+        story.hasPendingRequest
       }
       aria-label={`현재 본문 모델: ${mainDescription}${pinned?.mainModel ? ', 이 채팅 고정' : ''}${promptPinState === 'pinned' ? ', 창작 프롬프트 이 채팅 고정' : promptPinState === 'unavailable' ? ', 창작 프롬프트 사용 불가' : ''}`}
       title={
@@ -171,7 +171,7 @@ export function StoryWorkspaceHeader() {
           <small className="header-reading-context">
             {showSceneList && (
               <>
-                {scenePosition?.scope === s.viewKey && (
+                {scenePosition?.scope === story.viewKey && (
                   <span className="header-scene-position">{scenePosition.label}</span>
                 )}
                 <span className="header-scene-progress" ref={setProgressHost} />
@@ -192,7 +192,7 @@ export function StoryWorkspaceHeader() {
         )}
       </div>
       <div className="header-actions">
-        {s.selected && s.destination === 'story' && (
+        {story.selected && story.destination === 'story' && (
           <>
             {!focus && branchFamily.length > 1 && (
               <ActionMenu
@@ -213,7 +213,7 @@ export function StoryWorkspaceHeader() {
                     <span className="branch-switcher-heading-count">{branchFamily.length}</span>
                   </span>
                   {branchFamily.map(({ chat, depth, isOrigin, parentTitle }) => {
-                    const isCurrent = chat.id === s.selected;
+                    const isCurrent = chat.id === story.selected;
                     const meta = isOrigin
                       ? '원본'
                       : parentTitle && (depth >= 2 || !hasOriginBranch)
@@ -226,7 +226,7 @@ export function StoryWorkspaceHeader() {
                         className={`secondary branch-switcher-option${isCurrent ? ' is-current' : ''}`}
                         aria-current={isCurrent ? 'true' : undefined}
                         onClick={() => {
-                          if (chat.id !== s.selected) actions.selectChat(chat.id);
+                          if (chat.id !== story.selected) actions.selectChat(chat.id);
                         }}
                       >
                         <span className="branch-switcher-option-copy">
@@ -246,7 +246,7 @@ export function StoryWorkspaceHeader() {
                 </div>
               </ActionMenu>
             )}
-            {!compact && !focus && s.detail?.reader.isNativeWork && (
+            {!compact && !focus && story.detail?.reader.isNativeWork && (
               <ActionMenu
                 label={'화면 연출 설정'}
                 className="branch-switcher visual-quick-menu"
@@ -451,7 +451,7 @@ export function StoryWorkspaceHeader() {
                     {'집중 읽기'}
                   </button>
                 )}
-                {s.detail?.reader.risuOnboarding && (
+                {story.detail?.reader.risuOnboarding && (
                   <button
                     type="button"
                     className="secondary"
@@ -465,7 +465,7 @@ export function StoryWorkspaceHeader() {
                     {'캐릭터 온보딩'}
                   </button>
                 )}
-                {s.detail && sceneCount > 0 && (
+                {story.detail && sceneCount > 0 && (
                   <button
                     type="button"
                     className="secondary"
@@ -479,7 +479,7 @@ export function StoryWorkspaceHeader() {
                     {'장면 목록 및 책갈피'}
                   </button>
                 )}
-                {s.detail && (
+                {story.detail && (
                   <button
                     type="button"
                     className="secondary"
@@ -488,7 +488,7 @@ export function StoryWorkspaceHeader() {
                     onFocus={() => IllustrationGallery.preload()}
                     onClick={(event) => {
                       closeChatMenu(event);
-                      actions.showLibrary('illustrations', s.detail!.chat.id);
+                      actions.showLibrary('illustrations', story.detail!.chat.id);
                     }}
                   >
                     <ImagesIcon size={18} aria-hidden="true" />
@@ -528,11 +528,12 @@ export function StoryWorkspaceHeader() {
                   className="secondary"
                   aria-label={'새 채팅으로 분기'}
                   disabled={
-                    !s.sources.length || s.forking.some((key) => key.startsWith(`${s.selected}:`))
+                    !story.sources.length ||
+                    story.forking.some((key) => key.startsWith(`${story.selected}:`))
                   }
                   onClick={() => {
-                    const source = s.sources.at(-1);
-                    if (source) void s.fork(source.id);
+                    const source = story.sources.at(-1);
+                    if (source) void story.fork(source.id);
                   }}
                 >
                   <BranchIcon size={18} aria-hidden="true" />
@@ -565,7 +566,7 @@ export function StoryWorkspaceHeader() {
                 </button>
               </div>
               <div className="action-menu-group" role="group" aria-label={'채팅 관리'}>
-                {s.detail && (
+                {story.detail && (
                   <>
                     <button
                       type="button"
@@ -583,7 +584,7 @@ export function StoryWorkspaceHeader() {
                       className="secondary"
                       disabled={pinAction.busy}
                       onClick={(event) => {
-                        const targetChat = s.detail!.chat;
+                        const targetChat = story.detail!.chat;
                         const menu =
                           event.currentTarget.closest<HTMLDetailsElement>('.action-menu');
                         void pinAction.run(async () => {
@@ -592,32 +593,32 @@ export function StoryWorkspaceHeader() {
                             pinned: !targetChat.pinnedAt,
                           });
                           if (menu) menu.open = false;
-                          await s.loadChats();
-                          await s.refresh(targetChat.id);
+                          await story.loadChats();
+                          await story.refresh(targetChat.id);
                         });
                       }}
                     >
-                      {s.detail.chat.pinnedAt ? (
+                      {story.detail.chat.pinnedAt ? (
                         <PinOff size={18} aria-hidden="true" />
                       ) : (
                         <PinIcon size={18} aria-hidden="true" />
                       )}
-                      {s.detail.chat.pinnedAt ? '고정 해제' : '상단 고정'}
+                      {story.detail.chat.pinnedAt ? '고정 해제' : '상단 고정'}
                     </button>
                     <DeleteButton
                       endpoint={chatEndpoints.deleteChat}
-                      params={{ chatId: s.detail.chat.id }}
-                      title={s.detail.chat.title}
+                      params={{ chatId: story.detail.chat.id }}
+                      title={story.detail.chat.title}
                       label={'채팅 삭제'}
                       confirmLabel={'영구 삭제'}
                       description={
                         '이 채팅을 영구 삭제해요. 실행 중인 작업은 먼저 취소하거나 완료해 주세요.'
                       }
-                      disabled={!!s.active}
-                      onError={s.setError}
+                      disabled={!!story.active}
+                      onError={story.setError}
                       onDeleted={() => {
-                        forgetChatStorage(s.selected!);
-                        return s.loadChats();
+                        forgetChatStorage(story.selected!);
+                        return story.loadChats();
                       }}
                     />
                   </>
@@ -630,8 +631,8 @@ export function StoryWorkspaceHeader() {
       <ChatTitleDialog
         chat={renamingChat ? currentChat : undefined}
         onChatsChanged={async () => {
-          await s.loadChats();
-          if (s.selected) await s.refresh(s.selected);
+          await story.loadChats();
+          if (story.selected) await story.refresh(story.selected);
         }}
         onClose={() => setRenamingChat(false)}
       />

@@ -1,17 +1,17 @@
 import type { ComponentProps } from 'react';
 import { ReadingSettingsContent } from '../workspace/deferred-panels.js';
-import { deferredPanel } from '../../ui/deferredPanel.js';
+import { deferredPanel } from '../../ui/DeferredPanel.js';
 import type { IllustrationSettingsEditor as IllustrationSettingsEditorPanel } from '../illustration/IllustrationSettingsEditor.js';
 import type { PromptWorkspaceEditor as PromptWorkspaceEditorPanel } from '../library/PromptWorkspaceEditor.js';
 import type { ModelWorkspaceEditor as ModelWorkspaceEditorPanel } from '../providers/ModelWorkspaceEditor.js';
-import type { ConnectionEditor as ConnectionEditorPanel } from '../providers/ProviderManagement.js';
+import type { ProviderManagement as ProviderManagementPanel } from '../providers/ProviderManagement.js';
 import type { SystemDiagnosticsSection as SystemDiagnosticsPanel } from '../providers/SystemDiagnosticsSection.js';
 import type { UsagePanel as UsagePanelComponent } from '../providers/UsagePanel.js';
 import type { InputSuggestionSettingsPanel as InputSuggestionSettingsPanelComponent } from '../story/InputSuggestionSettingsPanel.js';
 import type { LoreContextDefaultsEditor as LoreContextDefaultsEditorPanel } from '../story/LoreContextDefaultsEditor.js';
-import type { AgentPermissionSettings as AgentPermissionSettingsPanel } from './AgentPermissionSettings.js';
+import type { AgentsAndSubscriptionsSettings as AgentsAndSubscriptionsSettingsPanel } from './AgentsAndSubscriptionsSettings.js';
 import type { AppAbout as AppAboutPanel } from './AppAbout.js';
-import type { ArchivePanel as ArchivePanelComponent } from './ArchivePanel.js';
+import type { BackupAndRestorePanel as BackupAndRestorePanelComponent } from './BackupAndRestorePanel.js';
 import type { GeneralSettingsTab as GeneralSettingsTabPanel } from './GeneralSettingsTab.js';
 import type { ThemeSettings as ThemeSettingsPanel } from './ThemeSettings.js';
 
@@ -55,10 +55,10 @@ export const PromptSettingsTab = deferredPanel<ComponentProps<typeof PromptWorks
   })
 );
 
-export const ConnectionSettingsTab = deferredPanel<ComponentProps<typeof ConnectionEditorPanel>>(
+export const ConnectionSettingsTab = deferredPanel<ComponentProps<typeof ProviderManagementPanel>>(
   '프로바이더와 모델',
   async () => ({
-    default: (await import('../providers/ProviderManagement.js')).ConnectionEditor,
+    default: (await import('../providers/ProviderManagement.js')).ProviderManagement,
   })
 );
 
@@ -69,10 +69,10 @@ export const LoreSettingsTab = deferredPanel<ComponentProps<typeof LoreContextDe
   })
 );
 
-export const AgentPermissionSettingsTab = deferredPanel<
-  ComponentProps<typeof AgentPermissionSettingsPanel>
+export const AgentsAndSubscriptionsSettingsTab = deferredPanel<
+  ComponentProps<typeof AgentsAndSubscriptionsSettingsPanel>
 >('에이전트와 구독', async () => ({
-  default: (await import('./AgentPermissionSettings.js')).AgentPermissionSettings,
+  default: (await import('./AgentsAndSubscriptionsSettings.js')).AgentsAndSubscriptionsSettings,
 }));
 
 export const IllustrationSettingsTab = deferredPanel<
@@ -100,9 +100,9 @@ export const DiagnosticsSettingsTab = deferredPanel<ComponentProps<typeof System
   })
 );
 
-export const DataSettingsTab = deferredPanel<ComponentProps<typeof ArchivePanelComponent>>(
+export const DataSettingsTab = deferredPanel<ComponentProps<typeof BackupAndRestorePanelComponent>>(
   '백업과 복원',
-  async () => ({ default: (await import('./ArchivePanel.js')).ArchivePanel })
+  async () => ({ default: (await import('./BackupAndRestorePanel.js')).BackupAndRestorePanel })
 );
 
 export const AboutSettingsTab = deferredPanel<NonNullable<ComponentProps<typeof AppAboutPanel>>>(
@@ -119,7 +119,7 @@ const tabPreloaders: Record<string, () => void> = {
   connections: () => ConnectionSettingsTab.preload(),
   generation: () => GenerationSettingsTab.preload(),
   lore: () => LoreSettingsTab.preload(),
-  'agent-permissions': () => AgentPermissionSettingsTab.preload(),
+  'agent-permissions': () => AgentsAndSubscriptionsSettingsTab.preload(),
   illustrations: () => IllustrationSettingsTab.preload(),
   'input-suggestions': () => InputSuggestionSettingsTab.preload(),
   usage: () => UsageSettingsTab.preload(),

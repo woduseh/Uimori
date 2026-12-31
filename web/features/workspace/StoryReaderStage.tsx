@@ -49,7 +49,7 @@ import { useStoryReaderRuntime } from './useStoryReaderRuntime.js';
 import { useFocusReadingChrome } from './useFocusReadingChrome.js';
 
 function VisualStageDockHost() {
-  const { s, sourceEditing } = useStoryContext();
+  const { story, sourceEditing } = useStoryContext();
   const {
     visualStageSize,
     setVisualStageSize,
@@ -59,11 +59,11 @@ function VisualStageDockHost() {
   } = usePresentation();
   const { activeStage, vnStageEnabled } = useVisualStageState();
   const { panelWidth } = useShellLayout();
-  const visible = Boolean(s.detail && !sourceEditing && vnStageEnabled && activeStage);
+  const visible = Boolean(story.detail && !sourceEditing && vnStageEnabled && activeStage);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Collapsing or expanding SceneStage replaces the .scene-stage-dock element that holds --reader-stage-h and data-stage-tight.
   useLayoutEffect(() => {
     if (!visible) return;
-    const readerNode = s.reader.current;
+    const readerNode = story.reader.current;
     const shell = readerNode?.closest<HTMLElement>('.app-shell');
     if (shell) {
       const current = Number.parseFloat(shell.style.getPropertyValue('--panel-w')) || panelWidth;
@@ -98,9 +98,9 @@ function VisualStageDockHost() {
     const observer = new ResizeObserver(syncStageMetrics);
     observer.observe(stage);
     return () => observer.disconnect();
-  }, [visible, panelWidth, visualStageCollapsed, s.reader]);
+  }, [visible, panelWidth, visualStageCollapsed, story.reader]);
 
-  if (!s.detail || sourceEditing || !vnStageEnabled || !activeStage) return null;
+  if (!story.detail || sourceEditing || !vnStageEnabled || !activeStage) return null;
 
   return (
     <SceneStage
@@ -129,24 +129,24 @@ function VisualStageDockHost() {
 }
 
 function PinnedBoardDockHost() {
-  const { s, sourceEditing } = useStoryContext();
+  const { story, sourceEditing } = useStoryContext();
   const { storyBoard, dockedPinSlot, setDockedPinSlot } = useStoryBoardContext();
   const { readingLanguage } = usePresentation();
   const { focus } = useFocusReading();
   const actions = useWorkspaceActions();
   const { panelWidth } = useShellLayout();
   const dockedPin =
-    s.detail && !focus && !sourceEditing && s.detail.chat.settings.storyUi && dockedPinSlot
+    story.detail && !focus && !sourceEditing && story.detail.chat.settings.storyUi && dockedPinSlot
       ? storyBoard.pins.find((item) => item.slot === dockedPinSlot)
       : undefined;
   useLayoutEffect(() => {
     if (!dockedPin) return;
-    const shell = s.reader.current?.closest<HTMLElement>('.app-shell');
+    const shell = story.reader.current?.closest<HTMLElement>('.app-shell');
     if (shell) {
       const current = Number.parseFloat(shell.style.getPropertyValue('--panel-w')) || panelWidth;
       syncShellPanelWidth(shell, current);
     }
-  }, [dockedPin, panelWidth, s.reader]);
+  }, [dockedPin, panelWidth, story.reader]);
 
   if (!dockedPin) return null;
 
@@ -161,7 +161,7 @@ function PinnedBoardDockHost() {
 }
 
 function SceneNavigatorHost() {
-  const { s, sourceEditing } = useStoryContext();
+  const { story, sourceEditing } = useStoryContext();
   const { compact, sceneNavigatorEnabled } = usePresentation();
   const { focus } = useFocusReading();
   const {
@@ -175,19 +175,19 @@ function SceneNavigatorHost() {
   const { openSceneTarget } = useWorkspaceActions();
   const showSceneNavigator = sceneNavigatorEnabled && (compact || !focus);
   const handleReplaced = useStableHandler(() => {
-    if (s.selected) void s.refresh(s.selected);
+    if (story.selected) void story.refresh(story.selected);
   });
 
-  if (!s.detail) return null;
+  if (!story.detail) return null;
   return (
     <SceneNavigator
-      key={s.viewKey}
-      detail={s.detail}
-      reader={s.reader}
-      target={s.readSource}
+      key={story.viewKey}
+      detail={story.detail}
+      reader={story.reader}
+      target={story.readSource}
       onTarget={openSceneTarget}
-      onSelect={s.chooseSource}
-      onLatest={s.chooseLatest}
+      onSelect={story.chooseSource}
+      onLatest={story.chooseLatest}
       compact={compact}
       showRail={!compact && showSceneNavigator}
       progressEnabled={showSceneNavigator && !sourceEditing}
@@ -204,7 +204,7 @@ function SceneNavigatorHost() {
 
 export const StoryReaderStage = memo(function StoryReaderStage() {
   const {
-    s,
+    story,
     readerContent,
     onReaderScroll,
     sourceEditing,
@@ -220,15 +220,15 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     queryFn: ({ signal }) => callEndpoint(chatEndpoints.readGenerationDefaults, {}, signal),
   });
   const effectiveBotAssetsEnabled =
-    s.detail?.chat.settings.botAssets ?? generationDefaultsQuery.data?.botAssets ?? true;
-  useReaderReflow(s.reader, readerContent, !!s.detail && !sourceEditing);
-  const refreshCurrentChat = useStableHandler(() => s.refresh(s.selected));
-  useFocusReadingChrome(s.reader, s.viewKey, compact && focus && !sourceEditing);
+    story.detail?.chat.settings.botAssets ?? generationDefaultsQuery.data?.botAssets ?? true;
+  useReaderReflow(story.reader, readerContent, !!story.detail && !sourceEditing);
+  const refreshCurrentChat = useStableHandler(() => story.refresh(story.selected));
+  useFocusReadingChrome(story.reader, story.viewKey, compact && focus && !sourceEditing);
 
-  const activeWorkPresentation = s.detail?.reader.workPresentation;
-  const activeChatId = s.detail?.chat.id;
-  const activeHeadRevision = s.detail?.chat.headRevision ?? null;
-  const sceneIndex = useReaderSceneIndex(s.detail, s.sources);
+  const activeWorkPresentation = story.detail?.reader.workPresentation;
+  const activeChatId = story.detail?.chat.id;
+  const activeHeadRevision = story.detail?.chat.headRevision ?? null;
+  const sceneIndex = useReaderSceneIndex(story.detail, story.sources);
   const { jobsBySource, runsById } = sceneIndex;
   const {
     sourceReaderEnv,
@@ -253,14 +253,16 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
 
   const effectiveVisualDensity = resolveEffectiveVisualDensity(visualDensity, workVisualDefaults);
   const vnStageEnabled = Boolean(
-    s.detail?.reader.isNativeWork && effectiveBotAssetsEnabled && effectiveVisualDensity === 'vn'
+    story.detail?.reader.isNativeWork &&
+      effectiveBotAssetsEnabled &&
+      effectiveVisualDensity === 'vn'
   );
-  const visibleSourceIds = useMemo(() => s.sources.map((source) => source.id), [s.sources]);
+  const visibleSourceIds = useMemo(() => story.sources.map((source) => source.id), [story.sources]);
   const batchPresentationItems = useMemo<PackagePresentationBatchItem[]>(() => {
-    const revisions = s.detail?.reader.presentationRevisions;
+    const revisions = story.detail?.reader.presentationRevisions;
     if (!revisions) return [];
     const items: PackagePresentationBatchItem[] = [];
-    for (const entry of s.conversation) {
+    for (const entry of story.conversation) {
       if (entry.kind !== 'source') continue;
       const { source } = entry;
       const sourceRun = source.runId ? runsById.get(source.runId) : undefined;
@@ -275,14 +277,14 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     }
     return items;
   }, [
-    s.detail?.reader.presentationRevisions,
-    s.conversation,
+    story.detail?.reader.presentationRevisions,
+    story.conversation,
     runsById,
     jobsBySource,
     effectiveBotAssetsEnabled,
   ]);
   const pendingBatchSourceIds = usePackagePresentationBatch(
-    s.detail?.chat.id,
+    story.detail?.chat.id,
     batchPresentationItems
   );
   const workProseAttributes = useMemo(
@@ -291,13 +293,13 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
   );
   return (
     <VisualStageProvider
-      scrollportRef={s.reader}
+      scrollportRef={story.reader}
       sourceIds={visibleSourceIds}
       vnStageEnabled={vnStageEnabled}
       stageStyleOverride={workDesignEnabled ? resolvedWorkPresentation?.stage : undefined}
     >
       <div
-        className={`reader-stage ${!compact && showSceneNavigator && s.detail?.reader.navigation.length ? 'has-scenes' : ''}`}
+        className={`reader-stage ${!compact && showSceneNavigator && story.detail?.reader.navigation.length ? 'has-scenes' : ''}`}
         data-work-reader-stage=""
       >
         <WorkCustomStyleMount
@@ -306,19 +308,19 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
           botAssetsEnabled={effectiveBotAssetsEnabled}
         />
         <ThemeBackground />
-        {s.detail?.chat.id === s.selected && s.attachmentsReady && s.bot && (
-          <ReaderGallery key={`gallery:${s.viewKey}`} bot={s.bot} persona={s.persona} />
+        {story.detail?.chat.id === story.selected && story.attachmentsReady && story.bot && (
+          <ReaderGallery key={`gallery:${story.viewKey}`} bot={story.bot} persona={story.persona} />
         )}
         {activeChatId &&
         !sourceEditing &&
-        s.detail?.reader.isNativeWork &&
+        story.detail?.reader.isNativeWork &&
         effectiveBotAssetsEnabled &&
         activeWorkPresentation?.audio?.tracks?.length ? (
           <WorkAudioPlayer
             chatId={activeChatId}
             headRevision={activeHeadRevision}
             audio={activeWorkPresentation.audio}
-            sources={s.sources}
+            sources={story.sources}
             headWorkStateRevision={headWorkStateRevision}
             workStateBgm={
               typeof workState?.bgm === 'string'
@@ -331,7 +333,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
         ) : null}
         {activeChatId &&
         !sourceEditing &&
-        s.detail?.reader.isNativeWork &&
+        story.detail?.reader.isNativeWork &&
         workDesignEnabled &&
         activeWorkPresentation?.views?.some((view) => view.placement === 'stage') ? (
           <WorkStageLayer
@@ -343,7 +345,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
             workStateReady={workStateReady}
             viewMeta={customViewMeta}
             scriptRuntime={customViewScriptRuntime}
-            imageAliases={effectiveBotAssetsEnabled ? s.detail.reader.imageAliases : undefined}
+            imageAliases={effectiveBotAssetsEnabled ? story.detail.reader.imageAliases : undefined}
             disableBotAssets={!effectiveBotAssetsEnabled}
             interactive={!storyUiRunActive}
             onRunScriptAction={onRunWorkScriptAction}
@@ -357,97 +359,101 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
         {activeChatId &&
         !sourceEditing &&
         !(compact && focus) &&
-        s.detail?.reader.risuOnboarding?.floatingButton ? (
+        story.detail?.reader.risuOnboarding?.floatingButton ? (
           <RisuOnboardingFloatingButton
             chatId={activeChatId}
-            onboarding={s.detail.reader.risuOnboarding}
-            refreshKey={`${s.detail.chat.settingsRevision}:${s.detail.reader.cursor}:${effectiveBotAssetsEnabled ? 1 : 0}`}
+            onboarding={story.detail.reader.risuOnboarding}
+            refreshKey={`${story.detail.chat.settingsRevision}:${story.detail.reader.cursor}:${effectiveBotAssetsEnabled ? 1 : 0}`}
             onOpen={() => actions.openChatTool('onboarding')}
           />
         ) : null}
         <div
-          ref={s.reader}
+          ref={story.reader}
           className="reader-scrollport"
           data-reader-scrollport
           onScroll={onReaderScroll}
         >
           <section
             ref={readerContent}
-            className={`reader${s.selected && !s.detail ? ' reader-awaiting' : s.selected && s.readerLoading ? ' reader-transitioning' : ''}`}
+            className={`reader${story.selected && !story.detail ? ' reader-awaiting' : story.selected && story.readerLoading ? ' reader-transitioning' : ''}`}
             data-reader-error={
-              s.selected && !s.detail && !s.readerLoading && s.readerLoadError ? 'true' : undefined
+              story.selected && !story.detail && !story.readerLoading && story.readerLoadError
+                ? 'true'
+                : undefined
             }
             aria-label={'원고'}
-            aria-busy={!!s.selected && s.readerLoading}
+            aria-busy={!!story.selected && story.readerLoading}
             {...workProseAttributes}
           >
-            {!s.selected ? (
+            {!story.selected ? (
               <ReaderWelcome />
-            ) : !s.detail ? (
+            ) : !story.detail ? (
               <ReaderLoadingState
-                key={s.viewKey}
-                loading={s.readerLoading}
-                error={s.readerLoadError}
-                onRetry={() => void s.refresh(s.selected).catch(() => {})}
+                key={story.viewKey}
+                loading={story.readerLoading}
+                error={story.readerLoadError}
+                onRetry={() => void story.refresh(story.selected).catch(() => {})}
               />
             ) : (
               <SourceReaderEnvContext value={sourceReaderEnv}>
                 <SourceReaderVolatileContext value={sourceReaderVolatile}>
                   <PackagePresentationBatchProvider value={pendingBatchSourceIds}>
                     {!(compact && focus) &&
-                      (s.profileAsset ||
-                        (s.sources.length > 0 &&
-                          s.attachmentsReady &&
-                          s.bot &&
-                          contentPortraitUrl(s.bot))) && (
+                      (story.profileAsset ||
+                        (story.sources.length > 0 &&
+                          story.attachmentsReady &&
+                          story.bot &&
+                          contentPortraitUrl(story.bot))) && (
                         <div
                           className="story-context"
-                          data-fallback={s.profileAsset ? undefined : true}
+                          data-fallback={story.profileAsset ? undefined : true}
                         >
                           <ReaderPortraitButton
-                            url={s.profileAsset?.url ?? contentPortraitUrl(s.bot)}
-                            title={s.bot?.title ?? s.profileAsset?.title ?? '등장인물'}
+                            url={story.profileAsset?.url ?? contentPortraitUrl(story.bot)}
+                            title={story.bot?.title ?? story.profileAsset?.title ?? '등장인물'}
                           >
-                            {s.profileAsset ? (
+                            {story.profileAsset ? (
                               <img
                                 className="profile-asset"
                                 data-testid="profile-asset"
-                                src={s.profileAsset.url}
-                                alt={s.profileAsset.description || s.profileAsset.title}
+                                src={story.profileAsset.url}
+                                alt={story.profileAsset.description || story.profileAsset.title}
                               />
                             ) : (
-                              <ContentAvatar content={s.bot} fullSize />
+                              <ContentAvatar content={story.bot} fullSize />
                             )}
                           </ReaderPortraitButton>
-                          {s.bot && <strong className="reader-bot-name">{s.bot.title}</strong>}
+                          {story.bot && (
+                            <strong className="reader-bot-name">{story.bot.title}</strong>
+                          )}
                         </div>
                       )}
-                    {!s.connected &&
-                      !s.detail?.reader.activity?.some((item) =>
+                    {!story.connected &&
+                      !story.detail?.reader.activity?.some((item) =>
                         ['queued', 'running'].includes(item.status)
                       ) && (
                         <p className="connection-note" role="status">
                           {'연결을 다시 확인하는 중이에요.'}
                         </p>
                       )}
-                    {s.detail.reader.risuOnboarding?.pending && (
+                    {story.detail.reader.risuOnboarding?.pending && (
                       <RisuOnboardingBanner
-                        onboarding={s.detail.reader.risuOnboarding}
+                        onboarding={story.detail.reader.risuOnboarding}
                         onOpen={() => actions.openChatTool('onboarding')}
                       />
                     )}
                     {showWorkControlsTurn0Banner &&
                       activeChatId &&
-                      s.detail.profile?.workSession && (
+                      story.detail.profile?.workSession && (
                         <WorkStartControlsBanner
                           key={activeChatId}
                           chatId={activeChatId}
-                          workSession={s.detail.profile.workSession}
+                          workSession={story.detail.profile.workSession}
                           onEditWorkControls={() => actions.showSidePanel('directing', 'work')}
                         />
                       )}
-                    {!s.sources.length && !s.visibleRuns.length && !s.active && (
-                      <ReaderFirstScene key={s.detail.chat.id} refresh={refreshCurrentChat} />
+                    {!story.sources.length && !story.visibleRuns.length && !story.active && (
+                      <ReaderFirstScene key={story.detail.chat.id} refresh={refreshCurrentChat} />
                     )}
                     <StoryReaderConversation
                       sceneIndex={sceneIndex}

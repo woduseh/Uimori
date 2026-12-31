@@ -26,7 +26,7 @@ import {
   runComfyUIBackend,
   runFixtureBackend,
   runNovelAIBackend,
-  type LoadedCodexReference,
+  type LoadedIllustrationReference,
 } from './runner-backends.js';
 import {
   buildIllustrationScene,
@@ -105,7 +105,7 @@ export async function runIllustrationJob(
 
     const context = buildIllustrationScene(source, snapshot, input, job.origin === 'automatic');
     const labeledReferences = resolveLabeledReferences(input);
-    const references: LoadedCodexReference[] =
+    const references: LoadedIllustrationReference[] =
       input.generator === 'codex' && input.task !== 'placement' && input.task !== 'plan'
         ? labeledReferences.flatMap((reference) => {
             const loaded = loadIllustrationReference(store, reference);

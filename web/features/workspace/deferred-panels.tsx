@@ -6,7 +6,7 @@ import type { ChatModulePicker as ChatModulePickerPanel } from '../story/ChatMod
 import type { IllustrationPresetPicker as IllustrationPresetPickerPanel } from '../illustration/IllustrationPresetPicker.js';
 import type { ChatPromptOptions as ChatPromptOptionsPanel } from '../story/ChatPromptOptions.js';
 import type { CommandPalette as CommandPalettePanel } from './CommandPalette.js';
-import { deferredPanel } from '../../ui/deferredPanel.js';
+import { deferredPanel } from '../../ui/DeferredPanel.js';
 import { DestinationHeader } from '../../ui/DestinationHeader.js';
 import { Dialog } from '../../ui/Dialog.js';
 import type { ManuscriptExportDialog as ManuscriptExportDialogPanel } from '../story/ManuscriptExportDialog.js';

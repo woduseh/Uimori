@@ -32,7 +32,7 @@ import {
   ProviderOptionsError,
   validateProviderOptions,
 } from './provider-options.js';
-import { webCitationLinks, webSearchAllowed, webSearchSources } from './helper-web-search.js';
+import { webCitationLinks, webSearchAllowed, webSearchSources } from './web-search.js';
 
 export class OpenAIProtocolError extends Error {
   readonly code: string;

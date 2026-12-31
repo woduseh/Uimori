@@ -28,12 +28,12 @@ import {
   PinIcon,
 } from '../../ui/ui-icons.js';
 import { useTextareaSubmit } from '../../ui/useTextareaSubmit.js';
-import { StoryUi } from '../reader/LazyStoryUi.js';
+import { LazyStoryUi } from '../reader/LazyStoryUi.js';
 import { StoryBoardSlots } from '../reader/StoryBoardSlots.js';
 import { extractStoryPinHeader } from '../reader/story-pin-header.js';
 import { scopedStoryBoardCss, useStoryUiPresentation } from '../reader/story-ui-theme.js';
 import { type NarrativeDraftState, NarrativeStateTab } from './NarrativeStateTab.js';
-import { StoryPanel } from './StoryPanel.js';
+import { UserNotesPanel } from './UserNotesPanel.js';
 import { WorkControlsTab } from './WorkControlsTab.js';
 import type { useStoryBoard } from './useStoryBoard.js';
 import '../reader/story-board.css';
@@ -399,7 +399,7 @@ export function DirectingPanel({
                 </div>
               )}
               {segment && pin ? (
-                <StoryUi
+                <LazyStoryUi
                   key={`${pin.sourceId ?? 'starter'}:${pin.slot}:${segment.id}:${segment.markup}`}
                   segment={segment}
                   originalDoc={pin.original.doc}
@@ -595,7 +595,7 @@ export function DirectingPanel({
               </div>
             </div>
 
-            <StoryPanel
+            <UserNotesPanel
               chatId={chatId}
               headRevision={headRevision}
               settingsRevision={settingsRevision}

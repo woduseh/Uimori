@@ -1,3 +1,4 @@
+import { applyTranslationPartialContinuation } from '../server/execution/translation-job-helpers.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
 import { join } from 'node:path';
@@ -38,7 +39,7 @@ import {
   saveChatGenerationDefaults,
 } from '../server/chat/chat-generation-defaults.js';
 import { Controls } from '../server/controls.js';
-import { auxiliaryBridge } from '../server/execution/auxiliary-bridge.js';
+import { createTranslationJobBridge } from '../server/execution/translation-job-bridge.js';
 import {
   pruneExpiredExecutionInputs,
   releaseCompletedRunInputs,
@@ -47,10 +48,9 @@ import { buildMainProviderRequest } from '../server/execution/main-request.js';
 import { ResponseStreamStore } from '../server/execution/response-stream.js';
 import { attemptUsageDetails, chatTraceCalls } from '../server/execution/task-trace.js';
 import {
-  type AuxiliaryJobHooks,
-  applyTranslationPartialContinuation,
-  runAuxiliaryJob,
-} from '../server/library/product-auxiliary.js';
+  type TranslationJobHooks,
+  runTranslationJob,
+} from '../server/execution/translation-executor.js';
 import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
 import {
   defaultPromptWorkspace,
@@ -1245,8 +1245,8 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
     store.db.prepare('UPDATE prompt_workspace SET body=? WHERE id=1').run(JSON.stringify(parsedWs));
 
     const chat = createFixtureChat(store, title);
-    const bridge = auxiliaryBridge(store, new Controls(), new AbortController().signal);
-    const makeHooks = (): AuxiliaryJobHooks => ({
+    const bridge = createTranslationJobBridge(store, new Controls(), new AbortController().signal);
+    const makeHooks = (): TranslationJobHooks => ({
       signal: new AbortController().signal,
       resolveCredential: () => 'test-key',
       authorize: (conn) => store.product.authorize(conn),
@@ -1325,7 +1325,7 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
     const source = completedSource(store, chat.id, sourceText);
 
     const job1 = requestTranslation(store, source.id, true);
-    const outcome1 = await runAuxiliaryJob(bridge, job1.id, 'worker-1', makeHooks());
+    const outcome1 = await runTranslationJob(bridge, job1.id, 'worker-1', makeHooks());
     expect(outcome1).toMatchObject({
       status: 'failed',
       error: 'AUXILIARY_PROVIDER_PARTIAL',
@@ -1348,7 +1348,7 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
     expect(continueTranslation(store, job1.id).id).toBe(job2.id);
     expect(store.job(job1.id).status).toBe('failed');
 
-    const outcome2 = await runAuxiliaryJob(bridge, job2.id, 'worker-2', makeHooks());
+    const outcome2 = await runTranslationJob(bridge, job2.id, 'worker-2', makeHooks());
     expect(outcome2).toMatchObject({
       status: 'failed',
       error: 'AUXILIARY_PROVIDER_PARTIAL',
@@ -1372,7 +1372,7 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
 
     expect(() => continueTranslation(store, job1.id)).not.toThrow();
     const job3 = continueTranslation(store, job2.id);
-    const outcome3 = await runAuxiliaryJob(bridge, job3.id, 'worker-3', makeHooks());
+    const outcome3 = await runTranslationJob(bridge, job3.id, 'worker-3', makeHooks());
     expect(outcome3).toMatchObject({ status: 'completed', error: null });
     expect(outcome3?.result?.text).toContain('밤 열한 시의 항구였다.');
     expect(outcome3?.result?.text).toContain('모모톡');
@@ -1555,11 +1555,11 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
     const source = completedSource(store, chat.id, 'First paragraph.\n\nSecond paragraph.');
 
     const job1 = requestTranslation(store, source.id, true);
-    const out1 = await runAuxiliaryJob(bridge, job1.id, 'w1', makeHooks());
+    const out1 = await runTranslationJob(bridge, job1.id, 'w1', makeHooks());
     expect(out1?.error).toBe('AUXILIARY_PROVIDER_PARTIAL');
 
     const job2 = continueTranslation(store, job1.id);
-    const out2 = await runAuxiliaryJob(bridge, job2.id, 'w2', makeHooks());
+    const out2 = await runTranslationJob(bridge, job2.id, 'w2', makeHooks());
     expect(out2?.status).toBe('failed');
     expect(out2?.error).toBe('AUXILIARY_PROVIDER_HTTP_429');
     expect(callNumber).toBe(2);
@@ -1570,7 +1570,7 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
     expect(canContinueTranslation(store.job(job2.id))).toBe(true);
 
     const job3 = continueTranslation(store, job2.id);
-    const out3 = await runAuxiliaryJob(bridge, job3.id, 'w3', makeHooks());
+    const out3 = await runTranslationJob(bridge, job3.id, 'w3', makeHooks());
     expect(out3?.status).toBe('completed');
     expect(out3?.result?.text).toBe('첫 번째 문단이었다.\n\n두 번째 문단이 완성되었다.');
 
@@ -1908,7 +1908,7 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
         chatId: chat.id,
         signal: hooks.signal,
       });
-      const outcome = await runAuxiliaryJob(bridge, jobId, owner, {
+      const outcome = await runTranslationJob(bridge, jobId, owner, {
         ...hooks,
         openResponseStream: () => ({
           progress: (progress) => {

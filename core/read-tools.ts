@@ -1,5 +1,5 @@
 import { botAssetsEnabled } from './chat-settings.js';
-import { WEB_SEARCH_TOOL_NAME } from './helper-web-search.js';
+import { WEB_SEARCH_TOOL_NAME } from './web-search.js';
 import {
   buildNativeVisualCatalog,
   expressionSearchTermsForCatalog,

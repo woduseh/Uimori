@@ -17,7 +17,7 @@ export function modelWorkspacePatch(
   if (Object.keys(routes).length > 0) update.routes = routes;
   for (const key of [
     'titleModel',
-    'helperModel',
+    'selectionRevisionModel',
     'illustrationPromptModel',
     'contextModel',
     'scriptModel',

@@ -8,7 +8,6 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { scanStoryUi } from '#story-ui/scan';
 import {
   hasCompleteNativeMediaToken,
   stripIncompleteStreamingMediaTail,
@@ -21,8 +20,7 @@ import {
 import type { ModelExecutionMode, ProviderProtocol } from '../../../core/product.js';
 import type { ResponseTaskKind } from '../../../core/response-stream.js';
 import { createResponseStreamStore, isResponseTaskActive } from './response-stream-store.js';
-import { HelperMessageProse } from '../helper/HelperMessageProse.js';
-import { LegacyStoryUi, StoryUi } from './LazyStoryUi.js';
+import { LegacyStoryUi, LazyStoryUi } from './LazyStoryUi.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { RunningIcon } from '../../ui/ui-icons.js';
 import type { ResponseDisplayMode } from '../../lib/presentation-settings.js';
@@ -124,32 +122,6 @@ const StreamingProse = memo(function StreamingProse({
   );
 });
 
-const StreamingHelperText = memo(function StreamingHelperText({
-  text,
-  finished,
-}: {
-  text: string;
-  finished: boolean;
-}) {
-  if (finished) return text ? <HelperMessageProse text={text} /> : null;
-  const { blocks, pending } = splitCompletedParagraphBlocks(text);
-  const last = pending.includes('<story-ui')
-    ? scanStoryUi(pending, { streaming: true }).at(-1)
-    : undefined;
-  const composing = last?.kind === 'ui' && last.streaming;
-  return (
-    <div className="helper-prose-stream">
-      {blocks.map((block, index) => (
-        <HelperMessageProse key={index} text={block} />
-      ))}
-      <PendingParagraph text={composing ? pending.slice(0, last.start) : pending} />
-      {composing && (
-        <LoadingState presentation="placeholder" label={'이야기 화면을 구성하는 중이에요…'} />
-      )}
-    </div>
-  );
-});
-
 export const StreamingStoryText = memo(function StreamingStoryText({
   text,
   style,
@@ -199,7 +171,7 @@ export const StreamingStoryText = memo(function StreamingStoryText({
             />
           )
         ) : part.kind === 'ui' ? (
-          <StoryUi
+          <LazyStoryUi
             key={part.id}
             segment={part}
             style={style}
@@ -449,7 +421,7 @@ export function StreamingResponse({
               unresolvedImagePolicy={effectiveUnresolvedPolicy}
             />
           </div>
-        ) : taskKind === 'main' ? (
+        ) : (
           <div className="streaming-text prose" key={key}>
             <StreamingStoryText
               text={value}
@@ -461,10 +433,6 @@ export function StreamingResponse({
               unresolvedImagePolicy={effectiveUnresolvedPolicy}
               finished={finished}
             />
-          </div>
-        ) : (
-          <div className="streaming-text" key={key}>
-            <StreamingHelperText text={value} finished={finished} />
           </div>
         );
       })}

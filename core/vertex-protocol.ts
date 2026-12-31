@@ -3,7 +3,7 @@ import {
   type GeminiSafetyCategory,
   type GeminiSafetyThreshold,
 } from './gemini-safety.js';
-import { helperWebSearchCapability, webSearchAllowed } from './helper-web-search.js';
+import { webSearchCapability, webSearchAllowed } from './web-search.js';
 import { modelCapability, validateModelOptions } from './model-capabilities.js';
 import type { ModelExecutionMode, ProviderProtocol } from './product.js';
 import { TRANSLATION_FORMAT_INSTRUCTION } from './provider-format.js';
@@ -117,7 +117,7 @@ export function encodeVertex(
   if (
     request.webSearch !== undefined &&
     (request.webSearch !== true ||
-      !(webSearchAllowed(request) && helperWebSearchCapability(protocol, modelId).supported))
+      !(webSearchAllowed(request) && webSearchCapability(protocol, modelId).supported))
   )
     rejectVertex('INVALID_WEB_SEARCH');
   const continuationInput = continuationInputText(request);

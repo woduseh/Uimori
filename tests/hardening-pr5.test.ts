@@ -19,7 +19,7 @@ describe('PR 5 command palette shortcut entries', () => {
     const onToggleSidebar = vi.fn();
     const onToggleRightPanel = vi.fn();
     const entries = buildPaletteEntries({
-      s: stubStoryState(),
+      story: stubStoryState(),
       helperWorkspaceOpen: false,
       helperOpen: false,
       workspacePanelOpen: false,
@@ -68,7 +68,7 @@ describe('PR 5 command palette shortcut entries', () => {
 
   test('omits desktop sidebar toggle on compact viewports and reflects open panel state', () => {
     const entries = buildPaletteEntries({
-      s: stubStoryState(),
+      story: stubStoryState(),
       helperWorkspaceOpen: false,
       helperOpen: false,
       workspacePanelOpen: true,

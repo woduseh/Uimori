@@ -11,7 +11,7 @@ import {
   readNativeTranslationGuide,
   withNativeTranslationGuide,
 } from '../../../core/translation-guide.js';
-import { editNativeSource, resourceWithNativeSource } from '../reader/native-source-edit.js';
+import { editRisuSource, resourceWithRisuSource } from './risu-source-edit.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import type { ResourceModel } from '../../../core/resource-editing.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -39,7 +39,7 @@ import {
 } from './resource-editor.js';
 import { PackagePortraitEditor } from './PackagePortraitEditor.js';
 import { LORE_ACTIVATION_MODE_OPTIONS } from './native-content-subeditors.js';
-import { NativeCollectionEditor } from './NativeCollectionEditor.js';
+import { CollectionMasterDetailEditor } from './CollectionMasterDetailEditor.js';
 import { NativeRisuLoreEditor } from './NativeRisuLoreEditor.js';
 import { NativeRisuAssetsEditor } from './NativeRisuAssetsEditor.js';
 import { NativeRisuRegexEditor } from './NativeRisuRegexEditor.js';
@@ -328,22 +328,22 @@ export function RisuNativeFields({
   useEditorSavePreparation('package.native.source', (model) => {
     if (!draft) return model;
     if (!('package' in model)) throw new UiError('콘텐츠 원문을 확인해 주세요.');
-    return resourceWithNativeSource(
+    return resourceWithRisuSource(
       model,
-      editNativeSource(model.package.nativeRisu!, draft.part, draft.text)
+      editRisuSource(model.package.nativeRisu!, draft.part, draft.text)
     );
   });
   const prepareEntries = (model: ResourceModel, part: 'regex' | 'triggers', entries: unknown[]) => {
     if (!('package' in model)) throw new UiError('콘텐츠 원문을 확인해 주세요.');
-    return resourceWithNativeSource(
+    return resourceWithRisuSource(
       model,
-      editNativeSource(model.package.nativeRisu!, part, JSON.stringify(entries))
+      editRisuSource(model.package.nativeRisu!, part, JSON.stringify(entries))
     );
   };
   function applyJson() {
     if (!draft) return;
     try {
-      update(normalizeRisuContentSource(editNativeSource(native, draft.part, draft.text)));
+      update(normalizeRisuContentSource(editRisuSource(native, draft.part, draft.text)));
       setDraft(null);
       setError(null);
     } catch (caught) {
@@ -544,7 +544,7 @@ export function RisuNativeFields({
         </StudioPanel>
         {!standalone && (
           <StudioPanel section="greetings" className="native-panes">
-            <NativeCollectionEditor
+            <CollectionMasterDetailEditor
               focus={focusFor('greetings')}
               label={'첫 메시지'}
               items={greetings.map((message, i) => ({
@@ -624,7 +624,7 @@ export function RisuNativeFields({
                   />
                 );
               }}
-            </NativeCollectionEditor>
+            </CollectionMasterDetailEditor>
           </StudioPanel>
         )}
         <StudioPanel section="lore" className="native-panes">

@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import type { RequestConflictDialog as ConflictPanel } from '../reader/scene-conflict.js';
-import { deferredPanel } from '../../ui/deferredPanel.js';
+import { deferredPanel } from '../../ui/DeferredPanel.js';
 import { Dialog } from '../../ui/Dialog.js';
 import {
   GitCompareArrows,

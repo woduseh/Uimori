@@ -35,7 +35,7 @@ export type StudioSectionContext = {
 export type StudioSectionDefinition<Id extends string, Doc> = {
   id: Id;
   group?: StudioGroup;
-  labelKey: string;
+  label: string;
   kinds: readonly StudioKind[];
   defaultFor: readonly StudioKind[];
   available?: (doc: Doc, ctx?: StudioSectionContext) => boolean;
@@ -143,7 +143,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'basic',
     group: 'story',
-    labelKey: '기본 정보',
+    label: '기본 정보',
     kinds: CONTENT_KINDS,
     defaultFor: CONTENT_KINDS,
     hasData: (content) =>
@@ -159,7 +159,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'greetings',
     group: 'story',
-    labelKey: '첫 메시지',
+    label: '첫 메시지',
     kinds: CONTENT_KINDS,
     defaultFor: ['bot'],
     available: (content) => !isStandaloneModule(content),
@@ -171,7 +171,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'lore',
     group: 'story',
-    labelKey: '로어북',
+    label: '로어북',
     kinds: CONTENT_KINDS,
     defaultFor: ['bot', 'module'],
     hasData: (content) => nativeRisuLore(content.nativeRisu).length > 0,
@@ -182,7 +182,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'instructions',
     group: 'story',
-    labelKey: '추가 지침',
+    label: '추가 지침',
     kinds: CONTENT_KINDS,
     defaultFor: ['bot'],
     available: (content) => !isStandaloneModule(content),
@@ -195,7 +195,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'narrative',
     group: 'story',
-    labelKey: '인물과 세계',
+    label: '인물과 세계',
     kinds: ['bot'],
     defaultFor: [],
     available: (_doc, ctx) => ctx?.kind === 'bot' && Boolean(ctx?.savedId),
@@ -207,7 +207,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'assets',
     group: 'presentation',
-    labelKey: '에셋',
+    label: '에셋',
     kinds: CONTENT_KINDS,
     defaultFor: CONTENT_KINDS,
     hasData: (content) => !!content.images?.length,
@@ -218,7 +218,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'appearances',
     group: 'presentation',
-    labelKey: '기본 인물 외형',
+    label: '기본 인물 외형',
     kinds: CONTENT_KINDS,
     defaultFor: ['bot', 'persona'],
     hasData: (content) => readIllustrationAppearanceProfiles(authoredSource(content)).length > 0,
@@ -228,7 +228,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'translation',
     group: 'presentation',
-    labelKey: '번역 지침',
+    label: '번역 지침',
     kinds: CONTENT_KINDS,
     defaultFor: CONTENT_KINDS,
     hasData: (content) =>
@@ -239,7 +239,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'display',
     group: 'presentation',
-    labelKey: '배경 HTML과 CSS',
+    label: '배경 HTML과 CSS',
     kinds: CONTENT_KINDS,
     defaultFor: ['bot', 'module'],
     hasData: (content) =>
@@ -254,7 +254,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'variables',
     group: 'behavior',
-    labelKey: '변수와 토글 초기값',
+    label: '변수와 토글 초기값',
     kinds: CONTENT_KINDS,
     defaultFor: ['bot', 'module'],
     hasData: (content) => {
@@ -267,7 +267,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'triggers',
     group: 'behavior',
-    labelKey: '트리거 / Lua',
+    label: '트리거 / Lua',
     kinds: CONTENT_KINDS,
     defaultFor: ['bot', 'module'],
     hasData: (content) => scripts(content, 'triggerscript', 'trigger').length > 0,
@@ -279,7 +279,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'regex',
     group: 'behavior',
-    labelKey: '정규식',
+    label: '정규식',
     kinds: CONTENT_KINDS,
     defaultFor: ['bot', 'module'],
     hasData: (content) => scripts(content, 'customScripts', 'regex').length > 0,
@@ -291,7 +291,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'source',
     group: 'source',
-    labelKey: 'JSON 소스',
+    label: 'JSON 소스',
     kinds: CONTENT_KINDS,
     defaultFor: ['bot'],
     hasData: () => false,
@@ -308,7 +308,7 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'basic',
     group: 'story',
-    labelKey: '기본 정보',
+    label: '기본 정보',
     kinds: ['bot'],
     defaultFor: ['bot'],
     hasData: (work) =>
@@ -328,7 +328,7 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'narrative',
     group: 'story',
-    labelKey: '인물과 세계',
+    label: '인물과 세계',
     kinds: ['bot'],
     defaultFor: ['bot'],
     available: (_work, ctx) => Boolean(ctx?.savedId),
@@ -340,7 +340,7 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'documents',
     group: 'story',
-    labelKey: '참고 문서',
+    label: '참고 문서',
     kinds: ['bot'],
     defaultFor: ['bot'],
     hasData: (work) => Boolean(work.documents?.length),
@@ -351,7 +351,7 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'openings',
     group: 'story',
-    labelKey: '첫 장면',
+    label: '첫 장면',
     kinds: ['bot'],
     defaultFor: ['bot'],
     hasData: (work) => work.openings.length > 0 || work.defaultOpeningId !== undefined,
@@ -362,7 +362,7 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'controls',
     group: 'story',
-    labelKey: '작품 옵션',
+    label: '작품 옵션',
     kinds: ['bot'],
     defaultFor: ['bot'],
     hasData: (work) => Boolean(work.controls?.length),
@@ -373,7 +373,7 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'presentation',
     group: 'presentation',
-    labelKey: '표현과 UI',
+    label: '표현과 UI',
     kinds: ['bot'],
     defaultFor: ['bot'],
     hasData: (work) =>
@@ -393,7 +393,7 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'views',
     group: 'presentation',
-    labelKey: '커스텀 뷰와 미디어',
+    label: '커스텀 뷰와 미디어',
     kinds: ['bot'],
     defaultFor: ['bot'],
     hasData: (work) =>
@@ -417,7 +417,7 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'assets',
     group: 'presentation',
-    labelKey: '에셋',
+    label: '에셋',
     kinds: ['bot'],
     defaultFor: ['bot'],
     hasData: (work) => work.images.length > 0,
@@ -434,7 +434,7 @@ export const nativePersonaSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'basic',
     group: 'story',
-    labelKey: '기본 정보',
+    label: '기본 정보',
     kinds: ['persona'],
     defaultFor: ['persona'],
     hasData: (persona) =>
@@ -450,7 +450,7 @@ export const nativePersonaSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'documents',
     group: 'story',
-    labelKey: '추가 문서',
+    label: '추가 문서',
     kinds: ['persona'],
     defaultFor: [],
     hasData: (persona) => Boolean(persona.documents?.length),
@@ -461,7 +461,7 @@ export const nativePersonaSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'appearances',
     group: 'presentation',
-    labelKey: '기본 인물 외형',
+    label: '기본 인물 외형',
     kinds: ['persona'],
     defaultFor: ['persona'],
     hasData: (persona) => Boolean(persona.appearanceProfiles?.length),
@@ -472,7 +472,7 @@ export const nativePersonaSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'translation',
     group: 'presentation',
-    labelKey: '번역 지침',
+    label: '번역 지침',
     kinds: ['persona'],
     defaultFor: ['persona'],
     hasData: (persona) =>
@@ -483,7 +483,7 @@ export const nativePersonaSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'assets',
     group: 'presentation',
-    labelKey: '이미지',
+    label: '이미지',
     kinds: ['persona'],
     defaultFor: ['persona'],
     hasData: (persona) => persona.images.length > 0,
@@ -508,7 +508,7 @@ export const nativeModuleSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'documents',
     group: 'story',
-    labelKey: '문서',
+    label: '문서',
     kinds: ['module'],
     defaultFor: ['module'],
     hasData: (mod) => mod.documents.length > 0,
@@ -519,7 +519,7 @@ export const nativeModuleSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'basic',
     group: 'story',
-    labelKey: '기본 정보',
+    label: '기본 정보',
     kinds: ['module'],
     defaultFor: ['module'],
     hasData: (mod) => Boolean(mod.portraitImageId || mod.modules?.length),
@@ -529,7 +529,7 @@ export const nativeModuleSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'translation',
     group: 'presentation',
-    labelKey: '번역 지침',
+    label: '번역 지침',
     kinds: ['module'],
     defaultFor: ['module'],
     hasData: (mod) =>
@@ -540,7 +540,7 @@ export const nativeModuleSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'appearances',
     group: 'presentation',
-    labelKey: '기본 인물 외형',
+    label: '기본 인물 외형',
     kinds: ['module'],
     defaultFor: [],
     hasData: (mod) => Boolean(mod.appearanceProfiles?.length),
@@ -551,7 +551,7 @@ export const nativeModuleSectionRegistry: readonly StudioSectionDefinition<
   {
     id: 'assets',
     group: 'presentation',
-    labelKey: '이미지',
+    label: '이미지',
     kinds: ['module'],
     defaultFor: [],
     hasData: (mod) => mod.images.length > 0,
@@ -572,7 +572,7 @@ export const presetSectionRegistry: readonly StudioSectionDefinition<
 >[] = [
   {
     id: 'blocks',
-    labelKey: '구성',
+    label: '구성',
     kinds: ['prompt'],
     defaultFor: ['prompt'],
     hasData: (doc) => list(doc.program.nativeRisuPreset.preset.promptTemplate).length > 0,
@@ -582,7 +582,7 @@ export const presetSectionRegistry: readonly StudioSectionDefinition<
   },
   {
     id: 'options',
-    labelKey: '기본 옵션',
+    label: '기본 옵션',
     kinds: ['prompt'],
     defaultFor: ['prompt'],
     hasData: () => false,
@@ -591,7 +591,7 @@ export const presetSectionRegistry: readonly StudioSectionDefinition<
   },
   {
     id: 'variables',
-    labelKey: '변수와 토글',
+    label: '변수와 토글',
     kinds: ['prompt'],
     defaultFor: ['prompt'],
     hasData: () => false,
@@ -603,7 +603,7 @@ export const presetSectionRegistry: readonly StudioSectionDefinition<
   },
   {
     id: 'regex',
-    labelKey: '정규식',
+    label: '정규식',
     kinds: ['prompt'],
     defaultFor: ['prompt'],
     hasData: (doc) => presetRegex(doc).length > 0,
@@ -620,7 +620,7 @@ export const nativePresetSectionRegistry: readonly StudioSectionDefinition<
 >[] = [
   {
     id: 'philosophy',
-    labelKey: '집필 철학',
+    label: '집필 철학',
     kinds: ['prompt'],
     defaultFor: ['prompt'],
     hasData: (doc) =>
@@ -634,7 +634,7 @@ export const nativePresetSectionRegistry: readonly StudioSectionDefinition<
   },
   {
     id: 'character',
-    labelKey: '인물과 세계',
+    label: '인물과 세계',
     kinds: ['prompt'],
     defaultFor: ['prompt'],
     hasData: (doc) => filled(doc.program.constitution.characterCraftMd),
@@ -643,7 +643,7 @@ export const nativePresetSectionRegistry: readonly StudioSectionDefinition<
   },
   {
     id: 'prose',
-    labelKey: '문체와 연출',
+    label: '문체와 연출',
     kinds: ['prompt'],
     defaultFor: ['prompt'],
     hasData: (doc) =>
@@ -654,7 +654,7 @@ export const nativePresetSectionRegistry: readonly StudioSectionDefinition<
   },
   {
     id: 'preferences',
-    labelKey: '독자 취향',
+    label: '독자 취향',
     kinds: ['prompt'],
     defaultFor: ['prompt'],
     hasData: (doc) =>
@@ -664,7 +664,7 @@ export const nativePresetSectionRegistry: readonly StudioSectionDefinition<
   },
   {
     id: 'controls',
-    labelKey: '창작 옵션',
+    label: '창작 옵션',
     kinds: ['prompt'],
     defaultFor: ['prompt'],
     hasData: (doc) => (doc.program.controls?.length ?? 0) > 0,
@@ -674,7 +674,7 @@ export const nativePresetSectionRegistry: readonly StudioSectionDefinition<
   },
   {
     id: 'policy',
-    labelKey: '집필 방식',
+    label: '집필 방식',
     kinds: ['prompt'],
     defaultFor: ['prompt'],
     hasData: () => true,
@@ -689,7 +689,7 @@ export const nativeTranslationPresetSectionRegistry: readonly StudioSectionDefin
 >[] = [
   {
     id: 'translation-principles',
-    labelKey: '번역 원칙',
+    label: '번역 원칙',
     kinds: ['prompt'],
     defaultFor: ['prompt'],
     hasData: (doc) =>
@@ -701,7 +701,7 @@ export const nativeTranslationPresetSectionRegistry: readonly StudioSectionDefin
   },
   {
     id: 'translation-craft',
-    labelKey: '문체와 출력 규칙',
+    label: '문체와 출력 규칙',
     kinds: ['prompt'],
     defaultFor: ['prompt'],
     hasData: (doc) =>
@@ -715,7 +715,7 @@ export const nativeTranslationPresetSectionRegistry: readonly StudioSectionDefin
   },
   {
     id: 'controls',
-    labelKey: '번역 옵션',
+    label: '번역 옵션',
     kinds: ['prompt'],
     defaultFor: ['prompt'],
     hasData: (doc) => (doc.program.controls?.length ?? 0) > 0,
@@ -817,7 +817,7 @@ export function defaultContentSection(
 function resolve<Id extends string, Doc>(
   section: StudioSectionDefinition<Id, Doc>,
   doc: Doc,
-  title = section.labelKey,
+  title = section.label,
   ctx?: StudioSectionContext
 ): StudioSection<Id> {
   return {

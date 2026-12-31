@@ -14,7 +14,7 @@ import {
   sourceSceneScope,
 } from './source-history.js';
 import type { RunSnapshot, ToolEvent } from './types.js';
-import type { ToolAction } from './provider.js';
+import type { ToolAction } from './writer-tools.js';
 
 export const STORY_READ_NAMES = STORY_READ_TOOLS.map((tool) => tool.name);
 const LIST_PREVIEW_TOKENS = 80;

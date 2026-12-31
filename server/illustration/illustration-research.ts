@@ -3,9 +3,9 @@ import type { IllustrationJobInput } from '../../core/illustration.js';
 import type { LegacyRisuContent } from '../../core/product.js';
 import type { Json, ProviderTool } from '../../core/transport.js';
 import type { RunSnapshot } from '../../core/types.js';
-import { readHelperModel } from '../helper/helper-resource-editing.js';
+import { readResourceDocumentSlice } from '../helper/helper-resource-editing.js';
 import { fields, number, text } from '../request-validation.js';
-import { KNOWLEDGE_ITEM_TOKENS } from '../../core/provider.js';
+import { KNOWLEDGE_ITEM_TOKENS } from '../../core/writer-tools.js';
 import { countTextTokens } from '../../core/text-tokens.js';
 import { excerptScene, ILLUSTRATION_EXCERPT_TOKENS } from '../../core/illustration.js';
 import { encodeJsonPointerSegment } from '../../core/json-pointer.js';
@@ -160,12 +160,12 @@ export function illustrationResearch(
       const id = text(args.id, 'source ID', 200);
       const document = [...documents, ...prior].find((entry) => entry.id === id);
       if (!document) throw new Error('Unknown frozen illustration source');
-      return readHelperModel(
-        document.role === 'prior-illustration' ? 'prompt-workspace' : 'content',
+      return readResourceDocumentSlice(
+        document.role === 'prior-illustration' ? 'document' : 'content',
         id,
         document.revision,
         document.title,
-        document.model as Parameters<typeof readHelperModel>[4],
+        document.model,
         args,
         'frozen-illustration-source',
         fits

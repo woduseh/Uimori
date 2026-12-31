@@ -472,7 +472,7 @@ test('automatic translation reserves with the source, delays notification and se
     usage: { inputTokens: 1, outputTokens: 1, costUsd: null, priceRevision: null, raw: null },
   });
   expect(
-    f.store.finishAuxiliary(job!.id, owned.generation, 'auto-translation-test', {
+    f.store.finishTranslationJob(job!.id, owned.generation, 'auto-translation-test', {
       status: 'completed',
       result: {
         mock: false,

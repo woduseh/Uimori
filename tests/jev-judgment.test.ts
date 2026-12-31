@@ -18,7 +18,7 @@ import { DEFAULT_JEV_JUDGMENT } from '../core/judgment.js';
 import type { RunSnapshot } from '../core/types.js';
 import type { MainHooks } from '../server/execution/model-runner.js';
 import type { WireRecord } from '../core/transport.js';
-import { executeTool, knowledgeReadResults } from '../core/provider.js';
+import { executeTool, knowledgeReadResults } from '../core/writer-tools.js';
 import { MAIN_READ_TOOLS } from '../core/read-tools.js';
 import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';

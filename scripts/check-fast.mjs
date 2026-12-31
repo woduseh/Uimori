@@ -28,7 +28,7 @@ function warnOversizedFiles(files) {
     if (
       !/^(?:core|server|web)\//u.test(file) ||
       !/\.(?:ts|tsx)$/u.test(file) ||
-      file === 'web/features/reader/story-ui-catalog.tsx'
+      file === 'web/features/reader/StoryUiSurface.tsx'
     ) {
       continue;
     }

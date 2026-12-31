@@ -26,7 +26,7 @@ import { EmptyState } from '../../ui/EmptyState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { FavoriteIcon, ImagesIcon, SearchIcon, UploadIcon } from '../../ui/ui-icons.js';
-import { NativeDeleteDialog } from './NativeDeleteDialog.js';
+import { ItemDeleteDialog } from './ItemDeleteDialog.js';
 import { NativeWorkAssetInspector } from './NativeWorkAssetInspector.js';
 import { cleanVisualsRecord } from './native-editor-helpers.js';
 import { formatPackageImageBatchIssue, uploadPackageImageBatch } from './package-image-upload.js';
@@ -553,7 +553,7 @@ export function NativeWorkAssetsPanel({
           </div>
         </>
       )}
-      <NativeDeleteDialog
+      <ItemDeleteDialog
         target={pendingDeleteImage ? pendingDeleteImage.title || pendingDeleteImage.id : null}
         action={'에셋 삭제'}
         onCancel={() => setPendingDeleteImage(null)}

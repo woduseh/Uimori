@@ -16,7 +16,7 @@ import { STORY_SUBMIT_TOOL } from '../server/execution/main-request.js';
 import { AGENT_TOOL_SPECS } from '../server/helper/agent-tools.js';
 import { mcpToolDefinitions } from '../server/helper/mcp-tools.js';
 import { ILLUSTRATION_RESEARCH_TOOLS } from '../server/illustration/illustration-research.js';
-import { TRANSLATION_READ_TOOLS } from '../server/library/product-auxiliary.js';
+import { TRANSLATION_READ_TOOLS } from '../server/execution/translation-job-helpers.js';
 import { Store } from '../server/store.js';
 import { parseSource, sourceFiles, walkAst, type AstNode } from './fixtures/source-imports.js';
 
@@ -45,7 +45,7 @@ test('all provider-facing and MCP tool inputSchemas have plain object roots with
     ...STORY_READ_TOOLS.map((tool) => ({ source: 'core/story-read-tools.ts', tool })),
     { source: 'server/execution/main-request.ts', tool: STORY_SUBMIT_TOOL },
     ...TRANSLATION_READ_TOOLS.map((tool) => ({
-      source: 'server/library/product-auxiliary.ts',
+      source: 'server/execution/translation-job-helpers.ts',
       tool,
     })),
     ...ILLUSTRATION_RESEARCH_TOOLS.map((tool) => ({
@@ -87,7 +87,7 @@ test('all provider-facing and MCP tool inputSchemas have plain object roots with
 
 test('validateRequest rejects tool schemas with root oneOf/anyOf/allOf or non-object root', () => {
   const baseRequest = (inputSchema: ProviderTool['inputSchema']): ProviderRequest => ({
-    role: 'helper',
+    role: 'main',
     modelId: 'test-model',
     generation: { maxOutputTokens: 1024, temperature: null },
     stable: {

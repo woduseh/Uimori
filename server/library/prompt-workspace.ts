@@ -196,8 +196,17 @@ function readJudgmentSettings(judgment: unknown, prices: unknown) {
   };
 }
 
+function normalizeWorkspaceModels(value: Record<string, unknown>) {
+  if (!Object.hasOwn(value, 'helperModel')) return value;
+  const { helperModel, ...workspace } = value;
+  // An explicit null clears the selection even if an older backup also carries helperModel.
+  if (!Object.hasOwn(workspace, 'selectionRevisionModel'))
+    workspace.selectionRevisionModel = helperModel;
+  return workspace;
+}
+
 export function validatePromptWorkspace(value: unknown): PromptWorkspace {
-  const b = record(value);
+  const b = normalizeWorkspaceModels(record(value));
   fields(b, [
     'revision',
     'main',
@@ -209,7 +218,7 @@ export function validatePromptWorkspace(value: unknown): PromptWorkspace {
     'judgmentPricing',
     'modelRoutes',
     'titleModel',
-    'helperModel',
+    'selectionRevisionModel',
     'illustrationPromptModel',
     'contextModel',
     'scriptModel',
@@ -246,13 +255,21 @@ export function validatePromptWorkspace(value: unknown): PromptWorkspace {
       ? { mainJudgmentEnabled: b.mainJudgmentEnabled as boolean }
       : {}),
     revision: number(b.revision, 'prompt workspace revision'),
-    titleModel: validateTitleModel(b.titleModel ?? null),
-    helperModel: validateTitleModel(b.helperModel ?? null),
+    titleModel: validateOptionalModelRef(b.titleModel ?? null, 'title model ID'),
+    selectionRevisionModel: validateOptionalModelRef(
+      b.selectionRevisionModel ?? null,
+      'selection revision model ID'
+    ),
     ...(Object.hasOwn(b, 'illustrationPromptModel') && b.illustrationPromptModel !== undefined
-      ? { illustrationPromptModel: validateTitleModel(b.illustrationPromptModel) }
+      ? {
+          illustrationPromptModel: validateOptionalModelRef(
+            b.illustrationPromptModel,
+            'illustration prompt model ID'
+          ),
+        }
       : {}),
-    contextModel: validateTitleModel(b.contextModel ?? null),
-    scriptModel: validateTitleModel(b.scriptModel ?? null),
+    contextModel: validateOptionalModelRef(b.contextModel ?? null, 'context model ID'),
+    scriptModel: validateOptionalModelRef(b.scriptModel ?? null, 'script model ID'),
     modelRoutes: validateModelRoutes(
       Object.hasOwn(b, 'modelRoutes') ? b.modelRoutes : emptyModelRoutes()
     ),
@@ -268,7 +285,7 @@ export function defaultPromptWorkspace(): PromptWorkspace {
     mainJudgmentEnabled: false,
     revision: 1,
     titleModel: null,
-    helperModel: null,
+    selectionRevisionModel: null,
     contextModel: null,
     scriptModel: null,
     modelRoutes: emptyModelRoutes(),
@@ -298,7 +315,7 @@ function savedWorkspace(store: Store): StoredPromptWorkspace {
   const row = store.db.prepare('SELECT body FROM prompt_workspace WHERE id=1').get() as {
     body: string;
   };
-  return JSON.parse(row.body) as StoredPromptWorkspace;
+  return normalizeWorkspaceModels(record(JSON.parse(row.body))) as StoredPromptWorkspace;
 }
 
 export function judgmentSettings(store: Store) {
@@ -417,7 +434,7 @@ export function savePromptWorkspace(
 ): void {
   const previous = savedWorkspace(store);
   const saved = {
-    ...workspace,
+    ...normalizeWorkspaceModels(workspace),
     ...Object.fromEntries(
       roles.map((role) => {
         const current = workspace[role];
@@ -483,13 +500,21 @@ export function promptWorkspace(store: Store): PromptWorkspace {
     judgmentPricing: judgment.prices,
     main: resolveSelection(store, saved.main, 'main'),
     translation: resolveSelection(store, saved.translation, 'translation'),
-    titleModel: validateTitleModel(saved.titleModel ?? null),
-    helperModel: validateTitleModel(saved.helperModel ?? null),
+    titleModel: validateOptionalModelRef(saved.titleModel ?? null, 'title model ID'),
+    selectionRevisionModel: validateOptionalModelRef(
+      saved.selectionRevisionModel ?? null,
+      'selection revision model ID'
+    ),
     ...(hasExplicitIllustrationPrompt
-      ? { illustrationPromptModel: validateTitleModel(saved.illustrationPromptModel ?? null) }
+      ? {
+          illustrationPromptModel: validateOptionalModelRef(
+            saved.illustrationPromptModel ?? null,
+            'illustration prompt model ID'
+          ),
+        }
       : {}),
-    contextModel: validateTitleModel(saved.contextModel ?? null),
-    scriptModel: validateTitleModel(saved.scriptModel ?? null),
+    contextModel: validateOptionalModelRef(saved.contextModel ?? null, 'context model ID'),
+    scriptModel: validateOptionalModelRef(saved.scriptModel ?? null, 'script model ID'),
     modelRoutes: Object.hasOwn(saved, 'modelRoutes')
       ? validateModelRoutes(saved.modelRoutes)
       : emptyModelRoutes(),
@@ -544,11 +569,11 @@ export function chatPromptWorkspace(
 export function emptyModelRoutes(): ModelWorkspace['routes'] {
   return { main: null, translation: null };
 }
-function validateTitleModel(value: unknown): ModelWorkspace['titleModel'] {
+function validateOptionalModelRef(value: unknown, label: string): ModelRef | null {
   if (value === null) return null;
   const ref = record(value);
   fields(ref, ['id']);
-  return { id: text(ref.id, 'title model ID', 100) };
+  return { id: text(ref.id, label, 100) };
 }
 function validateModelRoutes(value: unknown): ModelWorkspace['routes'] {
   const input = record(value);
@@ -575,7 +600,7 @@ export function modelWorkspace(store: Store): ModelWorkspace {
     mainJudgmentThreshold: mainJudgmentThreshold(current.mainJudgmentThreshold),
     revision: current.revision,
     titleModel: workspaceModelRef(current, 'title'),
-    helperModel: workspaceModelRef(current, 'helper'),
+    selectionRevisionModel: workspaceModelRef(current, 'selectionRevision'),
     illustrationPromptModel: resolvedIllustrationPrompt,
     contextModel: workspaceModelRef(current, 'context'),
     scriptModel: workspaceModelRef(current, 'script'),
@@ -645,9 +670,9 @@ export function updateModelWorkspace(store: Store, input: UpdateModelWorkspace):
       titleModel: Object.hasOwn(input, 'titleModel')
         ? (input.titleModel ?? null)
         : (prior.titleModel ?? null),
-      helperModel: Object.hasOwn(input, 'helperModel')
-        ? (input.helperModel ?? null)
-        : (prior.helperModel ?? null),
+      selectionRevisionModel: Object.hasOwn(input, 'selectionRevisionModel')
+        ? (input.selectionRevisionModel ?? null)
+        : (prior.selectionRevisionModel ?? null),
       ...(keepIllustrationPrompt ? { illustrationPromptModel: nextIllustrationPrompt } : {}),
       contextModel: Object.hasOwn(input, 'contextModel')
         ? (input.contextModel ?? null)
@@ -669,7 +694,11 @@ export function updateModelWorkspace(store: Store, input: UpdateModelWorkspace):
     for (const role of Object.keys(emptyModelRoutes()) as (keyof ModelWorkspace['routes'])[])
       assertModelSelection(store.product, next.modelRoutes[role], prior.modelRoutes[role]);
     assertModelSelection(store.product, next.titleModel ?? null, prior.titleModel ?? null);
-    assertModelSelection(store.product, next.helperModel ?? null, prior.helperModel ?? null);
+    assertModelSelection(
+      store.product,
+      next.selectionRevisionModel ?? null,
+      prior.selectionRevisionModel ?? null
+    );
     if (keepIllustrationPrompt) {
       assertModelSelection(
         store.product,

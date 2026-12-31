@@ -21,7 +21,7 @@ import { ProviderOptionsError, validateProviderOptions } from './provider-option
 import type { CatalogModel, ProviderConnection, ProviderRequest } from './transport.js';
 import { continuationInputText } from './provider-messages.js';
 import { requestImages } from './provider-image-reference.js';
-import { webSearchAllowed } from './helper-web-search.js';
+import { webSearchAllowed } from './web-search.js';
 import { validateRequestImage } from './request-images.js';
 
 function isStrictJson(value: unknown, depth = 0): boolean {

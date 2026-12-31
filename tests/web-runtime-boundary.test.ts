@@ -515,7 +515,7 @@ test('direct fetch() in web/ is restricted to web/lib/api.ts and allowlisted bin
   const allowed = new Set([
     'web/lib/api.ts',
     'web/features/library/RisuExportButton.tsx',
-    'web/features/settings/ArchivePanel.tsx',
+    'web/features/settings/BackupAndRestorePanel.tsx',
     'web/features/settings/archive-download.ts',
     'web/features/settings/theme-assets.ts',
     'web/features/story/ManuscriptExportDialog.tsx',
@@ -533,11 +533,11 @@ test('direct fetch() in web/ is restricted to web/lib/api.ts and allowlisted bin
 test('dangerouslySetInnerHTML is restricted to sanitized reader surfaces', () => {
   const allowed = new Set([
     'web/features/reader/Prose.tsx',
-    'web/features/reader/story-ui-catalog.tsx',
+    'web/features/reader/StoryUiSurface.tsx',
   ]);
   expect(
     collectWebViolations(findDangerouslySetInnerHtml, (file) => allowed.has(file)),
-    'Only sanitized reader surfaces (Prose.tsx, story-ui-catalog.tsx) may use dangerouslySetInnerHTML.'
+    'Only sanitized reader surfaces (Prose.tsx, StoryUiSurface.tsx) may use dangerouslySetInnerHTML.'
   ).toEqual([]);
 });
 

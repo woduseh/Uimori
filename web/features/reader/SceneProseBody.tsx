@@ -30,7 +30,7 @@ import type { Job, Source } from '../../../core/types.js';
 import { labels } from '../../lib/api.js';
 import { CustomViewSurface } from './CustomViewSurface.js';
 import { LazyReaderSelectionTools } from './LazyReaderSelectionTools.js';
-import { LegacyStoryUi, StoryUi } from './LazyStoryUi.js';
+import { LegacyStoryUi, LazyStoryUi } from './LazyStoryUi.js';
 import {
   PackagePresentationIssues,
   type usePackagePresentation,
@@ -43,7 +43,7 @@ import { hasStoryUi, parseStoryUiSync } from './story-ui-parser.js';
 import { StreamingResponse } from './StreamingResponse.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import type { SelectionRevisionTarget } from './useSelectionRevision.js';
-import { useIllustrationLayout } from '../illustration/IllustrationStrip.js';
+import { useIllustrationLayout } from '../illustration/useIllustrationLayout.js';
 import { ProviderRejectionNotice } from '../providers/provider-rejection.js';
 import { AuxiliaryError, JobActions, activeJob, jobTitle, retryable } from './SceneJobWidgets.js';
 import type { ReaderMode } from './scene-text-draft.js';
@@ -250,12 +250,12 @@ export const SceneProseBody = memo(function SceneProseBody({
       ? (projected?.imageAliases ?? EMPTY_IMAGE_ALIASES)
       : (projected?.imageAliases ?? envImageAliases);
   const unresolvedImagePolicy = isNativeWork ? ('omit' as const) : ('literal' as const);
-  const nativeDisplay =
+  const risuHtmlDisplay =
     !translationStreaming &&
     projected?.format === 'risu-html' &&
     (effectiveMode === 'original' ||
       (!!validTranslation && projected.translation?.html !== undefined));
-  const plainBlockDisplay = !nativeDisplay && !translationStreaming;
+  const plainBlockDisplay = !risuHtmlDisplay && !translationStreaming;
   const canonicalText = effectiveMode === 'original' ? source.text : translationText;
   const canonicalBlocks = effectiveMode === 'original' ? blocks : translationBlocks;
   const sceneViewMeta = useMemo<CustomViewMetaContext | undefined>(() => {
@@ -509,7 +509,7 @@ export const SceneProseBody = memo(function SceneProseBody({
       const displayed = canonical?.kind === 'ui' ? canonical : part;
       const matchingOriginal = original?.kind === 'ui' ? original : undefined;
       return (
-        <StoryUi
+        <LazyStoryUi
           key={`${source.id}:${source.hash}:${mode}:${part.id}:${displayed.markup}`}
           segment={displayed}
           originalDoc={matchingOriginal?.doc}
@@ -562,22 +562,22 @@ export const SceneProseBody = memo(function SceneProseBody({
     const slotIndex = canonicalStorySegments.findIndex((part) => part.id === id);
     return renderStoryPart(canonicalStorySegments[slotIndex], slotIndex);
   });
-  const renderNativeStoryUi = useStableHandler((idx: number) =>
+  const renderRisuStoryUi = useStableHandler((idx: number) =>
     renderStoryPart(canonicalStorySegments[idx], idx)
   );
 
-  const displayedNative =
+  const displayedRisuHtml =
     effectiveMode === 'original' ? projected?.original : projected?.translation;
-  const [nativeResolution, setNativeResolution] = useState<{
+  const [risuHtmlResolution, setRisuHtmlResolution] = useState<{
     html?: string;
     resolution: IllustrationSlotResolution;
   }>({ resolution: {} });
   const [plainExcerptResolution, setPlainExcerptResolution] = useState<IllustrationSlotResolution>(
     {}
   );
-  const receiveNativeResolution = useCallback(
+  const receiveRisuHtmlResolution = useCallback(
     (resolution: IllustrationSlotResolution, html: string) => {
-      setNativeResolution({ html, resolution });
+      setRisuHtmlResolution({ html, resolution });
     },
     []
   );
@@ -599,19 +599,19 @@ export const SceneProseBody = memo(function SceneProseBody({
       effectiveMode === 'translation' ? displayTranslation?.translationLayout?.textHash : undefined,
     anchors: layoutAnchors,
     canInline: true,
-    inlineAnchors: nativeDisplay ? undefined : plainDocument.inlineAnchors,
-    nativeMode: nativeDisplay,
-    nativeResolution:
-      nativeDisplay && nativeResolution.html === displayedNative?.html
-        ? nativeResolution.resolution
+    inlineAnchors: risuHtmlDisplay ? undefined : plainDocument.inlineAnchors,
+    risuHtmlMode: risuHtmlDisplay,
+    risuHtmlResolution:
+      risuHtmlDisplay && risuHtmlResolution.html === displayedRisuHtml?.html
+        ? risuHtmlResolution.resolution
         : undefined,
-    plainExcerptResolution: nativeDisplay ? undefined : plainExcerptResolution,
+    plainExcerptResolution: risuHtmlDisplay ? undefined : plainExcerptResolution,
     defaultCollapsed: illustrationsCollapsed,
     refresh: onRefresh,
     onError: onReportActionError,
   });
 
-  const handleNativePinSelect = useStableHandler(
+  const handleRisuPinSelect = useStableHandler(
     (choice: { endExcerpt: string; boundaryIndex: number }) => {
       void illustrationLayout.commitPin({
         endExcerpt: choice.endExcerpt,
@@ -631,7 +631,7 @@ export const SceneProseBody = memo(function SceneProseBody({
   const showingTranslationPlaceholder =
     !translationStreaming &&
     !(hasPackages && !presentation) &&
-    !nativeDisplay &&
+    !risuHtmlDisplay &&
     effectiveMode !== 'original' &&
     !validTranslation;
   const hiddenTranslationId = showingTranslationPlaceholder ? translation?.id : undefined;
@@ -645,7 +645,7 @@ export const SceneProseBody = memo(function SceneProseBody({
       canRejudgeTranslation(translation) ||
       retryable(translation.status));
 
-  const deferRender = !nativeDisplay && !editor;
+  const deferRender = !risuHtmlDisplay && !editor;
   // Latch the fallback intrinsic height per scene so live illustration or translation
   // updates never mutate `contain-intrinsic-block-size` on an ancestor of the scroll
   // anchor (which suppresses Chromium scroll anchoring). Once a scene renders once,
@@ -724,15 +724,15 @@ export const SceneProseBody = memo(function SceneProseBody({
           )}
         {translationStreaming ? null : hasPackages && !presentation ? (
           <LoadingState presentation="placeholder" label={'봇 화면을 준비하고 있어요…'} />
-        ) : nativeDisplay ? (
+        ) : risuHtmlDisplay ? (
           <div data-testid={effectiveMode === 'original' ? 'source-text' : 'translation-text'}>
             <RisuMessageSurface
-              html={displayedNative?.html ?? ''}
-              css={displayedNative?.css}
+              html={displayedRisuHtml?.html ?? ''}
+              css={displayedRisuHtml?.css}
               blocks={canonicalBlocks}
               sourceId={source.id}
               displayHints={projected?.displayHints}
-              renderStoryUi={renderNativeStoryUi}
+              renderStoryUi={renderRisuStoryUi}
               onAction={nativeAction}
               disabled={presentation?.pending}
               revisionKey={`${source.id}:${source.hash}:${projected.nativeAction?.expectedHeadRevision ?? ''}:${projected.nativeAction?.expectedVariableRevision ?? ''}`}
@@ -744,11 +744,11 @@ export const SceneProseBody = memo(function SceneProseBody({
                 projected.nativeAction?.program,
                 projected.nativeAction?.expectedHeadRevision,
               ])}
-              illustrationTargets={illustrationLayout.nativeTargets}
+              illustrationTargets={illustrationLayout.risuHtmlTargets}
               renderIllustration={illustrationLayout.inlineByKey}
-              onIllustrationResolution={receiveNativeResolution}
+              onIllustrationResolution={receiveRisuHtmlResolution}
               pinMode={illustrationLayout.pinMode}
-              onPinSelect={handleNativePinSelect}
+              onPinSelect={handleRisuPinSelect}
             />
           </div>
         ) : effectiveMode === 'original' ? (

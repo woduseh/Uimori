@@ -661,7 +661,9 @@ export function ProviderModelFields({
               </small>
             ) : value.executionMode === 'batch' ? (
               <small className="muted">
-                {'본문과 번역만 비동기로 처리해요. 요약과 연결 테스트는 실시간으로 실행해요.'}
+                {
+                  '본문과 번역만 비동기로 처리해요. 선택 문장 수정 등 보조 작업과 연결 테스트는 실시간으로 실행해요.'
+                }
               </small>
             ) : null}
           </label>

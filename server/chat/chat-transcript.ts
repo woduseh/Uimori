@@ -18,7 +18,7 @@ import type { ImportChatTranscript } from '#contracts/operations';
 import { successfulTranslationsBatch } from '../execution/translation-artifacts.js';
 import { assertRequestImages } from '../execution/request-images.js';
 import { updateSceneContext } from './scene-context.js';
-import { visibleAuthorNotes, type AuthorNote } from '../../core/notes.js';
+import { visibleUserNotes, type UserNote } from '../../core/notes.js';
 import {
   captureSceneCheckpointInTransaction,
   readSceneCheckpoint,
@@ -85,7 +85,7 @@ export function exportChatTranscript(
     };
   });
   const scope = { chatId, history };
-  let visibleNotes = store.story.notes.entries(scope);
+  let visibleNotes = store.authorNotes.notes.entries(scope);
   if (head !== chat.headRevision) {
     const targetKey = head ?? ROOT_SCENE_CHECKPOINT_ID;
     const targetCheckpoint = context?.getCheckpoint
@@ -95,9 +95,9 @@ export function exportChatTranscript(
         });
     if (targetCheckpoint?.authorNotes !== undefined) {
       if (targetCheckpoint.authorNotes) {
-        const parsed = JSON.parse(targetCheckpoint.authorNotes.notes) as AuthorNote[];
+        const parsed = JSON.parse(targetCheckpoint.authorNotes.notes) as UserNote[];
         visibleNotes = Array.isArray(parsed)
-          ? visibleAuthorNotes(scope, parsed).filter((note) => !note.retired)
+          ? visibleUserNotes(scope, parsed).filter((note) => !note.retired)
           : [];
       } else {
         visibleNotes = [];
@@ -244,12 +244,12 @@ export function importChatTranscript(
       const bucket = notesByIndex.get(at);
       if (!bucket) return;
       for (const { index, note } of bucket) {
-        store.story.notes.write(chat.id, {
+        store.authorNotes.notes.write(chat.id, {
           text: note.text,
           author: note.author,
           kind: note.kind,
           ...(note.kind === 'imported-memory' ? { origin: note.origin } : {}),
-          expectedRevision: store.story.notes.revision(chat.id),
+          expectedRevision: store.authorNotes.notes.revision(chat.id),
           expectedHeadRevision: head,
           idempotencyKey: `import-note:${index}`,
         });

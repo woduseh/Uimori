@@ -3,7 +3,10 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Json } from '../../core/transport.js';
 import type { ToolEvent, ToolEventTiming } from '../../core/types.js';
 import { toolResultChars } from '../../core/tool-outcome.js';
-import { helperArgumentDiagnostic, helperResultDiagnostic } from '../helper/helper-diagnostics.js';
+import {
+  formatToolArgumentDiagnostic,
+  formatToolResultDiagnostic,
+} from './tool-diagnostics-format.js';
 
 export type ToolDiagnosticOwner =
   | { kind: 'run'; id: string; origin: 'writer' | 'advisor' }
@@ -54,7 +57,7 @@ export function startToolDiagnostic(
 }
 
 function argumentDiagnostic(name: string, args: Record<string, unknown>) {
-  const original = helperArgumentDiagnostic(args as Json);
+  const original = formatToolArgumentDiagnostic(args as Json);
   if (name === 'story.submit')
     return { ...original, argsPreview: '[authored submission withheld]', argsRedacted: true };
   return original;
@@ -66,7 +69,7 @@ export function recordToolDiagnostic(
   event: ToolEvent,
   timing: ToolEventTiming = {}
 ) {
-  const result = helperResultDiagnostic(event.name, event.result);
+  const result = formatToolResultDiagnostic(event.name, event.result);
   const output =
     event.result && typeof event.result === 'object' && !Array.isArray(event.result)
       ? (event.result as Record<string, unknown>)

@@ -34,7 +34,7 @@ import { queryKeys } from '../../lib/query-client.js';
 import '../library/library.css';
 import '../../ui/settings-actions.css';
 
-export type ProfileSection = 'characters' | 'prompts' | 'models' | 'story' | 'images';
+export type ProfileSection = 'characters' | 'prompts' | 'story' | 'images';
 const judgmentProviderLabels: Record<ExternalJudgmentProvider, string> = {
   openai: 'OpenAI Decisions',
   gemini: 'Gemini Decisions',
@@ -90,7 +90,6 @@ export function ProfileEditor({
   const [lorePending, setLorePending] = useState(false),
     [loreResetVersion, setLoreResetVersion] = useState(0);
   const [saving, setSaving] = useState(false);
-  const tab = activeTab === 'models' ? 'prompts' : activeTab;
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const loreDefaultsQuery = useQuery<LoreContextDefaults, Error, LoreContextPolicy>({
@@ -213,7 +212,7 @@ export function ProfileEditor({
         }}
       >
         <fieldset className="profile-fields" disabled={saving || disabled}>
-          <div hidden={tab !== 'characters'} className="settings-group">
+          <div hidden={activeTab !== 'characters'} className="settings-group">
             <h3 className="sr-only">{'대화 자료'}</h3>
             <ContentAttachments
               profile={value}
@@ -224,7 +223,7 @@ export function ProfileEditor({
               onEditContent={onEditContent}
             />
           </div>
-          <div hidden={tab !== 'story'}>
+          <div hidden={activeTab !== 'story'}>
             {!loreDefaults &&
               (loreDefaultsError ? (
                 <div>
@@ -255,7 +254,10 @@ export function ProfileEditor({
               defaults={loreDefaults}
             />
           </div>
-          <div hidden={tab !== 'prompts'} className="chat-profile-model-options settings-group">
+          <div
+            hidden={activeTab !== 'prompts'}
+            className="chat-profile-model-options settings-group"
+          >
             <header className="settings-group-heading">
               <h3>{'모델과 프롬프트'}</h3>
             </header>
@@ -401,7 +403,7 @@ export function ProfileEditor({
         )}
         <div
           className="profile-savebar form-actions settings-save-actions"
-          hidden={hideSaveActions || (tab !== 'characters' && !dirty && !lorePending)}
+          hidden={hideSaveActions || (activeTab !== 'characters' && !dirty && !lorePending)}
         >
           {(dirty || lorePending) && (
             <button type="button" className="secondary" disabled={saving} onClick={discardChanges}>
@@ -420,7 +422,7 @@ export function ProfileEditor({
         <TransientNotice content={hideSaveActions ? null : status} />
       </form>
       {generationSettings}
-      <div hidden={tab !== 'prompts'} className="settings-inherited settings-group">
+      <div hidden={activeTab !== 'prompts'} className="settings-inherited settings-group">
         <h4 className="settings-group-heading">{'기본값에서 사용하는 모델'}</h4>
         <dl className="settings-group-body">
           <div>
@@ -447,7 +449,7 @@ export function ProfileEditor({
           </div>
         </dl>
       </div>
-      <div hidden={tab !== 'prompts'} className="settings-inherited settings-group">
+      <div hidden={activeTab !== 'prompts'} className="settings-inherited settings-group">
         <h4 className="settings-group-heading">{'기본값에서 사용하는 프롬프트'}</h4>
         <dl className="settings-group-body">
           <div>

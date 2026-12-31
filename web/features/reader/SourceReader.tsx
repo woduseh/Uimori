@@ -25,7 +25,7 @@ import { RequestMessage } from '../story/RequestMessage.js';
 import type { RisuInteractionDialog as RisuInteractionDialogPanel } from './RisuInteractionDialog.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { ThemeFrame } from '../settings/ThemeFrame.js';
-import { deferredPanel } from '../../ui/deferredPanel.js';
+import { deferredPanel } from '../../ui/DeferredPanel.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { useTransientNotice } from '../../ui/TransientNotice.js';
 import { UiError } from '../../lib/ui-error.js';
