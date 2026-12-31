@@ -30,6 +30,10 @@ import {
   replaceNativeRisuImage,
 } from '../core/risu-native-assets.js';
 import { createTestStore } from './fixtures/story.js';
+import {
+  maxPackageImages,
+  remainingPackageImages,
+} from '../web/features/library/package-image-upload.js';
 
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJr0AAAAASUVORK5CYII=',
@@ -579,6 +583,24 @@ test('portrait-only upload named main and shared old icon path export without du
     reimportedNoIconPkg.images!.find((image) => image.id === reimportedNoIconPkg.portraitImageId)
       ?.blobHash
   ).toBe(uploadedBlob.hash);
+});
+
+test('Risu image batches share the package cap and replacement still works at capacity', () => {
+  const { package: pkg } = imported(createTestStore());
+  const image = pkg.images![0]!;
+  expect(maxPackageImages).toBe(12_288);
+  expect(remainingPackageImages(2_000)).toBe(10_288);
+  const images = Array.from({ length: maxPackageImages - 2 }, (_, i) => ({
+    ...image,
+    id: String(i),
+  }));
+  expect(remainingPackageImages(images.length)).toBe(2);
+  const next = addNativeRisuImage({ ...pkg, images }, { ...image, id: 'first' });
+  expect(() => addNativeRisuImage(next, { ...image, id: 'first' })).toThrow();
+  const full = addNativeRisuImage(next, { ...image, id: 'second' });
+  expect(remainingPackageImages(full.images!.length)).toBe(0);
+  expect(() => addNativeRisuImage(full, { ...image, id: 'third' })).toThrow();
+  expect(replaceNativeRisuImage(full, 'second', image).images).toHaveLength(maxPackageImages);
 });
 
 test('native asset edits export replaced bytes and a removed module asset without renumbering surviving draft URIs', () => {
