@@ -42,7 +42,7 @@ import { judgeMainRefusal, mainJudgmentInput, validateMainJudgmentWire } from '.
 import { JevCredentialStore } from './jev-credentials.js';
 import { hasNativeEditRequestHook } from '../../core/creative-preset.js';
 import { resolveMainWebSearchTarget } from '../../core/helper-web-search.js';
-import { supportsBatchExecution } from '../../core/product.js';
+import { isBatchProtocol } from '../../core/product.js';
 import { SEMANTIC_PROMPT_IR_VERSION } from '../../core/semantic-prompt-ir.js';
 import {
   hasBatchAttempt,
@@ -217,6 +217,7 @@ export function createRunExecutor({
           replayToolEvents: run.toolEvents,
           resolveCredential,
           resolveImage: (image) => readRequestImage(store, image),
+          peekRecordedBatch: () => providerBatch.peekNextBatch(),
           executeBatch: (connection, request, execution) =>
             providerBatch.execute(connection, request, execution),
           executeCodex,
@@ -230,7 +231,7 @@ export function createRunExecutor({
             if (resumeAttemptId !== undefined) {
               if (
                 wire.judgment ||
-                !supportsBatchExecution(wire.protocol) ||
+                !isBatchProtocol(wire.protocol) ||
                 wire.executionMode !== 'batch'
               )
                 throw new Error('Invalid Batch attempt recovery');

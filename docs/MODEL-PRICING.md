@@ -8,7 +8,7 @@
 
 앱에 내장된 제조사별 공식 요금표는 제공하지 않아요. **모델 목록 요금 사용**은 현재 연결의 모델 목록에 실제로 제공된 단가만 사용해요. 현재 자동 요금을 지원하는 연결은 Vercel AI Gateway예요. 직접 API에 gateway의 단가를 대신 적용하거나, 없는 단가를 무료로 해석하지 않아요. OpenAI·Anthropic·Gemini 직접 API처럼 목록에 가격이 없는 연결은 직접 입력해야 해요. 요금이 없어도 모델 실행은 가능해요.
 
-직접 입력에서는 **Standard**·Flex·Batch/Deferred(OpenAI·Anthropic Batch · Vertex AI Deferred) 단가를 별도로 저장해요. 각 기준에는 전체 입력 토큰이 지정한 기준을 초과할 때 사용할 장문 단가도 입력할 수 있어요. 할인을 일괄 반값으로 자동 가정하지 않으며, Batch/Deferred 직접 입력을 켠 상태에서 Standard 단가가 있으면 **Standard의 50%로 채우기** 편의 버튼으로 원할 때만 채울 수 있어요. 확인한 요금의 출처 HTTPS URL과 확인일을 함께 저장할 수 있어요. 5분·1시간 캐시 쓰기는 별도 항목이며 저장시간 등 토큰 외 비용은 포함하지 않아요.
+직접 입력에서는 **Standard**·Flex·Batch/Deferred(공식 OpenAI Responses·Anthropic Batch · Vertex AI Deferred) 단가를 별도로 저장해요. 각 기준에는 전체 입력 토큰이 지정한 기준을 초과할 때 사용할 장문 단가도 입력할 수 있어요. 할인을 일괄 반값으로 자동 가정하지 않으며, Batch/Deferred 직접 입력을 켠 상태에서 Standard 단가가 있으면 **Standard의 50%로 채우기** 편의 버튼으로 원할 때만 채울 수 있어요. 확인한 요금의 출처 HTTPS URL과 확인일을 함께 저장할 수 있어요. 5분·1시간 캐시 쓰기는 별도 항목이며 저장시간 등 토큰 외 비용은 포함하지 않아요.
 
 도우미에게 요금 갱신을 요청할 수 있어요. 도우미는 `settings_manage`(`model_pricing_read`)로 저장된 모델·실제 연결의 호스트·프로토콜·실행 등급·수정 번호·가격과 미가격/부분합 호출 요약(`unpricedSummary`: 캐시 읽기·쓰기 토큰 유무, 최대 입력 토큰, 배치/실시간 건수)을 확인하고, 사용자가 알려 준 단가나 직접 읽은 공식 출처의 단가를 `settings_manage`(`model_pricing_update`)로 해당 모델에만 저장해요. 공식 페이지에서 가져온 경우 출처 URL과 확인일을 함께 기록하고, 사용자가 직접 알려 준 단가는 출처 없이도 저장할 수 있어요. 검색 내용만으로 저장 권한을 얻지는 않으며 사용자 요청에 따라 갱신해요. 가격을 저장하기 전에 실행돼 비용이 미확인으로 남은 호출이 있으면, 도우미에게 지난 호출에도 적용해 달라고 요청할 수 있어요(`model_pricing_backfill`, 또는 `model_pricing_update`에 `backfill: true`를 함께 전달).
 

@@ -1,11 +1,21 @@
-import type { Connection, Library, ModelPreset } from '../../../core/product.js';
+import {
+  supportsBatchExecution,
+  type Connection,
+  type Library,
+  type ModelPreset,
+} from '../../../core/product.js';
 
-type ModelConnections = readonly Pick<Connection, 'id' | 'enabled'>[];
+type ModelConnections = readonly Pick<Connection, 'id' | 'enabled' | 'protocol' | 'endpoint'>[];
 
 function enabled(model: ModelPreset, connections: ModelConnections) {
   return (
     model.enabled !== false &&
-    connections.some((connection) => connection.id === model.connectionId && connection.enabled)
+    connections.some(
+      (connection) =>
+        connection.id === model.connectionId &&
+        connection.enabled &&
+        (model.executionMode !== 'batch' || supportsBatchExecution(connection))
+    )
   );
 }
 

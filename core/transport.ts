@@ -199,6 +199,9 @@ export type ProviderExecutionOptions = {
   ) =>
     | import('./request-images.js').ResolvedRequestImage
     | Promise<import('./request-images.js').ResolvedRequestImage>;
+  peekRecordedBatch?: () =>
+    | { protocol: string; batchId: string | null; status: string }
+    | undefined;
   executeBatch?: (
     connection: ProviderConnection,
     request: ProviderRequest,
@@ -341,10 +344,13 @@ async function dispatchProvider(
     }
   }
   if (options.executionMode === 'batch') {
-    if (!supportsBatchExecution(connectionValue.protocol))
+    const connection = validateConnection(connectionValue);
+    if (
+      !supportsBatchExecution(connection) &&
+      options.peekRecordedBatch?.()?.protocol !== connection.protocol
+    )
       reject('BATCH_EXECUTION_UNSUPPORTED_PROTOCOL');
-    const connection = validateConnection(connectionValue),
-      request = validateRequest(requestValue);
+    const request = validateRequest(requestValue);
     if (request.generation) validateModelOptions(request.generation, connection.protocol);
     if (!options.executeBatch) return errorResult('BATCH_EXECUTION_UNAVAILABLE');
     try {

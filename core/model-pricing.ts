@@ -272,7 +272,8 @@ export function resolveModelPricing(
   connection: Connection,
   now = new Date().toISOString()
 ): PricingSnapshot | undefined {
-  const batch = supportsBatchExecution(connection.protocol) && model.executionMode === 'batch';
+  const batch = model.executionMode === 'batch';
+  if (batch && !supportsBatchExecution(connection)) return undefined;
   const tier = batch
     ? connection.protocol === 'vertex-gemini-v1'
       ? 'deferred'

@@ -1,5 +1,5 @@
 import { JEV_PROVIDER_DEFINITION } from './jev-provider.js';
-import type { ProviderProtocol } from './product.js';
+import { OPENAI_API_ENDPOINT, type ProviderProtocol } from './product.js';
 
 export type ProviderDefinition = Readonly<{
   id: ProviderProtocol;
@@ -97,7 +97,7 @@ export const PROVIDER_DEFINITIONS: readonly ProviderDefinition[] = Object.freeze
   }),
   definition({
     id: 'openai-responses-v1',
-    endpointDefault: 'https://api.openai.com/v1',
+    endpointDefault: OPENAI_API_ENDPOINT,
     credentialRefDefault: 'OPENAI_API_KEY',
     auth: 'bearer',
     catalog: 'remote',

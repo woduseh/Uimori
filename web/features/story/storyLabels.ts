@@ -1,4 +1,9 @@
-import type { Library, ModelPreset, PromptPresetSummary } from '../../../core/product.js';
+import {
+  supportsBatchExecution,
+  type Library,
+  type ModelPreset,
+  type PromptPresetSummary,
+} from '../../../core/product.js';
 import { asyncExecutionLabel } from '../providers/pricing-display.js';
 
 export function modelLabel(model: ModelPreset, library: Library | null) {
@@ -17,6 +22,13 @@ export function modelOptionLabel(
 ) {
   const connection = library?.connections.find((item) => item.id === model.connectionId);
   if (options?.unavailable) {
+    if (
+      connection?.enabled &&
+      model.enabled !== false &&
+      model.executionMode === 'batch' &&
+      !supportsBatchExecution(connection)
+    )
+      return `${model.title} (실행 방식 확인 필요)`;
     return `${model.title} (모델 또는 프로바이더 비활성)`;
   }
   const pool = options?.candidates ?? library?.models ?? [];

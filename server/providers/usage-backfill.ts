@@ -1,5 +1,5 @@
 import { canonicalJson } from '../../core/canonical-json.js';
-import { supportsBatchExecution } from '../../core/product.js';
+import { isBatchProtocol } from '../../core/product.js';
 import { resolveModelPricing } from '../../core/model-pricing.js';
 import { estimateCost, normalizePricingServiceTier } from '../../core/pricing-estimate.js';
 import { providerCacheUsage } from '../../core/provider-cache-usage.js';
@@ -172,7 +172,6 @@ export function backfillUnpricedCalls(
 ): UsageBackfill {
   const model = store.product.stored('model', modelId);
   const connection = store.product.stored('connection', model.connectionId);
-  const supportsBatch = supportsBatchExecution(connection.protocol);
   if (
     options.executionMode !== undefined &&
     options.executionMode !== 'batch' &&
@@ -180,9 +179,7 @@ export function backfillUnpricedCalls(
   )
     throw new HttpError(400, 'Invalid backfill execution mode');
   const dateFilter = dateFilterSql(options);
-  const batchPricing = supportsBatch
-    ? resolveModelPricing({ ...model, executionMode: 'batch' }, connection)
-    : undefined;
+  const batchPricing = resolveModelPricing({ ...model, executionMode: 'batch' }, connection);
   const realtimePricing = resolveModelPricing(
     model.executionMode === 'batch' ? { ...model, executionMode: 'realtime' } : model,
     connection
@@ -216,7 +213,8 @@ export function backfillUnpricedCalls(
       store,
       (mode, detached) => {
         if (mode === 'batch') return batchPricing;
-        if (supportsBatch && detached) return undefined;
+        // Detached calls may predate the current connection or the v1.9.0 Batch restrictions.
+        if (detached && isBatchProtocol(connection.protocol)) return undefined;
         return realtimePricing;
       },
       store.db

@@ -1,6 +1,11 @@
 import type { ReactNode } from 'react';
 import { JEV_PROVIDER_DEFINITION } from '../../../core/jev-provider.js';
-import type { LibraryConnection, ModelPreset } from '../../../core/product.js';
+import {
+  supportsBatchExecution,
+  type LibraryConnection,
+  type ModelPreset,
+} from '../../../core/product.js';
+import { asyncExecutionLabel } from './pricing-display.js';
 import { parseVertexEndpoint } from '../../../core/vertex-location.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { CopyIcon, ModelIcon, PowerIcon } from '../../ui/ui-icons.js';
@@ -175,9 +180,9 @@ export function ProviderModelsSection({
                             {[
                               item.title !== item.modelId ? item.modelId : '',
                               item.executionMode === 'batch'
-                                ? group.connection?.protocol === 'vertex-gemini-v1'
-                                  ? 'Deferred'
-                                  : 'Batch'
+                                ? supportsBatchExecution(group.connection)
+                                  ? asyncExecutionLabel(group.connection?.protocol)
+                                  : '실행 방식 확인 필요'
                                 : '',
                               item.enabled === false
                                 ? '비활성'

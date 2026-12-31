@@ -28,13 +28,24 @@ export function isGeminiProtocol(
 ): protocol is 'vertex-gemini-v1' | 'google-gemini-v1' {
   return protocol === 'vertex-gemini-v1' || protocol === 'google-gemini-v1';
 }
-export function supportsBatchExecution(
-  protocol: string | undefined
-): protocol is BatchProviderProtocol {
+// v1.9.0 could submit Chat Completions and custom Responses batches. Their
+// snapshots and already-submitted attempts remain readable during recovery.
+export function isBatchProtocol(protocol: string | undefined): protocol is BatchProviderProtocol {
   return (
     protocol === 'anthropic-messages-v1' ||
     protocol === 'vertex-gemini-v1' ||
     isOpenAIProtocol(protocol)
+  );
+}
+export const OPENAI_API_ENDPOINT = 'https://api.openai.com/v1';
+export function supportsBatchExecution(
+  connection: Pick<Connection, 'protocol' | 'endpoint'> | undefined
+): boolean {
+  return (
+    connection?.protocol === 'anthropic-messages-v1' ||
+    connection?.protocol === 'vertex-gemini-v1' ||
+    (connection?.protocol === 'openai-responses-v1' &&
+      connection.endpoint.replace(/\/$/u, '') === OPENAI_API_ENDPOINT)
   );
 }
 export const MODEL_FAMILIES = ['openai', 'anthropic', 'google', 'deepseek', 'xai'] as const;

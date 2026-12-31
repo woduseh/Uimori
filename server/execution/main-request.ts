@@ -18,7 +18,7 @@ import { buildMainInput, type MainInput } from '../../core/provider.js';
 import type { RunSnapshot, ToolEvent } from '../../core/types.js';
 import {
   isGeminiProtocol,
-  isOpenAIProtocol,
+  supportsBatchExecution,
   type Connection,
   type ModelPreset,
 } from '../../core/product.js';
@@ -209,7 +209,11 @@ export function encodeMainPreview(
   const checked = validateRequest(request),
     protocol = target.connection.protocol;
   let encoded: { body: Json; messageMetadata?: NativeMessageMetadata };
-  if (isOpenAIProtocol(protocol) && target.executionMode === 'batch')
+  if (
+    protocol === 'openai-responses-v1' &&
+    target.executionMode === 'batch' &&
+    supportsBatchExecution(target.connection)
+  )
     encoded = encodeOpenAIBatch(checked, protocol);
   else if (protocol === 'openai-responses-v1') encoded = encodeResponses(checked);
   else if (protocol === 'anthropic-messages-v1') encoded = encodeAnthropic(checked);

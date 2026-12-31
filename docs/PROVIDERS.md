@@ -149,13 +149,14 @@ OpenAI Decisions 호환의 질문 상한(128개)은 LiteLLM 게이트웨이 호�
 
 ### 실시간 및 비동기 Batch / Deferred 실행 (OpenAI · Anthropic · Vertex AI)
 
-설정 → **프로바이더와 모델**에서 OpenAI, Anthropic Messages 또는 Google Agent Platform (Vertex AI) 모델 프리셋을 열고 **기본 → 실행 방식**을 선택해요.
+설정 → **프로바이더와 모델**에서 공식 OpenAI Responses, Anthropic Messages 또는 Google Agent Platform (Vertex AI) 모델 프리셋을 열고 **기본 → 실행 방식**을 선택해요.
 
 - **실행 옵션**:
   - `실시간`: 기존과 동일하게 즉시 스트리밍 또는 완성형 응답을 받아요 (기본값).
-  - `Batch, 비동기, 50% 할인` (`OpenAI Responses` · `OpenAI 호환`): 50% 할인된 요금으로 OpenAI Batch API(`/v1/files`, `/v1/batches`, 입력 JSONL 200 MB 이하)를 통해 비동기 실행해요. 공식 OpenAI 연결에서는 입력 파일 48시간, 출력·오류 파일 7일 만료를 함께 요청해요.
+  - `Batch, 비동기, 50% 할인` (`OpenAI Responses`)는 공식 주소 `https://api.openai.com/v1`에서만 사용할 수 있어요. OpenAI Batch API에 요청을 한 건씩 보내고 입력 파일(JSONL 200 MB 이하)은 48시간, 출력·오류 파일은 7일 뒤에 만료되도록 요청해요.
   - `Batch, 비동기, 50% 할인` (`Anthropic Messages`): 50% 할인된 요금으로 Anthropic Message Batches API를 통해 비동기 실행해요.
   - `Deferred, 비동기, 50% 할인` (`Vertex AI`): 50% 할인된 요금으로 Vertex AI Interactions API의 Deferred 티어(`service_tier: "deferred"`, `background: true`, `store: true`, 비압축 요청 본문 9.75 MiB 이하)를 통해 비동기 실행해요. `global` 위치 연결에서만 사용할 수 있으며, 장기 대기 중에도 OAuth2 액세스 토큰을 요청마다 갱신해요.
+- **OpenAI 호환 연결**과 **사용자 지정 주소의 Responses 연결**은 실시간 실행만 지원해요. v1.9.0에서 이 연결에 Batch를 지정했다면 모델 프리셋을 열고 실시간으로 다시 저장해 주세요.
 - **적용 범위**: 본문을 생성하는 **메인 Run**과 **번역(translation) 작업**에 적용돼요. 선택 문장 수정, 요약, 삽화, 제목 생성 등 빠른 인터랙션이 필요한 작업과 연결 테스트는 기존 실시간 실행을 유지해요. 비동기 응답은 스트리밍처럼 꾸미지 않고 완료되면 한 번에 표시해요.
 - **취소 동작**: 사용자가 본문 생성이나 번역 작업을 취소하거나 원문을 수정해 번역이 무효화되면 로컬 작업이 즉시 중단되며, 생성된 원격 Batch 또는 Deferred Interaction이 있으면 조회 응답을 읽는 중에도 원격 취소(Vertex는 `POST /interactions/{id}/cancel`)를 best-effort로 요청해요. 서버 종료는 사용자 취소가 아니므로 원격 작업을 취소하지 않고 재시작 시 이어 받아요. 취소 뒤 늦게 도착한 결과는 commit하지 않아요.
 - **비용 계산**: Batch/Deferred 추정 비용은 모델 프리셋에 별도로 입력한 Batch/Deferred 단가를 기준으로 계산해요. 해당 단가가 없으면 비용 미확인으로 표시되며 기본 단가에 임의로 자동 할인을 적용하지 않아요. 업데이트 전에 예약된 Anthropic Batch 작업의 가격 snapshot은 당시 계산을 유지해요. 실제 청구 금액은 각 프로바이더 대시보드가 기준이에요.

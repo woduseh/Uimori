@@ -20,10 +20,8 @@ import {
 } from './provider-batch-types.js';
 
 const { object, diagnostic } = openAIProtocol;
-const OFFICIAL_OPENAI_ENDPOINT = 'https://api.openai.com/v1';
+const OPENAI_BATCH_PATH = '/v1/responses';
 const OPENAI_BATCH_MAX_INPUT_BYTES = 200_000_000;
-const isOfficialOpenAIEndpoint = (endpoint: string) =>
-  endpoint.replace(/\/+$/u, '') === OFFICIAL_OPENAI_ENDPOINT;
 const validId = (id: unknown): id is string =>
   typeof id === 'string' && /^[A-Za-z0-9_-]{1,256}$/u.test(id);
 const bearer = (secret: string) => ({ authorization: `Bearer ${secret}` });
@@ -176,7 +174,7 @@ export const openAIBatchAdapter: BatchProtocolAdapter = {
     const body = await materializeProviderImages(encoded.body, request, options, options.signal);
     const serializedBody = JSON.stringify(body);
     const wrapperBytes = Buffer.byteLength(
-      JSON.stringify({ custom_id: '', method: 'POST', url: encoded.path }) + '\n',
+      JSON.stringify({ custom_id: '', method: 'POST', url: OPENAI_BATCH_PATH }) + '\n',
       'utf8'
     );
     if (Buffer.byteLength(serializedBody, 'utf8') + wrapperBytes > OPENAI_BATCH_MAX_INPUT_BYTES)
@@ -192,7 +190,6 @@ export const openAIBatchAdapter: BatchProtocolAdapter = {
     );
     const cacheBoundaries = providerCacheBoundaries(protocol, body);
     const createUrl = endpoint + '/batches';
-    const officialOpenAI = isOfficialOpenAIEndpoint(endpoint);
     const headers = {
       ...bearer(secret),
       'content-type': 'application/json',
@@ -214,16 +211,15 @@ export const openAIBatchAdapter: BatchProtocolAdapter = {
         headers: bearer(secret),
         form(customId) {
           const line =
-            JSON.stringify({ custom_id: customId, method: 'POST', url: encoded.path, body }) + '\n';
+            JSON.stringify({ custom_id: customId, method: 'POST', url: OPENAI_BATCH_PATH, body }) +
+            '\n';
           if (Buffer.byteLength(line, 'utf8') > OPENAI_BATCH_MAX_INPUT_BYTES)
             throw new ProviderContractError('OPENAI_BATCH_INPUT_TOO_LARGE');
           const form = new UndiciFormData();
           form.set('purpose', 'batch');
-          if (officialOpenAI) {
-            // Leave margin beyond the 24h completion window, including for orphan uploads.
-            form.set('expires_after[anchor]', 'created_at');
-            form.set('expires_after[seconds]', String(48 * 3600));
-          }
+          // Leave margin beyond the 24h completion window, including for orphan uploads.
+          form.set('expires_after[anchor]', 'created_at');
+          form.set('expires_after[seconds]', String(48 * 3600));
           form.set('file', new Blob([line], { type: 'application/jsonl' }), 'uimori.jsonl');
           return form as unknown as FormData;
         },
@@ -234,11 +230,9 @@ export const openAIBatchAdapter: BatchProtocolAdapter = {
       createBody: (_customId, inputFileId) =>
         JSON.stringify({
           input_file_id: inputFileId,
-          endpoint: encoded.path,
+          endpoint: OPENAI_BATCH_PATH,
           completion_window: '24h',
-          ...(officialOpenAI
-            ? { output_expires_after: { anchor: 'created_at', seconds: 7 * 24 * 3600 } }
-            : {}),
+          output_expires_after: { anchor: 'created_at', seconds: 7 * 24 * 3600 },
         }),
       wire: {
         connectionId: connection.id,

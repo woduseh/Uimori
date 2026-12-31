@@ -74,6 +74,7 @@ export type MainHooks = {
   prepareRequest?: (request: ProviderRequest, usage: Usage) => Promise<ProviderRequest>;
   initialUsage?: Usage;
   reserveCalls?: number;
+  peekRecordedBatch?: import('../../core/transport.js').ProviderExecutionOptions['peekRecordedBatch'];
   executeBatch?: import('../../core/transport.js').ProviderExecutionOptions['executeBatch'];
   executeCodex?: import('../../core/transport.js').ProviderExecutionOptions['executeCodex'];
   executeCodexAgent?: import('../providers/codex-runtime.js').CodexRuntimeService['executeAgent'];
@@ -597,6 +598,7 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
       signal: hooks.signal,
       resolveCredential: hooks.resolveCredential,
       resolveImage: hooks.resolveImage,
+      peekRecordedBatch: hooks.peekRecordedBatch,
       executeBatch: hooks.executeBatch,
       executeCodex: hooks.executeCodex,
       executionMode: target.executionMode,

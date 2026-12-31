@@ -424,6 +424,7 @@ export function ProviderModelFields({
   onOpenPricing?: () => void;
 }) {
   const protocol = connection?.protocol;
+  const batchAvailable = supportsBatchExecution(connection);
   const vertex = protocol === 'vertex-gemini-v1',
     fixture = protocol === 'fixture-sse-v1',
     codex = protocol === 'codex-app-server-v1';
@@ -448,7 +449,7 @@ export function ProviderModelFields({
       ? 'Vertex Deferred 실행은 위치가 global인 연결에서만 사용할 수 있어요.'
       : null;
   const batchPricingMissing =
-    supportsBatchExecution(protocol) &&
+    batchAvailable &&
     value.executionMode === 'batch' &&
     !vertexDeferredLocationError &&
     (value.pricing.mode !== 'manual' ||
@@ -623,7 +624,14 @@ export function ProviderModelFields({
             format={strengthLabel}
           />
         )}
-        {supportsBatchExecution(protocol) && (
+        {connection && !batchAvailable && value.executionMode === 'batch' && (
+          <small className="error">
+            {
+              '이 연결에서는 기존 Batch 설정을 사용할 수 없어요. 이대로 저장하면 실시간 실행으로 바뀌어요.'
+            }
+          </small>
+        )}
+        {batchAvailable && (
           <label>
             {'실행 방식'}
             <select
@@ -653,9 +661,7 @@ export function ProviderModelFields({
               </small>
             ) : value.executionMode === 'batch' ? (
               <small className="muted">
-                {
-                  '본문과 번역은 비동기 큐(50% 할인)로 실행하며, 도우미와 보조 작업은 실시간으로 실행해요.'
-                }
+                {'본문과 번역만 비동기로 처리해요. 요약과 연결 테스트는 실시간으로 실행해요.'}
               </small>
             ) : null}
           </label>

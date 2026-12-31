@@ -11,7 +11,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 > **Current version `v1.9.0` · DB schema 36**
 >
-> Choose [OpenAI Batch](docs/PROVIDERS.md#실시간-및-비동기-batch--deferred-실행-openai--anthropic--vertex-ai) in a Responses or Chat Completions preset to run writing and translation asynchronously. Existing presets keep their current behavior. **On Windows portable v1.5.6 or v1.6.0, download a full workspace backup before updating.** [Updates and recovery](docs/UPDATES.md) · [Changelog](CHANGELOG.md) · [Compatibility](docs/COMPATIBILITY.md)
+> Choose [OpenAI Batch](docs/PROVIDERS.md#실시간-및-비동기-batch--deferred-실행-openai--anthropic--vertex-ai) in a Responses preset using the official OpenAI endpoint. Chat Completions and custom endpoints support realtime requests only. **On Windows portable v1.5.6 or v1.6.0, download a full workspace backup before updating.** [Updates and recovery](docs/UPDATES.md) · [Changelog](CHANGELOG.md) · [Compatibility](docs/COMPATIBILITY.md)
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -119,7 +119,7 @@ Use [Uifumi](https://github.com/woduseh/Uifumi) to edit RisuAI cards, modules an
 | Guide | Covers |
 | --- | --- |
 | [Model roles](docs/GLOBAL-MODELS.md) · [Generation settings](docs/MODEL-PARAMETERS.md) · [Pricing](docs/MODEL-PRICING.md) | Writing, translation and auxiliary models, prompt caching, response tests and cost estimates |
-| [Providers](docs/PROVIDERS.md) | Vertex (Interactions & Deferred) and Google AI Studio Gemini, OpenAI Responses/Chat Completions and Anthropic Messages with realtime and Batch, Vercel, DeepSeek, Codex and synthetic tests |
+| [Providers](docs/PROVIDERS.md) | Vertex (Interactions & Deferred) and Google AI Studio Gemini, official OpenAI Responses and Anthropic Messages with realtime and Batch, realtime Chat Completions, Vercel, DeepSeek, Codex and synthetic tests |
 | [Self-hosting](docs/SELF-HOST.md) · [Tailscale deploy](docs/TAILSCALE-DEPLOY.md) | Docker Compose, Nginx HTTPS or Tailscale Serve/Funnel, sign-in, persistent data, agent CLIs and updates |
 | [Automatic backups](docs/AUTOMATIC-BACKUPS.md) · [Data migrations](docs/DATA-MIGRATIONS.md) · [Compatibility](docs/COMPATIBILITY.md) · [Updates](docs/UPDATES.md) | Daily KST snapshots, verified `backup:restore`, 1.x compatibility guarantees, schema upgrades, manual updates and rollback |
 | [Security policy](SECURITY.md) · [Changelog](CHANGELOG.md) | Authentication, API key storage, sandbox boundaries, vulnerability reporting, and milestone summary |

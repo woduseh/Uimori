@@ -5,7 +5,12 @@ import { callEndpoint } from '../../lib/api.js';
 import { formatNumber } from '../../lib/format.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import type { ModelPreset, ProviderProtocol } from '../../../core/product.js';
+import {
+  isOpenAIProtocol,
+  supportsBatchExecution,
+  type ModelPreset,
+  type ProviderProtocol,
+} from '../../../core/product.js';
 import { PROVIDER_DEFINITIONS, providerDefinition } from '../../../core/provider-definitions.js';
 import { providerLabel, providerLimitations } from '../library/builtin-labels.js';
 import { ToggleRow } from '../../ui/ToggleRow.js';
@@ -93,8 +98,8 @@ export function ProviderConnectionForm({
               : 'ChatGPT 구독 로그인이 필요해요.';
   const vertex = connection.protocol === 'vertex-gemini-v1';
   const { projectId: vertexProjectId, location: vertexLocation } = vertexParts(connection.endpoint);
-  const deferredModelCount =
-    vertex && editingConnection
+  const batchModelCount =
+    (vertex || isOpenAIProtocol(connection.protocol)) && editingConnection
       ? models.filter(
           (item) => item.connectionId === editingConnection.id && item.executionMode === 'batch'
         ).length
@@ -230,9 +235,9 @@ export function ProviderConnectionForm({
               <small className="error">
                 {'Interactions API는 global, us, eu 위치만 지원해요. 위치를 변경해 주세요.'}
               </small>
-            ) : vertexProjectId && vertexLocation !== 'global' && deferredModelCount > 0 ? (
+            ) : vertexProjectId && vertexLocation !== 'global' && batchModelCount > 0 ? (
               <small className="error">
-                {`이 연결을 사용하는 Deferred 모델 ${formatNumber(deferredModelCount)}개는 global 위치에서만 실행할 수 있어요.`}
+                {`이 연결을 사용하는 Deferred 모델 ${formatNumber(batchModelCount)}개는 global 위치에서만 실행할 수 있어요.`}
               </small>
             ) : vertexProjectId && vertexLocation === 'global' ? (
               <small className="muted">
@@ -262,6 +267,11 @@ export function ProviderConnectionForm({
             value={connection.endpoint}
             onChange={(event) => onChange({ ...connection, endpoint: event.target.value })}
           />
+          {batchModelCount > 0 && !supportsBatchExecution(connection) && (
+            <small className="error">
+              {`이 연결에서는 Batch 모델 ${formatNumber(batchModelCount)}개를 실행할 수 없어요. OpenAI 공식 주소의 Responses 연결이 필요해요.`}
+            </small>
+          )}
         </label>
         {codex && (
           <NoticeBanner
