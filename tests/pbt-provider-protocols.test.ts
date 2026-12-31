@@ -11,7 +11,7 @@ import { createPublicTextProgress } from '../core/provider-progress.js';
 import type { Json, ProviderRequest, ProviderResult } from '../core/transport.js';
 import { VertexDecoder } from '../core/vertex-decoder.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
-import { consumeSse } from '../core/vertex.js';
+import { consumeSse } from '../core/provider-sse.js';
 import { pbtOptions } from './fixtures/pbt.js';
 
 function baseRequest(overrides: Partial<ProviderRequest> = {}): ProviderRequest {

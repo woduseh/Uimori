@@ -115,7 +115,7 @@ function createCompletedThenFailedTranslation(
 ) {
   const first = store.requestTranslation(source.id);
   store.claimJob(first.id, 'worker-1', {});
-  store.finishAuxiliary(first.id, 1, 'worker-1', {
+  store.finishTranslationJob(first.id, 1, 'worker-1', {
     status: 'completed',
     result: {
       mock: false,

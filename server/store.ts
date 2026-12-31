@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
-import type { AuxiliaryFailureDiagnostic } from '../core/auxiliary-diagnostic.js';
+import type { TranslationFailureDiagnostic } from '../core/translation-diagnostic.js';
 import { normalizeChatSettings } from '../core/chat-settings.js';
 import { IDENTITY_PATTERN } from '../core/identity.js';
 import type { ContentRef } from '../core/product.js';
@@ -51,7 +51,7 @@ import { CredentialStore } from './providers/credentials.js';
 import { enqueueTerminalNotification } from './push-events.js';
 import { HttpError, text } from './request-validation.js';
 import { NarrativeLedgerStore } from './story/narrative-ledger-store.js';
-import { StoryStore } from './story/story-store.js';
+import { AuthorNotesStore } from './story/author-notes-store.js';
 
 export type Chat = BaseChat & { createdAt: string };
 export type Run = BaseRun & { createdAt: string; updatedAt: string };
@@ -93,7 +93,7 @@ export class Store {
   readonly db: DatabaseSync;
   readonly product: ProductStore;
   readonly credentials: CredentialStore;
-  readonly story: StoryStore;
+  readonly authorNotes: AuthorNotesStore;
   readonly narrativeLedger: NarrativeLedgerStore;
   readonly organization: ChatOrganizationStore;
   readonly libraryOrganization: LibraryOrganizationStore;
@@ -149,7 +149,7 @@ export class Store {
       );
       this.credentials = new CredentialStore(this.db);
       this.product = new ProductStore(this);
-      this.story = new StoryStore(this);
+      this.authorNotes = new AuthorNotesStore(this);
       this.narrativeLedger = new NarrativeLedgerStore(this);
       this.organization = new ChatOrganizationStore(this);
       this.libraryOrganization = new LibraryOrganizationStore(this);
@@ -822,7 +822,7 @@ export class Store {
   retranslate(id: string, validate?: (id: string) => void): Job {
     return this.jobs.retranslate(id, validate);
   }
-  finishAuxiliary(
+  finishTranslationJob(
     id: string,
     generation: number,
     owner: string,
@@ -830,11 +830,11 @@ export class Store {
       status: Exclude<Job['status'], 'queued' | 'running' | 'stale'>;
       result: unknown;
       error: string | null;
-      diagnostic?: AuxiliaryFailureDiagnostic;
+      diagnostic?: TranslationFailureDiagnostic;
     },
     controls?: Controls
   ) {
-    return this.jobs.finishAuxiliary(id, generation, owner, value, controls);
+    return this.jobs.finishTranslationJob(id, generation, owner, value, controls);
   }
 
   recover(): string[] {

@@ -46,7 +46,7 @@ import {
   KNOWLEDGE_READ_MAX_TOKENS,
   KNOWLEDGE_READ_TOKENS,
   KNOWLEDGE_SEARCH_TOKENS,
-} from '../core/provider.js';
+} from '../core/writer-tools.js';
 import { isSemanticProviderPrompt } from '../core/provider-prompt.js';
 import { sha256Hex } from '../core/sha256.js';
 import {
@@ -89,7 +89,7 @@ import {
   upsertEpistemicHolder,
 } from '../server/library/narrative-graph-store.js';
 import { createPackageStart } from '../server/library/package-start.js';
-import { TRANSLATION_READ_TOOLS } from '../server/library/product-auxiliary.js';
+import { TRANSLATION_READ_TOOLS } from '../server/execution/translation-job-helpers.js';
 import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
 import {
   defaultPromptWorkspace,

@@ -30,7 +30,7 @@ import { createEmptyNativeWork } from '../core/native-work.js';
 import { encodeResponses } from '../core/openai-protocol.js';
 import type { ModelPreset, PromptPreset } from '../core/product.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
-import { executeTool } from '../core/provider.js';
+import { executeTool } from '../core/writer-tools.js';
 import { isSemanticProviderPrompt } from '../core/provider-prompt.js';
 import { sha256Hex } from '../core/sha256.js';
 import { countTextTokens } from '../core/text-tokens.js';

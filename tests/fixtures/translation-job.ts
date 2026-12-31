@@ -1,13 +1,13 @@
 import { nativeContent } from './native-content.js';
 import { createHash } from 'node:crypto';
 import { defaultProfile } from '../../core/product.js';
-import type { AuxiliaryInput } from '../../core/auxiliary.js';
+import type { TranslationExecutionInput } from '../../core/translation-execution.js';
 import type {
-  AuxiliaryBundle,
-  AuxiliaryOutcome,
-  AuxiliaryStoreBridge,
-  AuxiliaryJobHooks,
-} from '../../server/library/product-auxiliary.js';
+  TranslationJobBundle,
+  TranslationJobOutcome,
+  TranslationJobBridge,
+  TranslationJobHooks,
+} from '../../server/execution/translation-executor.js';
 import type { ProviderRequest, ProviderResult, WireRecord } from '../../core/transport.js';
 export function translationFixtureRenderedSlot(
   texts: readonly string[],
@@ -41,7 +41,7 @@ export function translationFixtureSlot(request: ProviderRequest, slot: 'source' 
     slot
   );
 }
-export function bundle(text = 'Mira waited quietly beside the pier.'): AuxiliaryBundle {
+export function bundle(text = 'Mira waited quietly beside the pier.'): TranslationJobBundle {
   const source = {
     id: 'source-old',
     chatId: 'chat-a',
@@ -123,12 +123,12 @@ export function bundle(text = 'Mira waited quietly beside the pier.'): Auxiliary
     },
   };
 }
-export function bridge(seed: AuxiliaryBundle) {
+export function bridge(seed: TranslationJobBundle) {
   const data = structuredClone(seed);
   let generation = 0;
-  const outputs: AuxiliaryOutcome[] = [];
-  const claims: AuxiliaryInput[] = [];
-  const store: AuxiliaryStoreBridge = {
+  const outputs: TranslationJobOutcome[] = [];
+  const claims: TranslationExecutionInput[] = [];
+  const store: TranslationJobBridge = {
     load: () => structuredClone(data),
     claim: (_id, _owner, prepared) => {
       claims.push(structuredClone(prepared.input));
@@ -147,7 +147,7 @@ export function bridge(seed: AuxiliaryBundle) {
 export function hooks(_origin = 'http://127.0.0.1:1') {
   const wire: WireRecord[] = [];
   const finishes: { id: string; result: ProviderResult }[] = [];
-  const options: AuxiliaryJobHooks = {
+  const options: TranslationJobHooks = {
     jev: {
       credential: () => 'fixture-jev-key',
       fetch: async () =>
@@ -174,7 +174,7 @@ export function hooks(_origin = 'http://127.0.0.1:1') {
   };
   return { options, wire, finishes };
 }
-export function selectProvider(seed: AuxiliaryBundle, endpoint: string) {
+export function selectProvider(seed: TranslationJobBundle, endpoint: string) {
   seed.snapshot.profile!.models[seed.job.kind] = {
     id: 'model-translation',
     revision: 5,

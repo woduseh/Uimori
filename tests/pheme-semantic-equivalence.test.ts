@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
-import { translationInput } from '../core/auxiliary.js';
+import { translationInput } from '../core/translation-execution.js';
 import { assetGuidanceLoreId, assetGuidancePhiId } from '../core/bot-assets.js';
 import {
   buildCodexDescriptor,
@@ -37,7 +37,7 @@ import { AUTHOR_NOTE_GUIDANCE, type AuthorNote } from '../core/notes.js';
 import { encodeResponses } from '../core/openai-protocol.js';
 import { buildPrefixFingerprint, diffPrefixFingerprints } from '../core/prefix-fingerprint.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
-import { resolveWriterImagePlacement } from '../core/provider.js';
+import { resolveWriterImagePlacement } from '../core/writer-tools.js';
 import { NATIVE_HOST_CONTEXT_ID } from '../core/provider-messages.js';
 import { isSemanticProviderPrompt, semanticLayoutOfPrompt } from '../core/provider-prompt.js';
 import type { RisuContent } from '../core/risu-content.js';

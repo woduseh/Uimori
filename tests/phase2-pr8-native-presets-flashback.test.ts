@@ -18,7 +18,7 @@ import { validateNativeTransfer } from '../core/native-transfer-validation.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import type { PromptPreset } from '../core/product.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
-import { executeTool } from '../core/provider.js';
+import { executeTool } from '../core/writer-tools.js';
 import { isSemanticProviderPrompt } from '../core/provider-prompt.js';
 import { createApp } from '../server/app.js';
 import { importChatBackup } from '../server/chat/chat-backup.js';
@@ -561,7 +561,7 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
     });
 
     // Story note anchored at Scene 2.
-    store.story.notes.write(chat.id, {
+    store.authorNotes.notes.write(chat.id, {
       text: 'NOTE_SCENE2_6611: 진실 발각 후 갈등 메모',
       author: 'author',
       expectedRevision: 0,

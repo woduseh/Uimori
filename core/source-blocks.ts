@@ -1,6 +1,6 @@
 import { sha256Hex } from './sha256.ts';
 
-export type AuxiliarySource = { id: string; chatId: string; text: string; hash: string };
+export type SourceTextRecord = { id: string; chatId: string; text: string; hash: string };
 export type SourceBlock = {
   anchor: string;
   index: number;
@@ -9,14 +9,14 @@ export type SourceBlock = {
   text: string;
 };
 export type ReaderBlockRange = Omit<SourceBlock, 'text'>;
-export function validateSourceIdentity(source: AuxiliarySource) {
+export function validateSourceIdentity(source: SourceTextRecord) {
   if (!source.id || !source.chatId || !source.text.trim() || sha256Hex(source.text) !== source.hash)
     throw new Error('SOURCE_IDENTITY_INVALID');
 }
 const SPLIT_SOURCE_CACHE_LIMIT = 256;
 const splitSourceCache = new Map<string, { text: string; hash: string; blocks: SourceBlock[] }>();
 
-export function splitSource(source: AuxiliarySource): SourceBlock[] {
+export function splitSource(source: SourceTextRecord): SourceBlock[] {
   if (!source.id || !source.chatId || !source.text.trim())
     throw new Error('SOURCE_IDENTITY_INVALID');
   const cacheKey = `${source.id}\0${source.hash}`;

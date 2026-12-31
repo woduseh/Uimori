@@ -14,7 +14,7 @@ import { compileSnapshotPrompt } from '../library/prompt-snapshot.js';
 import { nativeRisuPresetPending } from '../risu/risu-native-preset.js';
 import { nativeRisuPending } from '../risu/risu-native-run.js';
 import { attachMainHostContext, requestInput } from './main-host-context.js';
-import { buildMainInput, type MainInput } from '../../core/provider.js';
+import { buildMainInput, type MainInput } from '../../core/writer-tools.js';
 import type { RunSnapshot, ToolEvent } from '../../core/types.js';
 import {
   isGeminiProtocol,

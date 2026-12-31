@@ -8,7 +8,7 @@ import {
 } from '../core/context-projection.js';
 import type { ContextPlan } from '../core/context-plan.js';
 import { defaultProfile } from '../core/product.js';
-import { buildMainInput } from '../core/provider.js';
+import { buildMainInput } from '../core/writer-tools.js';
 import type { PromptHistoryMessage } from '../core/risu-prompt.js';
 import type { RunSnapshot } from '../core/types.js';
 
@@ -35,7 +35,7 @@ async function withProjectStoryUiSpy(
   });
   try {
     const [providerMod, projectionMod] = await Promise.all([
-      import('../core/provider.js'),
+      import('../core/writer-tools.js'),
       import('../core/context-projection.js'),
     ]);
     run({

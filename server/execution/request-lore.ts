@@ -9,7 +9,7 @@ import type { RequestLore } from '../../core/request-lore.js';
 import { SEMANTIC_PROMPT_IR_VERSION } from '../../core/semantic-prompt-ir.js';
 import type { Json, ProviderRequest, WireRecord } from '../../core/transport.js';
 import type { RunSnapshot, ToolEvent } from '../../core/types.js';
-import { roleResources } from '../../core/provider.js';
+import { roleResources } from '../../core/writer-tools.js';
 import type { Store } from '../store.js';
 import {
   serializeRisuLoreSources,

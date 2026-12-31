@@ -10,7 +10,7 @@ import {
 } from '../../core/creative-preset.js';
 import { renderNativePresetControlDirectives } from '../../core/native-preset-controls.js';
 import type { ResolvedPackage } from '../../core/package-context.js';
-import type { MainInput } from '../../core/provider.js';
+import type { MainInput } from '../../core/writer-tools.js';
 import {
   promptControls,
   resolveControlValues,

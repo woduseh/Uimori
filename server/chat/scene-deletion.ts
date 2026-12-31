@@ -102,7 +102,7 @@ export function sceneDeletionImpact(
 ): SceneDeletionImpact {
   const { chat, history } = target(store, chatId, sourceId, 'read');
   assertChatIdleForDeletion(store, chatId);
-  const notes = store.story.notes.entries({ chatId, history });
+  const notes = store.authorNotes.notes.entries({ chatId, history });
   const following = new Set(collectSubtreeSourceIds(store, chatId, sourceId));
   const onlyLedger = Number(
     (

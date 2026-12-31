@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { buildTranslationContinuationInstruction } from '../core/translation-continuation.js';
 import type { ProviderRequest } from '../core/transport.js';
-import { applyTranslationPartialContinuation } from '../server/library/product-auxiliary.js';
+import { applyTranslationPartialContinuation } from '../server/execution/translation-job-helpers.js';
 
 test.each(['prompt', 'json'] as const)(
   'a %s continuation keeps the selected translation language',

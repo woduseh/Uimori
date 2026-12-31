@@ -15,7 +15,7 @@ import {
 } from '../core/transport.js';
 import { loopbackProvider, sse, writeSse } from './fixtures/loopback-provider.js';
 import { defaultProfile, type Content, type Connection } from '../core/product.js';
-import { buildMainInput } from '../core/provider.js';
+import { buildMainInput } from '../core/writer-tools.js';
 import { CATALOG_READ_GUIDANCE } from '../core/read-access.js';
 import { CONTEXT_RETRIEVAL_GUIDANCE } from '../core/context-summary-policy.js';
 import type { ModelInput, RunSnapshot, ToolEvent } from '../core/types.js';

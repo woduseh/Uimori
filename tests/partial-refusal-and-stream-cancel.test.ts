@@ -13,7 +13,7 @@ import {
 import { canContinueTranslation } from '../core/translation-recovery.js';
 import type { Chat, ChatDetail, ReaderDetail, Run } from '../core/types.js';
 import { createApp, type App } from '../server/app.js';
-import { runAuxiliaryJob } from '../server/library/product-auxiliary.js';
+import { runTranslationJob } from '../server/execution/translation-executor.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 import { loopbackProvider } from './fixtures/loopback-provider.js';
 import { nativeContent } from './fixtures/native-content.js';
@@ -1168,7 +1168,7 @@ describe('translation midstream refusal preservation', () => {
     const { options } = translationHooks(provider.origin);
     options.resolveCredential = () => 'synthetic-gemini-tr-key';
 
-    const outcome = await runAuxiliaryJob(store, seed.job.id, 'owner-1', options);
+    const outcome = await runTranslationJob(store, seed.job.id, 'owner-1', options);
     expect(outcome).not.toBeNull();
     expect(outcome!.status).toBe('failed');
     expect(outcome!.error).toBe('AUXILIARY_PROVIDER_REFUSED');
@@ -1208,7 +1208,7 @@ describe('translation midstream refusal preservation', () => {
       judgment: { enabled: false, threshold: 0.7 },
     };
     const trivialBridge = translationBridge(trivialSeed);
-    const trivialOutcome = await runAuxiliaryJob(
+    const trivialOutcome = await runTranslationJob(
       trivialBridge.store,
       trivialSeed.job.id,
       'owner-1',

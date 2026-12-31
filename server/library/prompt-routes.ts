@@ -23,8 +23,8 @@ import type { RunSnapshot } from '../../core/types.js';
 import { buildMainProviderRequest, encodeMainPreview } from '../execution/main-request.js';
 import { freezeReservationSnapshot } from '../execution/reservation-snapshot.js';
 import { createHash } from 'node:crypto';
-import { compileTranslationPrompt, translationInput } from '../../core/auxiliary.js';
-import { sourceTimeContext } from './product-auxiliary.js';
+import { compileTranslationPrompt, translationInput } from '../../core/translation-execution.js';
+import { sourceTimeContext } from '../execution/translation-job-helpers.js';
 import { validateLoreContextPolicy } from '../../core/lore-context.js';
 import { createDefaultRisuPrompt } from '../../core/prompt-defaults.js';
 import { DEFAULT_MAIN_PROMPT } from '../../core/prompts.js';
@@ -198,7 +198,7 @@ export function promptRoutes(app: FastifyInstance, store: Store) {
         );
         const input = translationInput(
           source,
-          sourceTimeContext(evaluated, 'translation', policy.previousSceneTokens),
+          sourceTimeContext(evaluated, policy.previousSceneTokens),
           evaluated,
           mode
         );

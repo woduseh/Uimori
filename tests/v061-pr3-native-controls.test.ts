@@ -36,7 +36,7 @@ import {
   flattenSemanticProviderPrompt,
   isSemanticProviderPrompt,
 } from '../core/provider-prompt.js';
-import { buildMainInput } from '../core/provider.js';
+import { buildMainInput } from '../core/writer-tools.js';
 import { planNativeMessages } from '../core/provider-messages.js';
 import {
   PROMPT_COMPILER_VERSION,

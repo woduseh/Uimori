@@ -8,7 +8,7 @@ import {
   renderNarrativeTurnFrame,
 } from '../core/entity-projection.js';
 import type { VisibleEntity, VisibleNarrativeContext } from '../core/narrative-visibility.js';
-import { executeTool, KNOWLEDGE_SEARCH_TOKENS } from '../core/provider.js';
+import { executeTool, KNOWLEDGE_SEARCH_TOKENS } from '../core/writer-tools.js';
 import { countTextTokens } from '../core/text-tokens.js';
 import type { Json, ProviderRequest, WireRecord } from '../core/transport.js';
 import type { Resource, RunSnapshot, ToolEvent } from '../core/types.js';

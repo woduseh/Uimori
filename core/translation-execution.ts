@@ -1,4 +1,4 @@
-import { type AuxiliarySource, validateSourceIdentity } from './source-blocks.js';
+import { type SourceTextRecord, validateSourceIdentity } from './source-blocks.js';
 import { readAccess, type ReadAccess, type ReadFamily } from './read-access.js';
 import { botAssetsEnabled } from './chat-settings.js';
 import { projectStoryUiText } from '#story-ui';
@@ -10,7 +10,12 @@ export {
 import { TRANSLATION_GUIDE_POLICY, type BotTranslationGuide } from './translation-guide.js';
 import { TRANSLATION_TEXT_MAX_CHARS } from './content-limits.js';
 import { visibleStoryHistory } from './narrative-visibility.js';
-import { collectRoleResources, executeTool, resourceCatalog, type ToolAction } from './provider.js';
+import {
+  collectRoleResources,
+  executeTool,
+  resourceCatalog,
+  type ToolAction,
+} from './writer-tools.js';
 import type { TranslationContextMode } from './translation-settings.js';
 import { toolCorrectionOutcome, toolResultChars } from './tool-outcome.js';
 import type { Resource, RunSnapshot, ToolEvent, ToolEventTiming } from './types.js';
@@ -65,7 +70,7 @@ function identity(value: Record<string, unknown>, sourceRevision: string, source
 }
 
 type CatalogEntry = Omit<Resource, 'text' | 'chatId'>;
-export type AuxiliaryInput = {
+export type TranslationExecutionInput = {
   role: 'translation';
   contract: string;
   dynamicGuidance?: string;
@@ -103,13 +108,13 @@ const TRANSLATION_READ_FAMILIES: readonly ReadFamily[] = [
   'translation',
 ];
 export function translationInput(
-  source: AuxiliarySource,
+  source: SourceTextRecord,
   context: SourceTimeContext,
   snapshot: RunSnapshot,
   mode: TranslationContextMode = 'full',
   translations = 0,
   sourceText?: string
-): AuxiliaryInput {
+): TranslationExecutionInput {
   validateSourceIdentity(source);
   if (snapshot.chatId !== source.chatId) throw new Error('SOURCE_SCOPE_MISMATCH');
   const effectiveSourceText = sourceText ?? source.text;
@@ -211,29 +216,32 @@ export function translationInput(
     outputSchema: {},
   };
 }
-export function parseStructuredTranslation(source: AuxiliarySource, output: unknown): string {
+export function parseStructuredTranslation(source: SourceTextRecord, output: unknown): string {
   const value = parsed(output);
   only(value, ['sourceRevision', 'sourceHash', 'text']);
   identity(value, source.id, source.hash);
   return textField(value.text, TRANSLATION_TEXT_MAX_CHARS);
 }
 
-export type AuxiliaryRequest = (input: AuxiliaryInput, signal?: AbortSignal) => Promise<unknown>;
-export async function executeAuxiliary(
-  input: AuxiliaryInput,
+export type TranslationExecutionRequest = (
+  input: TranslationExecutionInput,
+  signal?: AbortSignal
+) => Promise<unknown>;
+export async function executeTranslationLoop(
+  input: TranslationExecutionInput,
   snapshot: RunSnapshot,
-  request: AuxiliaryRequest,
+  request: TranslationExecutionRequest,
   hooks: {
     signal?: AbortSignal;
     maxCalls?: number;
     captureInputs?: boolean;
     replayToolEvents?: readonly ToolEvent[];
-    onInput?: (input: AuxiliaryInput) => void | Promise<void>;
+    onInput?: (input: TranslationExecutionInput) => void | Promise<void>;
     onToolStart?: (event: Pick<ToolEvent, 'callId' | 'name' | 'args'>) => void | Promise<void>;
     onToolEvent?: (event: ToolEvent, timing?: ToolEventTiming) => void | Promise<void>;
     prepareToolEvent?: (
       event: ToolEvent,
-      nextInput: AuxiliaryInput,
+      nextInput: TranslationExecutionInput,
       remainingActions: readonly ToolAction[]
     ) => ToolEvent;
     localTools?: {
@@ -244,12 +252,12 @@ export async function executeAuxiliary(
 ): Promise<{
   output: unknown;
   modelCalls: number;
-  inputs: AuxiliaryInput[];
+  inputs: TranslationExecutionInput[];
   toolEvents: ToolEvent[];
 }> {
   const fixedInput = structuredClone(input);
   const fixedScope = structuredClone(snapshot);
-  const inputs: AuxiliaryInput[] = [];
+  const inputs: TranslationExecutionInput[] = [];
   let modelCalls = 0;
   const toolEvents: ToolEvent[] = [];
   const replayEvents = new Map<string, ToolEvent>();
@@ -366,4 +374,5 @@ export async function executeAuxiliary(
   }
 }
 
-export const scriptedAuxiliary: AuxiliaryRequest = async (input) => input.sourceText ?? '';
+export const scriptedTranslationRequest: TranslationExecutionRequest = async (input) =>
+  input.sourceText ?? '';

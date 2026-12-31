@@ -3,7 +3,7 @@ import type { StorySnapshot, StoryDetail } from '../../core/story.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { StoryNotes } from './story-notes.js';
 
-export class StoryStore {
+export class AuthorNotesStore {
   readonly notes: StoryNotes;
   readonly store: Store;
   constructor(store: Store) {

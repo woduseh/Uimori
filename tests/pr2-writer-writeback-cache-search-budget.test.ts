@@ -23,7 +23,7 @@ import {
 } from '../core/entity-index.js';
 import { replayNarrativeLedger } from '../core/narrative-ledger.js';
 import { evaluateNarrativeVisibility } from '../core/narrative-visibility.js';
-import { executeTool } from '../core/provider.js';
+import { executeTool } from '../core/writer-tools.js';
 import { searchStorySources } from '../core/source-history.js';
 import { MAX_VOICE_TOKENS } from '../core/voice-selection.js';
 import {

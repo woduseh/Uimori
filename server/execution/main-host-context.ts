@@ -17,7 +17,7 @@ import {
   resolveWriterImagePlacement,
   resourceCatalog,
   type MainInput,
-} from '../../core/provider.js';
+} from '../../core/writer-tools.js';
 import { nativeWorkDescriptionSlot } from '../library/native-prompt-slots.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { renderWorkDirection } from '../../core/work-fields.js';

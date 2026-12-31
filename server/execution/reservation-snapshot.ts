@@ -152,7 +152,7 @@ export function freezeReservationSnapshot(
     );
     if (choices) frozen = { ...frozen, storyUiThemeChoices: choices };
   }
-  if (!authored) frozen = store.story.prepareRunInTransaction(frozen);
+  if (!authored) frozen = store.authorNotes.prepareRunInTransaction(frozen);
   frozen = { ...frozen, logicalHistory: captureLogicalHistory(store, frozen) };
   if (
     store.narrativeLedger &&

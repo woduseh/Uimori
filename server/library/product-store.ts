@@ -92,7 +92,7 @@ export type ProductKindValue<K extends ProductKind> = Omit<ProductKindMap[K], 'i
 
 type Row = Record<string, any>;
 const json = JSON.stringify;
-function parseProviderSetting<K extends ProductKind>(_kind: K, body: string): ProductKindMap[K] {
+function parseStoredRecord<K extends ProductKind>(_kind: K, body: string): ProductKindMap[K] {
   return parse(body) as ProductKindMap[K];
 }
 export type ReferenceSource = 'library' | 'preserve';
@@ -174,9 +174,7 @@ export class ProductStore {
         )
         .all(kind) as Row[]
     ).map((r) =>
-      isProviderSetting(kind)
-        ? parseProviderSetting(kind, r.body)
-        : this.parseVersionRow(kind, r.body)
+      isProviderSetting(kind) ? parseStoredRecord(kind, r.body) : this.parseVersionRow(kind, r.body)
     );
   }
   contentMetadata() {
@@ -265,7 +263,7 @@ export class ProductStore {
         .get(kind, id) as Row | undefined;
       if (!row || (revision !== undefined && revision !== row.revision))
         throw new HttpError(404, 'Setting not found');
-      return parseProviderSetting(kind, row.body);
+      return parseStoredRecord(kind, row.body);
     }
     return this.parseVersionRow(kind, this.versionBody(kind, id, revision));
   }
@@ -551,7 +549,7 @@ export class ProductStore {
     return {
       expected:
         id && b.expectedRevision !== undefined ? number(b.expectedRevision, 'revision') : undefined,
-      model: {
+      preset: {
         title: text(b.title, 'title', 200),
         role,
         program,
@@ -574,17 +572,17 @@ export class ProductStore {
       throw new AppError(409, 'PROMPT_PRESET_ROLE_IN_USE');
   }
   validatePromptPresetDryRun(value: unknown, id?: string): void {
-    const { expected, model } = this.preparePromptPresetInput(value, id);
+    const { expected, preset } = this.preparePromptPresetInput(value, id);
     if (id) {
       this.editable('prompt-preset', id, expected);
-      this.assertPromptPresetRoleAvailable(id, model.role);
+      this.assertPromptPresetRoleAvailable(id, preset.role);
     }
   }
   promptPreset(value: unknown, id?: string, inTransaction = false, createId?: string) {
-    const { expected, model } = this.preparePromptPresetInput(value, id);
+    const { expected, preset } = this.preparePromptPresetInput(value, id);
     const save = () => {
-      if (id) this.assertPromptPresetRoleAvailable(id, model.role);
-      return this.saveInTransaction('prompt-preset', model, id, expected, createId);
+      if (id) this.assertPromptPresetRoleAvailable(id, preset.role);
+      return this.saveInTransaction('prompt-preset', preset, id, expected, createId);
     };
     return inTransaction ? save() : this.store.transaction(save);
   }
@@ -663,12 +661,12 @@ export class ProductStore {
     const targetId = text(body.targetId, 'display order target', 100);
     const position = choice(body.position, ['before', 'after'], 'display order position');
     return this.store.transaction(() => {
-      const model = this.writable(kind, id);
+      const item = this.writable(kind, id);
       const group = this.all(kind)
         .filter(
-          (item) =>
+          (candidate) =>
             kind === 'connection' ||
-            (item as ModelPreset).connectionId === (model as ModelPreset).connectionId
+            (candidate as ModelPreset).connectionId === (item as ModelPreset).connectionId
         )
         .sort((a, b) =>
           kind === 'connection'

@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from 'vitest';
 import { NATIVE_WORK_FORMAT } from '../core/content-model.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
-import { executeTool } from '../core/provider.js';
+import { executeTool } from '../core/writer-tools.js';
 import type { WriterUsage } from '../core/scene-usage.js';
 import { countTextTokens } from '../core/text-tokens.js';
 import type { ToolEvent } from '../core/types.js';

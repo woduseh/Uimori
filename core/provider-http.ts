@@ -20,7 +20,7 @@ import {
   publicProgressAllowed,
   type ProviderTextUpdate,
 } from './provider-progress.js';
-import { consumeSse, startProviderCallTiming } from './vertex.js';
+import { consumeSse, startProviderCallTiming } from './provider-sse.js';
 import {
   encodeResponses,
   ResponsesDecoder,

@@ -1,6 +1,6 @@
 import { normalizeProseForAlignment } from './anchor-alignment.js';
 import { withoutStoryUiBlocks } from './story-ui-ranges.js';
-import { splitSource, type AuxiliarySource, type SourceBlock } from './source-blocks.js';
+import { splitSource, type SourceTextRecord, type SourceBlock } from './source-blocks.js';
 
 export type StoryboardSegment = {
   alias: string;
@@ -139,11 +139,11 @@ export function splitBlockIntoSubSegments(blockText: string): string[] {
 }
 
 export function extractStoryboardSegments(
-  sourceOrBlocks: AuxiliarySource | readonly SourceBlock[]
+  sourceOrBlocks: SourceTextRecord | readonly SourceBlock[]
 ): StoryboardSegment[] {
   const blocks = Array.isArray(sourceOrBlocks)
     ? sourceOrBlocks
-    : splitSource(sourceOrBlocks as AuxiliarySource);
+    : splitSource(sourceOrBlocks as SourceTextRecord);
   const narrative = blocks.filter((block) => !isNonNarrativeBlock(block.text));
   const selected = narrative.length ? narrative : blocks;
 

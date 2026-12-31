@@ -167,7 +167,7 @@ export const contextNotesTool: MultiActionToolDef<
         const targetChat = ctx.requireChatId(args);
         const noteBody = args.body !== undefined ? record(args.body) : omitChatAndAction(args);
         const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
-          ctx.store.story.notes.write(targetChat, {
+          ctx.store.authorNotes.notes.write(targetChat, {
             author: ctx.mode === 'acp' ? '도우미' : 'MCP 에이전트',
             ...noteBody,
           })

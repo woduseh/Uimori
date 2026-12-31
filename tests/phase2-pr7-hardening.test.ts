@@ -21,7 +21,7 @@ import { createEmptyNativeWork } from '../core/native-work.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { encodeChat } from '../core/openai-chat-protocol.js';
 import { encodeResponses } from '../core/openai-protocol.js';
-import { buildMainInput, executeTool, roleResources } from '../core/provider.js';
+import { buildMainInput, executeTool, roleResources } from '../core/writer-tools.js';
 import { isSemanticProviderPrompt } from '../core/provider-prompt.js';
 import { SEMANTIC_DYNAMIC_HOST_CONTEXT_ID } from '../core/semantic-prompt-ir.js';
 import { countTextTokens } from '../core/text-tokens.js';

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { splitSource } from '../../core/source-blocks.js';
-import type { AuxiliaryFailureDiagnostic } from '../../core/auxiliary-diagnostic.js';
+import type { TranslationFailureDiagnostic } from '../../core/translation-diagnostic.js';
 import { PROVIDER_PROTOCOLS, type ProviderProtocol } from '../../core/product.js';
 import { editTranslation, requestTranslation } from '../chat/source-editing.js';
 import { pruneSourceEdits, pruneTranslationHistory } from '../chat/text-retention.js';
@@ -298,7 +298,7 @@ export class JobStore {
     });
   }
   private recordFailureLabel(id: string, code: string, failureLabel: string) {
-    const diagnostic: AuxiliaryFailureDiagnostic = { stage: 'preparation', code, failureLabel };
+    const diagnostic: TranslationFailureDiagnostic = { stage: 'preparation', code, failureLabel };
     this.store
       .stmt(
         "UPDATE jobs SET input=json_set(input,'$.failureDiagnostic',json(?)) WHERE id=? AND json_type(input)='object'"
@@ -375,7 +375,7 @@ export class JobStore {
         .run(json({ ...input, toolEvents: [...prior, event] }), now(), id);
     });
   }
-  finishAuxiliary(
+  finishTranslationJob(
     id: string,
     generation: number,
     owner: string,
@@ -383,7 +383,7 @@ export class JobStore {
       status: Exclude<Job['status'], 'queued' | 'running' | 'stale'>;
       result: unknown;
       error: string | null;
-      diagnostic?: AuxiliaryFailureDiagnostic;
+      diagnostic?: TranslationFailureDiagnostic;
     },
     controls?: Controls
   ) {

@@ -16,14 +16,14 @@ import {
 } from './run-projections.js';
 import { buildTranslationNativeCbsContext } from '../risu/risu-native-translation.js';
 import type { ModelSnapshot } from '../../core/product.js';
-import type { AuxiliaryStoreBridge } from '../library/product-auxiliary.js';
+import type { TranslationJobBridge } from './translation-executor.js';
 import type { Controls } from '../controls.js';
 import { captureTranslationReferences } from './translation-context.js';
 import { autoTranslationDefaults } from './auto-translation-defaults.js';
 import { validateModelSnapshot } from '../providers/provider-archive.js';
 import { recoverableBatchJob } from '../providers/provider-batch.js';
 import type { ToolEvent } from '../../core/types.js';
-import type { AuxiliaryInput } from '../../core/auxiliary.js';
+import type { TranslationExecutionInput } from '../../core/translation-execution.js';
 
 function readReplayToolEventsByRound(input: unknown): Record<number, ToolEvent[]> | undefined {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
@@ -76,12 +76,12 @@ function resolveRefusalFallbackModel(
   }
 }
 
-export function auxiliaryBridge(
+export function createTranslationJobBridge(
   store: Store,
   controls: Controls,
   signal: AbortSignal,
   onTranslation?: (target: ModelSnapshot | undefined, recovery: boolean) => void
-): AuxiliaryStoreBridge {
+): TranslationJobBridge {
   return {
     captureTranslationReferences: (snapshot) => captureTranslationReferences(store, snapshot),
     load(id) {
@@ -121,7 +121,7 @@ export function auxiliaryBridge(
         (rawInitial as { role?: unknown }).role === 'translation' &&
         (rawInitial as { sourceRevision?: unknown }).sourceRevision === source.id &&
         (rawInitial as { sourceHash?: unknown }).sourceHash === source.hash
-          ? (rawInitial as AuxiliaryInput)
+          ? (rawInitial as TranslationExecutionInput)
           : undefined;
       const replayToolEventsByRound = recoverableBatch
         ? readReplayToolEventsByRound(job.input)
@@ -179,7 +179,7 @@ export function auxiliaryBridge(
       store.jobs.recordToolEvent(id, generation, owner, event, round);
     },
     finish(id, generation, owner, outcome) {
-      store.finishAuxiliary(id, generation, owner, outcome, controls);
+      store.finishTranslationJob(id, generation, owner, outcome, controls);
     },
     stageTranslationJudgment(id, generation, owner, candidate, pending) {
       stageTranslationJudgment(store, id, generation, owner, candidate, pending);

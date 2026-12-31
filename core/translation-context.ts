@@ -6,7 +6,7 @@ export const TRANSLATION_READ_MAX_TOKENS = 12_000;
 export const TRANSLATION_READ_MAX_CHARS = 32_768;
 
 import type { RunSnapshot, ToolEvent } from './types.js';
-import type { ToolAction } from './provider.js';
+import type { ToolAction } from './writer-tools.js';
 import { sourceHash } from './source-history.js';
 import type { TranslationContextMode } from './translation-settings.js';
 

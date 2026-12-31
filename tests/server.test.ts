@@ -286,14 +286,14 @@ describe('file SQLite HTTP runtime', () => {
     expect(requestedAgain.id).toBe(retried.id);
     expect(requestedAgain.attempt).toBe(1);
     expect(
-      app.store.finishAuxiliary(failed.id, 1, 'wrong-owner', {
+      app.store.finishTranslationJob(failed.id, 1, 'wrong-owner', {
         status: 'completed',
         result: { mock: true },
         error: null,
       })
     ).toBe(false);
     expect(
-      app.store.finishAuxiliary(failed.id, 2, 'wrong-owner', {
+      app.store.finishTranslationJob(failed.id, 2, 'wrong-owner', {
         status: 'completed',
         result: { mock: true },
         error: null,
@@ -303,7 +303,7 @@ describe('file SQLite HTTP runtime', () => {
       owner: string;
     };
     expect(
-      app.store.finishAuxiliary(retried.id, 1, ownership.owner, {
+      app.store.finishTranslationJob(retried.id, 1, ownership.owner, {
         status: 'completed',
         result: retried.result,
         error: null,

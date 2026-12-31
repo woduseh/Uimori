@@ -5,7 +5,7 @@ import {
   projectVisibleLogicalHistory,
 } from '../../core/narrative-visibility.js';
 import { packageIdentityFromProfile } from '../../core/package-identity.js';
-import type { AuxiliarySource } from '../../core/source-blocks.js';
+import type { SourceTextRecord } from '../../core/source-blocks.js';
 import { resolveTemplateVariableContext } from '../../core/template-variables.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { isAuthoredOpening } from '../chat/authored-opening.js';
@@ -74,7 +74,7 @@ export function fallbackTranslationCbsContext(
 
 export function buildTranslationNativeCbsContext(
   store: Store,
-  source: Pick<AuxiliarySource, 'id' | 'chatId'>,
+  source: Pick<SourceTextRecord, 'id' | 'chatId'>,
   stored: RunSnapshot
 ): NativeRisuCbsContext | undefined {
   const { settled, ...saved } = stored;

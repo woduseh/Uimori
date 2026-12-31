@@ -8,7 +8,7 @@ import {
   translationInput,
   translationPromptContext,
   type SourceTimeContext,
-} from '../core/auxiliary.js';
+} from '../core/translation-execution.js';
 import { contextBudgetForModel } from '../core/context-budget.js';
 import {
   codexIllustrationPromptRequest,
@@ -46,7 +46,7 @@ import { undoResource } from '../server/library/resource-service.js';
 import {
   applyTranslationPartialContinuation,
   TRANSLATION_READ_TOOLS,
-} from '../server/library/product-auxiliary.js';
+} from '../server/execution/translation-job-helpers.js';
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { planInputContext, seedContextPlan } from '../server/story/context-planning.js';
 import { freezeLoreContext } from '../server/story/lore-context.js';
@@ -974,8 +974,8 @@ describe('Ultra-long-form context compaction hysteresis and inherited boundary',
           ...planned10,
           loreContext: {
             ...planned10.loreContext!,
-            canonHash: store.story.notes.canonHash(
-              store.story.notes.scope(chat.id, history.at(-2)!.revision)
+            canonHash: store.authorNotes.notes.canonHash(
+              store.authorNotes.notes.scope(chat.id, history.at(-2)!.revision)
             ),
             dependencies: history.slice(0, -1).map((h) => ({
               sourceRevision: h.revision,

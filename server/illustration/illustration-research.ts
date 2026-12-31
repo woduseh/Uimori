@@ -5,7 +5,7 @@ import type { Json, ProviderTool } from '../../core/transport.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { readResourceDocumentSlice } from '../helper/helper-resource-editing.js';
 import { fields, number, text } from '../request-validation.js';
-import { KNOWLEDGE_ITEM_TOKENS } from '../../core/provider.js';
+import { KNOWLEDGE_ITEM_TOKENS } from '../../core/writer-tools.js';
 import { countTextTokens } from '../../core/text-tokens.js';
 import { excerptScene, ILLUSTRATION_EXCERPT_TOKENS } from '../../core/illustration.js';
 import { encodeJsonPointerSegment } from '../../core/json-pointer.js';

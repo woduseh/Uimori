@@ -17,7 +17,7 @@ import {
   type WireRecord,
 } from '../core/transport.js';
 import { releaseAttemptById } from '../server/execution/execution-retention.js';
-import { runAuxiliaryJob } from '../server/library/product-auxiliary.js';
+import { runTranslationJob } from '../server/execution/translation-executor.js';
 import { Store } from '../server/store.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { loopbackProvider, sse, writeSse } from './fixtures/loopback-provider.js';
@@ -410,7 +410,7 @@ describe('translation job', () => {
         response.end();
       });
       const { seed, state, harness } = translationJob(`${local.origin}/v1`);
-      const outcome = await runAuxiliaryJob(state.store, seed.job.id, 'owner', harness.options);
+      const outcome = await runTranslationJob(state.store, seed.job.id, 'owner', harness.options);
       expect(outcome).toMatchObject({
         status: 'failed',
         error: `AUXILIARY_PROVIDER_HTTP_${status}`,
@@ -438,7 +438,7 @@ describe('translation job', () => {
     });
     const { seed, state, harness } = translationJob(`${local.origin}/v1`);
     state.data.translationPolicy!.retryProviderRefusal = true;
-    const outcome = await runAuxiliaryJob(state.store, seed.job.id, 'owner', harness.options);
+    const outcome = await runTranslationJob(state.store, seed.job.id, 'owner', harness.options);
     expect(outcome).toMatchObject({ status: 'completed', result: { text: FULL_TEXT } });
     expect(local.requests).toHaveLength(2);
     expect(harness.wire).toHaveLength(2);
@@ -458,7 +458,7 @@ describe('translation job', () => {
     });
     const lines = faultLines();
 
-    const outcome = await runAuxiliaryJob(state.store, seed.job.id, 'owner-1', harness.options);
+    const outcome = await runTranslationJob(state.store, seed.job.id, 'owner-1', harness.options);
 
     expect(local.requests).toHaveLength(1);
     expect(outcome).toMatchObject({ status: 'completed', error: null });
@@ -485,7 +485,7 @@ describe('translation job', () => {
     };
     faultLines();
 
-    const outcome = await runAuxiliaryJob(state.store, seed.job.id, 'owner-1', harness.options);
+    const outcome = await runTranslationJob(state.store, seed.job.id, 'owner-1', harness.options);
 
     expect(resolutions).toBe(1);
     expect(local.requests).toHaveLength(0);
@@ -512,7 +512,7 @@ describe('translation job', () => {
     });
 
     const partial = translationJob(`${local.origin}/v1`);
-    const partialOutcome = await runAuxiliaryJob(
+    const partialOutcome = await runTranslationJob(
       partial.state.store,
       partial.seed.job.id,
       'owner-partial',
@@ -528,7 +528,7 @@ describe('translation job', () => {
     mode = 'empty-eof';
     calls = 0;
     const empty = translationJob(`${local.origin}/v1`);
-    const emptyOutcome = await runAuxiliaryJob(
+    const emptyOutcome = await runTranslationJob(
       empty.state.store,
       empty.seed.job.id,
       'owner-empty',

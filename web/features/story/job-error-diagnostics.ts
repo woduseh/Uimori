@@ -1,4 +1,4 @@
-type AuxiliaryErrorDiagnostic = {
+type JobErrorDiagnostic = {
   code: string | null;
   summary: string;
   action: string;
@@ -312,7 +312,7 @@ define(
   '보조 작업을 완료하지 못했어요. 작업 상세와 연결을 확인해 주세요.'
 );
 
-export function auxiliaryErrorDiagnostic(error: unknown): AuxiliaryErrorDiagnostic {
+export function jobErrorDiagnostic(error: unknown): JobErrorDiagnostic {
   const role =
     typeof error === 'string' ? /^MODEL_REQUIRED:(main|translation)$/.exec(error)?.[1] : undefined;
   if (role)
@@ -331,7 +331,7 @@ export function auxiliaryErrorDiagnostic(error: unknown): AuxiliaryErrorDiagnost
   };
 }
 
-export function auxiliaryErrorMessage(error: unknown): string {
+export function jobErrorMessage(error: unknown): string {
   const role =
     typeof error === 'string' ? /^MODEL_REQUIRED:(main|translation)$/.exec(error)?.[1] : undefined;
   if (role)

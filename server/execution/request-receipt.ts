@@ -1,4 +1,4 @@
-import { knowledgeReadResults } from '../../core/provider.js';
+import { knowledgeReadResults } from '../../core/writer-tools.js';
 import type { ContextReceipt, WriterUsage } from '../../core/scene-usage.js';
 import { countTextTokens } from '../../core/text-tokens.js';
 import type { Json, WireRecord } from '../../core/transport.js';

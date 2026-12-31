@@ -31,7 +31,7 @@ import { VERTEX_DEFERRED_MAX_BYTES } from '../server/providers/vertex-deferred-a
 import type { Store } from '../server/store.js';
 import { asyncExecutionLabel } from '../web/features/providers/pricing-display.js';
 import { providerFailureKey } from '../web/features/providers/provider-failure.js';
-import { auxiliaryErrorDiagnostic } from '../web/features/story/auxiliary-error.js';
+import { jobErrorDiagnostic } from '../web/features/story/job-error-diagnostics.js';
 import { resolveActivityDiagnostic } from '../web/features/workspace/activity-diagnostics.js';
 import { activityStatusLabel } from '../web/features/workspace/ActivityStatus.js';
 import { fixtureBotInput } from './fixtures/chat.js';
@@ -1368,7 +1368,7 @@ describe('End-to-end Vertex Deferred for main runs, translation jobs, pricing, a
     expect(providerFailureKey('VERTEX_DEFERRED_GLOBAL_LOCATION_REQUIRED')).toContain('global');
 
     // Korean UI diagnostics for Vertex Deferred & Interactions location codes
-    expect(auxiliaryErrorDiagnostic('AUXILIARY_PROVIDER_VERTEX_DEFERRED_TOO_LARGE')).toEqual({
+    expect(jobErrorDiagnostic('AUXILIARY_PROVIDER_VERTEX_DEFERRED_TOO_LARGE')).toEqual({
       code: 'AUXILIARY_PROVIDER_VERTEX_DEFERRED_TOO_LARGE',
       summary: expect.stringContaining('9.75MiB'),
       action: expect.any(String),

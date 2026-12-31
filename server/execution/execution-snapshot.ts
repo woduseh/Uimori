@@ -104,7 +104,7 @@ export function executionSnapshot(
     history: resolvedFlashback ? resolvedFlashback.history : store.history(historyHead),
     resources: store.profiles.resources(snapshot.chatId, profile),
   };
-  const story = store.story.prepare(restored);
+  const story = store.authorNotes.prepare(restored);
   const withStory = story ? { ...restored, story } : restored;
   const resolvedNarrative = store.narrativeLedger
     ? resolveNarrativeContext(store, withStory, {

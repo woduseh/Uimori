@@ -8,10 +8,10 @@ import { createFixtureChat } from './fixtures/chat.js';
 import { afterEach, expect, test, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import type { Store } from '../server/store.js';
-import { runAuxiliaryJob } from '../server/library/product-auxiliary.js';
+import { runTranslationJob } from '../server/execution/translation-executor.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { promptWorkspace, updatePromptWorkspace } from '../server/library/prompt-workspace.js';
-import { auxiliaryBridge } from '../server/execution/auxiliary-bridge.js';
+import { createTranslationJobBridge } from '../server/execution/translation-job-bridge.js';
 import { Controls } from '../server/controls.js';
 import { createTestStore } from './fixtures/story.js';
 
@@ -122,8 +122,8 @@ async function translateFixture(
   expectedContextMode?: 'full' | 'source-only'
 ) {
   const contextModes: ('full' | 'source-only')[] = [];
-  await runAuxiliaryJob(
-    auxiliaryBridge(store, new Controls(), new AbortController().signal),
+  await runTranslationJob(
+    createTranslationJobBridge(store, new Controls(), new AbortController().signal),
     jobId,
     'whole-source-owner',
     {
@@ -187,7 +187,7 @@ test('explicit retry creates a new current-policy job and preserves failed candi
   promptSetting(store, 'Failed reserved instructions', 1, 'source-only');
   const job = store.retranslate(original.id);
   const active = store.claimJob(job.id, 'failed-owner', {})!;
-  store.finishAuxiliary(job.id, active.generation, 'failed-owner', {
+  store.finishTranslationJob(job.id, active.generation, 'failed-owner', {
     status: 'failed',
     result: {
       mock: true,
@@ -261,7 +261,7 @@ test('CAS manual edit fences a late owned job while preserving prior execution e
     expectedSourceHash: s.hash,
   });
   expect(
-    store.finishAuxiliary(job.id, active.generation, 'owner', {
+    store.finishTranslationJob(job.id, active.generation, 'owner', {
       status: 'completed',
       result: { text: 'late' },
       error: null,
@@ -304,7 +304,7 @@ test('source editing invalidates jobs and preserves both old and new snapshot hi
   expect(store.source(child.id).parentRevision).toBe(s.id);
   expect(store.history(s.id)[0].contentHash).toBe(edited.hash);
   expect(
-    store.finishAuxiliary(job.id, active.generation, 'owner', {
+    store.finishTranslationJob(job.id, active.generation, 'owner', {
       status: 'completed',
       result: {},
       error: null,
@@ -334,8 +334,8 @@ test('valid generated translation caches with zero further attempts; identity co
   const store = createTestStore();
   const s = source(store);
   const job = store.requestTranslation(s.id);
-  await runAuxiliaryJob(
-    auxiliaryBridge(store, new Controls(), new AbortController().signal),
+  await runTranslationJob(
+    createTranslationJobBridge(store, new Controls(), new AbortController().signal),
     job.id,
     'test-owner',
     {
@@ -398,7 +398,7 @@ function failedJudgment(store: Store) {
   });
   const job = store.retranslate(original.id);
   const active = store.claimJob(job.id, 'owner', {})!;
-  store.finishAuxiliary(job.id, active.generation, 'owner', {
+  store.finishTranslationJob(job.id, active.generation, 'owner', {
     status: 'failed',
     error: 'TRANSLATION_REFUSAL_CHECK_FAILED',
     result: {

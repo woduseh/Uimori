@@ -23,7 +23,7 @@ import { renderNativeWorkVisualGuide } from '../../core/native-visuals.js';
 import { renderNativeWorkAudioGuide } from '../../core/native-work.js';
 import type { AuthorNote } from '../../core/notes.js';
 import type { ResolvedPackage } from '../../core/package-context.js';
-import { pinnedSlotSources, type MainInput } from '../../core/provider.js';
+import { pinnedSlotSources, type MainInput } from '../../core/writer-tools.js';
 import {
   serializeRisuLoreSources,
   type RisuContextSource,

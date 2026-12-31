@@ -24,7 +24,7 @@ import { encodeChat } from '../core/openai-chat-protocol.js';
 import { encodeResponses } from '../core/openai-protocol.js';
 import type { ModelPreset, PromptPreset } from '../core/product.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
-import { buildMainInput, executeTool, roleResources } from '../core/provider.js';
+import { buildMainInput, executeTool, roleResources } from '../core/writer-tools.js';
 import { sha256Hex } from '../core/sha256.js';
 import { translationReader } from '../core/translation-context.js';
 import type { ProviderRequest } from '../core/transport.js';
@@ -57,7 +57,7 @@ import {
   updateEpistemic,
   upsertEpistemicHolder,
 } from '../server/library/narrative-graph-store.js';
-import { sourceTimeContext } from '../server/library/product-auxiliary.js';
+import { sourceTimeContext } from '../server/execution/translation-job-helpers.js';
 import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
 import { applyWorkspacePromptPreset, promptWorkspace } from '../server/library/prompt-workspace.js';
 import { captureResourceBundle } from '../server/library/resource-bundle.js';
@@ -1920,7 +1920,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       const restored = executionSnapshot(world.store, settled);
 
       // 2a. sourceTimeContext previousSources hides omitted raw prose
-      const stc = sourceTimeContext(restored, 'translation');
+      const stc = sourceTimeContext(restored);
       expect(JSON.stringify(stc.previousSources)).not.toContain(omittedCanary);
       expect(JSON.stringify(stc.previousSources)).not.toContain(restrictedCanary);
 

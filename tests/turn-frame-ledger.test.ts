@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { ReplayedFact, ReplayedThread } from '../core/narrative-ledger.js';
 import type { VisibleDisclosure, VisibleNarrativeContext } from '../core/narrative-visibility.js';
-import { executeTool } from '../core/provider.js';
+import { executeTool } from '../core/writer-tools.js';
 import { countTextTokens } from '../core/text-tokens.js';
 import {
   MAX_TURN_FRAME_DISCLOSURE_TOKENS,
