@@ -40,16 +40,22 @@ function string(value: unknown, max = 500, path = 'value'): string {
     return fail(`${path} must be a non-empty string (max ${max} chars)`);
   return value;
 }
-function rates(value: unknown, path = 'pricing.rates'): TokenRates {
+function rates(
+  value: unknown,
+  path = 'pricing.rates',
+  supported?: (keyof TokenRates)[]
+): TokenRates {
   const b = object(value, ['input', 'cacheRead', 'cacheWrite', 'output', 'cacheWrite1h'], path);
+  const rate = (key: keyof TokenRates) =>
+    supported && !supported.includes(key) && !Object.hasOwn(b, key)
+      ? null
+      : amount(b[key], `${path}.${key}`);
   return {
-    input: amount(b.input, `${path}.input`),
-    cacheRead: amount(b.cacheRead, `${path}.cacheRead`),
-    cacheWrite: amount(b.cacheWrite, `${path}.cacheWrite`),
-    output: amount(b.output, `${path}.output`),
-    ...(Object.hasOwn(b, 'cacheWrite1h')
-      ? { cacheWrite1h: amount(b.cacheWrite1h, `${path}.cacheWrite1h`) }
-      : {}),
+    input: rate('input'),
+    cacheRead: rate('cacheRead'),
+    cacheWrite: rate('cacheWrite'),
+    output: rate('output'),
+    ...(Object.hasOwn(b, 'cacheWrite1h') ? { cacheWrite1h: rate('cacheWrite1h') } : {}),
   };
 }
 function integer(value: unknown, min: number, max: number, path: string): number {
@@ -87,6 +93,9 @@ function contextRates(value: unknown, path: string) {
   };
 }
 export function validateModelPricing(value: unknown): ModelPricing {
+  return parseModelPricing(value);
+}
+function parseModelPricing(value: unknown, supported?: (keyof TokenRates)[]): ModelPricing {
   const b = object(
     value,
     [
@@ -110,7 +119,7 @@ export function validateModelPricing(value: unknown): ModelPricing {
   if (b.mode !== 'manual') return fail('pricing.mode must be "official" or "manual"');
   const result: Extract<ModelPricing, { mode: 'manual' }> = {
     mode: 'manual',
-    rates: rates(b.rates, 'pricing.rates'),
+    rates: rates(b.rates, 'pricing.rates', supported),
   };
   for (const key of ['flexRates', 'batchRates'] as const)
     if (Object.hasOwn(b, key)) result[key] = rates(b[key], `pricing.${key}`);
@@ -128,7 +137,8 @@ export function validateJudgmentPricing(
   value: unknown,
   provider: JudgmentProvider
 ): JudgmentPricing {
-  const pricing = validateModelPricing(value);
+  const allowed = judgmentPricingRates(provider);
+  const pricing = parseModelPricing(value, allowed);
   if (pricing.mode !== 'manual') return fail('judgment pricing requires mode="manual"');
   const disallowed = Object.keys(pricing).filter(
     (key) => !['mode', 'rates', 'sourceUrl', 'checkedAt'].includes(key)
@@ -137,7 +147,6 @@ export function validateJudgmentPricing(
     return fail(
       `judgment pricing does not support ${disallowed.join(', ')} (allowed: mode, rates, sourceUrl, checkedAt)`
     );
-  const allowed = judgmentPricingRates(provider);
   const rates = pricing.rates;
   const unsupported = (Object.keys(rates) as (keyof TokenRates)[]).filter(
     (key) => !allowed.includes(key) && rates[key] !== null
