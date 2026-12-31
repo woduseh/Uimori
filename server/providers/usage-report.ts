@@ -11,17 +11,26 @@ import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 
+const unknownInputSql = '(input_tokens IS NULL OR input_tokens<0)';
+const unknownOutputSql = '(output_tokens IS NULL OR output_tokens<0)';
+const unknownCostSql =
+  "((cost_usd IS NULL OR cost_usd<0) AND NOT COALESCE((estimate_status='estimated' AND estimated_usd>=0) OR (estimate_status='partial' AND estimated_subtotal_usd>=0),0))";
+const unreportedUsageSql = `(${unknownInputSql} AND ${unknownOutputSql} AND ${unknownCostSql})`;
+
 export const usageAggregates = `COUNT(*) AS calls,
   COALESCE(SUM(CASE WHEN input_tokens>=0 THEN input_tokens END),0) AS inputTokens,
   COALESCE(SUM(CASE WHEN output_tokens>=0 THEN output_tokens END),0) AS outputTokens,
-  COALESCE(SUM(input_tokens IS NULL OR input_tokens<0),0) AS unknownInputCalls,
-  COALESCE(SUM(output_tokens IS NULL OR output_tokens<0),0) AS unknownOutputCalls,
+  COALESCE(SUM(${unknownInputSql}),0) AS unknownInputCalls,
+  COALESCE(SUM(${unknownOutputSql}),0) AS unknownOutputCalls,
   COALESCE(SUM(CASE WHEN cost_usd>=0 THEN cost_usd ELSE 0 END),0) AS reportedUsd,
   COALESCE(SUM(CASE WHEN (cost_usd IS NULL OR cost_usd<0) AND estimate_status='estimated' AND estimated_usd>=0 THEN estimated_usd ELSE 0 END),0) AS estimatedUsd,
   COALESCE(SUM(CASE WHEN (cost_usd IS NULL OR cost_usd<0) AND estimate_status='partial' AND estimated_subtotal_usd>=0 THEN estimated_subtotal_usd ELSE 0 END),0) AS partialUsd,
   COALESCE(SUM((cost_usd IS NULL OR cost_usd<0) AND estimate_status='partial' AND estimated_subtotal_usd>=0),0) AS partialCalls,
-  COALESCE(SUM((cost_usd IS NULL OR cost_usd<0) AND NOT COALESCE((estimate_status='estimated' AND estimated_usd>=0) OR (estimate_status='partial' AND estimated_subtotal_usd>=0),0)),0) AS unknownCostCalls,
-  COALESCE(SUM(status='running'),0) AS runningCalls`;
+  COALESCE(SUM(${unknownCostSql}),0) AS unknownCostCalls,
+  COALESCE(SUM(status='running'),0) AS runningCalls,
+  COALESCE(SUM(${unreportedUsageSql} AND status='refused'),0) AS unreportedRefusedCalls,
+  COALESCE(SUM(${unreportedUsageSql} AND status='cancelled'),0) AS unreportedCancelledCalls,
+  COALESCE(SUM(${unreportedUsageSql} AND status IN ('error','partial')),0) AS unreportedErrorCalls`;
 
 const USAGE_TIME_ZONE = 'Asia/Seoul';
 const USAGE_UTC_OFFSET_HOURS = 9;
@@ -148,6 +157,9 @@ function emptyTotals(): UsageTotals {
     partialCalls: 0,
     unknownCostCalls: 0,
     runningCalls: 0,
+    unreportedRefusedCalls: 0,
+    unreportedCancelledCalls: 0,
+    unreportedErrorCalls: 0,
   };
 }
 
@@ -179,11 +191,13 @@ function aggregateDaysByTimeZone(
     const day = formatCalendarDate(Date.parse(row.started_at), formatter);
     const bucket = byDay.get(day) ?? emptyTotals();
     bucket.calls++;
-    if (row.input_tokens !== null && row.input_tokens >= 0) bucket.inputTokens += row.input_tokens;
+    const inputUnknown = !(row.input_tokens !== null && row.input_tokens >= 0);
+    const outputUnknown = !(row.output_tokens !== null && row.output_tokens >= 0);
+    if (!inputUnknown) bucket.inputTokens += row.input_tokens!;
     else bucket.unknownInputCalls++;
-    if (row.output_tokens !== null && row.output_tokens >= 0)
-      bucket.outputTokens += row.output_tokens;
+    if (!outputUnknown) bucket.outputTokens += row.output_tokens!;
     else bucket.unknownOutputCalls++;
+    let costUnknown = false;
     if (row.cost_usd !== null && row.cost_usd >= 0) {
       bucket.reportedUsd += row.cost_usd;
     } else if (
@@ -201,6 +215,15 @@ function aggregateDaysByTimeZone(
       bucket.partialCalls++;
     } else {
       bucket.unknownCostCalls++;
+      costUnknown = true;
+    }
+    if (inputUnknown && outputUnknown && costUnknown) {
+      if (row.status === 'refused')
+        bucket.unreportedRefusedCalls = (bucket.unreportedRefusedCalls ?? 0) + 1;
+      else if (row.status === 'cancelled')
+        bucket.unreportedCancelledCalls = (bucket.unreportedCancelledCalls ?? 0) + 1;
+      else if (row.status === 'error' || row.status === 'partial')
+        bucket.unreportedErrorCalls = (bucket.unreportedErrorCalls ?? 0) + 1;
     }
     if (row.status === 'running') bucket.runningCalls++;
     byDay.set(day, bucket);

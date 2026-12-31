@@ -3,6 +3,14 @@ import type { UsageKind } from '#contracts';
 import { traceCallKind } from '../core/task-trace.js';
 import type { Store } from '../server/store.js';
 import { usageReport, usageCsv, usageReportDate } from '../server/providers/usage-report.js';
+import {
+  bucketLabel,
+  usageBuckets,
+  usageCost,
+  usageCostNote,
+  usageModelCostSuffix,
+  usageTokenNote,
+} from '../web/lib/usage-display.js';
 import { readHelperUsage } from '../server/helper/helper-settings-tools.js';
 import { detachAttemptUsage, inferUsageKind } from '../server/providers/usage-accounting.js';
 import { deleteChat } from '../server/chat/chat-deletion.js';
@@ -456,4 +464,111 @@ test('CSV exports one grouping, includes coverage columns and neutralizes spread
   expect(csv.trim().split('\r\n')).toHaveLength(2);
   expect(csv).not.toContain('PRIVATE_CANARY');
   expect(csv.startsWith('\uFEFF"구분","프로바이더 ID","호출"')).toBe(true);
+});
+
+test('usageReport separates unreported refused/cancelled/error calls from unpriced calls across KST and custom time zones', () => {
+  const store = createTestStore();
+  const chat = createFixtureChat(store, 'Usage breakdown');
+  const unknownUsage = {
+    inputTokens: null,
+    outputTokens: null,
+    costUsd: null,
+    raw: null,
+    priceRevision: null,
+  };
+  const paidCacheWire = (overrides: Partial<WireRecord> = {}) => {
+    const base = wire(overrides);
+    return base.pricingSnapshot
+      ? {
+          ...base,
+          pricingSnapshot: {
+            ...base.pricingSnapshot,
+            rates: { ...base.pricingSnapshot.rates, cacheRead: 0.1 },
+          },
+        }
+      : base;
+  };
+  // Priced completed call
+  add(store, chat.id, paidCacheWire(), result(0.25));
+  // Unreported refused, cancelled, and error calls
+  add(store, chat.id, paidCacheWire({ role: 'title' }), {
+    ...result(null, 'refused'),
+    usage: unknownUsage,
+  });
+  add(store, chat.id, paidCacheWire({ role: 'inputSuggestion' }), {
+    ...result(null, 'cancelled'),
+    usage: unknownUsage,
+  });
+  add(store, chat.id, paidCacheWire({ role: 'translation' }), {
+    ...result(null, 'error'),
+    usage: unknownUsage,
+  });
+  // Genuinely unpriced completed call (tokens known, no pricing snapshot)
+  add(store, chat.id, paidCacheWire({ pricingSnapshot: undefined }), result(null, 'completed'));
+  // Refused call WITH reported tokens but missing pricing must stay unknown, not excluded
+  add(store, chat.id, paidCacheWire({ pricingSnapshot: undefined }), result(null, 'refused'));
+
+  const kst = usageReport(store, query);
+  expect(kst.totals).toMatchObject({
+    calls: 6,
+    unknownInputCalls: 3,
+    unknownOutputCalls: 3,
+    unknownCostCalls: 5,
+    unreportedRefusedCalls: 1,
+    unreportedCancelledCalls: 1,
+    unreportedErrorCalls: 1,
+  });
+  expect(kst.days[0]).toMatchObject({
+    unreportedRefusedCalls: 1,
+    unreportedCancelledCalls: 1,
+    unreportedErrorCalls: 1,
+  });
+
+  const ny = usageReport(store, {
+    from: '2026-09-26',
+    to: '2026-09-26',
+    timeZone: 'America/New_York',
+  });
+  expect(ny.days).toHaveLength(1);
+  expect(ny.days[0]).toMatchObject({
+    day: '2026-09-26',
+    calls: 6,
+    unknownCostCalls: 5,
+    unreportedRefusedCalls: 1,
+    unreportedCancelledCalls: 1,
+    unreportedErrorCalls: 1,
+  });
+
+  expect(usageCostNote(kst.totals)).toBe('거절 1회, 중단 1회, 오류 1회 미포함, 미확인 2회');
+  expect(usageTokenNote(kst.totals)).toBeNull();
+  expect(usageModelCostSuffix(kst.totals)).toBe(', 일부 미확인');
+
+  const refusedOnly = {
+    ...kst.totals,
+    calls: 2,
+    inputTokens: 0,
+    outputTokens: 0,
+    reportedUsd: 0,
+    estimatedUsd: 0,
+    partialUsd: 0,
+    partialCalls: 0,
+    unknownInputCalls: 2,
+    unknownOutputCalls: 2,
+    unknownCostCalls: 2,
+    unreportedRefusedCalls: 2,
+    unreportedCancelledCalls: 0,
+    unreportedErrorCalls: 0,
+  };
+  expect(usageCost(refusedOnly)).toBe('거절됨');
+  expect(usageCostNote(refusedOnly)).toBe('거절 2회 미포함');
+  expect(usageTokenNote(refusedOnly)).toBeNull();
+  expect(usageModelCostSuffix(refusedOnly)).toBe(', 일부 미포함');
+
+  const { buckets } = usageBuckets({
+    from: '2026-09-27',
+    to: '2026-09-27',
+    days: [{ day: '2026-09-27', ...refusedOnly }],
+  });
+  expect(buckets[0]).toMatchObject({ unknown: 0, excluded: 2 });
+  expect(bucketLabel(buckets[0]!)).toBe('2026-09-27, 비용 미포함, 2회, 미포함 2회');
 });
