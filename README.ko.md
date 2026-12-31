@@ -11,7 +11,7 @@
 
 > **현재 버전 `v1.9.0` · DB 스키마 36**
 >
-> OpenAI Responses와 Chat Completions 모델에서 본문과 번역을 [Batch로 예약](docs/PROVIDERS.md#openai-batch)할 수 있어요. 설정에서 모델 프리셋의 실행 방식을 바꾸면 다음 요청부터 적용돼요. 기존 프리셋은 그대로 유지돼요. **Windows 포터블 v1.5.6·v1.6.0은 업데이트 전에 작업실 전체 백업을 내려받아 주세요.** [업데이트와 복구](docs/UPDATES.md) · [변경 이력](CHANGELOG.md) · [호환성 정책](docs/COMPATIBILITY.md)
+> OpenAI Responses와 Chat Completions 모델에서 본문과 번역을 [Batch로 예약](docs/PROVIDERS.md#실시간-및-비동기-batch--deferred-실행-openai--anthropic--vertex-ai)할 수 있어요. 설정에서 모델 프리셋의 실행 방식을 바꾸면 다음 요청부터 적용돼요. 기존 프리셋은 그대로 유지돼요. **Windows 포터블 v1.5.6·v1.6.0은 업데이트 전에 작업실 전체 백업을 내려받아 주세요.** [업데이트와 복구](docs/UPDATES.md) · [변경 이력](CHANGELOG.md) · [호환성 정책](docs/COMPATIBILITY.md)
 
 ## 화면 미리보기
 

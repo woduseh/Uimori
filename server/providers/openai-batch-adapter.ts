@@ -20,6 +20,10 @@ import {
 } from './provider-batch-types.js';
 
 const { object, diagnostic } = openAIProtocol;
+const OFFICIAL_OPENAI_ENDPOINT = 'https://api.openai.com/v1';
+const OPENAI_BATCH_MAX_INPUT_BYTES = 200_000_000;
+const isOfficialOpenAIEndpoint = (endpoint: string) =>
+  endpoint.replace(/\/+$/u, '') === OFFICIAL_OPENAI_ENDPOINT;
 const validId = (id: unknown): id is string =>
   typeof id === 'string' && /^[A-Za-z0-9_-]{1,256}$/u.test(id);
 const bearer = (secret: string) => ({ authorization: `Bearer ${secret}` });
@@ -39,23 +43,34 @@ function parseBatch(value: unknown, batchId: string, customId: string): ParsedPo
   if (!['completed', 'failed', 'expired', 'cancelled'].includes(status)) return { kind: 'invalid' };
   const resultPaths: string[] = [];
   for (const id of [value.output_file_id, value.error_file_id]) {
-    if (id == null) continue;
+    if (id == null || id === '') continue;
     if (!validId(id)) return { kind: 'invalid' };
     resultPaths.push(`/files/${id}/content`);
   }
-  if (resultPaths.length) return { kind: 'done', status, resultPaths };
   const errors = object(value.errors) && Array.isArray(value.errors.data) ? value.errors.data : [];
-  if (status === 'completed' && !errors.length) return { kind: 'done', status };
+  const fallbackStoredResult =
+    status === 'completed' && !errors.length
+      ? undefined
+      : {
+          custom_id: customId,
+          error:
+            status === 'expired' || status === 'cancelled'
+              ? { code: 'batch_' + status }
+              : (errors[0] ?? { code: 'batch_failed' }),
+        };
+  if (resultPaths.length) {
+    return {
+      kind: 'done',
+      status,
+      resultPaths,
+      ...(fallbackStoredResult !== undefined ? { storedResult: fallbackStoredResult } : {}),
+    };
+  }
+  if (fallbackStoredResult === undefined) return { kind: 'done', status };
   return {
     kind: 'done',
     status,
-    storedResult: {
-      custom_id: customId,
-      error:
-        status === 'expired' || status === 'cancelled'
-          ? { code: 'batch_' + status }
-          : (errors[0] ?? { code: 'batch_failed' }),
-    },
+    storedResult: fallbackStoredResult,
   };
 }
 
@@ -159,7 +174,14 @@ export const openAIBatchAdapter: BatchProtocolAdapter = {
     if (!secret || /[\r\n]/u.test(secret))
       throw new ProviderContractError('CREDENTIAL_UNAVAILABLE');
     const body = await materializeProviderImages(encoded.body, request, options, options.signal);
-    const requestSha256 = sha256Hex(JSON.stringify(body));
+    const serializedBody = JSON.stringify(body);
+    const wrapperBytes = Buffer.byteLength(
+      JSON.stringify({ custom_id: '', method: 'POST', url: encoded.path }) + '\n',
+      'utf8'
+    );
+    if (Buffer.byteLength(serializedBody, 'utf8') + wrapperBytes > OPENAI_BATCH_MAX_INPUT_BYTES)
+      throw new ProviderContractError('OPENAI_BATCH_INPUT_TOO_LARGE');
+    const requestSha256 = sha256Hex(serializedBody);
     const safeBody = redactDiagnosticJson(diagnostic(encoded.body), secret);
     const prefixFingerprint = buildPrefixFingerprint(
       protocol,
@@ -170,9 +192,14 @@ export const openAIBatchAdapter: BatchProtocolAdapter = {
     );
     const cacheBoundaries = providerCacheBoundaries(protocol, body);
     const createUrl = endpoint + '/batches';
+    const officialOpenAI = isOfficialOpenAIEndpoint(endpoint);
     const headers = {
       ...bearer(secret),
       'content-type': 'application/json',
+      accept: 'application/json',
+    };
+    const pollHeaders = {
+      ...bearer(secret),
       accept: 'application/json',
     };
     return {
@@ -180,19 +207,23 @@ export const openAIBatchAdapter: BatchProtocolAdapter = {
       endpoint,
       secret,
       headers,
+      pollHeaders,
+      resultHeaders: bearer(secret),
       inputFile: {
         url: endpoint + '/files',
         headers: bearer(secret),
         form(customId) {
           const line =
             JSON.stringify({ custom_id: customId, method: 'POST', url: encoded.path, body }) + '\n';
-          if (Buffer.byteLength(line, 'utf8') > 200_000_000)
+          if (Buffer.byteLength(line, 'utf8') > OPENAI_BATCH_MAX_INPUT_BYTES)
             throw new ProviderContractError('OPENAI_BATCH_INPUT_TOO_LARGE');
           const form = new UndiciFormData();
           form.set('purpose', 'batch');
-          // Leave margin beyond the 24h completion window, including for orphan uploads.
-          form.set('expires_after[anchor]', 'created_at');
-          form.set('expires_after[seconds]', String(48 * 3600));
+          if (officialOpenAI) {
+            // Leave margin beyond the 24h completion window, including for orphan uploads.
+            form.set('expires_after[anchor]', 'created_at');
+            form.set('expires_after[seconds]', String(48 * 3600));
+          }
           form.set('file', new Blob([line], { type: 'application/jsonl' }), 'uimori.jsonl');
           return form as unknown as FormData;
         },
@@ -205,7 +236,9 @@ export const openAIBatchAdapter: BatchProtocolAdapter = {
           input_file_id: inputFileId,
           endpoint: encoded.path,
           completion_window: '24h',
-          output_expires_after: { anchor: 'created_at', seconds: 7 * 24 * 3600 },
+          ...(officialOpenAI
+            ? { output_expires_after: { anchor: 'created_at', seconds: 7 * 24 * 3600 } }
+            : {}),
         }),
       wire: {
         connectionId: connection.id,

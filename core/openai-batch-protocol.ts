@@ -51,6 +51,10 @@ export function decodeOpenAIBatchBody(
     throw new OpenAIProtocolError('OPENAI_BATCH_INVALID_RESULT');
   const { message, ...choice } = choices[0];
   const delta = { ...message };
+  // Strip response-only fields that OpenAI Chat Completions rejects if echoed
+  // back in assistant messages on subsequent tool-call rounds.
+  delete delta.annotations;
+  delete delta.audio;
   if (delta.function_call === null) delete delta.function_call;
   if (Array.isArray(delta.tool_calls))
     delta.tool_calls = delta.tool_calls.map((call, index) => {
@@ -58,7 +62,7 @@ export function decodeOpenAIBatchBody(
       return { ...call, index };
     });
   const decoder = new ChatDecoder(context);
-  decoder.accept({ ...body, choices: [{ ...choice, delta }] });
+  decoder.accept({ ...body, choices: [{ ...choice, index: choice.index ?? 0, delta }] });
   decoder.accept('[DONE]');
   return decoder.finish();
 }

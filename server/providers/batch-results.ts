@@ -39,7 +39,7 @@ export async function fetchBatchResult(
               prepared.endpoint + path,
               {
                 method: 'GET',
-                headers: prepared.headers,
+                headers: prepared.resultHeaders ?? prepared.headers,
                 signal: requestSignal,
                 redirect: 'error',
               },

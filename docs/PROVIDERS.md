@@ -153,20 +153,12 @@ OpenAI Decisions 호환의 질문 상한(128개)은 LiteLLM 게이트웨이 호�
 
 - **실행 옵션**:
   - `실시간`: 기존과 동일하게 즉시 스트리밍 또는 완성형 응답을 받아요 (기본값).
-  - `Batch, 비동기, 50% 할인` (`OpenAI Responses` 또는 `OpenAI 호환`): 모델 요청 한 건씩 [OpenAI Batch](#openai-batch)로 처리해요.
+  - `Batch, 비동기, 50% 할인` (`OpenAI Responses` · `OpenAI 호환`): 50% 할인된 요금으로 OpenAI Batch API(`/v1/files`, `/v1/batches`, 입력 JSONL 200 MB 이하)를 통해 비동기 실행해요. 공식 OpenAI 연결에서는 입력 파일 48시간, 출력·오류 파일 7일 만료를 함께 요청해요.
   - `Batch, 비동기, 50% 할인` (`Anthropic Messages`): 50% 할인된 요금으로 Anthropic Message Batches API를 통해 비동기 실행해요.
   - `Deferred, 비동기, 50% 할인` (`Vertex AI`): 50% 할인된 요금으로 Vertex AI Interactions API의 Deferred 티어(`service_tier: "deferred"`, `background: true`, `store: true`, 비압축 요청 본문 9.75 MiB 이하)를 통해 비동기 실행해요. `global` 위치 연결에서만 사용할 수 있으며, 장기 대기 중에도 OAuth2 액세스 토큰을 요청마다 갱신해요.
 - **적용 범위**: 본문을 생성하는 **메인 Run**과 **번역(translation) 작업**에 적용돼요. 선택 문장 수정, 요약, 삽화, 제목 생성 등 빠른 인터랙션이 필요한 작업과 연결 테스트는 기존 실시간 실행을 유지해요. 비동기 응답은 스트리밍처럼 꾸미지 않고 완료되면 한 번에 표시해요.
 - **취소 동작**: 사용자가 본문 생성이나 번역 작업을 취소하거나 원문을 수정해 번역이 무효화되면 로컬 작업이 즉시 중단되며, 생성된 원격 Batch 또는 Deferred Interaction이 있으면 조회 응답을 읽는 중에도 원격 취소(Vertex는 `POST /interactions/{id}/cancel`)를 best-effort로 요청해요. 서버 종료는 사용자 취소가 아니므로 원격 작업을 취소하지 않고 재시작 시 이어 받아요. 취소 뒤 늦게 도착한 결과는 commit하지 않아요.
 - **비용 계산**: Batch/Deferred 추정 비용은 모델 프리셋에 별도로 입력한 Batch/Deferred 단가를 기준으로 계산해요. 해당 단가가 없으면 비용 미확인으로 표시되며 기본 단가에 임의로 자동 할인을 적용하지 않아요. 업데이트 전에 예약된 Anthropic Batch 작업의 가격 snapshot은 당시 계산을 유지해요. 실제 청구 금액은 각 프로바이더 대시보드가 기준이에요.
-
-#### OpenAI Batch
-
-- OpenAI API 키가 있는 연결에서 **실행 방식 → Batch**를 고르고 저장해요. **역할별 모델**에서 본문이나 번역에 이 프리셋을 지정하면 다음 요청부터 적용돼요. 기존 실시간 프리셋을 복제해 배치용으로 따로 저장해도 돼요. Codex 구독 연결은 대상에서 제외돼요.
-- OpenAI는 지원 모델의 표준 API 요금에서 50% 할인하고 요청마다 최대 24시간의 처리 기한을 둬요. 도구 결과를 받아 모델이 한 번 더 작업하면 다음 요청도 별도 배치로 접수해요. **서비스 등급**에 지정한 Flex·Priority 등은 실시간 호출에만 적용돼요. [OpenAI Batch 안내](https://developers.openai.com/api/docs/guides/batch)
-- `/v1/responses` 또는 `/v1/chat/completions` 요청에 포함된 원고·참고 이미지 등은 연결한 프로바이더의 Files API로 전송돼요. 입력 JSONL 파일의 상한은 200 MB이고, 이미지를 포함하면 우이모리의 기존 이미지 요청 제한(64 MiB)도 적용돼요. 우이모리는 파일 생성 시점부터 [입력 파일](https://developers.openai.com/api/reference/resources/files/methods/create)은 48시간, [출력·오류 파일](https://developers.openai.com/api/reference/resources/batches/methods/create)은 7일 뒤에 만료되도록 요청해요. 서버가 장기간 꺼져 결과 파일이 만료되면 자동으로 다시 생성하지 않아요.
-- OpenAI 호환 주소를 쓰면 같은 주소에서 Files와 Batch API, 파일 만료 옵션, 선택한 모델을 모두 지원해야 해요. 할인율과 실제 보관 정책은 해당 서비스에서 확인하세요. 연결 테스트는 실시간 요청만 확인해요.
-- 취소 전에 완료한 요청은 과금될 수 있어요. 접수 응답이 유실되면 중복 과금 방지를 위해 자동 재전송을 멈춰요. 이때는 [OpenAI 배치 목록](https://platform.openai.com/batches)과 호출 기록을 먼저 확인해 주세요.
 
 ### Codex, ChatGPT 구독 연동
 

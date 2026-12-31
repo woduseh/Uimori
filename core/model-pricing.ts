@@ -308,7 +308,15 @@ export function resolveModelPricing(
       ...(longContext ? { longContext } : {}),
       ...(config.longContext ? { standardLongContext: config.longContext } : {}),
       ...(batch
-        ? { standardRates: config.rates }
+        ? {
+            standardRates: config.rates,
+            ...(config.flexRates
+              ? {
+                  flexRates: config.flexRates,
+                  ...(config.flexLongContext ? { flexLongContext: config.flexLongContext } : {}),
+                }
+              : {}),
+          }
         : config.flexRates
           ? {
               standardRates: config.rates,
