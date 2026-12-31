@@ -5,6 +5,7 @@ import { Info } from 'lucide-react';
 import {
   sumTraceCosts,
   TRACE_CALL_KINDS,
+  traceCallCost,
   traceCostGroup,
   type ChatTraceCall,
   type TraceCall,
@@ -29,8 +30,10 @@ import {
   prefixDiffReasonLabel,
   traceCostGroupLabel,
   traceCostSummary,
+  traceGroupFallbackLabel,
   traceKindLabel,
   traceStatusLabel,
+  traceUnknownReasonSummary,
 } from './task-trace.js';
 import { DropdownIcon } from '../../ui/ui-icons.js';
 import '../providers/model-pricing.css';
@@ -66,16 +69,22 @@ function traceUsageTotals(calls: readonly TraceCall[]) {
 function UsageAmount({
   amount,
   format = formatNumber,
+  unknownLabel,
 }: {
   amount: RecordedAmount;
   format?: (value: number) => string;
+  unknownLabel?: string | null;
 }) {
+  const note =
+    unknownLabel === undefined
+      ? amount.unknown > 0
+        ? `미확인 ${formatNumber(amount.unknown)}회`
+        : null
+      : unknownLabel;
   return (
     <>
       <span>{amount.reported === 0 && amount.unknown > 0 ? '미확인' : format(amount.value)}</span>
-      {amount.unknown > 0 && amount.reported > 0 && (
-        <small>{`미확인 ${formatNumber(amount.unknown)}회`}</small>
-      )}
+      {amount.unknown > 0 && amount.reported > 0 && note && <small>{note}</small>}
     </>
   );
 }
@@ -120,9 +129,26 @@ export function TraceSummary({
     ? costGroups.flatMap((group) => {
         const selected = calls.filter((call) => traceCostGroup(call) === group);
         const total = sumTraceCosts(selected);
-        return selected.length ? [{ group, label: traceCostSummary(total) ?? '미확인' }] : [];
+        return selected.length
+          ? [{ group, label: traceCostSummary(total) ?? traceGroupFallbackLabel(selected) }]
+          : [];
       })
     : [];
+  const showCostRow = Boolean(costLabel || (groups && parts.length > 1));
+  const unknownInputCalls = calls.filter((call) => call.inputTokens === null);
+  const unknownOutputCalls = calls.filter((call) => call.outputTokens === null);
+  const unknownCostCalls = calls.filter((call) => traceCallCost(call).usd === null);
+  const sameCalls = (a: readonly TraceCall[], b: readonly TraceCall[]) =>
+    a.length === b.length && a.every((call, index) => call.id === b[index]?.id);
+  const inputUnknownLabel =
+    showCostRow && unknownInputCalls.length > 0 && sameCalls(unknownInputCalls, unknownCostCalls)
+      ? null
+      : traceUnknownReasonSummary(unknownInputCalls);
+  const outputUnknownLabel =
+    showCostRow && unknownOutputCalls.length > 0 && sameCalls(unknownOutputCalls, unknownCostCalls)
+      ? null
+      : traceUnknownReasonSummary(unknownOutputCalls);
+  const costUnknownLabel = traceUnknownReasonSummary(unknownCostCalls);
   return (
     <dl className="trace-summary" aria-label={'실행 요약'}>
       <div data-row="calls">
@@ -160,27 +186,25 @@ export function TraceSummary({
           )}
         </dt>
         <dd>
-          <UsageAmount amount={totals.inputTokens} />
+          <UsageAmount amount={totals.inputTokens} unknownLabel={inputUnknownLabel} />
           <UsageShare label="캐시" part={totals.cachedInputTokens} whole={totals.inputTokens} />
         </dd>
       </div>
       <div data-row="output">
         <dt>{'누적 출력'}</dt>
         <dd>
-          <UsageAmount amount={totals.outputTokens} />
+          <UsageAmount amount={totals.outputTokens} unknownLabel={outputUnknownLabel} />
           <UsageShare label="추론" part={totals.reasoningTokens} whole={totals.outputTokens} />
         </dd>
       </div>
-      {(costLabel || (groups && parts.length > 1)) && (
+      {showCostRow && (
         <div data-row="cost">
           <dt>{totals.costUsd.reported ? '비용' : '추정 비용'}</dt>
           <dd>
             <span title={costLabel ? formatUsd(cost.usd ?? cost.subtotalUsd) : undefined}>
               {costLabel ?? '미확인'}
             </span>
-            {cost.unknownCount > 0 && (
-              <small>{`미확인 ${formatNumber(cost.unknownCount)}회`}</small>
-            )}
+            {costUnknownLabel && <small>{costUnknownLabel}</small>}
             {parts.length > 1 && (
               <small className="trace-meta trace-summary-parts">
                 {parts.map((part) => (
@@ -648,10 +672,20 @@ function ChatUsageTotals({
                       {formatNumber(selected.length)}
                     </td>
                     <td data-label={'입력'} className="trace-number">
-                      <UsageAmount amount={totals.inputTokens} />
+                      <UsageAmount
+                        amount={totals.inputTokens}
+                        unknownLabel={traceUnknownReasonSummary(
+                          selected.filter((call) => call.inputTokens === null)
+                        )}
+                      />
                     </td>
                     <td data-label={'출력'} className="trace-number">
-                      <UsageAmount amount={totals.outputTokens} />
+                      <UsageAmount
+                        amount={totals.outputTokens}
+                        unknownLabel={traceUnknownReasonSummary(
+                          selected.filter((call) => call.outputTokens === null)
+                        )}
+                      />
                     </td>
                     <td data-label={'추정 비용'} className="trace-number">
                       {cost ?? <Absent />}

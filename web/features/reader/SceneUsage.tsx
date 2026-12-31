@@ -149,7 +149,7 @@ function SceneContextBar({ usage }: { usage: SceneUsageReceipt }) {
   );
 }
 
-function SceneCache({
+export function SceneCache({
   cache,
   inputTokens,
 }: {
@@ -158,16 +158,40 @@ function SceneCache({
 }) {
   const read = cache.readTokens;
   const write = cache.writeTokens;
+  const totalInput = cache.inputTokens ?? inputTokens;
+  const writingCalls = cache.writingCalls ?? 1;
+  const showFirstRead =
+    writingCalls > 1 &&
+    cache.firstReadTokens != null &&
+    cache.firstInputTokens != null &&
+    cache.firstInputTokens > 0 &&
+    ((read ?? 0) > 0 || cache.firstReadTokens > 0);
   return (
     <span className="scene-receipt-pair">
       {read !== null && (
-        <span>
-          {inputTokens
-            ? `읽기 ${formatNumber(read)} (${formatNumber(read / inputTokens, {
+        <span
+          title={
+            totalInput && writingCalls > 1
+              ? `본문 ${formatNumber(writingCalls)}회 누적 ${formatNumber(read)} / ${formatNumber(totalInput)}`
+              : undefined
+          }
+        >
+          {totalInput
+            ? `읽기 ${formatNumber(read)} (${formatNumber(read / totalInput, {
                 style: 'percent',
                 maximumFractionDigits: 0,
               })})`
             : `읽기 ${formatNumber(read)}`}
+        </span>
+      )}
+      {showFirstRead && (
+        <span
+          title={`첫 요청 ${formatNumber(cache.firstReadTokens!)} / ${formatNumber(cache.firstInputTokens!)}`}
+        >
+          {`첫 요청 ${formatNumber(cache.firstReadTokens! / cache.firstInputTokens!, {
+            style: 'percent',
+            maximumFractionDigits: 0,
+          })}`}
         </span>
       )}
       {write !== null && <span>{`쓰기 ${formatNumber(write)}`}</span>}

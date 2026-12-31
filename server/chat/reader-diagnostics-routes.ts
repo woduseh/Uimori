@@ -1,8 +1,7 @@
 import { type ChatJob, readerEndpoints } from '#contracts';
 import { readerOperations } from '#contracts/operations';
 import type { FastifyInstance } from 'fastify';
-import type { SceneUsageDetail } from '../../core/scene-usage.js';
-import { providerCacheUsage } from '../../core/provider-cache-usage.js';
+import { aggregateSceneCacheUsage, type SceneUsageDetail } from '../../core/scene-usage.js';
 import { AppError } from '../app-errors.js';
 import { registerEndpoint } from '../endpoint.js';
 import { sceneRequestLore } from '../execution/request-lore.js';
@@ -21,16 +20,40 @@ export function readerDiagnosticsRoutes(app: FastifyInstance, store: Store) {
     readerOperations.readAttemptSceneUsage,
     ({ attemptId }) => {
       const row = store.db
-        .prepare(`SELECT json_extract(request,'$.protocol') AS protocol,
+        .prepare(`SELECT run_id AS runId,input_tokens AS inputTokens,
+      json_extract(request,'$.protocol') AS protocol,
       json_extract(request,'$.requestLore') AS lore,raw_usage AS rawUsage
       FROM attempts WHERE id=? AND usage_kind='writing' AND job_id IS NULL`)
         .get(attemptId) as
-        | { protocol: string | null; lore: string | null; rawUsage: string | null }
+        | {
+            runId: string | null;
+            inputTokens: number | null;
+            protocol: string | null;
+            lore: string | null;
+            rawUsage: string | null;
+          }
         | undefined;
       if (!row) throw recordGone();
+      const writingRows = row.runId
+        ? (store.db
+            .prepare(`SELECT input_tokens AS inputTokens,
+          json_extract(request,'$.protocol') AS protocol,raw_usage AS rawUsage
+          FROM attempts WHERE run_id=? AND usage_kind='writing' AND job_id IS NULL
+          ORDER BY rowid ASC`)
+            .all(row.runId) as {
+            inputTokens: number | null;
+            protocol: string | null;
+            rawUsage: string | null;
+          }[])
+        : [row];
       return {
-        cache:
-          providerCacheUsage(row.protocol, row.rawUsage ? JSON.parse(row.rawUsage) : null) ?? null,
+        cache: aggregateSceneCacheUsage(
+          writingRows.map((entry) => ({
+            protocol: entry.protocol,
+            inputTokens: entry.inputTokens,
+            rawUsage: entry.rawUsage ? JSON.parse(entry.rawUsage) : null,
+          }))
+        ),
         lore: row.lore ? JSON.parse(row.lore) : null,
       } satisfies SceneUsageDetail;
     }

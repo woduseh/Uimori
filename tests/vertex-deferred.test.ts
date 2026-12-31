@@ -550,10 +550,25 @@ describe('Vertex AI Deferred adapter', () => {
       expect(createRefused).toMatchObject({
         status: 'refused',
         refusal: 'JAILBREAK',
+        usage: { inputTokens: 0, outputTokens: 0, costUsd: null, raw: null, priceRevision: null },
       });
       expect(
         db.prepare('SELECT status FROM provider_batches WHERE run_id=?').get('run-1')?.status
       ).toBe('refused');
+      const replayedRefused = await new ProviderBatchRun(
+        { db } as Store,
+        { kind: 'run', id: 'run-1' },
+        1
+      ).execute(
+        vertexConnection(),
+        vertexRequest(),
+        unitOptions(db, { kind: 'run', id: 'run-1' }, new AbortController().signal)
+      );
+      expect(replayedRefused).toMatchObject({
+        status: 'refused',
+        refusal: 'JAILBREAK',
+        usage: { inputTokens: 0, outputTokens: 0, costUsd: null, raw: null, priceRevision: null },
+      });
     } finally {
       db.close();
     }
@@ -630,7 +645,23 @@ describe('Vertex AI Deferred adapter', () => {
           status: 'failed',
           errors: [{ code: 'safety', message: 'blocked by safety' }],
         },
-        { status: 'refused', refusal: 'SAFETY' },
+        {
+          status: 'refused',
+          refusal: 'SAFETY',
+          usage: { inputTokens: null, outputTokens: null, raw: null },
+        },
+      ],
+      [
+        {
+          id: 'int-p',
+          status: 'failed',
+          errors: [{ code: 'prohibited_content', message: 'Input blocked: policy' }],
+        },
+        {
+          status: 'refused',
+          refusal: 'PROHIBITED_CONTENT',
+          usage: { inputTokens: 0, outputTokens: 0, raw: null },
+        },
       ],
       [
         {
