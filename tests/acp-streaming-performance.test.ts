@@ -1,4 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ACP_MAX_IMAGE_BASE64_CHARS, ACP_MESSAGE_BODY_LIMIT } from '#contracts';
+import { acpMessageFits } from '../web/features/helper/acp-message-size.js';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +17,34 @@ import { useAcpSessionStream } from '../web/features/helper/useAcpSessionStream.
 import * as apiModule from '../web/lib/api.js';
 import * as liveStreamModule from '../web/lib/live-stream.js';
 import * as navigationTime from '../web/lib/navigation-time.js';
+
+it('counts aggregate Base64 and the exact UTF-8 message envelope before sending attachments', () => {
+  const image = {
+    mimeType: 'image/png' as const,
+    name: '한글 "파일".png',
+    data: 'A'.repeat(ACP_MAX_IMAGE_BASE64_CHARS),
+  };
+  expect(acpMessageFits({ text: '', images: [image, image] })).toBe(true);
+  expect(acpMessageFits({ text: '', images: [image, image, image] })).toBe(false);
+  const metadata = {
+    text: '요청\n내용',
+    editor: {
+      targetId: null,
+      revision: null,
+      title: '초안',
+      kind: 'content' as const,
+      model: { body: '가나다' },
+    },
+    selection: { sourceId: 's', sourceHash: 'h', text: '선택 🌙' },
+    images: Array.from({ length: 3 }, () => ({ ...image, data: '' })),
+  };
+  const remaining =
+    ACP_MESSAGE_BODY_LIMIT - Buffer.byteLength(JSON.stringify(metadata)) - 2 * image.data.length;
+  const images = [image, image, { ...image, data: 'A'.repeat(remaining - (remaining % 4)) }];
+  const text = metadata.text + 'x'.repeat(remaining % 4);
+  expect(acpMessageFits({ ...metadata, images, text })).toBe(true);
+  expect(acpMessageFits({ ...metadata, images, text: text + 'x' })).toBe(false);
+});
 
 type MiniClassList = {
   add: (...tokens: string[]) => void;
