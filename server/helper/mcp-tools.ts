@@ -255,15 +255,12 @@ async function runToolWithContext(
     ports.signal.throwIfAborted();
     const failure = helperToolError(error, readOnly, name);
     const chatId = typeof preArgs.chatId === 'string' ? preArgs.chatId : undefined;
-    const enriched =
-      failure.error === 'HELPER_READ_TOO_LARGE'
-        ? (() => {
-            const nextRead = smallerHelperRead(name, preArgs, chatId);
-            return nextRead ? { ...failure, nextRead } : failure;
-          })()
-        : failure;
+    const nextRead =
+      failure.code === 'HELPER_READ_TOO_LARGE'
+        ? smallerHelperRead(name, preArgs, chatId)
+        : undefined;
     recordAudit(readOnly, false, failure.error);
-    return { content: textContent(enriched), isError: true };
+    return { content: textContent(nextRead ? { ...failure, nextRead } : failure), isError: true };
   }
 }
 
