@@ -32,7 +32,7 @@ import { useAction } from '../../lib/useAction.js';
 import './bot-navigation.css';
 
 type LibraryDestination = 'bot' | 'persona' | 'module' | 'prompts' | 'illustrations';
-export type Props = {
+export type BotNavigationProps = {
   library: Library | null;
   chats: Chat[];
   selected: string;
@@ -62,19 +62,19 @@ function openFromMenu(event: MouseEvent<HTMLButtonElement>, run: () => void) {
   run();
 }
 
-export function BotBranch(
-  props: Props & {
-    bot: Content;
-    botChats: readonly Chat[];
-    expanded: boolean;
-    onToggle: () => void;
-    headingDrag?: HTMLAttributes<HTMLDivElement>;
-    activities: ReturnType<typeof chatActivitySummaries>;
-    duplicateTitle?: boolean;
-    folderName?: string;
-    filtering: boolean;
-  }
-) {
+export type BotBranchProps = BotNavigationProps & {
+  bot: Content;
+  botChats: readonly Chat[];
+  expanded: boolean;
+  onToggle: () => void;
+  headingDrag?: HTMLAttributes<HTMLDivElement>;
+  activities: ReturnType<typeof chatActivitySummaries>;
+  duplicateTitle?: boolean;
+  folderName?: string;
+  filtering: boolean;
+};
+
+export function BotBranch(props: BotBranchProps) {
   const {
     library,
     chats,

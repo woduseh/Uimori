@@ -173,7 +173,7 @@ function ContentOverviewMeta({
   );
 }
 
-export function ContentEditor({
+export function LibraryContentEditor({
   reload,
   onError,
   initial,

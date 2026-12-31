@@ -263,7 +263,7 @@ type Props = {
 
 export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   const { compact, enterSend } = usePresentation();
-  const { s } = useStoryContext();
+  const { story } = useStoryContext();
   const nav = useWorkspaceNavState();
   const actions = useWorkspaceActions();
   const queryClient = useQueryClient();
@@ -422,7 +422,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   }, [statusQuery.isSuccess, acpStatus, newSession, selectedSessionId]);
 
   const promptResource =
-    s.destination === 'library' && nav.state.library.tab === 'prompts'
+    story.destination === 'library' && nav.state.library.tab === 'prompts'
       ? nav.state.helper.resource
       : null;
   // Card references expire with navigation. Only an explicit editor snapshot outlives it.
@@ -590,7 +590,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     !attachedEditor &&
     liveEditor &&
     dismissedEditorKey !== liveEditor.editorKey &&
-    (s.destination === 'library' || panelScope.kind === 'library')
+    (story.destination === 'library' || panelScope.kind === 'library')
       ? liveEditor
       : null;
 
@@ -928,15 +928,15 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   }, [deletingSession, mutatingSession, selectedSessionId, queryClient, acpStatus]);
 
   const returnLabel =
-    s.destination === 'story'
-      ? s.detail?.chat.title
+    story.destination === 'story'
+      ? story.detail?.chat.title
       : nav.state.library.tab === 'prompts'
         ? '프롬프트'
         : '서재';
 
   const currentScopeLabel =
     panelScope.kind === 'chat'
-      ? (s.detail?.chat.title ?? '현재 채팅')
+      ? (story.detail?.chat.title ?? '현재 채팅')
       : nav.state.library.tab === 'prompts'
         ? '프롬프트'
         : '서재';

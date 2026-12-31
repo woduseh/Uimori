@@ -884,7 +884,7 @@ function RevisionPopover({
                   <ProseHunk key={`${hunk.beforeOffset}:${hunk.afterOffset}`} hunk={hunk} />
                 ))
               ) : (
-                <p className="helper-diff-prose">{proposal}</p>
+                <p className="text-diff-prose">{proposal}</p>
               )}
             </div>
           )}

@@ -72,7 +72,7 @@ import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext
 import { WorkspaceNavigation } from './WorkspaceNavigation.js';
 
 export function buildPaletteEntries({
-  s,
+  story,
   helperWorkspaceOpen,
   helperOpen,
   workspacePanelOpen = false,
@@ -109,7 +109,7 @@ export function buildPaletteEntries({
   onOpenSettingsTab,
   onOpenGuide,
 }: {
-  s: StoryState;
+  story: StoryState;
   helperWorkspaceOpen: boolean;
   helperOpen: boolean;
   workspacePanelOpen?: boolean;
@@ -149,8 +149,8 @@ export function buildPaletteEntries({
   onOpenSettingsTab: (tab: string, target?: SettingTarget) => void;
   onOpenGuide: () => void;
 }): PaletteEntry[] {
-  const library = s.library;
-  const story = s.destination === 'story' && !!s.selected && !helperWorkspaceOpen;
+  const library = story.library;
+  const storyOpen = story.destination === 'story' && !!story.selected && !helperWorkspaceOpen;
   const commands: PaletteEntry[] = [
     {
       id: 'new-chat',
@@ -191,7 +191,7 @@ export function buildPaletteEntries({
             run: onOpenHelper,
           },
         ]),
-    ...(story && s.detail
+    ...(storyOpen && story.detail
       ? [
           {
             id: 'directing',
@@ -202,7 +202,7 @@ export function buildPaletteEntries({
           },
         ]
       : []),
-    ...(story
+    ...(storyOpen
       ? [
           {
             id: 'chat-settings',
@@ -219,7 +219,7 @@ export function buildPaletteEntries({
             icon: ReadingFontIcon,
             run: onOpenReadingSettings,
           },
-          ...(s.detail && s.sources.length > 0 && onOpenSceneList
+          ...(story.detail && story.sources.length > 0 && onOpenSceneList
             ? [
                 {
                   id: 'scene-list',
@@ -231,7 +231,7 @@ export function buildPaletteEntries({
                 },
               ]
             : []),
-          ...(s.detail?.profile && s.library && onOpenModelPicker
+          ...(story.detail?.profile && story.library && onOpenModelPicker
             ? [
                 {
                   id: 'chat-model',
@@ -276,7 +276,7 @@ export function buildPaletteEntries({
             icon: ActivityIcon,
             run: onOpenTasks,
           },
-          ...(s.detail && onOpenActivityNotifications
+          ...(story.detail && onOpenActivityNotifications
             ? [
                 {
                   id: 'activity-notifications',
@@ -288,7 +288,7 @@ export function buildPaletteEntries({
                 },
               ]
             : []),
-          ...(s.detail && onOpenChatGallery
+          ...(story.detail && onOpenChatGallery
             ? [
                 {
                   id: 'chat-illustration-gallery',
@@ -300,7 +300,7 @@ export function buildPaletteEntries({
                 },
               ]
             : []),
-          ...(s.detail && s.sources.length > 0 && onOpenExport
+          ...(story.detail && story.sources.length > 0 && onOpenExport
             ? [
                 {
                   id: 'chat-export',
@@ -312,7 +312,7 @@ export function buildPaletteEntries({
                 },
               ]
             : []),
-          ...(s.detail && onRenameChat
+          ...(story.detail && onRenameChat
             ? [
                 {
                   id: 'chat-rename',
@@ -324,12 +324,12 @@ export function buildPaletteEntries({
                 },
               ]
             : []),
-          ...(s.detail && onTogglePinChat
+          ...(story.detail && onTogglePinChat
             ? [
                 {
                   id: 'chat-pin',
                   group: 'commands' as const,
-                  label: s.detail.chat.pinnedAt ? '이 채팅 고정 해제' : '이 채팅 상단 고정',
+                  label: story.detail.chat.pinnedAt ? '이 채팅 고정 해제' : '이 채팅 상단 고정',
                   aliases: ['핀'],
                   icon: PinIcon,
                   run: onTogglePinChat,
@@ -380,7 +380,7 @@ export function buildPaletteEntries({
         ]
       : []),
   ];
-  const chats = s.chats
+  const chats = story.chats
     .toSorted((a, b) => (b.lastActivityAt ?? '').localeCompare(a.lastActivityAt ?? ''))
     .map<PaletteEntry>((chat) => ({
       id: `chat:${chat.id}`,
@@ -393,7 +393,7 @@ export function buildPaletteEntries({
       },
     }));
   const openResource = (target: WorkspaceResourceRef) => () =>
-    void onOpenResource(target).catch((error) => s.setError(error));
+    void onOpenResource(target).catch((error) => story.setError(error));
   const resourceKinds = {
     bot: { label: '봇', icon: BotIcon },
     persona: { label: '페르소나', icon: PersonaIcon },
@@ -442,7 +442,7 @@ export function buildPaletteEntries({
       run: () => onOpenSettingsTab(item.key, item.target),
     })
   );
-  if (story)
+  if (storyOpen)
     for (const item of chatSettingsEntries) {
       settings.push({
         id: 'chat-settings:' + item.key + ':' + item.label,
@@ -459,7 +459,7 @@ export function buildPaletteEntries({
 }
 
 export function WorkspaceDialogs() {
-  const { s, optionsDirty, optionsBusy, promptAvailable, hasCreativeOptions, generate } =
+  const { story, optionsDirty, optionsBusy, promptAvailable, hasCreativeOptions, generate } =
     useStoryContext();
   const { compact, theme, setTheme, enterSend, setEnterSend } = usePresentation();
   const { sidebarWidth, setSidebarWidth } = useShellLayout();
@@ -479,7 +479,7 @@ export function WorkspaceDialogs() {
   const [renamingChat, setRenamingChat] = useState(false);
   const pinAction = useAction({
     fallbackError: '채팅 고정을 바꾸지 못했어요.',
-    onError: s.setError,
+    onError: story.setError,
   });
 
   const { modal, pendingNavigation, search, paletteOpen, moduleToUse } = state;
@@ -495,11 +495,11 @@ export function WorkspaceDialogs() {
     pendingNavigation.cancel?.();
     actions.dispatch({ type: 'CANCEL_PENDING_NAVIGATION' });
   }
-  const pinned = s.detail?.profile?.pinned;
+  const pinned = story.detail?.profile?.pinned;
 
   const paletteEntries = () =>
     buildPaletteEntries({
-      s,
+      story,
       helperWorkspaceOpen,
       helperOpen,
       workspacePanelOpen,
@@ -523,20 +523,20 @@ export function WorkspaceDialogs() {
       onOpenModulePicker: actions.openModulePicker,
       onOpenIllustrationPresetPicker: actions.openIllustrationPresetPicker,
       onOpenChatGallery: () => {
-        if (s.detail) actions.showLibrary('illustrations', s.detail.chat.id);
+        if (story.detail) actions.showLibrary('illustrations', story.detail.chat.id);
       },
       onOpenExport: () => actions.openChatTool('export'),
       onRenameChat: () => setRenamingChat(true),
       onTogglePinChat: () => {
-        const targetChat = s.detail?.chat;
+        const targetChat = story.detail?.chat;
         if (!targetChat || pinAction.busy) return;
         void pinAction.run(async () => {
           await callEndpoint(chatEndpoints.pinChat, {
             chatId: targetChat.id,
             pinned: !targetChat.pinnedAt,
           });
-          await s.loadChats();
-          await s.refresh(targetChat.id);
+          await story.loadChats();
+          await story.refresh(targetChat.id);
         });
       },
       onToggleFocus: focus ? () => setFocus(false) : actions.startFocusReading,
@@ -572,14 +572,14 @@ export function WorkspaceDialogs() {
             '이전 요청이 서버에 접수됐는지 확인이 끝나지 않았어요. 같은 요청 키로 다시 확인하면 이미 접수된 실행은 중복 없이 이어받고, 접수되지 않았으면 새로 진행해요.'
           }
         </p>
-        {s.requestActivity?.confirmationBlocked && (
+        {story.requestActivity?.confirmationBlocked && (
           <p>
             {
               '지금은 이전 요청의 접수 여부를 자동으로 확인할 수 없어요. 기록을 지우고 새로 쓰면 이미 서버에 접수된 작업과 비용이 중복될 수 있어요.'
             }
           </p>
         )}
-        {s.error && <NoticeBanner tone="error">{s.error}</NoticeBanner>}
+        {story.error && <NoticeBanner tone="error">{story.error}</NoticeBanner>}
         <div className="form-actions">
           <button
             type="button"
@@ -588,12 +588,12 @@ export function WorkspaceDialogs() {
           >
             {'나중에 확인'}
           </button>
-          {s.requestActivity?.confirmationBlocked && (
+          {story.requestActivity?.confirmationBlocked && (
             <button
               type="button"
               className="secondary"
               onClick={() => {
-                if (s.forgetPendingRequest(s.requestActivity!.id))
+                if (story.forgetPendingRequest(story.requestActivity!.id))
                   actions.dispatch({ type: 'CLEAR_REQUEST_DECISION' });
               }}
             >
@@ -613,12 +613,12 @@ export function WorkspaceDialogs() {
         </div>
       </Dialog>
       <ConfirmDialog
-        open={!!s.pendingDirectingLeave}
+        open={!!story.pendingDirectingLeave}
         title="디렉팅 보드 초안을 버리고 이동할까요?"
         body="다른 채팅으로 이동하면 디렉팅 보드에서 저장하지 않은 내용이 사라져요."
         action="초안 버리고 이동"
-        onCancel={s.cancelDirectingLeave}
-        onConfirm={() => s.pendingDirectingLeave?.proceed()}
+        onCancel={story.cancelDirectingLeave}
+        onConfirm={() => story.pendingDirectingLeave?.proceed()}
       />
       <Dialog
         open={pendingOpen}
@@ -702,17 +702,17 @@ export function WorkspaceDialogs() {
           <ManuscriptSearchPanel
             data-global-search
             label={'전체 채팅 검색'}
-            chatId={s.selected || undefined}
-            initialScope={s.selected && search.keyboardQuery !== null ? 'chat' : 'workspace'}
+            chatId={story.selected || undefined}
+            initialScope={story.selected && search.keyboardQuery !== null ? 'chat' : 'workspace'}
             initialQuery={search.keyboardQuery ?? undefined}
             initialBulkReplace={search.bulkReplace}
             autoFocus={search.keyboardQuery !== null && !search.bulkReplace}
-            chats={s.chats}
-            library={s.library}
+            chats={story.chats}
+            library={story.library}
             onChat={(id) => actions.selectChat(id)}
             onNavigate={(target) => actions.openSceneTarget(target)}
             onReplaced={() => {
-              if (s.selected) void s.refresh(s.selected);
+              if (story.selected) void story.refresh(story.selected);
             }}
           />
         )}
@@ -755,10 +755,10 @@ export function WorkspaceDialogs() {
         onClose={actions.closeModal}
         className="new-story-dialog"
       >
-        {s.library && newStory && (
+        {story.library && newStory && (
           <NewStory
             key={newStory.key}
-            library={s.library}
+            library={story.library}
             initialBot={newStory.initialBot}
             initialPersona={newStory.initialPersona}
             initialModules={newStory.initialModules}
@@ -766,7 +766,7 @@ export function WorkspaceDialogs() {
             onModelSettings={actions.openNewStoryModelSettings}
             onCreated={async (chat) => {
               const createdKey = newStory.key;
-              await s.loadChats();
+              await story.loadChats();
               if (
                 actions.newStoryView.current.key === createdKey &&
                 actions.newStoryView.current.active
@@ -780,20 +780,20 @@ export function WorkspaceDialogs() {
         open={!!moduleToUse}
         title={'모듈 사용'}
         onClose={() =>
-          !s.quickBusy && actions.dispatch({ type: 'SET_MODULE_TO_USE', module: null })
+          !story.quickBusy && actions.dispatch({ type: 'SET_MODULE_TO_USE', module: null })
         }
       >
         {moduleToUse && (
           <>
             <ContentAvatar content={moduleToUse} />
             <p>{`${moduleToUse.title}: 사용할 채팅을 선택해요.`}</p>
-            {s.detail && (
+            {story.detail && (
               <button
                 type="button"
-                disabled={s.quickBusy || s.profileDirty || optionsDirty || optionsBusy}
+                disabled={story.quickBusy || story.profileDirty || optionsDirty || optionsBusy}
                 onClick={() => {
-                  const chatId = s.detail!.chat.id;
-                  void s.quickChange('module', refValue(moduleToUse)).then((saved) => {
+                  const chatId = story.detail!.chat.id;
+                  void story.quickChange('module', refValue(moduleToUse)).then((saved) => {
                     if (saved) {
                       actions.dispatch({ type: 'SET_MODULE_TO_USE', module: null });
                       actions.selectChat(chatId);
@@ -801,13 +801,13 @@ export function WorkspaceDialogs() {
                   });
                 }}
               >
-                {`현재 채팅에 추가: ${s.detail.chat.title}`}
+                {`현재 채팅에 추가: ${story.detail.chat.title}`}
               </button>
             )}
             <button
               type="button"
               className="secondary"
-              disabled={s.quickBusy}
+              disabled={story.quickBusy}
               onClick={() => {
                 const module = moduleToUse;
                 actions.dispatch({ type: 'SET_MODULE_TO_USE', module: null });
@@ -816,14 +816,14 @@ export function WorkspaceDialogs() {
             >
               {'이 모듈로 새 채팅'}
             </button>
-            <DismissibleError error={s.error} onDismiss={() => s.setError(null)} />
+            <DismissibleError error={story.error} onDismiss={() => story.setError(null)} />
           </>
         )}
       </Dialog>
       {modal.kind === 'story' && (
         <ChatSettingsPanel
-          key={s.selected}
-          state={s}
+          key={story.selected}
+          state={story}
           onClose={actions.closeModal}
           initialSection={modal.section}
           onOpenUserNotes={() =>
@@ -831,7 +831,7 @@ export function WorkspaceDialogs() {
               type: 'SHOW_SIDE_PANEL',
               tab: 'directing',
               directingSection: 'notes',
-              notesFromSettings: s.selected,
+              notesFromSettings: story.selected,
               notesReturnTarget: 'userNotes',
             })
           }
@@ -840,7 +840,7 @@ export function WorkspaceDialogs() {
               type: 'SHOW_SIDE_PANEL',
               tab: 'directing',
               directingSection: 'notes',
-              notesFromSettings: s.selected,
+              notesFromSettings: story.selected,
               notesReturnTarget: 'authorNote',
             })
           }
@@ -849,20 +849,20 @@ export function WorkspaceDialogs() {
           onGlobalSettings={(section, scope) => actions.openSettingsTab(section, undefined, scope)}
         />
       )}
-      {modal.kind === 'model' && s.library && s.detail?.profile && (
+      {modal.kind === 'model' && story.library && story.detail?.profile && (
         <ChatModelPicker
-          key={s.viewKey}
+          key={story.viewKey}
           open
-          scopeKey={s.viewKey}
-          library={s.library}
+          scopeKey={story.viewKey}
+          library={story.library}
           selectedModelId={pinned?.mainModel?.id}
-          defaultModelId={s.promptWorkspace?.modelRoutes.main?.id}
-          disabled={s.profileDirty || optionsDirty || optionsBusy || s.hasPendingRequest}
-          pending={s.quickBusy}
-          error={s.error}
+          defaultModelId={story.promptWorkspace?.modelRoutes.main?.id}
+          disabled={story.profileDirty || optionsDirty || optionsBusy || story.hasPendingRequest}
+          pending={story.quickBusy}
+          error={story.error}
           onSelect={(modelId) => {
-            const scope = s.viewKey;
-            void s.quickChange('model', modelId ?? '').then((saved) => {
+            const scope = story.viewKey;
+            void story.quickChange('model', modelId ?? '').then((saved) => {
               if (saved && actions.modelPickerScope.current === scope) actions.closeModal();
             });
           }}
@@ -872,18 +872,18 @@ export function WorkspaceDialogs() {
           onOpenPromptSettings={() => actions.openChatSettings('prompts', 'prompt')}
         />
       )}
-      {modal.kind === 'modules' && s.library && s.detail?.profile && (
+      {modal.kind === 'modules' && story.library && story.detail?.profile && (
         <ChatModulePicker
-          key={s.viewKey}
+          key={story.viewKey}
           open
-          scopeKey={s.viewKey}
-          profile={s.detail.profile}
-          library={s.library}
-          disabled={s.profileDirty || optionsDirty || optionsBusy || s.hasPendingRequest}
-          pending={s.quickBusy}
-          error={s.error}
+          scopeKey={story.viewKey}
+          profile={story.detail.profile}
+          library={story.library}
+          disabled={story.profileDirty || optionsDirty || optionsBusy || story.hasPendingRequest}
+          pending={story.quickBusy}
+          error={story.error}
           onToggle={(module, nextActive) => {
-            void s.quickChange(
+            void story.quickChange(
               nextActive ? 'module' : 'module-remove',
               nextActive ? refValue(module) : module.id
             );
@@ -894,16 +894,17 @@ export function WorkspaceDialogs() {
       )}
       {modal.kind === 'illustration-preset' && (
         <IllustrationPresetPicker
-          key={s.viewKey}
+          key={story.viewKey}
           open
           mode="scope"
-          scopeKey={s.viewKey}
+          scopeKey={story.viewKey}
           scope={{
-            chatId: s.destination === 'story' ? s.selected || undefined : undefined,
+            chatId: story.destination === 'story' ? story.selected || undefined : undefined,
             botId:
-              s.destination === 'story'
-                ? ((s.detail?.chat.id === s.selected ? s.detail.chat.botId : undefined) ??
-                  s.chats.find((chat) => chat.id === s.selected)?.botId)
+              story.destination === 'story'
+                ? ((story.detail?.chat.id === story.selected
+                    ? story.detail.chat.botId
+                    : undefined) ?? story.chats.find((chat) => chat.id === story.selected)?.botId)
                 : undefined,
           }}
           onClose={actions.closeModal}
@@ -911,7 +912,7 @@ export function WorkspaceDialogs() {
         />
       )}
       <Dialog
-        scopeKey={s.selected}
+        scopeKey={story.selected}
         open={modal.kind === 'tasks'}
         title={'작업 현황'}
         onClose={actions.closeModal}
@@ -920,7 +921,7 @@ export function WorkspaceDialogs() {
       >
         {modal.kind === 'tasks' && (
           <TasksPanel
-            state={s}
+            state={story}
             onOpenFork={actions.selectChat}
             inspectedRun={modal.inspectedRun}
             onInspect={(inspectedRun) =>
@@ -929,7 +930,7 @@ export function WorkspaceDialogs() {
             onClose={actions.closeModal}
             onOpenNotifications={actions.openActivityNotifications}
             onAskHelper={(kind, id) =>
-              actions.askTaskHelper({ kind: 'chat', chatId: s.selected }, kind, id)
+              actions.askTaskHelper({ kind: 'chat', chatId: story.selected }, kind, id)
             }
           />
         )}
@@ -964,7 +965,7 @@ export function WorkspaceDialogs() {
           initialTarget={modal.target}
           initialScope={modal.selectionScope}
           themeTarget={modal.themeTarget}
-          state={s}
+          state={story}
           theme={theme}
           setTheme={setTheme}
           enterSend={enterSend}
@@ -974,10 +975,10 @@ export function WorkspaceDialogs() {
         />
       )}
       <ChatTitleDialog
-        chat={renamingChat ? s.detail?.chat : undefined}
+        chat={renamingChat ? story.detail?.chat : undefined}
         onChatsChanged={async () => {
-          await s.loadChats();
-          if (s.selected) await s.refresh(s.selected);
+          await story.loadChats();
+          if (story.selected) await story.refresh(story.selected);
         }}
         onClose={() => setRenamingChat(false)}
       />

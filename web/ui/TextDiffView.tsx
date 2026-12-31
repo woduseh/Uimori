@@ -44,7 +44,7 @@ function ProseSegments({ segments }: { segments: readonly TextDiffSegment[] }) {
 
 export function ProseHunk({ hunk }: { hunk: TextDiffHunk }) {
   return (
-    <p className="helper-diff-prose">
+    <p className="text-diff-prose">
       <ProseSegments segments={rewriteAsBlocks(hunk.segments)} />
     </p>
   );
@@ -78,7 +78,7 @@ const lineNumber = (value: number | null) => (value === null ? '' : formatNumber
 
 function CodeLine({ line, numbered }: { line: UnifiedLine; numbered: boolean }) {
   return (
-    <div className="helper-diff-line" data-op={line.op}>
+    <div className="text-diff-line" data-op={line.op}>
       {numbered && (
         <>
           <span className="text-diff-number" aria-hidden="true">
@@ -89,7 +89,7 @@ function CodeLine({ line, numbered }: { line: UnifiedLine; numbered: boolean }) 
           </span>
         </>
       )}
-      <span className="helper-diff-gutter" aria-hidden="true">
+      <span className="text-diff-gutter" aria-hidden="true">
         {sign(line.op)}
       </span>
       <LineLabel op={line.op} />
@@ -108,7 +108,7 @@ function CodeHunk({
   numbered?: boolean;
 }) {
   return (
-    <div className="helper-diff-code" data-numbered={numbered || undefined}>
+    <div className="text-diff-code" data-numbered={numbered || undefined}>
       {unifiedLines(hunk, start).map((line, index) => (
         <CodeLine key={index} line={line} numbered={numbered} />
       ))}
@@ -117,13 +117,13 @@ function CodeHunk({
 }
 
 function SplitCell({ cell }: { cell: DiffCell | null }) {
-  if (!cell) return <div className="helper-diff-line" data-op="empty" aria-hidden="true" />;
+  if (!cell) return <div className="text-diff-line" data-op="empty" aria-hidden="true" />;
   return (
-    <div className="helper-diff-line" data-op={cell.op}>
+    <div className="text-diff-line" data-op={cell.op}>
       <span className="text-diff-number" aria-hidden="true">
         {lineNumber(cell.number)}
       </span>
-      <span className="helper-diff-gutter" aria-hidden="true">
+      <span className="text-diff-gutter" aria-hidden="true">
         {sign(cell.op)}
       </span>
       <LineLabel op={cell.op} />
@@ -134,7 +134,7 @@ function SplitCell({ cell }: { cell: DiffCell | null }) {
 
 function SplitCodeHunk({ hunk, start }: { hunk: TextDiffHunk; start?: LineStart }) {
   return (
-    <div className="helper-diff-code text-diff-split">
+    <div className="text-diff-code text-diff-split">
       {splitRows(hunk, start).map((row, index) => (
         <div key={index} className="text-diff-split-row">
           <SplitCell cell={row.before} />
@@ -150,10 +150,10 @@ function SplitProseHunk({ hunk }: { hunk: TextDiffHunk }) {
   return (
     <div className="text-diff-split text-diff-split-prose">
       <div className="text-diff-split-row">
-        <p className="helper-diff-prose" data-side="before">
+        <p className="text-diff-prose" data-side="before">
           <ProseSegments segments={sides.before} />
         </p>
-        <p className="helper-diff-prose" data-side="after">
+        <p className="text-diff-prose" data-side="after">
           <ProseSegments segments={sides.after} />
         </p>
       </div>
@@ -232,7 +232,7 @@ export function TextDiffDocument({
           {code
             ? gap(index)
             : index > 0 && (
-                <span className="helper-diff-gap" role="separator">
+                <span className="text-diff-gap" role="separator">
                   <span className="sr-only">{'생략된 부분'}</span>
                 </span>
               )}
@@ -266,7 +266,7 @@ export function TextDiffDocument({
 export function TextDiffStats({ diff }: { diff: ShownTextDiff }) {
   if (diff.added <= 0 && diff.removed <= 0) return null;
   return (
-    <span className="helper-change-stats">
+    <span className="text-diff-stats">
       <span aria-hidden="true">
         {diff.added > 0 && <span className="helper-change-added">+{formatNumber(diff.added)}</span>}
         {diff.removed > 0 && (

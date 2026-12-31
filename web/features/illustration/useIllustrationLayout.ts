@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Illustration } from '../../../core/illustration.js';
 import type { PinnedIllustrationPlacement } from '../../../core/illustration-storyboard.js';
 import { illustrationEndpoints } from '#contracts';
@@ -9,9 +9,13 @@ import { type Cut, cutsFor } from './illustration-progress.js';
 import { readOptionalStorage } from '../../lib/optional-storage.js';
 import type { IllustrationSlotResolution } from '../reader/risu-message-surface.js';
 import { removeRecentStorage, storageKeys, writeRecentStorage } from '../../lib/storage-keys.js';
-import { IllustrationPlacementButton } from './IllustrationActivity.js';
+import {
+  renderIllustrationHeader,
+  renderIllustrationSupplement,
+  renderInlineIllustrations,
+} from './IllustrationLayout.js';
 import { IllustrationCard } from './IllustrationCard.js';
-import { type IllustrationActions, IllustrationTask } from './IllustrationTaskCard.js';
+import type { IllustrationActions } from './IllustrationTaskCard.js';
 import { illustrationActive, illustrationSkipped } from './illustration-labels.js';
 import './illustrations.css';
 import '../../ui/activity-status.css';
@@ -332,29 +336,26 @@ export function useIllustrationLayout({
     [canInline, contentHash]
   );
   const renderCut = useCallback(
-    (cut: Cut) => (
-      <IllustrationCard
-        key={cut.key}
-        cut={cut}
-        placementNote={placementNote(cut)}
-        hero={cut === hero}
-        placed={isPlaced(cut)}
-        pinned={!!activePin(cut)}
-        canPin={canPinCut(cut)}
-        pinBusy={pinBusy}
-        onStartPin={() => startPinning(cut)}
-        onClearPin={() => {
+    (cut: Cut) =>
+      createElement(IllustrationCard, {
+        key: cut.key,
+        cut,
+        placementNote: placementNote(cut),
+        hero: cut === hero,
+        placed: isPlaced(cut),
+        pinned: !!activePin(cut),
+        canPin: canPinCut(cut),
+        pinBusy,
+        onStartPin: () => startPinning(cut),
+        onClearPin: () => {
           if (!cut.job.target || !cut.job.display) return;
-          void commitPin(null, {
-            targetId: cut.job.target.id,
-          });
-        }}
-        collapsed={collapsed(cut.key)}
-        onCollapse={(value, persist) => setCollapsed(cut.key, value, persist)}
-        refresh={refresh}
-        onError={onError}
-      />
-    ),
+          void commitPin(null, { targetId: cut.job.target.id });
+        },
+        collapsed: collapsed(cut.key),
+        onCollapse: (value, persist) => setCollapsed(cut.key, value, persist),
+        refresh,
+        onError,
+      }),
     [
       placementNote,
       hero,
@@ -373,17 +374,7 @@ export function useIllustrationLayout({
   const inline = useCallback(
     (anchor: string) => {
       const matches = cuts.filter((cut) => after(cut) === anchor);
-      return matches.length ? (
-        <section
-          className="illustrations"
-          data-testid="illustrations"
-          data-placement="inline"
-          data-after-anchor={anchor}
-          aria-label={'이 순간의 삽화'}
-        >
-          {matches.map(renderCut)}
-        </section>
-      ) : null;
+      return matches.length ? renderInlineIllustrations(anchor, matches.map(renderCut)) : null;
     },
     [cuts, after, renderCut]
   );
@@ -393,17 +384,7 @@ export function useIllustrationLayout({
       const anchor = cut
         ? (after(cut) ?? (placedViaPlainExcerpt(cut) ? (cut.job.target?.endAnchor ?? null) : null))
         : null;
-      return cut && anchor ? (
-        <section
-          className="illustrations"
-          data-testid="illustrations"
-          data-placement="inline"
-          data-after-anchor={anchor}
-          aria-label={'이 순간의 삽화'}
-        >
-          {renderCut(cut)}
-        </section>
-      ) : null;
+      return cut && anchor ? renderInlineIllustrations(anchor, renderCut(cut)) : null;
     },
     [cuts, after, placedViaPlainExcerpt, renderCut]
   );
@@ -440,102 +421,54 @@ export function useIllustrationLayout({
       (item.task !== 'placement' || item === lastPlacement)
   );
   const allCollapsed = cuts.length > 0 && cuts.every((cut) => collapsed(cut.key));
+  const cancelPin = () => setPinningCut(null);
+  function toggleAll() {
+    const value = !allCollapsed;
+    setChoices((old) => ({
+      ...old,
+      ...Object.fromEntries(cuts.map((cut) => [cut.key, value])),
+    }));
+    for (const cut of cuts) persistCollapse(cut.key, value);
+    if (!value && fallback.length > 0) {
+      setSupplementState({ scope: pinScopeKey, open: true });
+    }
+  }
   return {
     risuHtmlTargets,
     plainExcerptTargets,
     pinMode: pinningCut !== null,
     commitPin,
-    cancelPin: () => setPinningCut(null),
+    cancelPin,
     header:
-      items.length || pinningCut ? (
-        <>
-          {pinningCut && (
-            <div
-              className="illustration-pin-banner"
-              role="region"
-              aria-label={'삽화 위치 지정'}
-              data-testid="illustration-pin-banner"
-            >
-              <p>{`‘${pinningCut.label}’ 삽화를 놓을 문단 사이를 선택해 주세요.`}</p>
-              <button
-                type="button"
-                className="secondary"
-                disabled={pinBusy}
-                onClick={() => setPinningCut(null)}
-              >
-                {'취소'}
-              </button>
-            </div>
-          )}
-          {cuts.length > 1 && (
-            <div className="illustration-toolbar" aria-label={'이 응답의 삽화'}>
-              <span>{`삽화 ${cuts.length}컷`}</span>
-              <button
-                type="button"
-                className="quiet"
-                onClick={() => {
-                  const value = !allCollapsed;
-                  setChoices((old) => ({
-                    ...old,
-                    ...Object.fromEntries(cuts.map((cut) => [cut.key, value])),
-                  }));
-                  for (const cut of cuts) persistCollapse(cut.key, value);
-                  if (!value && fallback.length > 0) {
-                    setSupplementState({ scope: pinScopeKey, open: true });
-                  }
-                }}
-              >
-                {allCollapsed ? '모두 펼치기' : '모두 접기'}
-              </button>
-            </div>
-          )}
-          {tasks.map((job) => (
-            <IllustrationTask key={job.id} job={job} refresh={refresh} onError={onError} />
-          ))}
-          {hero && (
-            <section
-              className="illustrations illustration-hero"
-              data-testid="illustrations"
-              data-placement="hero"
-              aria-label={'대표 삽화'}
-            >
-              {renderCut(hero)}
-            </section>
-          )}
-        </>
-      ) : null,
+      items.length || pinningCut
+        ? renderIllustrationHeader({
+            pinningLabel: pinningCut?.label,
+            pinBusy,
+            onCancelPin: cancelPin,
+            cutCount: cuts.length,
+            allCollapsed,
+            onToggleAll: toggleAll,
+            tasks,
+            hero: hero && renderCut(hero),
+            refresh,
+            onError,
+          })
+        : null,
     inline,
     inlineByKey,
-    footer: fallback.length ? (
-      <details
-        className="illustration-supplement"
-        data-testid="illustration-supplement"
-        open={supplementOpen}
-        onToggle={(event) => {
-          const nextOpen = event.currentTarget.open;
-          if (nextOpen === supplementOpen) return;
-          setSupplementState({ scope: pinScopeKey, open: nextOpen });
-        }}
-      >
-        <summary>{supplement.summary}</summary>
-        {fallbackNeedsMapping && (
-          <IllustrationPlacementButton
-            sourceId={sourceId}
-            sourceHash={sourceHash}
-            pending={placementActive}
-            refresh={refresh}
-            onError={onError}
-          />
-        )}
-        <section
-          className="illustrations"
-          data-testid="illustrations"
-          data-placement="supplement"
-          aria-label={'본문 밖 삽화'}
-        >
-          {fallback.map(renderCut)}
-        </section>
-      </details>
-    ) : null,
+    footer: fallback.length
+      ? renderIllustrationSupplement({
+          sourceId,
+          sourceHash,
+          supplementOpen,
+          onOpenChange: (open) => setSupplementState({ scope: pinScopeKey, open }),
+          summary: supplement.summary,
+          needsMapping: fallbackNeedsMapping,
+          placementActive,
+          children: fallback.map(renderCut),
+          refresh,
+          onError,
+        })
+      : null,
   };
 }

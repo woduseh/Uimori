@@ -21,13 +21,14 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { QuotaMeter } from '../../ui/QuotaMeter.js';
 import { RefreshIcon } from '../../ui/ui-icons.js';
+import { acpConnectionStateLabel } from '../helper/acp-status.js';
 import { AcpLoginCommand } from '../helper/AcpLoginCommand.js';
 import { AcpAutoInstallAction, AcpInteractiveLogin } from '../helper/AcpQuickSetup.js';
 import '../helper/helper.css';
 import { NovelAISubscriptionCard } from '../illustration/NovelAISubscriptionCard.js';
 import { CodexSubscriptionSettings } from '../providers/CodexSubscriptionSettings.js';
 import { type SettingsSaveRegistration, useSettingsSaveHandler } from './useSettingsSaveHandler.js';
-import './agent-permissions.css';
+import './agents-and-subscriptions.css';
 
 type Permissions = EndpointOutput<typeof promptEndpoints.readAgentPermissions>;
 type McpAuditRow = EndpointOutput<typeof promptEndpoints.readMcpStatus>['recentCalls'][number];
@@ -60,18 +61,9 @@ function formatToolLabel(entry: McpAuditRow): string {
 }
 
 function acpStateLabel(state: AcpConnectionState): string {
-  switch (state) {
-    case 'running':
-      return '실행 중';
-    case 'idle':
-      return '연결됨';
-    case 'login_required':
-      return '로그인 필요';
-    case 'missing':
-      return '미설치';
-    case 'error':
-      return '연결 오류';
-  }
+  if (state === 'running') return '실행 중';
+  if (state === 'missing') return '미설치';
+  return acpConnectionStateLabel(state);
 }
 
 function acpStateClass(state: AcpConnectionState): string {
@@ -113,7 +105,7 @@ const switches: { name: Name; label: string; hint: string }[] = [
   },
 ];
 
-export function AgentPermissionSettings({
+export function AgentsAndSubscriptionsSettings({
   active,
   onDirtyChange,
   onSaveHandlerChange,

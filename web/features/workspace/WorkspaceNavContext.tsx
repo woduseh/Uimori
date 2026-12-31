@@ -176,8 +176,16 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   const presentation = usePresentation();
   const shellLayout = useShellLayout();
   const { focus, setFocus } = useFocusReading();
-  const story = useStoryContext();
-  const { s } = story;
+  const {
+    story,
+    generate,
+    optionsBusy,
+    optionsDirty,
+    sourceEditing,
+    mainAvailable,
+    promptAvailable,
+    hasCreativeOptions,
+  } = useStoryContext();
   const queryClient = useQueryClient();
 
   const [restoredPanel] = useState<WorkspacePanelState>(() =>
@@ -206,7 +214,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     active: state.modal.kind === 'new',
   };
   const modelPickerScope = useRef<string | null>(null);
-  modelPickerScope.current = state.modal.kind === 'model' ? s.viewKey : null;
+  modelPickerScope.current = state.modal.kind === 'model' ? story.viewKey : null;
 
   const workspacePanel: SidePanelTab | null =
     state.sidePanel.kind === 'closed' ? null : state.sidePanel.kind;
@@ -218,8 +226,8 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   const helperReturnToSidecar =
     state.sidePanel.kind === 'helper' && state.sidePanel.returnToSidecar;
 
-  const storyPanels = s.destination === 'story' && !!s.selected;
-  const directingVisible = directingOpen && storyPanels && !!s.detail;
+  const storyPanels = story.destination === 'story' && !!story.selected;
+  const directingVisible = directingOpen && storyPanels && !!story.detail;
   const optionsVisible = optionsOpen && storyPanels;
   const roomBesideRail = shellLayout.viewportWidth - RAIL_WIDTH - MIN_CENTER_WIDTH;
   const workspacePanelOpen = (helperOpen && !helperExpanded) || directingVisible || optionsVisible;
@@ -237,7 +245,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     shellLayout.viewportWidth < shellLayout.desktopSidebarWidth + shownPanelWidth + roomForProse &&
     !state.sidebarOverride.panelExpanded;
   const editorNeedsRoom =
-    !presentation.compact && s.destination === 'library' && state.library.editorOpen;
+    !presentation.compact && story.destination === 'library' && state.library.editorOpen;
   const editorCollapsesSidebar = editorNeedsRoom && !state.sidebarOverride.editorExpanded;
   const sidebarHidden =
     shellLayout.sidebarCollapsed ||
@@ -266,16 +274,16 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   const panelRestorePending = useRef(restoredPanel === 'options' || restoredPanel === 'directing');
   useLayoutEffect(() => {
     if (!panelRestorePending.current) return;
-    if (workspacePanel || state.modal.kind !== 'none' || s.destination !== 'story') {
+    if (workspacePanel || state.modal.kind !== 'none' || story.destination !== 'story') {
       panelRestorePending.current = false;
       return;
     }
-    if (s.selected && s.detail?.chat.id !== s.selected) return;
+    if (story.selected && story.detail?.chat.id !== story.selected) return;
     panelRestorePending.current = false;
     if (
       shellLayout.viewportWidth >= dockBesideRail &&
       storyPanels &&
-      !!s.detail &&
+      !!story.detail &&
       (restoredPanel === 'options' || restoredPanel === 'directing')
     )
       dispatch({ type: 'SHOW_SIDE_PANEL', tab: restoredPanel });
@@ -283,9 +291,9 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     restoredPanel,
     workspacePanel,
     state.modal.kind,
-    s.destination,
-    s.selected,
-    s.detail,
+    story.destination,
+    story.selected,
+    story.detail,
     shellLayout.viewportWidth,
     dockBesideRail,
     storyPanels,
@@ -298,31 +306,31 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       );
   }, [workspacePanel, helperWorkspaceOpen]);
 
-  const errorScope = `${s.destination}:${state.library.tab}:${s.viewKey}`;
+  const errorScope = `${story.destination}:${state.library.tab}:${story.viewKey}`;
   const previousErrorScope = useRef(errorScope);
   useEffect(() => {
     if (previousErrorScope.current !== errorScope) {
       previousErrorScope.current = errorScope;
-      s.setError(null);
+      story.setError(null);
     }
-  }, [errorScope, s.setError]);
+  }, [errorScope, story.setError]);
 
   useEffect(() => {
-    if (s.destination !== 'library' || state.library.tab !== 'prompts')
+    if (story.destination !== 'library' || state.library.tab !== 'prompts')
       dispatch({ type: 'CLEAR_HELPER_RESOURCE' });
-  }, [s.destination, state.library.tab]);
+  }, [story.destination, state.library.tab]);
 
   const returnChatId = state.library.returnToChat?.chatId ?? null;
   useEffect(() => {
-    if (!returnChatId || !s.chatsLoaded) return;
-    if (!s.chats.some((chat) => chat.id === returnChatId)) {
+    if (!returnChatId || !story.chatsLoaded) return;
+    if (!story.chats.some((chat) => chat.id === returnChatId)) {
       dispatch({ type: 'CLEAR_LIBRARY_RETURN_CHAT' });
     }
-  }, [returnChatId, s.chatsLoaded, s.chats]);
+  }, [returnChatId, story.chatsLoaded, story.chats]);
 
-  const currentChatTool = state.chatTool?.scope === s.viewKey ? state.chatTool.kind : null;
+  const currentChatTool = state.chatTool?.scope === story.viewKey ? state.chatTool.kind : null;
   const currentRequestDecision =
-    state.requestDecision?.scope === s.viewKey && s.hasPendingRequest
+    state.requestDecision?.scope === story.viewKey && story.hasPendingRequest
       ? state.requestDecision.kind
       : null;
   useEffect(() => {
@@ -340,23 +348,23 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
 
   // The destination may finish loading long after the user began navigating.
   const leaveLibrary = useStableHandler((proceed: () => void, cancel?: () => void) => {
-    if (s.destination === 'library' && state.library.dirty) {
+    if (story.destination === 'library' && state.library.dirty) {
       dispatch({ type: 'SET_PENDING_NAVIGATION', proceed, cancel, closeModal: true });
     } else proceed();
   });
   const restoreHistory = useEffectEvent(() => {
     helperResultNavigation.current++;
     dispatch({ type: 'HISTORY_POP' });
-    s.restoreHistory(leaveLibrary);
+    story.restoreHistory(leaveLibrary);
   });
   useEffect(() => subscribeAppHistory(restoreHistory), []);
 
-  const openedChat = s.destination === 'story' ? s.detail?.chat.id : undefined;
+  const openedChat = story.destination === 'story' ? story.detail?.chat.id : undefined;
   useEffect(() => {
     if (!openedChat || composerFocusChat.current !== openedChat) return;
     composerFocusChat.current = null;
-    s.input.current?.focus({ preventScroll: true });
-  }, [openedChat, s.input]);
+    story.input.current?.focus({ preventScroll: true });
+  }, [openedChat, story.input]);
 
   const [pageVisible, setPageVisible] = useState(() => !document.hidden);
   useEffect(() => {
@@ -364,43 +372,43 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     document.addEventListener('visibilitychange', update);
     return () => document.removeEventListener('visibilitychange', update);
   }, []);
-  const runQueuedGenerate = useEffectEvent((queued: Parameters<typeof s.generate>[4]) =>
-    story.generate(undefined, undefined, false, undefined, queued)
+  const runQueuedGenerate = useEffectEvent((queued: Parameters<typeof story.generate>[4]) =>
+    generate(undefined, undefined, false, undefined, queued)
   );
   const queuedRunEnded =
-    !!s.queuedRequest &&
-    s.detail?.chat.id === s.queuedRequest.chatId &&
-    s.active?.id !== s.queuedRequest.runId;
+    !!story.queuedRequest &&
+    story.detail?.chat.id === story.queuedRequest.chatId &&
+    story.active?.id !== story.queuedRequest.runId;
   const queueBlocked =
-    story.optionsBusy ||
-    story.optionsDirty ||
-    story.sourceEditing ||
-    s.profileDirty ||
-    s.quickBusy ||
-    s.hasPendingRequest ||
+    optionsBusy ||
+    optionsDirty ||
+    sourceEditing ||
+    story.profileDirty ||
+    story.quickBusy ||
+    story.hasPendingRequest ||
     !!currentRequestDecision ||
-    s.submitting.includes(s.viewKey) ||
-    (!presentation.testMode && !story.mainAvailable) ||
-    !story.promptAvailable;
-  const sendQueuedRequest = s.sendQueuedRequest;
+    story.submitting.includes(story.viewKey) ||
+    (!presentation.testMode && !mainAvailable) ||
+    !promptAvailable;
+  const sendQueuedRequest = story.sendQueuedRequest;
   useEffect(() => {
-    if (queuedRunEnded && pageVisible && s.destination === 'story')
+    if (queuedRunEnded && pageVisible && story.destination === 'story')
       void sendQueuedRequest(queueBlocked, (queued) => runQueuedGenerate(queued));
-  }, [queuedRunEnded, pageVisible, s.destination, queueBlocked, sendQueuedRequest]);
+  }, [queuedRunEnded, pageVisible, story.destination, queueBlocked, sendQueuedRequest]);
 
   useDirtyGuard('library-editor', state.library.dirty);
   const hasAnyDirty = useHasAnyDirtyWork();
 
   const notificationBlocked =
     hasAnyDirty ||
-    story.sourceEditing ||
-    story.optionsDirty ||
-    s.profileDirty ||
+    sourceEditing ||
+    optionsDirty ||
+    story.profileDirty ||
     state.library.dirty ||
     state.modal.kind === 'settings';
 
-  const hasDetail = Boolean(s.detail);
-  const showOptionsTab = story.hasCreativeOptions || optionsOpen;
+  const hasDetail = Boolean(story.detail);
+  const showOptionsTab = hasCreativeOptions || optionsOpen;
   const sidePanelTabs = useMemo<SidePanelTab[] | null>(
     () =>
       !presentation.compact && storyPanels && !helperExpanded
@@ -416,14 +424,14 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   const availableSidePanelTab = (tab: SidePanelTab): SidePanelTab =>
     tab === 'helper' || (sidePanelTabsShown && sidePanelTabs?.includes(tab)) ? tab : 'helper';
 
-  const helperChatScope = s.destination === 'story' && !!s.selected && !!s.detail;
+  const helperChatScope = story.destination === 'story' && !!story.selected && !!story.detail;
   const helperPanelScope = useMemo<AcpScope>(
     () =>
       state.helper.scope ??
       (helperChatScope
-        ? { kind: 'chat', chatId: s.selected }
+        ? { kind: 'chat', chatId: story.selected }
         : { kind: 'library', workId: `library:${state.library.tab}` }),
-    [state.helper.scope, helperChatScope, s.selected, state.library.tab]
+    [state.helper.scope, helperChatScope, story.selected, state.library.tab]
   );
 
   const showSidePanelImpl = (
@@ -459,8 +467,8 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     helperResultNavigation.current++;
     leaveLibrary(() => {
       const commit = () => dispatch({ type: 'SELECT_STORY_CHAT' });
-      if (target) s.openTarget(target, false, commit);
-      else s.select(id, commit);
+      if (target) story.openTarget(target, false, commit);
+      else story.select(id, commit);
     });
   };
 
@@ -477,7 +485,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     helperResultNavigation.current++;
     const go = () => {
       dispatch({ type: 'SHOW_LIBRARY', tab, illustrationChatFilter });
-      s.showLibrary();
+      story.showLibrary();
     };
     // LibraryPanel and PromptLibrary handle their own list navigation while mounted.
     if (tab === 'illustrations' || (tab === 'prompts') !== (state.library.tab === 'prompts'))
@@ -489,7 +497,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     helperResultNavigation.current++;
     const go = () => {
       dispatch({ type: 'OPEN_NEW_NATIVE_WORK' });
-      s.showLibrary();
+      story.showLibrary();
     };
     if (state.library.tab === 'prompts') leaveLibrary(go);
     else go();
@@ -499,7 +507,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     helperResultNavigation.current++;
     const go = () => {
       dispatch({ type: 'OPEN_RISU_IMPORT' });
-      s.showLibrary();
+      story.showLibrary();
     };
     if (state.library.tab === 'prompts') leaveLibrary(go);
     else go();
@@ -514,14 +522,14 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
         id,
         openChat: true,
       });
-      await Promise.all([s.loadLibrary(), s.loadChats()]);
+      await Promise.all([story.loadLibrary(), story.loadChats()]);
       if (installed.chat) {
         selectImpl(installed.chat.id);
       } else {
         showLibraryImpl('bot');
       }
     } catch (error) {
-      s.setError(toUiMessage(error, '체험 작품을 열지 못했어요.'));
+      story.setError(toUiMessage(error, '체험 작품을 열지 못했어요.'));
     } finally {
       starterWorkInstalling.current = false;
     }
@@ -534,7 +542,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     const navigation = ++helperResultNavigation.current;
     const editor = getActiveEditorContext();
     if (
-      s.destination === 'library' &&
+      story.destination === 'library' &&
       editor?.kind === target.kind &&
       editor.targetId === target.id
     ) {
@@ -544,7 +552,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       return;
     }
     // The refreshed summary identifies the editor. Only LibraryPanel needs the full body.
-    await s.loadLibrary();
+    await story.loadLibrary();
     if (navigation !== helperResultNavigation.current) return;
     const library = queryClient.getQueryData<Library>(queryKeys.library);
     const content =
@@ -562,19 +570,19 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       } else {
         dispatch({ type: 'OPEN_LIBRARY_PROMPT', presetId: target.id });
       }
-      s.showLibrary();
+      story.showLibrary();
       dispatch({ type: 'COLLAPSE_HELPER_EXPANDED' });
     });
   };
 
   const editLibraryContentImpl = (target: Pick<Content, 'id' | 'kind'>) => {
-    const returnToChatId = s.destination === 'story' && s.selected ? s.selected : null;
+    const returnToChatId = story.destination === 'story' && story.selected ? story.selected : null;
     const tab: LibraryTab =
       target.kind === 'persona' || target.kind === 'module' ? target.kind : 'bot';
     helperResultNavigation.current++;
     const editor = getActiveEditorContext();
     if (
-      s.destination === 'library' &&
+      story.destination === 'library' &&
       editor?.kind === 'content' &&
       editor.targetId === target.id
     ) {
@@ -589,7 +597,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
         contentId: target.id,
         returnToChatId,
       });
-      s.showLibrary();
+      story.showLibrary();
     });
   };
 
@@ -662,25 +670,25 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   });
   const openAppSettings = useCallback(() => dispatch({ type: 'OPEN_SETTINGS' }), []);
   const openModelPicker = useStableHandler(() => {
-    s.setError(null);
+    story.setError(null);
     dispatch({ type: 'OPEN_MODEL_PICKER' });
   });
   const openModulePicker = useStableHandler(() => {
-    s.setError(null);
+    story.setError(null);
     dispatch({ type: 'OPEN_MODULE_PICKER' });
   });
   const openIllustrationPresetPicker = useStableHandler(() => {
-    s.setError(null);
+    story.setError(null);
     dispatch({ type: 'OPEN_ILLUSTRATION_PRESET_PICKER' });
   });
   const openChatTool = useStableHandler((kind: ChatToolKind) =>
-    dispatch({ type: 'OPEN_CHAT_TOOL', scope: s.viewKey, kind })
+    dispatch({ type: 'OPEN_CHAT_TOOL', scope: story.viewKey, kind })
   );
   const showSidePanel = useStableHandler(showSidePanelImpl);
   const openChatWorkspace = useStableHandler(() => {
     leaveLibrary(() => {
       dispatch({ type: 'OPEN_CHAT_WORKSPACE' });
-      if (s.destination !== 'story') s.select(s.selected);
+      if (story.destination !== 'story') story.select(story.selected);
     });
   });
   const openWorkspaceResource = useStableHandler(openWorkspaceResourceImpl);
@@ -690,7 +698,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     try {
       snapshot = captureActiveEditorContext();
     } catch (cause) {
-      s.setError(toUiMessage(cause, '편집 초안을 확인하지 못했어요.'));
+      story.setError(toUiMessage(cause, '편집 초안을 확인하지 못했어요.'));
       return;
     }
     if (!snapshot) return;
@@ -710,7 +718,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   });
   const askSelectionHelper = useStableHandler(
     (sourceId: string, sourceHash: string, text: string) => {
-      if (!s.selected) {
+      if (!story.selected) {
         dispatch({ type: 'SHOW_SIDE_PANEL', tab: 'helper' });
         return;
       }
@@ -723,14 +731,14 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
           sourceId,
           sourceHash,
           text,
-          conversationId: selectedAcpSession({ kind: 'chat', chatId: s.selected }) ?? undefined,
-          scope: { kind: 'chat', chatId: s.selected },
+          conversationId: selectedAcpSession({ kind: 'chat', chatId: story.selected }) ?? undefined,
+          scope: { kind: 'chat', chatId: story.selected },
         },
       });
     }
   );
   const registerLoreSelection = useStableHandler((_sourceId: string, text: string) => {
-    if (!s.selected) {
+    if (!story.selected) {
       dispatch({ type: 'SHOW_SIDE_PANEL', tab: 'helper' });
       return;
     }
@@ -741,8 +749,8 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
         epoch: ++helperHandoffEpoch.current,
         key: crypto.randomUUID(),
         text: `다음 본문 발췌를 깔끔한 로어북 항목(이름, 핵심 키워드, 간결한 사실 요약)으로 다듬어서 이 채팅 또는 봇 로어에 등록해 줘:\n\n> ${text}`,
-        conversationId: selectedAcpSession({ kind: 'chat', chatId: s.selected }) ?? undefined,
-        scope: { kind: 'chat', chatId: s.selected },
+        conversationId: selectedAcpSession({ kind: 'chat', chatId: story.selected }) ?? undefined,
+        scope: { kind: 'chat', chatId: story.selected },
       },
     });
   });
@@ -752,22 +760,23 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   const toggleSidebar = useStableHandler(toggleSidebarImpl);
   const submitRequest = useStableHandler(async (checkingEditedRequest = false) => {
     if (
-      story.optionsBusy ||
-      (story.sourceEditing && !checkingEditedRequest) ||
-      s.submitting.includes(s.viewKey)
+      optionsBusy ||
+      (sourceEditing && !checkingEditedRequest) ||
+      story.submitting.includes(story.viewKey)
     )
       return false;
-    if (s.active && !s.hasPendingRequest && !checkingEditedRequest) return s.queueRequest();
-    if (s.hasPendingRequest) {
-      dispatch({ type: 'OPEN_REQUEST_DECISION', scope: s.viewKey });
+    if (story.active && !story.hasPendingRequest && !checkingEditedRequest)
+      return story.queueRequest();
+    if (story.hasPendingRequest) {
+      dispatch({ type: 'OPEN_REQUEST_DECISION', scope: story.viewKey });
       return false;
     }
-    return story.generate();
+    return generate();
   });
   const editPromptFromSettings = useStableHandler((presetId?: string) => {
     leaveLibrary(() => {
       dispatch({ type: 'OPEN_LIBRARY_PROMPT', presetId: presetId ?? null });
-      s.showLibrary();
+      story.showLibrary();
     });
   });
 
@@ -788,14 +797,14 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   });
 
   const stopShortcutLabel = useShortcutLabel('run.stop');
-  useShortcut('run.stop', () => void s.cancelActive(), {
-    confirmTarget: s.active?.id,
+  useShortcut('run.stop', () => void story.cancelActive(), {
+    confirmTarget: story.active?.id,
     ready: () =>
-      s.destination === 'story' &&
+      story.destination === 'story' &&
       !helperWorkspaceOpen &&
-      !!s.active &&
-      !s.hasPendingRequest &&
-      !s.cancelling,
+      !!story.active &&
+      !story.hasPendingRequest &&
+      !story.cancelling,
     confirmNotice: `${stopShortcutLabel} 키를 한 번 더 누르면 원문 생성을 취소해요.`,
   });
 

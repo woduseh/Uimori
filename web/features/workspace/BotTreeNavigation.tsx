@@ -14,7 +14,7 @@ import {
 } from 'react';
 import { Inbox, MessageCircle, PanelLeftClose, PanelLeftOpen, Sparkles } from 'lucide-react';
 import { libraryCategory } from '../../../core/library-organization.js';
-import { BotBranch, type Props } from './BotNavigation.js';
+import { BotBranch, type BotNavigationProps } from './BotBranchItem.js';
 import {
   filterBotTree,
   indexBotTree,
@@ -115,8 +115,8 @@ export function NavigationQuickActions({
     </div>
   );
 }
-export const BotNavigation = memo(function BotNavigation(
-  props: Props & {
+export const BotTreeNavigation = memo(function BotTreeNavigation(
+  props: BotNavigationProps & {
     chatsByBot: ChatsByBot;
     onLibraryChanged: () => Promise<void>;
     libraryError?: string | null;

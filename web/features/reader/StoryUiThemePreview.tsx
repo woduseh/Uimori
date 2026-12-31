@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import type { ThemeDefinition } from '../../../core/themes.js';
-import { StoryUi } from './LazyStoryUi.js';
+import { LazyStoryUi } from './LazyStoryUi.js';
 import { StoryBoardSlots } from './StoryBoardSlots.js';
 import { storyUiPreview } from './story-ui-preview.js';
 import { scopedStoryBoardCss } from './story-ui-theme.js';
@@ -24,7 +24,7 @@ export function StoryUiThemePreview({
     () => scopedStoryBoardCss(storyUi?.boardCss ?? '', boardId),
     [storyUi?.boardCss, boardId]
   );
-  const block = <StoryUi segment={storyUiPreview} customTheme={storyUi} />;
+  const block = <LazyStoryUi segment={storyUiPreview} customTheme={storyUi} />;
   if (!boardCss) {
     return mode ? (
       <div className="story-ui-preview-stage" data-preview-theme={mode}>

@@ -112,7 +112,7 @@ function ComposerSizeToggle({ input }: { input: RefObject<HTMLTextAreaElement | 
 
 export function StoryComposerDock() {
   const {
-    s,
+    story,
     sourceEditing,
     optionsDirty,
     optionsBusy,
@@ -137,41 +137,46 @@ export function StoryComposerDock() {
   const actions = useWorkspaceActions();
 
   const queryClient = useQueryClient();
-  const draftEmpty = useComposerDraftEmpty(s.composerDraft);
-  const queueing = !!s.active && !s.hasPendingRequest;
+  const draftEmpty = useComposerDraftEmpty(story.composerDraft);
+  const queueing = !!story.active && !story.hasPendingRequest;
   function submitBlocked(empty: boolean) {
-    if (optionsBusy || s.submitting.includes(s.viewKey) || s.imagesDecoding || !s.detail)
+    if (
+      optionsBusy ||
+      story.submitting.includes(story.viewKey) ||
+      story.imagesDecoding ||
+      !story.detail
+    )
       return true;
-    if (s.hasPendingRequest) return false;
-    if (empty && !s.draftImages.length) return true;
+    if (story.hasPendingRequest) return false;
+    if (empty && !story.draftImages.length) return true;
     if (queueing) return false;
     return (
       !promptAvailable ||
-      (!testMode && (!mainAvailable || (!!s.draftImages.length && imageSupport === false)))
+      (!testMode && (!mainAvailable || (!!story.draftImages.length && imageSupport === false)))
     );
   }
   function submitComposer(currentValue?: string) {
-    if (currentValue !== undefined && currentValue !== s.composerDraft.read()) {
-      s.editDraft(currentValue);
+    if (currentValue !== undefined && currentValue !== story.composerDraft.read()) {
+      story.editDraft(currentValue);
     }
-    if (!submitBlocked(!s.composerDraft.read().trim())) void actions.submitRequest();
+    if (!submitBlocked(!story.composerDraft.read().trim())) void actions.submitRequest();
   }
   const compactComposer =
-    focus && !s.active && !s.hasPendingRequest && !s.submitting.includes(s.viewKey);
+    focus && !story.active && !story.hasPendingRequest && !story.submitting.includes(story.viewKey);
   const [clearingFlashback, setClearingFlashback] = useState(false);
   const frameQuery = useQuery<ChatTurnFrameState>({
-    queryKey: queryKeys.narrativeFrame(s.selected),
+    queryKey: queryKeys.narrativeFrame(story.selected),
     queryFn: ({ signal }) =>
       callEndpoint(
         narrativeEndpoints.readTurnFrame,
-        { chatId: s.selected },
+        { chatId: story.selected },
         signal
       ) as Promise<ChatTurnFrameState>,
-    enabled: Boolean(s.selected && s.detail),
+    enabled: Boolean(story.selected && story.detail),
   });
   const activeTimeAnchor = activeFlashback(frameQuery.data);
   const suggestion = useInputSuggestion(
-    s,
+    story,
     frameQuery,
     sourceEditing ||
       compactComposer ||
@@ -183,17 +188,17 @@ export function StoryComposerDock() {
   );
   const flashbackLabel = useMemo(() => {
     if (!activeTimeAnchor) return null;
-    const point = flashbackPoint(s.detail?.reader.navigation ?? [], activeTimeAnchor.sourceId);
+    const point = flashbackPoint(story.detail?.reader.navigation ?? [], activeTimeAnchor.sourceId);
     return `회상 시점 적용 중: ${point} 기준`;
-  }, [activeTimeAnchor, s.detail?.reader.navigation]);
+  }, [activeTimeAnchor, story.detail?.reader.navigation]);
 
   const reportFlashbackError = useStableHandler((chatId: string, message: string) => {
-    if (s.selected === chatId) s.setError(message);
+    if (story.selected === chatId) story.setError(message);
   });
   async function clearFlashbackAnchor() {
     const displayedFrame = frameQuery.data;
-    if (!s.detail || !displayedFrame || !activeTimeAnchor || clearingFlashback) return;
-    const chatId = s.detail.chat.id;
+    if (!story.detail || !displayedFrame || !activeTimeAnchor || clearingFlashback) return;
+    const chatId = story.detail.chat.id;
     setClearingFlashback(true);
     try {
       await changeFlashback(queryClient, displayedFrame, null);
@@ -204,8 +209,8 @@ export function StoryComposerDock() {
     }
   }
 
-  const pinned = s.detail?.profile?.pinned;
-  const setup = useMemo(() => mainModelSetup(s.library), [s.library]);
+  const pinned = story.detail?.profile?.pinned;
+  const setup = useMemo(() => mainModelSetup(story.library), [story.library]);
   const openSetup =
     setup.tab === 'connections' ? actions.openConnectionsSettings : actions.openModelSettings;
   const activeCreativePreset = useMemo(() => {
@@ -234,25 +239,31 @@ export function StoryComposerDock() {
         undefined,
         signal
       ) as unknown as Promise<IllustrationPresetCatalog>,
-    enabled: Boolean(s.selected && s.detail),
+    enabled: Boolean(story.selected && story.detail),
     staleTime: 60_000,
   });
   const activeIllustrationPresetTitle = useMemo(() => {
     const catalog = illustrationPresetsQuery.data;
-    if (!catalog || !s.selected) return null;
+    if (!catalog || !story.selected) return null;
     const botId =
-      (s.detail?.chat.id === s.selected ? s.detail.chat.botId : undefined) ??
-      s.chats.find((chat) => chat.id === s.selected)?.botId;
+      (story.detail?.chat.id === story.selected ? story.detail.chat.botId : undefined) ??
+      story.chats.find((chat) => chat.id === story.selected)?.botId;
     const resolved = resolveEffectiveIllustrationPreset(catalog, {
-      chatId: s.selected,
+      chatId: story.selected,
       botId,
     });
     return resolved?.preset ? illustrationPresetTitle(resolved.preset) : null;
-  }, [illustrationPresetsQuery.data, s.selected, s.detail?.chat.id, s.detail?.chat.botId, s.chats]);
+  }, [
+    illustrationPresetsQuery.data,
+    story.selected,
+    story.detail?.chat.id,
+    story.detail?.chat.botId,
+    story.chats,
+  ]);
 
-  const attachments = s.detail?.profile?.packageAttachments ?? [];
+  const attachments = story.detail?.profile?.packageAttachments ?? [];
   const packageResolveViewKey =
-    s.detail?.profile && s.selected ? packageResolveKey(s.selected, attachments) : '';
+    story.detail?.profile && story.selected ? packageResolveKey(story.selected, attachments) : '';
   const packageResolveQuery = useQuery({
     ...attachmentQuery(packageResolveViewKey, attachments),
     enabled: Boolean(packageResolveViewKey && attachments.length > 0),
@@ -264,29 +275,29 @@ export function StoryComposerDock() {
     for (const ref of resolved) {
       if (ref.role === 'module') ids.add(ref.id);
     }
-    if (!packageResolveQuery.data && s.bot) {
-      for (const mod of contentModuleRefs(s.bot)) ids.add(mod.id);
+    if (!packageResolveQuery.data && story.bot) {
+      for (const mod of contentModuleRefs(story.bot)) ids.add(mod.id);
     }
     return ids.size;
-  }, [packageResolveQuery.data, attachments, s.bot]);
+  }, [packageResolveQuery.data, attachments, story.bot]);
 
   return (
     <div className="composer-dock">
-      <DismissibleError error={s.error} onDismiss={() => s.setError(null)} />
-      {/^MODEL_(?:REQUIRED|UNAVAILABLE)(?::|$)/u.test(s.errorCode ?? '') && (
+      <DismissibleError error={story.error} onDismiss={() => story.setError(null)} />
+      {/^MODEL_(?:REQUIRED|UNAVAILABLE)(?::|$)/u.test(story.errorCode ?? '') && (
         <button type="button" className="secondary" onClick={openSetup}>
           {setup.label}
         </button>
       )}
-      {s.forkOrigin && s.forkOrigin.forkId === s.selected && (
+      {story.forkOrigin && story.forkOrigin.forkId === story.selected && (
         <p className="composer-status fork-notice" role="status">
-          <span>{`「${s.forkOrigin.title ?? '원본 채팅'}」에서 분기한 새 채팅이에요.`}</span>
+          <span>{`「${story.forkOrigin.title ?? '원본 채팅'}」에서 분기한 새 채팅이에요.`}</span>
           <button
             type="button"
             className="link-button"
             onClick={() => {
-              const origin = s.forkOrigin!.id;
-              s.dismissForkOrigin();
+              const origin = story.forkOrigin!.id;
+              story.dismissForkOrigin();
               actions.selectChat(origin);
             }}
           >
@@ -297,14 +308,14 @@ export function StoryComposerDock() {
             icon={CloseIcon}
             size={14}
             className="fork-notice-close"
-            onClick={s.dismissForkOrigin}
+            onClick={story.dismissForkOrigin}
           />
         </p>
       )}
       <div className="composer-context">
         {!focus && (
           <NextRequestStatus
-            key={`next-request:${s.selected}`}
+            key={`next-request:${story.selected}`}
             pending={options?.pending}
             activePresetTitle={compact ? null : activeCreativePreset?.title}
             onOpenOptions={() =>
@@ -313,17 +324,17 @@ export function StoryComposerDock() {
           />
         )}
         <ActivityStatus
-          key={s.viewKey}
-          chatId={s.selected}
-          chatTitle={s.detail?.chat.title}
-          navigation={s.detail?.reader.navigation}
-          headRevision={s.detail?.chat.headRevision ?? null}
-          headSourceHash={s.detail?.reader.headSourceHash ?? null}
-          hasActiveRun={Boolean(s.active)}
-          scope={s.viewKey}
-          activities={s.detail?.reader.activity ?? []}
-          request={s.requestActivity}
-          connected={s.connected}
+          key={story.viewKey}
+          chatId={story.selected}
+          chatTitle={story.detail?.chat.title}
+          navigation={story.detail?.reader.navigation}
+          headRevision={story.detail?.chat.headRevision ?? null}
+          headSourceHash={story.detail?.reader.headSourceHash ?? null}
+          hasActiveRun={Boolean(story.active)}
+          scope={story.viewKey}
+          activities={story.detail?.reader.activity ?? []}
+          request={story.requestActivity}
+          connected={story.connected}
           notificationsOpen={state.modal.kind === 'activity-notifications'}
           onOpenNotifications={actions.openActivityNotifications}
           onCloseNotifications={actions.closeModal}
@@ -331,29 +342,29 @@ export function StoryComposerDock() {
           onInspectRun={actions.inspectRun}
           onJumpToScene={(sourceId, representation) => {
             if (representation) {
-              actions.openSceneTarget({ chatId: s.selected, sourceId, representation });
+              actions.openSceneTarget({ chatId: story.selected, sourceId, representation });
             } else {
-              s.chooseSource(sourceId);
+              story.chooseSource(sourceId);
             }
           }}
           onOpenSettings={(target) => {
             if (target.scope === 'app') actions.openSettingsTab(target.tab);
             else actions.openChatSettings(target.section);
           }}
-          onRefresh={() => s.refresh(s.selected)}
+          onRefresh={() => story.refresh(story.selected)}
           recoveryRequestId={
-            s.hasPendingRequest && s.requestActivity?.status === 'uncertain'
-              ? s.requestActivity.id
+            story.hasPendingRequest && story.requestActivity?.status === 'uncertain'
+              ? story.requestActivity.id
               : undefined
           }
-          recoveryBusy={s.submitting.includes(s.viewKey)}
-          recoveryError={s.error}
+          recoveryBusy={story.submitting.includes(story.viewKey)}
+          recoveryError={story.error}
           onRecoverRequest={(requestId) => {
             if (
-              s.hasPendingRequest &&
-              s.requestActivity?.status === 'uncertain' &&
-              s.requestActivity.id === requestId &&
-              !s.submitting.includes(s.viewKey)
+              story.hasPendingRequest &&
+              story.requestActivity?.status === 'uncertain' &&
+              story.requestActivity.id === requestId &&
+              !story.submitting.includes(story.viewKey)
             )
               void generate();
           }}
@@ -362,17 +373,17 @@ export function StoryComposerDock() {
       </div>
       {!sourceEditing &&
         !compactComposer &&
-        !s.hasPendingRequest &&
-        !!s.detail &&
-        !!s.library &&
-        !s.promptWorkspace &&
-        s.promptWorkspaceError && (
+        !story.hasPendingRequest &&
+        !!story.detail &&
+        !!story.library &&
+        !story.promptWorkspace &&
+        story.promptWorkspaceError && (
           <p className="composer-status fork-notice" role="alert">
             <span>{'모델 설정을 불러오지 못했어요.'}</span>
             <button
               type="button"
               className="secondary"
-              onClick={() => void s.refreshPromptWorkspace()}
+              onClick={() => void story.refreshPromptWorkspace()}
             >
               {'다시 불러오기'}
             </button>
@@ -380,7 +391,7 @@ export function StoryComposerDock() {
         )}
       {!sourceEditing &&
         !compactComposer &&
-        !s.hasPendingRequest &&
+        !story.hasPendingRequest &&
         modelCheckReady &&
         ((!testMode && !mainAvailable) || !promptAvailable) && (
           <p className="composer-status fork-notice" role="status">
@@ -407,31 +418,31 @@ export function StoryComposerDock() {
           </p>
         )}
       {!sourceEditing && !compactComposer && (
-        <DraftStorageNotice draftKey={storageKeys.draft(s.selected)} composer />
+        <DraftStorageNotice draftKey={storageKeys.draft(story.selected)} composer />
       )}
-      {s.queueNotice && !sourceEditing && (
+      {story.queueNotice && !sourceEditing && (
         <p className="composer-status fork-notice queue-notice" role="status">
-          <span>{s.queueNotice}</span>
+          <span>{story.queueNotice}</span>
           <IconButton
             label={'알림 닫기'}
             icon={CloseIcon}
             size={14}
             className="fork-notice-close"
-            onClick={s.dismissQueueNotice}
+            onClick={story.dismissQueueNotice}
           />
         </p>
       )}
-      {s.queuedRequest && !sourceEditing && (
+      {story.queuedRequest && !sourceEditing && (
         <div className="queued-request" role="group" aria-label={'예약한 다음 요청'}>
           <QueueEndIcon size={14} aria-hidden="true" />
           <span className="queued-request-label">{'예약한 다음 요청'}</span>
-          <span className="queued-request-text">{s.queuedRequest.text}</span>
+          <span className="queued-request-text">{story.queuedRequest.text}</span>
           <IconButton
             label={'예약 취소'}
             icon={CloseIcon}
             size={14}
             className="fork-notice-close"
-            onClick={s.cancelQueuedRequest}
+            onClick={story.cancelQueuedRequest}
           />
         </div>
       )}
@@ -441,14 +452,14 @@ export function StoryComposerDock() {
           className="secondary resume-writing"
           onClick={() => {
             setFocus(false);
-            requestAnimationFrame(() => s.input.current?.focus({ preventScroll: true }));
+            requestAnimationFrame(() => story.input.current?.focus({ preventScroll: true }));
           }}
         >
           <EditIcon size={16} aria-hidden="true" />
-          {draftEmpty && !s.draftImages.length ? '이어 쓰기' : '초안 이어 쓰기'}
+          {draftEmpty && !story.draftImages.length ? '이어 쓰기' : '초안 이어 쓰기'}
         </button>
       )}
-      {!sourceEditing && !compactComposer && !focus && s.detail && flashbackLabel && (
+      {!sourceEditing && !compactComposer && !focus && story.detail && flashbackLabel && (
         <p
           className="composer-status fork-notice"
           role="status"
@@ -462,9 +473,9 @@ export function StoryComposerDock() {
             data-testid="composer-clear-flashback"
             disabled={
               clearingFlashback ||
-              s.hasPendingRequest ||
-              s.submitting.includes(s.viewKey) ||
-              !!s.active
+              story.hasPendingRequest ||
+              story.submitting.includes(story.viewKey) ||
+              !!story.active
             }
             onClick={() => void clearFlashbackAnchor()}
           >
@@ -484,7 +495,7 @@ export function StoryComposerDock() {
         onDrop={(event) => {
           if (!event.dataTransfer.files.length) return;
           event.preventDefault();
-          void s.addDraftImages(Array.from(event.dataTransfer.files));
+          void story.addDraftImages(Array.from(event.dataTransfer.files));
         }}
       >
         <input
@@ -495,47 +506,50 @@ export function StoryComposerDock() {
           aria-label={'참고 이미지 파일'}
           accept="image/png,image/jpeg,image/webp"
           multiple
-          disabled={s.imagesDecoding || s.submitting.includes(s.viewKey)}
+          disabled={story.imagesDecoding || story.submitting.includes(story.viewKey)}
           onChange={(event) => {
-            void s.addDraftImages(Array.from(event.target.files ?? []));
+            void story.addDraftImages(Array.from(event.target.files ?? []));
             event.target.value = '';
           }}
         />
         <DraftRequestImages
-          images={s.draftImages}
-          remove={s.removeDraftImage}
-          disabled={s.submitting.includes(s.viewKey)}
+          images={story.draftImages}
+          remove={story.removeDraftImage}
+          disabled={story.submitting.includes(story.viewKey)}
         />
         <LoreResetChip
-          selected={s.loreContextReset}
+          selected={story.loreContextReset}
           disabled={
-            s.hasPendingRequest || s.submitting.includes(s.viewKey) || !!s.active || !s.detail
+            story.hasPendingRequest ||
+            story.submitting.includes(story.viewKey) ||
+            !!story.active ||
+            !story.detail
           }
-          onChange={s.editLoreContextReset}
+          onChange={story.editLoreContextReset}
         />
         <label className="sr-only" htmlFor="request">
           {'다음 장면 요청'}
         </label>
         <DraftComposerInput
-          draft={s.composerDraft}
-          inputRef={s.input}
+          draft={story.composerDraft}
+          inputRef={story.input}
           onPaste={(event) => {
             const files = Array.from(event.clipboardData.files);
             if (files.length) {
               event.preventDefault();
-              void s.addDraftImages(files);
+              void story.addDraftImages(files);
             }
           }}
           id="request"
           data-uimori-part="composer-input"
           maxLength={REQUEST_TEXT_MAX_CHARS}
           enterSend={enterSend}
-          resetKey={s.viewKey}
+          resetKey={story.viewKey}
           {...suggestion.inputHandlers}
           data-suggestion={suggestion.text && !suggestion.isDraftMode ? 'true' : undefined}
           aria-describedby={suggestion.text ? 'input-suggestion-hint' : undefined}
-          onSelect={s.rememberCursor}
-          onChange={(event) => s.editDraft(event.target.value)}
+          onSelect={story.rememberCursor}
+          onChange={(event) => story.editDraft(event.target.value)}
           onSend={submitComposer}
           placeholder={
             suggestion.text && !suggestion.isDraftMode
@@ -547,17 +561,19 @@ export function StoryComposerDock() {
         />
         <div className="quick-controls">
           <ComposerMore
-            key={s.viewKey}
-            selected={s.loreContextReset}
-            disabled={s.hasPendingRequest || s.submitting.includes(s.viewKey) || !s.detail}
-            onChange={s.editLoreContextReset}
+            key={story.viewKey}
+            selected={story.loreContextReset}
+            disabled={
+              story.hasPendingRequest || story.submitting.includes(story.viewKey) || !story.detail
+            }
+            onChange={story.editLoreContextReset}
           >
-            {compact && (activeCreativePreset || s.persona) && (
+            {compact && (activeCreativePreset || story.persona) && (
               <div className="composer-menu-summary" aria-label={'현재 적용 상태'}>
-                {s.persona && (
+                {story.persona && (
                   <span className="composer-menu-summary-item">
                     <small>{'페르소나'}</small>
-                    <strong>{s.persona.title}</strong>
+                    <strong>{story.persona.title}</strong>
                   </span>
                 )}
                 {activeCreativePreset && (
@@ -576,12 +592,12 @@ export function StoryComposerDock() {
                   data-closes-composer-menu
                   data-testid="composer-menu-model"
                   disabled={
-                    !s.detail?.profile ||
-                    !s.library ||
-                    s.profileDirty ||
+                    !story.detail?.profile ||
+                    !story.library ||
+                    story.profileDirty ||
                     optionsDirty ||
                     optionsBusy ||
-                    s.hasPendingRequest
+                    story.hasPendingRequest
                   }
                   onPointerEnter={() => ChatModelPicker.preload()}
                   onFocus={() => ChatModelPicker.preload()}
@@ -596,7 +612,7 @@ export function StoryComposerDock() {
               type="button"
               className="secondary"
               data-closes-composer-menu
-              disabled={s.imagesDecoding || s.submitting.includes(s.viewKey)}
+              disabled={story.imagesDecoding || story.submitting.includes(story.viewKey)}
               onClick={() => actions.requestImageInput.current?.click()}
             >
               <ImageAddIcon size={18} aria-hidden="true" />
@@ -619,7 +635,7 @@ export function StoryComposerDock() {
               </span>
             </button>
 
-            {(creativePresets.length > 0 || !!s.library || hasCreativeOptions) && (
+            {(creativePresets.length > 0 || !!story.library || hasCreativeOptions) && (
               <div className="composer-menu-group" role="group" aria-label={'창작 옵션'}>
                 {creativePresets.length > 0 && (
                   <label className="composer-menu-choice">
@@ -629,12 +645,16 @@ export function StoryComposerDock() {
                       aria-describedby={optionsDirty ? 'composer-options-review' : undefined}
                       value={quickPresetValue}
                       disabled={
-                        s.quickBusy || optionsBusy || optionsDirty || s.profileDirty || !s.detail
+                        story.quickBusy ||
+                        optionsBusy ||
+                        optionsDirty ||
+                        story.profileDirty ||
+                        !story.detail
                       }
                       onChange={(event) => {
                         const chosen = event.target.value;
                         if (chosen === 'custom') return;
-                        void s.quickChange('combination', chosen === 'default' ? '' : chosen);
+                        void story.quickChange('combination', chosen === 'default' ? '' : chosen);
                       }}
                     >
                       <option value="default">{'기본 설정 따르기'}</option>
@@ -649,46 +669,46 @@ export function StoryComposerDock() {
                     </select>
                   </label>
                 )}
-                {s.library && (
+                {story.library && (
                   <div className="composer-menu-persona">
                     <span aria-hidden="true">{'페르소나'}</span>
                     <ContentPicker
-                      library={s.library}
+                      library={story.library}
                       role="persona"
                       label={'빠른 페르소나'}
                       describedBy={optionsDirty ? 'composer-options-review' : undefined}
-                      value={s.persona ? refValue(s.persona) : ''}
-                      selectedContent={s.persona}
+                      value={story.persona ? refValue(story.persona) : ''}
+                      selectedContent={story.persona}
                       allowNone
-                      noneLabel={s.attachmentsReady ? '페르소나 없음' : '페르소나 확인 중…'}
+                      noneLabel={story.attachmentsReady ? '페르소나 없음' : '페르소나 확인 중…'}
                       disabled={
-                        s.quickBusy ||
+                        story.quickBusy ||
                         optionsBusy ||
                         optionsDirty ||
-                        s.profileDirty ||
-                        !s.detail ||
-                        !s.attachmentsReady
+                        story.profileDirty ||
+                        !story.detail ||
+                        !story.attachmentsReady
                       }
                       onChange={(value) => {
-                        void s.quickChange('persona', value);
+                        void story.quickChange('persona', value);
                       }}
                     />
                   </div>
                 )}
-                {s.library && (
+                {story.library && (
                   <button
                     type="button"
                     className="secondary"
                     data-closes-composer-menu
                     data-testid="composer-menu-modules"
                     disabled={
-                      s.quickBusy ||
+                      story.quickBusy ||
                       optionsBusy ||
                       optionsDirty ||
-                      s.profileDirty ||
-                      !s.detail?.profile ||
-                      !s.attachmentsReady ||
-                      s.hasPendingRequest
+                      story.profileDirty ||
+                      !story.detail?.profile ||
+                      !story.attachmentsReady ||
+                      story.hasPendingRequest
                     }
                     onPointerEnter={() => ChatModulePicker.preload()}
                     onFocus={() => ChatModulePicker.preload()}
@@ -712,7 +732,7 @@ export function StoryComposerDock() {
                     aria-label={'창작 옵션'}
                     aria-expanded={optionsOpen}
                     aria-controls="chat-prompt-options"
-                    disabled={!s.detail}
+                    disabled={!story.detail}
                     onPointerEnter={() => ChatPromptOptions.preload()}
                     onFocus={() => ChatPromptOptions.preload()}
                     onClick={() =>
@@ -733,9 +753,9 @@ export function StoryComposerDock() {
                 disabled={
                   optionsBusy ||
                   optionsDirty ||
-                  s.profileDirty ||
-                  s.quickBusy ||
-                  (draftEmpty && s.requestImagePreviews.length === 0)
+                  story.profileDirty ||
+                  story.quickBusy ||
+                  (draftEmpty && story.requestImagePreviews.length === 0)
                 }
                 onPointerEnter={() => RequestPreviewDialog.preload()}
                 onFocus={() => RequestPreviewDialog.preload()}
@@ -748,7 +768,7 @@ export function StoryComposerDock() {
                 type="button"
                 className="secondary"
                 data-closes-composer-menu
-                disabled={!s.detail?.chat.headRevision}
+                disabled={!story.detail?.chat.headRevision}
                 onPointerEnter={() => ChatContextDialog.preload()}
                 onFocus={() => ChatContextDialog.preload()}
                 onClick={() => actions.openChatTool('lore')}
@@ -757,9 +777,9 @@ export function StoryComposerDock() {
                 {'마지막 장면의 로어'}
               </button>
             </div>
-            {!s.inputTranslation.busy && (
+            {!story.inputTranslation.busy && (
               <InputTranslationControls
-                translation={s.inputTranslation}
+                translation={story.inputTranslation}
                 disabled={inputTranslationDisabled}
                 empty={draftEmpty}
                 inMenu
@@ -802,9 +822,9 @@ export function StoryComposerDock() {
               }
             />
           )}
-          {s.inputTranslation.busy && (
+          {story.inputTranslation.busy && (
             <InputTranslationControls
-              translation={s.inputTranslation}
+              translation={story.inputTranslation}
               disabled={inputTranslationDisabled}
               empty={draftEmpty}
             />
@@ -813,14 +833,14 @@ export function StoryComposerDock() {
             sceneNavigatorEnabled &&
             !focus &&
             !sourceEditing &&
-            latestPosition?.scope === s.viewKey &&
+            latestPosition?.scope === story.viewKey &&
             latestPosition.visible && (
               <IconButton
                 label={'본문 맨 아래로'}
                 icon={DownIcon}
                 size={18}
                 className="scene-latest-inline"
-                onClick={s.chooseLatest}
+                onClick={story.chooseLatest}
               />
             )}
         </div>
@@ -838,10 +858,10 @@ export function StoryComposerDock() {
             reroll={suggestion.reroll}
           />
         )}
-        {compact && !draftEmpty && <ComposerSizeToggle key={s.viewKey} input={s.input} />}
+        {compact && !draftEmpty && <ComposerSizeToggle key={story.viewKey} input={story.input} />}
         {queueing ? (
           <div className="send-actions">
-            {!draftEmpty && !s.queuedRequest && (
+            {!draftEmpty && !story.queuedRequest && (
               <button
                 key="queue"
                 type="submit"
@@ -857,11 +877,11 @@ export function StoryComposerDock() {
               key="cancel"
               type="button"
               className="send-button"
-              aria-label={s.cancelling ? '원문 생성 취소 중' : '원문 생성 취소'}
-              title={s.cancelling ? '원문 생성 취소 중…' : '원문 생성 중단'}
-              disabled={s.cancelling}
-              aria-busy={s.cancelling}
-              onClick={() => void s.cancelActive()}
+              aria-label={story.cancelling ? '원문 생성 취소 중' : '원문 생성 취소'}
+              title={story.cancelling ? '원문 생성 취소 중…' : '원문 생성 중단'}
+              disabled={story.cancelling}
+              aria-busy={story.cancelling}
+              onClick={() => void story.cancelActive()}
             >
               <StopIcon size={18} />
             </button>
@@ -871,13 +891,15 @@ export function StoryComposerDock() {
             key="send"
             type="submit"
             className="send-button"
-            aria-label={s.hasPendingRequest ? '이전 요청 확인' : '원문 생성'}
+            aria-label={story.hasPendingRequest ? '이전 요청 확인' : '원문 생성'}
             title={
-              s.hasPendingRequest ? '이전 요청 접수 확인' : `보내기 (${sendKeyLabel(enterSend)})`
+              story.hasPendingRequest
+                ? '이전 요청 접수 확인'
+                : `보내기 (${sendKeyLabel(enterSend)})`
             }
             disabled={submitBlocked(draftEmpty)}
           >
-            {s.hasPendingRequest ? <RefreshIcon size={20} /> : <SendIcon size={20} />}
+            {story.hasPendingRequest ? <RefreshIcon size={20} /> : <SendIcon size={20} />}
           </button>
         )}
       </ChatComposer>
@@ -888,19 +910,19 @@ export function StoryComposerDock() {
       )}
       {!sourceEditing && (
         <InputTranslationFeedback
-          translation={s.inputTranslation}
+          translation={story.inputTranslation}
           disabled={inputTranslationDisabled}
         />
       )}
-      {sourceEditing && s.active && (
+      {sourceEditing && story.active && (
         <button
           type="button"
           className="secondary"
-          disabled={s.cancelling}
-          aria-busy={s.cancelling}
-          onClick={() => void s.cancelActive()}
+          disabled={story.cancelling}
+          aria-busy={story.cancelling}
+          onClick={() => void story.cancelActive()}
         >
-          {s.cancelling ? '원문 생성 취소 중…' : '원문 생성 취소'}
+          {story.cancelling ? '원문 생성 취소 중…' : '원문 생성 취소'}
         </button>
       )}
       <p className="composer-status" role="status" hidden={sourceEditing}>

@@ -20,7 +20,7 @@ import {
 import type { ModelExecutionMode, ProviderProtocol } from '../../../core/product.js';
 import type { ResponseTaskKind } from '../../../core/response-stream.js';
 import { createResponseStreamStore, isResponseTaskActive } from './response-stream-store.js';
-import { LegacyStoryUi, StoryUi } from './LazyStoryUi.js';
+import { LegacyStoryUi, LazyStoryUi } from './LazyStoryUi.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { RunningIcon } from '../../ui/ui-icons.js';
 import type { ResponseDisplayMode } from '../../lib/presentation-settings.js';
@@ -171,7 +171,7 @@ export const StreamingStoryText = memo(function StreamingStoryText({
             />
           )
         ) : part.kind === 'ui' ? (
-          <StoryUi
+          <LazyStoryUi
             key={part.id}
             segment={part}
             style={style}

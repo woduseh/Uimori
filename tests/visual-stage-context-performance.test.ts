@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Illustration } from '../core/illustration.js';
 import type { PresentationVisualScene } from '../core/native-visual-scene.js';
 import type { Source } from '../core/types.js';
-import { useIllustrationLayout } from '../web/features/illustration/IllustrationStrip.js';
+import { useIllustrationLayout } from '../web/features/illustration/useIllustrationLayout.js';
 import { Prose } from '../web/features/reader/Prose.js';
 import { SceneProseBody } from '../web/features/reader/SceneProseBody.js';
 import {

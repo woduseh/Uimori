@@ -18,7 +18,7 @@ import type { SceneHeaderSlots } from '../reader/SceneHeader.js';
 import { SourceReader } from '../reader/SourceReader.js';
 import { ResponseDisplay } from '../reader/StreamingResponse.js';
 import { TurnActivity } from '../story/TurnActivity.js';
-import { RegionErrorBoundary } from '../../ui/deferredPanel.js';
+import { RegionErrorBoundary } from '../../ui/DeferredPanel.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import type { StoryState } from '../story/useStory.js';
 import { usePresentation } from './PresentationContext.js';
@@ -189,26 +189,27 @@ function PendingReaderTurn({
   run: ReaderRun;
   effectiveBotAssetsEnabled: boolean;
 }) {
-  const { s, optionsBusy, generate, pendingObserver } = useStoryContext();
+  const { story, optionsBusy, generate, pendingObserver } = useStoryContext();
   const { responseDisplay } = usePresentation();
   const actions = useWorkspaceActions();
-  const detail = s.detail;
+  const detail = story.detail;
   if (!detail) return null;
-  const canReuse = s.canReuseRun(run.id);
+  const canReuse = story.canReuseRun(run.id);
   const dismissible = canDismissReaderRun(run);
-  const disabled = s.reuseBlocked || optionsBusy;
+  const disabled = story.reuseBlocked || optionsBusy;
   const onRetry = canReuse ? () => void generate(run.id) : undefined;
   const onSubmit = canReuse ? (text: string) => generate(run.id, text) : undefined;
-  const onConfirm = s.pendingEditedRunId === run.id ? () => actions.submitRequest(true) : undefined;
+  const onConfirm =
+    story.pendingEditedRunId === run.id ? () => actions.submitRequest(true) : undefined;
   const onAcceptPartial =
     run.canAcceptPartial &&
     canReuse &&
     canAcceptPartialRunAtHead(run, {
       headRevision: detail.chat.headRevision,
       headSourceHash: detail.reader.headSourceHash,
-      hasActiveRun: dismissible && Boolean(s.active),
+      hasActiveRun: dismissible && Boolean(story.active),
     })
-      ? () => void s.acceptPartialRun(run.id)
+      ? () => void story.acceptPartialRun(run.id)
       : undefined;
 
   if (dismissible)
@@ -220,7 +221,7 @@ function PendingReaderTurn({
         onRetry={onRetry}
         onSubmit={onSubmit}
         onConfirm={onConfirm}
-        onDismiss={() => s.dismissCancelledRun(run.id)}
+        onDismiss={() => story.dismissCancelledRun(run.id)}
         onHistory={() => actions.inspectRun(run.id)}
       />
     );
@@ -251,10 +252,10 @@ function PendingReaderTurn({
           run={run}
           jobs={[]}
           activities={detail.reader.activity ?? []}
-          connected={s.connected}
+          connected={story.connected}
           revision={detail.reader.cursor}
-          refresh={() => s.refresh(s.selected)}
-          onError={s.setError}
+          refresh={() => story.refresh(story.selected)}
+          onError={story.setError}
           onInspect={actions.inspectRun}
         />
         <ResponseDisplay
@@ -313,20 +314,20 @@ export function StoryReaderConversation({
   effectiveBotAssetsEnabled: boolean;
   refreshCurrentChat: () => Promise<void>;
 }) {
-  const { s, generate } = useStoryContext();
+  const { story, generate } = useStoryContext();
   const { compact } = usePresentation();
   const { focus } = useFocusReading();
   const actions = useWorkspaceActions();
   const onCheckPendingRequest = useStableHandler(() => actions.submitRequest(true));
   const { jobsBySource, illustrationsBySource, runsById, navNumberById, activitiesBySource } =
     sceneIndex;
-  const detail = s.detail;
+  const detail = story.detail;
   if (!detail) return null;
-  const pages = { detail, head: detail.chat.headRevision, onSelect: s.chooseSource };
+  const pages = { detail, head: detail.chat.headRevision, onSelect: story.chooseSource };
   return (
     <>
       <ReaderPages {...pages} />
-      {s.conversation.map((entry) => {
+      {story.conversation.map((entry) => {
         if (entry.kind === 'pending')
           return (
             <PendingReaderTurn
@@ -353,25 +354,27 @@ export function StoryReaderConversation({
               jobs={jobsBySource.get(source.id) ?? EMPTY_JOBS}
               illustrations={illustrationsBySource.get(source.id) ?? EMPTY_ILLUSTRATIONS}
               activities={activitiesBySource.get(source.id) ?? EMPTY_ACTIVITIES}
-              readerTarget={s.readerTarget?.sourceId === source.id ? s.readerTarget : undefined}
+              readerTarget={
+                story.readerTarget?.sourceId === source.id ? story.readerTarget : undefined
+              }
               branchInfo={detail.reader.branchTree?.[source.id]}
               run={sourceRun}
               canChangePackageStart={!!detail.reader.canChangePackageStart}
               isHead={source.id === detail.chat.headRevision}
               settingsRevision={detail.chat.settingsRevision}
               profileRevision={detail.profile?.revision}
-              personaTitle={s.persona?.title}
+              personaTitle={story.persona?.title}
               presentationRefreshKey={presentationRefreshKey(
                 presentationRevision,
                 effectiveBotAssetsEnabled
               )}
-              canReuse={source.runId ? s.canReuseRun(source.runId) : false}
-              isPendingEdited={source.runId !== null && s.pendingEditedRunId === source.runId}
-              connected={s.connected}
+              canReuse={source.runId ? story.canReuseRun(source.runId) : false}
+              isPendingEdited={source.runId !== null && story.pendingEditedRunId === source.runId}
+              connected={story.connected}
               generate={generate}
               onCheckPendingRequest={onCheckPendingRequest}
               onRefresh={refreshCurrentChat}
-              onError={s.setError}
+              onError={story.setError}
               onInspect={actions.inspectRun}
             />
           </RegionErrorBoundary>

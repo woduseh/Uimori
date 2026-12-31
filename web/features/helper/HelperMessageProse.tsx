@@ -7,7 +7,7 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { PlainProse, Prose } from '../reader/Prose.js';
 
 import { hasStoryUiMarkup, scanStoryUi, type StoryUiBlockSegment } from '#story-ui/scan';
-import { LegacyStoryUi, StoryUi } from '../reader/LazyStoryUi.js';
+import { LegacyStoryUi, LazyStoryUi } from '../reader/LazyStoryUi.js';
 
 function CodeCopy({ text, index }: { text: string; index: number }) {
   const [state, setState] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
@@ -90,7 +90,7 @@ export const HelperMessageProse = memo(function HelperMessageProse({
           if (!block || block.kind === 'prose') return null;
           if (block.kind !== 'ui') return <LegacyStoryUi text={block.text} />;
           return (
-            <StoryUi
+            <LazyStoryUi
               segment={block as StoryUiBlockSegment}
               latest={false}
               actionNote={'미리보기 화면이라 선택을 보낼 수 없어요.'}

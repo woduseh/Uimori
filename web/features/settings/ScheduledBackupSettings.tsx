@@ -41,7 +41,7 @@ const date = (value: string) =>
     hour: 'numeric',
     minute: '2-digit',
   });
-export function BackupSettings({
+export function ScheduledBackupSettings({
   onDirtyChange,
   onSaveHandlerChange,
 }: {

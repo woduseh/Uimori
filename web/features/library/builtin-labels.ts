@@ -17,7 +17,7 @@ const providerLabels: Record<ProviderProtocol, () => string> = {
   'deepseek-chat-v1': () => 'DeepSeek, OpenAI 호환',
   'openai-chat-v1': () => 'OpenAI 호환, 별도 프로바이더',
 };
-const providerLimitationKeys: Record<ProviderProtocol, readonly string[]> = {
+const providerLimitationTexts: Record<ProviderProtocol, readonly string[]> = {
   'codex-app-server-v1': [
     '서버의 공식 Codex 실행기에 직접 로그인해 사용해요. API 키를 저장하지 않아요.',
     '도구 실행은 Uimori가 관리해요. 최대 출력 토큰은 출력량을 조절하는 참고값이며, 실제 출력이 이 값을 넘을 수 있어요.',
@@ -57,8 +57,9 @@ const providerLimitationKeys: Record<ProviderProtocol, readonly string[]> = {
   'openai-chat-v1': ['서버에서 허용한 HTTPS 주소나 이 컴퓨터의 로컬 HTTP 주소를 사용할 수 있어요.'],
 };
 export const providerLabel = (protocol: ProviderProtocol): string => providerLabels[protocol]();
-export const providerLimitations = (protocol: ProviderProtocol): string[] =>
-  providerLimitationKeys[protocol].map((key) => key);
+export const providerLimitations = (protocol: ProviderProtocol): string[] => [
+  ...providerLimitationTexts[protocol],
+];
 
 const tokenizerLabels: Record<TokenizerProfileId, () => string> = {
   'openai-o200k': () => 'OpenAI o200k_base',
@@ -77,7 +78,7 @@ const tokenizerLabels: Record<TokenizerProfileId, () => string> = {
 };
 export const tokenizerLabel = (id: TokenizerProfileId): string => tokenizerLabels[id]();
 
-const usageKindKeys: Record<UsageKind, string> = {
+const usageKindLabels: Record<UsageKind, string> = {
   writing: '본문 작성',
   'web-search': '웹 검색',
   translation: '번역',
@@ -98,13 +99,12 @@ const usageKindKeys: Record<UsageKind, string> = {
   unclassified: '용도 미분류',
 };
 export const usageKindLabel = (kind: string): string =>
-  Object.hasOwn(usageKindKeys, kind)
-    ? usageKindKeys[kind as UsageKind]
-    : usageKindKeys.unclassified;
+  Object.hasOwn(usageKindLabels, kind)
+    ? usageKindLabels[kind as UsageKind]
+    : usageKindLabels.unclassified;
 
 type BuiltinText = { title: string; description: string };
-type BuiltinKeys = { title: string; description: string };
-const themeKeys: Record<BuiltinThemeId, BuiltinKeys> = {
+const themeTexts: Record<BuiltinThemeId, BuiltinText> = {
   'builtin:forest': {
     title: '기본',
     description: '군더더기 없는 기본 읽기 레이아웃',
@@ -126,7 +126,7 @@ const themeKeys: Record<BuiltinThemeId, BuiltinKeys> = {
     description: '얇은 사각 프레임 안에 인물과 이야기를 나란히 담은 정갈한 장면',
   },
 };
-const paletteKeys: Record<BuiltinPaletteId, BuiltinKeys> = {
+const paletteTexts: Record<BuiltinPaletteId, BuiltinText> = {
   ui: {
     title: '고서관 (우이)',
     description: '따뜻한 오트밀 종이와 짙은 고서 네이비, 금박 책갈피 포인트',
@@ -152,13 +152,13 @@ const paletteKeys: Record<BuiltinPaletteId, BuiltinKeys> = {
 };
 
 type Labeled = { id: string; title: string; description?: string };
-const builtinText = (keys: Record<string, BuiltinKeys>, item: Labeled): BuiltinText =>
-  Object.hasOwn(keys, item.id)
-    ? { title: keys[item.id].title, description: keys[item.id].description }
+const builtinText = (texts: Record<string, BuiltinText>, item: Labeled): BuiltinText =>
+  Object.hasOwn(texts, item.id)
+    ? { title: texts[item.id].title, description: texts[item.id].description }
     : { title: item.title, description: item.description ?? '' };
-export const themeText = (theme: Labeled): BuiltinText => builtinText(themeKeys, theme);
+export const themeText = (theme: Labeled): BuiltinText => builtinText(themeTexts, theme);
 export const paletteText = (palette: Labeled & { revision?: number }): BuiltinText =>
-  builtinText(palette.revision === undefined ? paletteKeys : {}, palette);
+  builtinText(palette.revision === undefined ? paletteTexts : {}, palette);
 export const illustrationPresetText = (preset: Labeled): BuiltinText =>
   builtinText(
     {

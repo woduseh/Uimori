@@ -35,7 +35,7 @@ const PARTIAL_REFUSAL_POLICY_LABELS: Record<PartialRefusalPolicy, string> = {
   accept: '즉시 본문으로 반영',
 };
 
-export function SettingsEditor({
+export function ChatGenerationSettings({
   chat,
   onSaved,
   onError,

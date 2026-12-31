@@ -1,7 +1,7 @@
 import { SettingLabel } from './setting-fields.js';
 import { ChevronRight } from 'lucide-react';
 import { UiError } from '../../lib/ui-error.js';
-import { BackupSettings } from './BackupSettings.js';
+import { ScheduledBackupSettings } from './ScheduledBackupSettings.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackupFileImport } from './BackupFileImport.js';
 import { DownloadIcon } from '../../ui/ui-icons.js';
@@ -13,7 +13,7 @@ import {
   type SettingsSaveRegistration,
 } from './useSettingsSaveHandler.js';
 
-export function ArchivePanel({
+export function BackupAndRestorePanel({
   onImported,
   onError,
   onDirtyChange,
@@ -118,7 +118,10 @@ export function ArchivePanel({
           )}
         </div>
       </section>
-      <BackupSettings onDirtyChange={setBackupDirty} onSaveHandlerChange={registerBackupSave} />
+      <ScheduledBackupSettings
+        onDirtyChange={setBackupDirty}
+        onSaveHandlerChange={registerBackupSave}
+      />
       <BackupFileImport onImported={onImported} onDirtyChange={setImportDirty} disabled={busy} />
     </Container>
   );

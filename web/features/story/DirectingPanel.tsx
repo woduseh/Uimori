@@ -28,7 +28,7 @@ import {
   PinIcon,
 } from '../../ui/ui-icons.js';
 import { useTextareaSubmit } from '../../ui/useTextareaSubmit.js';
-import { StoryUi } from '../reader/LazyStoryUi.js';
+import { LazyStoryUi } from '../reader/LazyStoryUi.js';
 import { StoryBoardSlots } from '../reader/StoryBoardSlots.js';
 import { extractStoryPinHeader } from '../reader/story-pin-header.js';
 import { scopedStoryBoardCss, useStoryUiPresentation } from '../reader/story-ui-theme.js';
@@ -399,7 +399,7 @@ export function DirectingPanel({
                 </div>
               )}
               {segment && pin ? (
-                <StoryUi
+                <LazyStoryUi
                   key={`${pin.sourceId ?? 'starter'}:${pin.slot}:${segment.id}:${segment.markup}`}
                   segment={segment}
                   originalDoc={pin.original.doc}

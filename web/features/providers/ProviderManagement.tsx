@@ -83,7 +83,7 @@ export type ProviderDetailRequest =
   | { kind: 'jev' };
 const detailScreens: ProviderScreen[] = ['providers', 'connection', 'model', 'jev'];
 
-export function ConnectionEditor({
+export function ProviderManagement({
   library,
   reload,
   onError,

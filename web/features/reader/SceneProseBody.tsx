@@ -30,7 +30,7 @@ import type { Job, Source } from '../../../core/types.js';
 import { labels } from '../../lib/api.js';
 import { CustomViewSurface } from './CustomViewSurface.js';
 import { LazyReaderSelectionTools } from './LazyReaderSelectionTools.js';
-import { LegacyStoryUi, StoryUi } from './LazyStoryUi.js';
+import { LegacyStoryUi, LazyStoryUi } from './LazyStoryUi.js';
 import {
   PackagePresentationIssues,
   type usePackagePresentation,
@@ -43,7 +43,7 @@ import { hasStoryUi, parseStoryUiSync } from './story-ui-parser.js';
 import { StreamingResponse } from './StreamingResponse.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import type { SelectionRevisionTarget } from './useSelectionRevision.js';
-import { useIllustrationLayout } from '../illustration/IllustrationStrip.js';
+import { useIllustrationLayout } from '../illustration/useIllustrationLayout.js';
 import { ProviderRejectionNotice } from '../providers/provider-rejection.js';
 import { AuxiliaryError, JobActions, activeJob, jobTitle, retryable } from './SceneJobWidgets.js';
 import type { ReaderMode } from './scene-text-draft.js';
@@ -509,7 +509,7 @@ export const SceneProseBody = memo(function SceneProseBody({
       const displayed = canonical?.kind === 'ui' ? canonical : part;
       const matchingOriginal = original?.kind === 'ui' ? original : undefined;
       return (
-        <StoryUi
+        <LazyStoryUi
           key={`${source.id}:${source.hash}:${mode}:${part.id}:${displayed.markup}`}
           segment={displayed}
           originalDoc={matchingOriginal?.doc}

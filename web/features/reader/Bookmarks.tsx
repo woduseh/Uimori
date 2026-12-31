@@ -3,16 +3,7 @@ import { UiError } from '../../lib/ui-error.js';
 
 import { toUiMessage } from '../../lib/api-errors.js';
 import { LoadingState } from '../../ui/LoadingState.js';
-import {
-  createContext,
-  useContext,
-  useImperativeHandle,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type Ref,
-} from 'react';
+import { useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import { BookmarkCheck, BookmarkPlus, Pencil } from 'lucide-react';
 import type { Bookmark } from '../../../core/reading-state.js';
 import type { ReaderTarget } from '../../../core/reader-target.js';
@@ -29,17 +20,8 @@ import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { useAction } from '../../lib/useAction.js';
 import { useHistoryLayer } from '../settings/useSettingsHistory.js';
+import { useReaderEditing } from './ReaderEditingContext.js';
 import './bookmarks.css';
-
-export const ReaderEditingContext = createContext<(id: string, editing: boolean) => void>(() => {});
-function useBookmarkEditing(id: string, editing: boolean) {
-  const register = useContext(ReaderEditingContext);
-  useLayoutEffect(() => {
-    if (!editing) return;
-    register(id, true);
-    return () => register(id, false);
-  }, [id, editing, register]);
-}
 
 function BookmarkEditor({
   item,
@@ -58,7 +40,7 @@ function BookmarkEditor({
   const saveAction = useAction();
   const { busy, error } = saveAction;
   const dirty = title !== item.title || note !== item.note;
-  useBookmarkEditing(`bookmark:${item.id}`, dirty || busy);
+  useReaderEditing(`bookmark:${item.id}`, dirty || busy);
   const closeHistory = useHistoryLayer({
     stateKey: 'uimoriBookmarkEditor',
     onBack: () => {
@@ -206,7 +188,7 @@ export function BookmarkButton({
     quote: string;
   } | null>(null);
   const [boundaryId] = useState(() => `bookmark-save:${crypto.randomUUID()}`);
-  useBookmarkEditing(boundaryId, busy);
+  useReaderEditing(boundaryId, busy);
   useImperativeHandle(handle, () => ({ add: () => void add(true) }));
   async function add(forceNew = false) {
     if (disabled || addAction.isRunning()) return;
