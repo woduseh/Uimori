@@ -21,7 +21,7 @@ import { projectVisibleLogicalHistory } from '../../core/narrative-visibility.js
 import { resolveWorkVisualPresentation } from '../../core/native-visual-scene.js';
 import { renderNativeWorkVisualGuide } from '../../core/native-visuals.js';
 import { renderNativeWorkAudioGuide } from '../../core/native-work.js';
-import type { UserNote } from '../../core/notes.js';
+import type { UserNote } from '../../core/user-notes.js';
 import type { ResolvedPackage } from '../../core/package-context.js';
 import { pinnedSlotSources, type MainInput } from '../../core/writer-tools.js';
 import {
@@ -66,7 +66,7 @@ export function escapeXmlAttr(value: string): string {
   );
 }
 
-export function renderStoryNotes(notes: readonly UserNote[]): string {
+export function renderUserNotes(notes: readonly UserNote[]): string {
   const imported = notes.filter((note) => note.kind === 'imported-memory');
   const authored = notes.filter((note) => note.kind === 'author-note');
   const sections: string[] = [];
@@ -813,7 +813,7 @@ export function assembleSemanticPromptZones(
       authority: 'author-direction',
       stability: 'volatile',
       category: 'turn-context',
-      content: [{ type: 'text', text: renderStoryNotes(snapshot.story.notes) }],
+      content: [{ type: 'text', text: renderUserNotes(snapshot.story.notes) }],
       provenance: {
         blockId: 'semantic.turn.story-notes',
         origin: 'prompt',

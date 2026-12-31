@@ -19,7 +19,7 @@ import {
   type PromptValue,
 } from './risu-prompt.js';
 import { packageSlots } from './package-context.js';
-import { modelUserNotes } from './notes.js';
+import { modelUserNotes } from './user-notes.js';
 import { translationSnapshot } from './translation-context.js';
 import { formatTranslationGuideForPrompt, type BotTranslationGuide } from './translation-guide.js';
 

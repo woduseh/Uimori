@@ -561,7 +561,7 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
     });
 
     // Story note anchored at Scene 2.
-    store.authorNotes.notes.write(chat.id, {
+    store.userNotes.write(chat.id, {
       text: 'NOTE_SCENE2_6611: 진실 발각 후 갈등 메모',
       author: 'author',
       expectedRevision: 0,

@@ -256,7 +256,6 @@ export function createRunExecutor({
               }
               const judgmentRequest = readJudgmentRequest(wire);
               if (
-                wire.agentId ||
                 wire.nativeScript ||
                 wire.judgment.kind !== 'lore-selection' ||
                 !judgmentRequest ||

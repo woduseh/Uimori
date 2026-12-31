@@ -8,7 +8,7 @@ import { ChatOptionsStore } from '../server/chat/chat-options.js';
 import { readChatVariables, writeChatVariables } from '../server/chat/chat-variables.js';
 import { Controls } from '../server/controls.js';
 import { createTranslationJobBridge } from '../server/execution/translation-job-bridge.js';
-import { validateTranslationJudgmentWire } from '../server/execution/jev-attribution.js';
+import { validateTranslationJudgmentWire } from '../server/execution/translation-judgment.js';
 import { readJudgmentRequest } from '../server/execution/judgment.js';
 import { createPackageStart } from '../server/library/package-start.js';
 import { runTranslationJob } from '../server/execution/translation-executor.js';

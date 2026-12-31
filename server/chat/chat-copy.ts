@@ -42,7 +42,7 @@ import { normalizeStoredSceneOverride } from '../db/narrative-frame-compat.js';
 import { sha256Hex } from '../../core/sha256.js';
 import { mapJsonStrings } from '../../core/portable-media-refs.js';
 import { assertValidWorkState } from '../../core/work-state-actions.js';
-import { visibleUserNotes, type UserNote } from '../../core/notes.js';
+import { visibleUserNotes, type UserNote } from '../../core/user-notes.js';
 import { validateChatVariableState } from '../../core/chat-variables.js';
 import { exportChatTranscript, importChatTranscript } from './chat-transcript.js';
 import { readChatVariables } from './chat-variables.js';

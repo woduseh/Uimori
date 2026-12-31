@@ -20,7 +20,7 @@ import type { TranslationContextMode } from './translation-settings.js';
 import { toolCorrectionOutcome, toolResultChars } from './tool-outcome.js';
 import type { Resource, RunSnapshot, ToolEvent, ToolEventTiming } from './types.js';
 import { translationSnapshot } from './translation-context.js';
-import { USER_NOTES_GUIDANCE } from './notes.js';
+import { USER_NOTES_GUIDANCE } from './user-notes.js';
 import {
   compiledPackages,
   packageContextFromCompiled,

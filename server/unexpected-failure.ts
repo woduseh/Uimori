@@ -3,7 +3,7 @@ import { failureLabel } from '../core/failure-label.js';
 export type UnexpectedFailureSite =
   | 'attempt-finish'
   | 'auto-translation.prepare'
-  | 'auxiliary.job'
+  | 'translation.job'
   | 'background-resume'
   | 'background-task'
   | 'backup-list'

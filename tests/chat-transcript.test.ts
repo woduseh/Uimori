@@ -109,7 +109,7 @@ function authoredChat(store: Store) {
     expectedRevision: 0,
     expectedSourceHash: first.hash,
   });
-  store.authorNotes.notes.write(chat.id, {
+  store.userNotes.write(chat.id, {
     text: 'Keep the narrator formal.',
     author: 'user',
     expectedRevision: 0,
@@ -342,7 +342,7 @@ describe('chat transcript export and import', () => {
     const store = await database();
     const chat = createFixtureChat(store, 'Many short notes');
     for (let index = 0; index < 501; index++)
-      store.authorNotes.notes.write(chat.id, {
+      store.userNotes.write(chat.id, {
         text: `Preserved note ${index}`,
         author: 'Writer',
         expectedRevision: index,
@@ -376,7 +376,7 @@ describe('chat transcript export and import', () => {
       expectedRevision: edited.translationRevision!,
       expectedSourceHash: edited.hash,
     });
-    store.authorNotes.notes.write(chat.id, {
+    store.userNotes.write(chat.id, {
       text: 'A note for the second scene.',
       author: 'user',
       expectedRevision: 1,
@@ -403,7 +403,7 @@ describe('chat transcript export and import', () => {
     const store = await database();
     const chat = createFixtureChat(store, 'Imported memory fixture');
     const origin = { fileHash: 'a'.repeat(64), entryId: 'lore-4', title: 'Earlier account' };
-    store.authorNotes.notes.write(chat.id, {
+    store.userNotes.write(chat.id, {
       text: 'A character claims the old gate was open.',
       author: '가져온 자료',
       kind: 'imported-memory',
@@ -427,9 +427,7 @@ describe('chat transcript export and import', () => {
     });
     for (const copied of [imported.chat, fork]) {
       expect(
-        store.authorNotes.notes.entries(
-          store.authorNotes.notes.scope(copied.id, copied.headRevision)
-        )[0]
+        store.userNotes.entries(store.userNotes.scope(copied.id, copied.headRevision))[0]
       ).toMatchObject({ kind: 'imported-memory', origin, atRevision: null });
       expect(exportChatTranscript(store, copied.id).notes).toEqual(transcript.notes);
     }
@@ -492,9 +490,7 @@ describe('chat transcript export and import', () => {
     expect(copiedFirst.hash).toBe(first.hash);
     expect(successfulTranslation(store, copiedFirst)?.result?.text).toBe('첫 장면.');
     expect(successfulTranslation(store, store.source(history[1].revision))).toBeNull();
-    const notes = store.authorNotes.notes.entries(
-      store.authorNotes.notes.scope(id, store.chat(id).headRevision)
-    );
+    const notes = store.userNotes.entries(store.userNotes.scope(id, store.chat(id).headRevision));
     expect(notes.map((note) => [note.text, note.atRevision])).toEqual([
       ['Keep the narrator formal.', history[0].revision],
     ]);

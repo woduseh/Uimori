@@ -4,18 +4,15 @@ import type { ProviderResult, WireRecord } from '../../core/transport.js';
 import type { CostEstimate } from '../../core/pricing-types.js';
 import { reportUnexpectedFailure } from '../unexpected-failure.js';
 
-export function inferUsageKind(
-  wire: Omit<Partial<WireRecord>, 'role'> & { role: WireRecord['role'] | 'helper' | 'status' }
-): UsageKind {
+export function inferUsageKind(wire: WireRecord): UsageKind {
   if (
     wire.judgment ||
     wire.protocol === 'typesafe-systemone-v1' ||
     wire.connectionId === 'typesafe-judgment'
   )
     return 'judgment';
-  if (wire.agentId) return 'advisor';
   if (wire.nativeScript) return 'script';
-  if (wire.webSearch && wire.role !== 'helper') return 'web-search';
+  if (wire.webSearch) return 'web-search';
   switch (wire.role) {
     case 'main':
       return 'writing';
@@ -27,17 +24,12 @@ export function inferUsageKind(
       return 'summary';
     case 'selectionRevision':
       return 'selection-revision';
-    case 'helper':
-      return 'helper';
-    case 'image':
     case 'illustration':
       return 'image';
     case 'title':
       return 'title';
     case 'script':
       return 'script';
-    case 'status':
-      return 'status';
     default:
       return 'unclassified';
   }

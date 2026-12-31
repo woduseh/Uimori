@@ -36,7 +36,7 @@ function branches() {
   };
   const preview = (atSourceId: string | null) =>
     readHelperChatContext(store, chatId, { atSourceId }).notes.map((note) => note.text);
-  const current = () => store.authorNotes.detail(chatId).notes.map((note) => note.text);
+  const current = () => store.userNotes.detail(chatId).notes.map((note) => note.text);
   const select = (targetHeadRevision: string) =>
     selectChatBranch(store, chatId, { targetHeadRevision });
   return { store, chatId, a, b, leaf, start, append, write, preview, current, select };
@@ -52,7 +52,7 @@ test('explicit root and off-branch notes survive switching, rewinding and copyin
   expect(preview(leaf)).toEqual(preview(b));
   expect(exportChatTranscript(store, chatId, leaf).notes.map((n) => n.text)).toEqual(preview(b));
   const copy = forkChat(store, chatId, { fromRevision: leaf, idempotencyKey: 'fork-b' });
-  expect(store.authorNotes.detail(copy.id).notes.map((n) => n.text)).toEqual(preview(b));
+  expect(store.userNotes.detail(copy.id).notes.map((n) => n.text)).toEqual(preview(b));
   select(leaf);
   expect(current()).toEqual(['공통', '오른쪽 비밀']);
   expect(preview(a)).toEqual(['왼쪽 비밀', '공통']);

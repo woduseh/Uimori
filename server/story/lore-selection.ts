@@ -519,6 +519,8 @@ async function selectOne(
     const longContext = jevHooks?.settings?.longContext === true;
     const limits = judgmentLimits(jevHooks?.target, longContext);
     const model = jevHooks?.target?.modelId ?? JEV_MODEL;
+    const errorPrefix =
+      jevHooks?.target && jevHooks.target.provider !== 'typesafe' ? 'JUDGMENT' : 'JEV';
     const maxQuestions = Math.min(LORE_SELECTION_LIMITS.ids, limits.maxQuestions);
     const requestLimit = Math.min(policy.judgment.maxInputTokens, limits.requestTokens);
     const questionLimit = limits.questionTokens;
@@ -623,7 +625,7 @@ async function selectOne(
       !catalog.length ||
       !judgmentRequestFits(makeRequest(catalog), jevHooks?.target, requestLimit, longContext)
     )
-      return abandoned('JEV_INPUT_BUDGET');
+      return abandoned(`${errorPrefix}_INPUT_BUDGET`);
     try {
       const result = await executeJudgment(
         makeRequest(catalog),
@@ -644,7 +646,7 @@ async function selectOne(
           usage[key] === null || result.usage[key] === null
             ? null
             : usage[key]! + result.usage[key]!;
-      if (hooks.signal.aborted) return { ...base, model, error: 'JEV_CANCELLED' };
+      if (hooks.signal.aborted) return { ...base, model, error: `${errorPrefix}_CANCELLED` };
       const ranked = catalog
         .map((entry, index) => ({ entry, probability: result.scores[`entry_${index}`]!, index }))
         .sort((a, b) => b.probability - a.probability || a.index - b.index);
@@ -697,7 +699,7 @@ async function selectOne(
       return {
         ...base,
         model,
-        error: error instanceof JudgmentError ? error.code : 'JEV_EXECUTION_FAILED',
+        error: error instanceof JudgmentError ? error.code : `${errorPrefix}_EXECUTION_FAILED`,
       };
     }
   }

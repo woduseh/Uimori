@@ -1,6 +1,6 @@
 import { CONTENT_ROLES, type ContentAttachment } from './risu-content.js';
 import { validateRequestImages, type RequestImage } from './request-images.js';
-import type { ImportedMemoryOrigin } from './notes.js';
+import type { ImportedMemoryOrigin } from './user-notes.js';
 import {
   REQUEST_TEXT_MAX_CHARS,
   SOURCE_TEXT_MAX_CHARS,

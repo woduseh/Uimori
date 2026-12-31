@@ -246,14 +246,16 @@ export class JobStore {
   queued(): string[] {
     return (
       this.store
-        .stmt("SELECT id FROM jobs WHERE status='queued' AND kind!='status' ORDER BY created_at,id")
+        .stmt(
+          "SELECT id FROM jobs WHERE status='queued' AND kind='translation' ORDER BY created_at,id"
+        )
         .all() as Row[]
     ).map((row) => row.id);
   }
   claim(id: string, owner: string, input: unknown): Job | null {
     return this.store.transaction(() => {
       const pending = this.get(id);
-      if (pending.kind === 'status') return null;
+      if (pending.kind !== 'translation') return null;
       const prior = pending.input;
       const claimedInput =
         input && typeof input === 'object' && !Array.isArray(input)

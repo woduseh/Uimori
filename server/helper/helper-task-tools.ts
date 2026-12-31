@@ -240,7 +240,7 @@ function listTasks(store: Store, viewer: TaskViewer, args: Record<string, unknow
       `SELECT kind,id,chatId,status,jobKind,sourceId,error,updatedAt FROM (
       SELECT 'run' AS kind,r.id,r.chat_id AS chatId,r.status,NULL AS jobKind,
         (SELECT s.id FROM sources s WHERE s.run_id=r.id) AS sourceId,r.error,r.updated_at AS updatedAt FROM runs r
-      UNION ALL SELECT 'job',id,chat_id,status,kind,source_revision,error,updated_at FROM jobs WHERE kind!='status'
+      UNION ALL SELECT 'job',id,chat_id,status,kind,source_revision,error,updated_at FROM jobs WHERE kind='translation'
       UNION ALL SELECT 'illustration',id,chat_id,status,NULL,source_revision,error,updated_at FROM illustration_jobs
     ) WHERE (? IS NULL OR chatId=?)
       AND (? IS NULL OR kind=?)

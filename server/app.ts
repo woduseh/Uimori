@@ -101,7 +101,7 @@ import { createRunExecutor } from './execution/run-executor.js';
 import { sceneDeletionRoutes } from './chat/scene-deletion.js';
 import { selectionRevisionRoutes } from './selection-revision.js';
 import { Store } from './store.js';
-import { authorNotesRoutes } from './story/author-notes-routes.js';
+import { userNotesRoutes } from './story/user-notes-routes.js';
 import { storyUiRoutes } from './story/story-ui-routes.js';
 import { workStateActionRoutes } from './story/work-state-action-routes.js';
 import {
@@ -600,7 +600,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     track: (work) => runtime.track(work),
     authenticated: session.authenticated,
   });
-  authorNotesRoutes(app, store);
+  userNotesRoutes(app, store);
   workStateActionRoutes(app, store, publish, {
     queue: runtime,
     resolveCredential,

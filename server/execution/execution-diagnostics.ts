@@ -9,7 +9,7 @@ import {
 } from './tool-diagnostics-format.js';
 
 export type ToolDiagnosticOwner =
-  | { kind: 'run'; id: string; origin: 'writer' | 'advisor' }
+  | { kind: 'run'; id: string; origin: 'writer' }
   | { kind: 'job'; id: string; generation: number; owner: string; origin: 'translation' }
   | { kind: 'illustration'; id: string; generation: number; owner: string; origin: 'illustration' };
 

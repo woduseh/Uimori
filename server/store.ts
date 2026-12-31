@@ -51,7 +51,7 @@ import { CredentialStore } from './providers/credentials.js';
 import { enqueueTerminalNotification } from './push-events.js';
 import { HttpError, text } from './request-validation.js';
 import { NarrativeLedgerStore } from './story/narrative-ledger-store.js';
-import { AuthorNotesStore } from './story/author-notes-store.js';
+import { UserNotesStore } from './story/user-notes-store.js';
 
 export type Chat = BaseChat & { createdAt: string };
 export type Run = BaseRun & { createdAt: string; updatedAt: string };
@@ -93,7 +93,7 @@ export class Store {
   readonly db: DatabaseSync;
   readonly product: ProductStore;
   readonly credentials: CredentialStore;
-  readonly authorNotes: AuthorNotesStore;
+  readonly userNotes: UserNotesStore;
   readonly narrativeLedger: NarrativeLedgerStore;
   readonly organization: ChatOrganizationStore;
   readonly libraryOrganization: LibraryOrganizationStore;
@@ -149,7 +149,7 @@ export class Store {
       );
       this.credentials = new CredentialStore(this.db);
       this.product = new ProductStore(this);
-      this.authorNotes = new AuthorNotesStore(this);
+      this.userNotes = new UserNotesStore(this);
       this.narrativeLedger = new NarrativeLedgerStore(this);
       this.organization = new ChatOrganizationStore(this);
       this.libraryOrganization = new LibraryOrganizationStore(this);

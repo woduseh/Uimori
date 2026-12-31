@@ -162,7 +162,6 @@ export type WireRecord = {
   pricingSnapshot?: PricingSnapshot;
   pricingStartedAt?: string;
   executionMode?: ModelExecutionMode;
-  agentId?: string;
   connectionId: string;
   protocol: ProviderConnection['protocol'] | import('./judgment-settings.js').JudgmentProtocol;
   role: ProviderRole;

@@ -6,7 +6,7 @@ import { sceneInContext } from '../../core/scene-context.js';
 import { textTokenExcerpt } from '../../core/text-tokens.js';
 import { withNativeHostContext } from '../../core/provider-messages.js';
 import { providerPromptFromCompilation } from '../../core/provider-prompt.js';
-import { modelUserNotes } from '../../core/notes.js';
+import { modelUserNotes } from '../../core/user-notes.js';
 import { MAIN_READ_TOOLS, WEB_SEARCH_TOOL_NAME } from '../../core/read-tools.js';
 import { modelRequestFields } from '../../core/model-request-fields.js';
 import type { ToolAction } from '../../core/writer-tools.js';

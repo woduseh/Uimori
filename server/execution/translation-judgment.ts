@@ -1,15 +1,19 @@
 import { createHash } from 'node:crypto';
 import { sourceHash } from '../../core/source-history.js';
-import type {
-  TranslationJudgmentPolicy,
-  TranslationRefusalVerdict,
+import type { WireRecord } from '../../core/transport.js';
+import {
+  validateTranslationJudgmentPolicy,
+  type TranslationJudgmentPolicy,
+  type TranslationRefusalVerdict,
 } from '../../core/translation-settings.js';
 import {
   executeJudgment,
   fitJudgmentResponse,
+  readJudgmentRequest,
   type JudgmentHooks,
   type JudgmentRequest,
 } from './judgment.js';
+import { HttpError, record } from '../request-validation.js';
 
 export function translationJudgmentInputHash(
   sourceHash: string,
@@ -27,6 +31,28 @@ export function translationJudgmentInputHash(
     )
     .digest('hex');
 }
+
+export function validateTranslationJudgmentWire(
+  sourceHash: string,
+  policy: unknown,
+  wire: WireRecord,
+  expectedResponse?: string
+) {
+  const judgment = validateTranslationJudgmentPolicy(policy);
+  const response = record(readJudgmentRequest(wire)?.state).response;
+  if (
+    typeof response !== 'string' ||
+    (expectedResponse !== undefined && response !== expectedResponse)
+  )
+    throw new HttpError(400, 'TRANSLATION_JUDGMENT_ATTEMPT_MISMATCH');
+  if (
+    wire.nativeScript ||
+    wire.judgment?.kind !== 'translation-refusal' ||
+    wire.judgment.inputHash !== translationJudgmentInputHash(sourceHash, response, judgment)
+  )
+    throw new HttpError(400, 'TRANSLATION_JUDGMENT_ATTEMPT_MISMATCH');
+}
+
 export function translationJudgmentRequest(
   originalHash: string,
   candidate: string,

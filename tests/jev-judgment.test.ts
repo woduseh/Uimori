@@ -130,7 +130,7 @@ describe('Jev typed judgment transport', () => {
       });
     await expect(
       executeJevJudgment(request, 'b'.repeat(64), 5000, { ...h, fetch: send })
-    ).rejects.toThrow('JEV_EXECUTION_FAILED');
+    ).rejects.toMatchObject({ name: 'JudgmentError', code: 'JEV_EXECUTION_FAILED' });
     expect(send).toHaveBeenCalledTimes(1);
     expect(h.onAttemptFinish).toHaveBeenCalledWith(
       'attempt-1',
@@ -259,7 +259,56 @@ describe('Jev typed judgment transport', () => {
     }
   );
 });
-describe('JEV-only lore judgment and batch supplemental reads', () => {
+describe('Lore judgment and batch supplemental reads', () => {
+  it.each([
+    ['default', 'JEV'],
+    ['typesafe-compatible', 'JUDGMENT'],
+  ] as const)(
+    'uses the %s provider error codes for local lore failures',
+    async (provider, prefix) => {
+      const controller = new AbortController();
+      const h = hooks();
+      const mainHooks = {
+        ...h,
+        signal: controller.signal,
+        authorize: () => {
+          throw new Error('unused');
+        },
+        onInput: () => {},
+        onToolEvent: () => {},
+      } as MainHooks;
+      const target =
+        provider === 'default'
+          ? undefined
+          : {
+              provider,
+              connectionId: 'compatible',
+              modelId: 'jev-latest',
+              endpoint: 'https://example.invalid/judgment',
+            };
+      const select = async (value: RunSnapshot, credential = h.credential) => {
+        const result = await prepareLoreSelection(value, mainHooks, {
+          reserveCalls: 1,
+          jev: { target, credential, fetch: async () => response({ entry_0: 0.9, entry_1: 0.1 }) },
+        });
+        return result.snapshot.loreSelection?.entries[0].error;
+      };
+      const oversized = snapshot();
+      oversized.profile!.loreContext!.judgment!.maxInputTokens = 1000;
+      oversized.request = 'harbor '.repeat(2500);
+      expect(await select(oversized)).toBe(prefix + '_INPUT_BUDGET');
+      expect(
+        await select(snapshot(), () => {
+          throw new Error('credential unavailable');
+        })
+      ).toBe(prefix + '_EXECUTION_FAILED');
+      expect(h.onAttemptStart).not.toHaveBeenCalled();
+      h.onAttemptFinish.mockImplementation(() => controller.abort());
+      expect(await select(snapshot())).toBe(prefix + '_CANCELLED');
+      expect(h.onAttemptStart).toHaveBeenCalledTimes(1);
+    }
+  );
+
   it('shares one judgment across packages with colliding lore ids and one global selection budget', async () => {
     const value = snapshot();
     value.profile!.packages!.push({

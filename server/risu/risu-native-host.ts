@@ -44,7 +44,6 @@ export function validateNativeScriptAttempt(snapshot: RunSnapshot, wire: WireRec
         !['otherAx', 'memory', 'translate', 'submodel', 'emotion'].includes(attribution.mode))) ||
     !snapshot.profile?.packages?.some((pkg) => pkg.nativeRisu) ||
     wire.role !== 'script' ||
-    wire.agentId ||
     wire.judgment
   )
     throw new HttpError(400, 'RISU_NATIVE_ATTEMPT_IDENTITY');

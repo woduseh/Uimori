@@ -59,9 +59,7 @@ function loreRunIsCurrent(store: Store, run: Run): boolean {
       original.runId === run.id &&
       original.hash === current.hash &&
       run.snapshot.loreContext.canonHash ===
-        store.authorNotes.notes.canonHash(
-          store.authorNotes.notes.scope(run.chatId, run.parentRevision)
-        )
+        store.userNotes.canonHash(store.userNotes.scope(run.chatId, run.parentRevision))
     );
   } catch {
     return false;
@@ -252,9 +250,7 @@ export function freezeLoreContext(store: Store, snapshot: RunSnapshot): RunSnaps
           capturedSources: snapshot.capturedSources,
         }).readThroughRevision
       : snapshot.parentRevision;
-  const canonHash = store.authorNotes.notes.canonHash(
-    store.authorNotes.notes.scope(snapshot.chatId, readRevision)
-  );
+  const canonHash = store.userNotes.canonHash(store.userNotes.scope(snapshot.chatId, readRevision));
   const retained = readRevision
     ? readLoreRetention(store, snapshot.chatId, readRevision)
     : undefined;

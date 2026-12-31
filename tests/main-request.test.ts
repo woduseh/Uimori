@@ -581,12 +581,10 @@ describe('Exact native main preview and terminal submission (synthetic loopback 
       },
       native: { snapshot: () => undefined },
       outline: { freezeFocus: () => undefined },
-      authorNotes: {
+      userNotes: {
         prepareRunInTransaction: (value: RunSnapshot) => value,
-        notes: {
-          scope: () => ({ chatId: work.chatId, history: [] }),
-          canonHash: () => memoryHash('[]'),
-        },
+        scope: () => ({ chatId: work.chatId, history: [] }),
+        canonHash: () => memoryHash('[]'),
       },
     } as unknown as Store;
     const variables = vi

@@ -640,7 +640,7 @@ function translationFailure(
   const code = hooks.signal.aborted ? 'AUXILIARY_CANCELLED' : safeError(error);
   const failureLabel =
     code === 'AUXILIARY_EXECUTION_FAILED' && !(error instanceof TranslationExecutionError)
-      ? reportUnexpectedFailure('auxiliary.job', error)
+      ? reportUnexpectedFailure('translation.job', error)
       : undefined;
   const identifier = (value: unknown) =>
     typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(value) ? value : undefined;

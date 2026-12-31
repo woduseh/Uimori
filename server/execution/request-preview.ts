@@ -400,7 +400,7 @@ export async function inspectNextRequest(
   const profile = store.profiles.snapshot(chat.id, 'main', chat.headRevision);
   const workspace = promptWorkspace(store);
   const target = profile.models.main;
-  const notesRevision = store.authorNotes.notes.revision(chat.id);
+  const notesRevision = store.userNotes.revision(chat.id);
   const corruptCheckpointIds: string[] = [];
   const workControlsRevision =
     readSceneCheckpoint(store, chat.id, chat.headRevision ?? ROOT_SCENE_CHECKPOINT_ID, {
@@ -672,7 +672,7 @@ export async function inspectNextRequest(
     current.settingsRevision !== chat.settingsRevision ||
     store.profiles.get(chat.id).revision !== profile.revision ||
     promptWorkspace(store).revision !== workspace.revision ||
-    store.authorNotes.notes.revision(chat.id) !== notesRevision ||
+    store.userNotes.revision(chat.id) !== notesRevision ||
     (readSceneCheckpoint(store, chat.id, current.headRevision ?? ROOT_SCENE_CHECKPOINT_ID, {
       onCorrupt: 'report',
       corruptIds: corruptCheckpointIds,

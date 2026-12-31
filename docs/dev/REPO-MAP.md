@@ -20,7 +20,7 @@
 - **서버 진입·라우트·오류**: `server/index.ts`, `server/app.ts`, `server/app-errors.ts`
 - **SQLite 스키마·마이그레이션·백업**: `server/db/schema-ddl.ts`(정본 DDL), `server/db/database-schema.ts`(`DATABASE_SCHEMA_VERSION`·마이그레이션), `server/store.ts`, `server/db/backup-service.ts`, `server/db/restore-backup.ts`, `server/db/blob-store.ts` (호환 검증: `tests/schema-migration-equivalence.test.ts`)
 - **인증·세션·MCP 접근 검사**: `server/auth-routes.ts`
-- **사용자 메모와 정정**은 `core/notes.ts`와 `core/user-notes.ts`에 정의한다. 저장과 조회는 `server/story/author-notes-routes.ts`, `server/story/author-notes-store.ts`에서, 편집은 `web/features/story/UserNotesPanel.tsx`, `web/features/story/UserNotesEditor.tsx`에서 처리한다. 채팅의 **작가 노트**(`ChatProfile.authorNote`)는 `web/features/story/DirectingPanel.tsx`에서 따로 편집한다.
+- **사용자 메모와 정정**은 `core/user-notes.ts`에 정의한다. 저장과 조회는 `server/story/user-notes-routes.ts`, `server/story/user-notes-store.ts`에서, 편집은 `web/features/story/UserNotesPanel.tsx`, `web/features/story/UserNotesEditor.tsx`에서 처리한다. 채팅의 **작가 노트**(`ChatProfile.authorNote`)는 `web/features/story/DirectingPanel.tsx`에서 따로 편집한다.
 - **본문 컨텍스트·읽기 도구**: `core/writer-tools.ts`
 - **번역 작업**: `server/execution/translation-job-bridge.ts`, `server/execution/translation-executor.ts`, `server/execution/translation-job-helpers.ts`, `core/translation-execution.ts`
 - **서재·리소스**: `server/library/workspace-routes.ts`, `server/library/product-store.ts`, `server/library/content-input.ts`(작품·페르소나·모듈의 입력 검사와 미디어 참조 변환), `web/features/library/PromptLibrary.tsx`

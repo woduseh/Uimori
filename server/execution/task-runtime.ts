@@ -320,7 +320,9 @@ export class TaskRuntime implements TaskQueuePort {
                   ? error.message
                   : undefined);
               const message = expected ?? 'Auxiliary job failed';
-              const label = expected ? undefined : reportUnexpectedFailure('auxiliary.job', error);
+              const label = expected
+                ? undefined
+                : reportUnexpectedFailure('translation.job', error);
               if (current.status === 'queued')
                 this.store.failQueuedJob(id, current.generation, message, label);
               else if (current.status === 'running')
