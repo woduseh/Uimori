@@ -4,6 +4,8 @@
 
 ## 주요 마일스톤
 
+- **`v1.9.1`** ([v1.9.1](docs/releases/v1.9.1.md))
+  - OpenAI Batch는 공식 주소의 **OpenAI Responses** 연결에서만 새로 접수해요. v1.9.0에서 Chat Completions나 외부 주소에 Batch를 설정했다면 모델 프리셋을 열어 실시간으로 다시 저장해 주세요. 이미 접수된 작업은 기존 배치 ID로 결과를 회수해요.
 - **`v1.9.0`** ([v1.9.0](docs/releases/v1.9.0.md))
   - **OpenAI Batch**로 본문과 번역을 예약할 수 있어요. Responses와 Chat Completions를 지원하며, 서버 재시작 후 저장된 배치 ID로 결과를 이어 받아요. 스키마 36으로 이관할 때 기존 배치 기록을 유지해요.
 - **`v1.7.0`** ([v1.7.0](docs/releases/v1.7.0.md))
