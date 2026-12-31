@@ -1,5 +1,5 @@
 import {
-  INPUT_SUGGESTION_MAX_CHARS,
+  inputSuggestionMaxChars,
   INPUT_SUGGESTION_MAX_HISTORY,
   type StoredInputSuggestionSlot,
   type StoredInputSuggestions,
@@ -23,7 +23,7 @@ function normalizeSuggestionKey(text: string): string {
   return text.replace(/\s+/gu, ' ').trim().toLowerCase();
 }
 
-function parseStoredItems(raw: string): string[] {
+function parseStoredItems(raw: string, maxChars: number): string[] {
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -32,7 +32,7 @@ function parseStoredItems(raw: string): string[] {
     for (const item of parsed) {
       if (typeof item !== 'string') continue;
       const trimmed = item.replace(/\r\n?/gu, '\n').trim();
-      if (!trimmed || [...trimmed].length > INPUT_SUGGESTION_MAX_CHARS) continue;
+      if (!trimmed || [...trimmed].length > maxChars) continue;
       const key = normalizeSuggestionKey(trimmed);
       if (seen.has(key)) continue;
       seen.add(key);
@@ -45,13 +45,14 @@ function parseStoredItems(raw: string): string[] {
 }
 
 function rowToSlot(row: RawRow): StoredInputSuggestionSlot | null {
-  const items = parseStoredItems(row.items_json);
+  const draftPrefix = row.kind === 'draft' ? String(row.draft_prefix ?? '') : '';
+  const items = parseStoredItems(row.items_json, inputSuggestionMaxChars(draftPrefix));
   if (!items.length) return null;
   const rawIndex = Number(row.active_index);
   const activeIndex =
     Number.isInteger(rawIndex) && rawIndex >= 0 && rawIndex < items.length ? rawIndex : 0;
   return {
-    draftPrefix: String(row.draft_prefix ?? ''),
+    draftPrefix,
     items,
     activeIndex,
     updatedAt: String(row.updated_at),
@@ -61,14 +62,15 @@ function rowToSlot(row: RawRow): StoredInputSuggestionSlot | null {
 export function mergeSuggestionHistory(
   existingItems: readonly string[],
   incomingItems: readonly string[],
-  maxHistory = INPUT_SUGGESTION_MAX_HISTORY
+  maxHistory = INPUT_SUGGESTION_MAX_HISTORY,
+  maxChars = inputSuggestionMaxChars()
 ): { items: string[]; activeIndex: number } {
   const merged: string[] = [];
   const seen = new Map<string, number>();
 
   for (const item of existingItems) {
     const cleaned = item.replace(/\r\n?/gu, '\n').trim();
-    if (!cleaned || [...cleaned].length > INPUT_SUGGESTION_MAX_CHARS) continue;
+    if (!cleaned || [...cleaned].length > maxChars) continue;
     const key = normalizeSuggestionKey(cleaned);
     if (seen.has(key)) continue;
     seen.set(key, merged.length);
@@ -79,7 +81,7 @@ export function mergeSuggestionHistory(
   let firstIncomingExistingIndex = -1;
   for (const item of incomingItems) {
     const cleaned = item.replace(/\r\n?/gu, '\n').trim();
-    if (!cleaned || [...cleaned].length > INPUT_SUGGESTION_MAX_CHARS) continue;
+    if (!cleaned || [...cleaned].length > maxChars) continue;
     const key = normalizeSuggestionKey(cleaned);
     const existingIndex = seen.get(key);
     if (existingIndex !== undefined) {
@@ -211,8 +213,14 @@ export function saveStoredInputSuggestions(
       Boolean(existing) &&
       existing!.source_hash === input.sourceHash &&
       (kind === 'empty' || existing!.draft_prefix === draftPrefix);
-    const previousItems = canAccumulate ? parseStoredItems(existing!.items_json) : [];
-    const { items, activeIndex } = mergeSuggestionHistory(previousItems, input.newItems);
+    const maxChars = inputSuggestionMaxChars(draftPrefix);
+    const previousItems = canAccumulate ? parseStoredItems(existing!.items_json, maxChars) : [];
+    const { items, activeIndex } = mergeSuggestionHistory(
+      previousItems,
+      input.newItems,
+      INPUT_SUGGESTION_MAX_HISTORY,
+      maxChars
+    );
     if (!items.length) return null;
 
     const updatedAt = nextMonotonicTimestamp(existing?.updated_at);

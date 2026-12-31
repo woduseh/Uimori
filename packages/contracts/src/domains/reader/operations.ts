@@ -13,7 +13,7 @@ import {
   INPUT_SUGGESTION_DRAFT_PREFIX_MAX_CHARS,
   INPUT_SUGGESTION_MAX_AVOID,
   INPUT_SUGGESTION_MAX_CANDIDATES,
-  INPUT_SUGGESTION_MAX_CHARS,
+  inputSuggestionMaxChars,
   INPUT_SUGGESTION_MAX_HISTORY,
   INPUT_TRANSLATION_LANGUAGE_CODES,
   REQUEST_IMAGE_DIMENSION_MAX,
@@ -132,6 +132,15 @@ export type SelectionRevisionInput = z.infer<typeof selectionRevisionInput>;
 export const selectionRevisionResult = z.strictObject({ text: z.string() });
 export type SelectionRevisionResult = z.infer<typeof selectionRevisionResult>;
 
+const draftPrefixText = z
+  .string()
+  .refine((s) => [...s].length <= INPUT_SUGGESTION_DRAFT_PREFIX_MAX_CHARS);
+const suggestionText = z.string().min(1);
+function suggestionsFit(items: string[], draftPrefix?: string) {
+  const max = inputSuggestionMaxChars(draftPrefix);
+  return items.every((s) => [...s].length <= max);
+}
+
 const suggestInput = z
   .strictObject({
     chatId: id,
@@ -142,9 +151,15 @@ const suggestInput = z
     settingsRevision: revision,
     suggestionRevision: revision,
     trigger: z.enum(['manual', 'auto']),
-    avoid: z.array(nonBlank(INPUT_SUGGESTION_MAX_CHARS)).max(INPUT_SUGGESTION_MAX_AVOID).optional(),
-    draftPrefix: nonBlank(INPUT_SUGGESTION_DRAFT_PREFIX_MAX_CHARS).optional(),
+    avoid: z
+      .array(suggestionText.refine((s) => !!s.trim()))
+      .max(INPUT_SUGGESTION_MAX_AVOID)
+      .optional(),
+    draftPrefix: draftPrefixText.refine((s) => !!s.trim()).optional(),
     preferTranslation: z.boolean().optional(),
+  })
+  .refine(({ avoid, draftPrefix }) => !avoid || suggestionsFit(avoid, draftPrefix), {
+    path: ['avoid'],
   })
   .refine((input) => input.trigger !== 'auto' || input.draftPrefix === undefined, {
     message: 'Automatic suggestions cannot include draft text',
@@ -152,17 +167,14 @@ const suggestInput = z
   });
 export type SuggestInput = z.infer<typeof suggestInput>;
 
-const suggestionText = z
-  .string()
-  .min(1)
-  .refine((s) => [...s].length <= INPUT_SUGGESTION_MAX_CHARS);
-
-export const storedInputSuggestionSlot = z.strictObject({
-  draftPrefix: z.string().max(INPUT_SUGGESTION_DRAFT_PREFIX_MAX_CHARS),
-  items: z.array(suggestionText).min(1).max(INPUT_SUGGESTION_MAX_HISTORY),
-  activeIndex: z.int().nonnegative(),
-  updatedAt: z.string(),
-});
+export const storedInputSuggestionSlot = z
+  .strictObject({
+    draftPrefix: draftPrefixText,
+    items: z.array(suggestionText).min(1).max(INPUT_SUGGESTION_MAX_HISTORY),
+    activeIndex: z.int().nonnegative(),
+    updatedAt: z.string(),
+  })
+  .refine(({ items, draftPrefix }) => suggestionsFit(items, draftPrefix));
 export type StoredInputSuggestionSlot = z.infer<typeof storedInputSuggestionSlot>;
 
 export const storedInputSuggestions = z.strictObject({
@@ -429,14 +441,18 @@ export const readerOperations = {
   suggestInput: defineOperation(
     'reader.suggestInput',
     suggestInput,
-    z.strictObject({
-      suggestion: z
-        .string()
-        .refine((s) => [...s].length <= INPUT_SUGGESTION_MAX_CHARS)
-        .nullable(),
-      suggestions: z.array(suggestionText).max(INPUT_SUGGESTION_MAX_CANDIDATES),
-      stored: storedInputSuggestionSlot.nullable(),
-    })
+    z
+      .strictObject({
+        suggestion: suggestionText.nullable(),
+        suggestions: z.array(suggestionText).max(INPUT_SUGGESTION_MAX_CANDIDATES),
+        stored: storedInputSuggestionSlot.nullable(),
+      })
+      .refine(({ suggestion, suggestions, stored }) =>
+        suggestionsFit(
+          suggestion === null ? suggestions : [suggestion, ...suggestions],
+          stored?.draftPrefix
+        )
+      )
   ),
   translateInput: defineOperation(
     'reader.translateInput',
