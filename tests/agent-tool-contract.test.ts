@@ -971,6 +971,14 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
       expect: 'ACP_IMAGE_AIRLOCK_UNAVAILABLE',
     },
   },
+  script_run: {
+    [SINGLE]: {
+      args: () => ({
+        code: 'console.log("ok");',
+      }),
+      expect: 'ACP_SCRIPT_RUNNER_UNAVAILABLE',
+    },
+  },
   settings_manage: {
     read: { args: () => ({ action: 'read' }) },
     update: {

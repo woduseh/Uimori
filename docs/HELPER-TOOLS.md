@@ -2,7 +2,7 @@
 
 네이티브 작품의 집필 방식과 서술권은 창작 프리셋의 `/program/defaultPolicy`에서 정해요. 작품에서 유지할 구도·시점·형식·인식 경계 등만 `/work/policy`에 지정하세요. 예를 들어 `resource_patch`로 `/work/policy/context/epistemicMode`를 `strict`로 설정하면 다른 값은 그대로 프롬프트를 따라요. 예전 `/work/defaultPolicy`와 `/work/policyInheritance`도 저장·수정 시 변환하며, 옛 모드·서술권 지정은 적용하지 않아요.
 
-도우미는 Antigravity(ACP)에서 14개 도구(공통 도구 13개 + 나노바나나 `image_studio`)로 채팅과 서재 자료를 조회·수정해요. 삭제는 항상 확인하고, 유료 생성은 **설정 → 에이전트와 구독 → 유료 생성 전에 확인**을 켰을 때 승인 카드를 보여줘요. [도우미 작업과 대화](USAGE.md#도우미-작업과-대화)
+도우미는 Antigravity(ACP)에서 15개 도구(공통 도구 13개 + Antigravity 전용 `image_studio`·`script_run`)로 채팅과 서재 자료를 조회·수정해요. 삭제는 항상 확인하고, 유료 생성은 **설정 → 에이전트와 구독 → 유료 생성 전에 확인**을 켰을 때 승인 카드를 보여줘요. [도우미 작업과 대화](USAGE.md#도우미-작업과-대화)
 
 ## 도우미가 할 수 있는 일
 
@@ -38,6 +38,7 @@
   - `stage`: 기존 봇·패키지 이미지(`package-image`), 장면 삽화 컷(`illustration-cut`), 삽화 레퍼런스(`illustration-reference`), 서재 폴더 표지(`folder-cover`), 삽화 프리셋 대표 이미지(`illustration-preset-preview`)를 현재 세션의 에어락 파일 경로로 내보내 편집 참고 이미지로 전달해요.
   - `preview`: 생성·편집한 이미지를 별도 슬롯에 저장하지 않고 도우미 대화에 인라인으로 미리 보여줘요.
   - `save`: 완성된 이미지를 봇·패키지 이미지(초상화 지정 및 의미 있는 새 슬러그 `imageId` 생성 가능), 채팅 삽화 레퍼런스, 장면 삽화 컷(신규 등록 또는 같은 장면 비활성 `render` 잡 `replaceJobId` 교체, `expectedSourceHash` 필수), 서재 폴더 표지, 삽화 프리셋 대표 이미지(`illustration-preset-preview`), 사용자 테마 에셋(`theme-asset`, `themeId`·`assetName` 지정 가능)에 등록하거나 교체해요(`expectedRevision`은 모두 선택 인수). 외부 `/api/mcp`에는 노출되지 않아요.
+- **세션 격리 스크립트 실행 (`script_run`, Antigravity 전용)**: 대용량 도구 출력(`.system_generated/steps/*/output.txt`) 파싱·문단/번역 대조·정규식 검사·통계 계산·세션 `scratch/` 정리를 호스트 셸 없이 안전하게 수행하는 Node.js 권한 샌드박스(`--permission`) 도구예요. 현재 세션의 `brain/<sessionId>`·`staged-images/<sessionId>`·Uimori MCP 스키마는 읽기 전용으로, `brain/<sessionId>/scratch`는 읽기·쓰기로 열리며, 네트워크·자식 프로세스·워커·호스트 파일·시크릿 환경변수는 런타임 수준에서 차단돼요. 외부 `/api/mcp`에는 노출되지 않아요.
 
 ## 에셋 등록과 교체
 
@@ -68,7 +69,7 @@
 - **편집 중인 위치**: 편집기에서 도우미를 부르면 지금 보는 영역·항목·칸(`section`/`item`/`field` 및 `editorPath`) 메타데이터가 요청 문맥에 함께 전달돼 도우미가 위치를 찾는 단계를 건너뛰고, 선택한 글은 화면의 추천 질문 칩 생성에 활용돼요. 이 위치는 참고 정보일 뿐 도우미가 고칠 수 있는 범위를 넓히거나 좁히지 않아요. [편집기에서 도우미에게 묻기](EDITING.md#편집기에서-도우미에게-묻기)
 - **읽기 전용 조회 격리**: SQL 조회(`db_query`)는 18개 임시 읽기 전용 뷰(`agent_*`)만 허용하는 별도 read-only SQLite 연결(결과 400,000자·셀 기본 16,000자/최대 200,000자·SQL 12,000자·최대 500행 상한)에서 실행되며, 숨김 자료(`library_hidden`), 쓰기, 자격 증명·세션 등 비밀 기본 테이블 접근을 차단해요.
 - **실행기 격리 게이트**:
-  - **Antigravity**: 격리된 작업 디렉터리·시크릿 제거 환경변수와 네이티브 HTTP MCP(`/api/acp/mcp`)로 연결하며 `PreToolUse` 허용목록 훅이 해시 접두사가 붙은 `mcp_uimori_<hex>_*` 이름까지 정규화해 `mcp_uimori_*`, `search_web`, `invoke_subagent(TypeName="image-generator")`, `generate_image`(입력 `ImagePaths`는 현재 세션 에어락과 `brain/<sessionId>` 내부로 제한), 같은 범위 이미지 `read_file`, 부모 회신 `send_message`만 허용해요.
+  - **Antigravity**: 격리된 작업 디렉터리·시크릿 제거 환경변수와 네이티브 HTTP MCP(`/api/acp/mcp`)로 연결하며, `PreToolUse` 정책 훅이 JSON 결정 계약(`exit 0` + `allow`/`auto_approve`/`deny`)으로 동작해요. 해시 접두사가 붙은 `mcp_uimori_<hex>_*`·`call_mcp_tool`·`list_resources`/`read_resource`, 웹 검색·공개 웹 페이지 읽기, `update_steps`/`update_focus`, `research`·`self`·`image-generator`·커스텀 서브에이전트(`browser` 제외), 현재 세션 `brain/<sessionId>`·`staged-images/<sessionId>`·Uimori MCP 스키마 범위의 `read_file`·검색, 세션 브레인(`.system_generated` 제외) 내 `write_file`/`edit_file`, 세션 이미지 범위 `generate_image`를 허용하고, 호스트 셸(`run_command`)이나 세션 경계 밖 접근은 턴을 중단하지 않고 `script_run` 등 안전한 대안 안내와 함께 차단해요.
   - 외부 `/api/mcp` 엔드포인트는 기본적으로 유료 생성과 삭제를 잠가 두며, **설정 → 에이전트와 구독**의 `MCP에서 유료 생성도 허용`(`mcpAllowPaidGeneration`)과 `MCP에서 삭제도 확인 없이 허용`(`mcpAllowDelete`) 스위치로 각각 제어해요.
 - **실행 중단과 되돌리기**: 응답 생성 중 정지 버튼으로 즉시 중단(`session/cancel`)할 수 있어요. 도우미가 저장한 변경은 자료의 직전 저장본으로 되돌리거나 백업에서 복구할 수 있어요.
 
@@ -94,7 +95,7 @@
 
 ### Tool behavior and scope
 
-- The in-app helper and external MCP share one unified per-domain Action Registry (`AGENT_TOOL_REGISTRY`, Zod v4 schemas): 13 common tools are exposed over external `/api/mcp`, and Antigravity connects via native HTTP MCP to `/api/acp/mcp` (per-boot bearer token + `X-Uimori-Acp-Bridge`) with 14 tools (adding `image_studio` for Nano Banana `stage`/`preview`/`save`). Over external `/api/mcp`, non-paid writes are allowed by default, irreversible deletes require `mcpAllowDelete`, and the 6 paid story/illustration actions (`task_control`: `scene_request`, `scene_translate`, `retry`; `illustration_manage`: `generate`, `cut_redraw`, `cut_revise`) require `mcpAllowPaidGeneration` (**설정 → 에이전트와 구독**), while `settings_manage`(`vertex_compare`), legacy Risu paid `startId` on `chat_manage`(`create`), external HTTPS font `url` downloads, browser unsaved editor drafts (`source="editor"`), and live reader selections (`source="selection"`) stay blocked. In-app helper sessions additionally reserve each turn before asynchronous resume to prevent concurrent overlapping turns, and can invoke all 7 paid generation actions, delete actions behind real-time confirmation cards, unsaved editor reads, same-turn selection reads, and `image_studio`.
+- The in-app helper and external MCP share one unified per-domain Action Registry (`AGENT_TOOL_REGISTRY`, Zod v4 schemas): 13 common tools are exposed over external `/api/mcp`, and Antigravity connects via native HTTP MCP to `/api/acp/mcp` (per-boot bearer token + `X-Uimori-Acp-Bridge`) with 15 tools (adding `image_studio` for Nano Banana `stage`/`preview`/`save`, and `script_run` for Node.js `--permission`-isolated JS/TS scripts over the session workspace). Over external `/api/mcp`, non-paid writes are allowed by default, irreversible deletes require `mcpAllowDelete`, and the 6 paid story/illustration actions (`task_control`: `scene_request`, `scene_translate`, `retry`; `illustration_manage`: `generate`, `cut_redraw`, `cut_revise`) require `mcpAllowPaidGeneration` (**설정 → 에이전트와 구독**), while `settings_manage`(`vertex_compare`), legacy Risu paid `startId` on `chat_manage`(`create`), external HTTPS font `url` downloads, browser unsaved editor drafts (`source="editor"`), and live reader selections (`source="selection"`) stay blocked. In-app helper sessions additionally reserve each turn before asynchronous resume to prevent concurrent overlapping turns, and can invoke all 7 paid generation actions, delete actions behind real-time confirmation cards, unsaved editor reads, same-turn selection reads, `image_studio`, and `script_run`.
 - A library-scoped helper can still reach chat operations by passing `chatId`.
 - Use `story_edit` (`read` or `search`) for live scenes. Use the source ID when editing. See [Search and partial reads](#search-and-partial-reads) for the difference between the reader’s numbering and the count of enabled scenes.
 - Each ACP turn prepends a `[UIMORI_CONTEXT]` header with the current scope (`chat` or `library`), chat metadata/revisions/latest scene guards (when in a chat), any reader selection guards, and open editor metadata (`editorKind`, `editorContentKind`, `editorSource`, `editorTargetId`, `editorRevision`, focus location). Unsaved editor drafts are read via `resource_read(source="editor")`.
@@ -123,7 +124,7 @@
 
 ### Confirmation before deletion or paid generation
 
-- Antigravity sends `session/request_permission`. Destructive Uimori actions always pause and display an inline confirmation card (`허용` / `거절`); the 7 paid generation actions pause when `helperConfirmPaidGeneration` is enabled (**설정 → 에이전트와 구독**, checked live on every tool call) and run immediately when disabled. Non-allowlisted built-in tools are denied automatically at both the `PreToolUse` hook and permission-gate layers.
+- Antigravity sends `session/request_permission`. Destructive Uimori actions always pause and display an inline confirmation card (`허용` / `거절`); the 7 paid generation actions pause when `helperConfirmPaidGeneration` is enabled (**설정 → 에이전트와 구독**, checked live on every tool call) and run immediately when disabled. Host-escaping tools (such as `run_command` or reads/writes outside the session workspace) are intercepted at the `PreToolUse` hook layer with an explicit JSON deny and guidance (e.g. pointing to `script_run`) without aborting the turn, and remain defense-in-depth guarded at the permission-gate layer.
 - Allowing a card resumes the paused tool call immediately in the same turn; denying it cancels the tool call with zero side effects and records a visible rejected card in the conversation thread.
 - Over external `/api/mcp`, paid generation actions require `mcpAllowPaidGeneration` (default off) and destructive actions require `mcpAllowDelete` (default off).
 

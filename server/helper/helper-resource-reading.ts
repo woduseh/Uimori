@@ -184,33 +184,6 @@ export function readHelperResource(
   }
   const saved = readResource(store, kind, id);
   let model = editableResource(kind, saved);
-  const contentFormat = nativeFormat(kind, saved);
-  if (args.includeBodies) {
-    const requestedPath = typeof args.path === 'string' ? args.path : null;
-    const normalizedRequested =
-      kind === 'content' && requestedPath
-        ? normalizeUnifiedWorkPath(requestedPath, contentFormat ?? 'native-work-v1')
-        : requestedPath;
-    const requestedSegments =
-      normalizedRequested !== null && normalizedRequested.startsWith('/')
-        ? parts(normalizedRequested)
-        : null;
-    const requestedList = requestedSegments ? resourceListKind(requestedSegments) : null;
-    const isKeyedCollection =
-      requestedSegments !== null &&
-      keyedCollectionSpecForSegments(kind, requestedSegments) !== null;
-    const supported =
-      paths === undefined &&
-      ((kind === 'prompt-preset' && requestedPath === PRESET_TEMPLATE_PATH) ||
-        isKeyedCollection ||
-        (requestedList !== null && listMatchesResource(kind, requestedList)));
-    if (!supported)
-      throw new HelperToolError(
-        400,
-        'INVALID_ARGUMENTS',
-        'includeBodies only applies to a single path read of a prompt, lore, terms, regex, trigger, or keyed work/graph list'
-      );
-  }
   if (args.version !== undefined && args.version !== 'current' && args.version !== 'previous')
     throw new HelperToolError(400, 'INVALID_ARGUMENTS', "version must be 'current' or 'previous'");
   const previous = args.version === 'previous';

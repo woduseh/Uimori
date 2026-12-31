@@ -773,42 +773,54 @@ export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
     let truncated = false;
     let truncatedCells = 0;
     let chars = 0;
-    for (const row of statement.iterate(...(params as SQLInputValue[]))) {
-      if (rows.length >= limit) {
-        truncated = true;
-        break;
-      }
-      const projected = Object.fromEntries(
-        Object.entries(row).map(([key, value]) => [
-          key,
-          typeof value === 'bigint'
-            ? value <= BigInt(Number.MAX_SAFE_INTEGER) && value >= BigInt(Number.MIN_SAFE_INTEGER)
-              ? Number(value)
-              : value.toString()
-            : value instanceof Uint8Array
-              ? { bytes: value.byteLength, omitted: true }
-              : typeof value === 'string' && value.length > maxCellChars
-                ? (++truncatedCells,
-                  {
-                    preview: value.slice(0, maxCellChars),
-                    totalChars: value.length,
-                    truncated: true,
-                  })
-                : value,
-        ])
-      );
-      const size = JSON.stringify(projected).length;
-      if (chars + size > MAX_RESULT_CHARS) {
-        if (rows.length === 0) {
-          throw new Error(
-            'DATA_ROW_TOO_LARGE: A single row exceeded the result size limit. Select fewer columns or pass a smaller maxCellChars.'
-          );
+    try {
+      for (const row of statement.iterate(...(params as SQLInputValue[]))) {
+        if (rows.length >= limit) {
+          truncated = true;
+          break;
         }
-        truncated = true;
-        break;
+        const projected = Object.fromEntries(
+          Object.entries(row).map(([key, value]) => [
+            key,
+            typeof value === 'bigint'
+              ? value <= BigInt(Number.MAX_SAFE_INTEGER) && value >= BigInt(Number.MIN_SAFE_INTEGER)
+                ? Number(value)
+                : value.toString()
+              : value instanceof Uint8Array
+                ? { bytes: value.byteLength, omitted: true }
+                : typeof value === 'string' && value.length > maxCellChars
+                  ? (++truncatedCells,
+                    {
+                      preview: value.slice(0, maxCellChars),
+                      totalChars: value.length,
+                      truncated: true,
+                    })
+                  : value,
+          ])
+        );
+        const size = JSON.stringify(projected).length;
+        if (chars + size > MAX_RESULT_CHARS) {
+          if (rows.length === 0) {
+            throw new Error(
+              'DATA_ROW_TOO_LARGE: A single row exceeded the result size limit. Select fewer columns or pass a smaller maxCellChars.'
+            );
+          }
+          truncated = true;
+          break;
+        }
+        rows.push(projected);
+        chars += size;
       }
-      rows.push(projected);
-      chars += size;
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        /column index out of range|bind parameter|parameter index/iu.test(error.message)
+      ) {
+        throw new Error(
+          `DATA_QUERY_PARAMS_INVALID: SQL bind parameter count does not match ? placeholders in the query (passed ${params.length} param(s)). Remove unused params or add matching ? placeholders.`
+        );
+      }
+      throw error;
     }
 
     return {

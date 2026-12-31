@@ -214,6 +214,7 @@ export async function authorizeAcpToolCall(
   const decision = evaluateAcpPermission(host.store, wire, {
     stagedImagesDir: host.paths.stagedImagesDir,
     brainDir: host.paths.brainDir,
+    mcpDir: host.paths.mcpDir,
   });
 
   const recordToolState = (patch: Partial<AcpToolCallState>) => {

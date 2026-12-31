@@ -255,7 +255,7 @@ function prepareSceneSearch(store: Store, chatId: string, args: Record<string, u
     throw new HttpError(400, 'Invalid regex option');
   const regex = args.regex === true;
   const raw = args.patterns;
-  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 8)
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 32)
     throw new HttpError(400, 'Invalid search patterns');
   const patterns = raw.map((value) => text(value, 'search pattern', 256));
   if (regex) {

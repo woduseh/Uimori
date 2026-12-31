@@ -4,7 +4,14 @@ import { agentPermissions } from '../helper/agent-permissions.js';
 import { findAgentTool, findAgentToolSpec, isAgentToolDelete } from '../helper/agent-tools.js';
 import type { Store } from '../store.js';
 import {
+  extractSearchTargetPath,
+  extractUrlTarget,
   isAllowedAcpImageFilePath,
+  isAllowedAcpReadPath,
+  isAllowedAcpSearchPath,
+  isAllowedAcpWritePath,
+  isSafePublicHttpUrl,
+  isUimoriMcpServerName,
   stripUimoriMcpToolPrefix,
   type PreToolUseAllowlistRoots,
 } from './pretool-allowlist-hook.js';
@@ -53,6 +60,19 @@ export type ParsedRawInput =
   | { status: 'omitted'; value: Record<string, unknown> }
   | { status: 'valid'; value: Record<string, unknown> }
   | { status: 'invalid' };
+
+const ALLOWED_BUILTIN_TOOLS = new Map<string, string>([
+  ['search_web', '웹 검색'],
+  ['update_steps', '진행 단계 정리'],
+  ['update_focus', '작업 상태 갱신'],
+  ['ask_question', '질문하기'],
+  ['define_subagent', '서브에이전트 정의'],
+  ['manage_subagents', '서브에이전트 관리'],
+  ['manage_task', '작업 관리'],
+]);
+
+const SESSION_SEARCH_TOOLS = new Set(['find_by_name', 'grep_search', 'list_dir']);
+const PUBLIC_URL_TOOLS = new Set(['read_url', 'read_url_content']);
 
 export function parseRawInput(rawInput: unknown): ParsedRawInput {
   if (rawInput === undefined) {
@@ -246,92 +266,69 @@ function describeToolAction(
   }
 }
 
-export function formatToolCallLabel(rawName: string, rawInput?: unknown): string {
-  const args = normalizeRawInput(rawInput);
-  if (rawName === 'search_web') return '웹 검색';
-  if (rawName === 'invoke_subagent' && args.TypeName === 'image-generator') {
-    return '나노바나나 이미지 생성';
-  }
-  if (rawName === 'generate_image') return '나노바나나 이미지 생성';
-  if (rawName === 'read_file') return '이미지 확인';
-  if (rawName === 'update_steps') return '진행 단계 정리';
-  if (rawName === 'update_focus') return '작업 상태 갱신';
-  const stripped = stripUimoriPrefix(rawName);
-  if (!stripped) return rawName;
+const UIMORI_TOOL_LABELS: Record<string, string> = {
+  db_query: '데이터 조회',
+  resource_read: '서재 자료 읽기',
+  resource_patch: '서재 자료 수정',
+  resource_save: '서재 자료 저장',
+  entity_manage: '서사 그래프 관리',
+  code_check: '스크립트 검사',
+  chat_manage: '채팅 관리',
+  story_edit: '장면 편집',
+  context_notes: '컨텍스트와 작가 노트',
+  illustration_manage: '삽화 관리',
+  image_studio: '이미지 작업실',
+  script_run: '스크립트 실행',
+  settings_manage: '설정 관리',
+  guide_read: '가이드 읽기',
+  task_control: '작업 제어',
+};
+
+function formatUimoriToolLabel(toolName: string, args: Record<string, unknown>): string {
   const action = typeof args.action === 'string' ? args.action : undefined;
-  const labels: Record<string, string> = {
-    db_query: '데이터 조회',
-    resource_read: '서재 자료 읽기',
-    resource_patch: '서재 자료 수정',
-    resource_save: '서재 자료 저장',
-    code_check: '스크립트 검사',
-    chat_manage: '채팅 관리',
-    story_edit: '장면 편집',
-    context_notes: '컨텍스트와 작가 노트',
-    illustration_manage: '삽화 관리',
-    image_studio: '이미지 작업실',
-    settings_manage: '설정 관리',
-    guide_read: '가이드 읽기',
-    task_control: '작업 제어',
-  };
-  const base = labels[stripped] ?? stripped;
+  const base = UIMORI_TOOL_LABELS[toolName] ?? toolName;
   return action ? `${base} (${action})` : base;
 }
 
-export function evaluateAcpPermission(
+export function formatToolCallLabel(rawName: string, rawInput?: unknown): string {
+  const args = normalizeRawInput(rawInput);
+  const builtinLabel = ALLOWED_BUILTIN_TOOLS.get(rawName);
+  if (builtinLabel) return builtinLabel;
+  if (rawName === 'invoke_subagent') {
+    if (args.TypeName === 'image-generator') return '나노바나나 이미지 생성';
+    if (args.TypeName === 'research') return '자료 조사 서브에이전트';
+    return typeof args.Role === 'string' && args.Role.trim()
+      ? `서브에이전트 (${truncate(args.Role, 32)})`
+      : '서브에이전트 호출';
+  }
+  if (rawName === 'send_message') return '서브에이전트 메시지';
+  if (rawName === 'generate_image') return '나노바나나 이미지 생성';
+  if (rawName === 'read_file') {
+    const filePath = typeof args.Path === 'string' ? args.Path : '';
+    return /\.(png|jpe?g|webp|gif|avif)$/iu.test(filePath) ? '이미지 확인' : '세션 파일 읽기';
+  }
+  if (rawName === 'write_file') return '세션 파일 작성';
+  if (rawName === 'edit_file') return '세션 파일 수정';
+  if (SESSION_SEARCH_TOOLS.has(rawName)) return '세션 파일 검색';
+  if (PUBLIC_URL_TOOLS.has(rawName)) return '웹 페이지 읽기';
+  if (rawName === 'list_resources') return '리소스 목록 확인';
+  if (rawName === 'read_resource') return '리소스 읽기';
+  if (rawName === 'call_mcp_tool' && isUimoriMcpServerName(args.ServerName)) {
+    const toolName = typeof args.ToolName === 'string' ? args.ToolName : '';
+    const innerArgs = normalizeRawInput(args.Arguments);
+    if (toolName) return formatUimoriToolLabel(toolName, innerArgs);
+  }
+  const stripped = stripUimoriPrefix(rawName);
+  if (!stripped) return rawName;
+  return formatUimoriToolLabel(stripped, args);
+}
+
+function evaluateUimoriToolPermission(
   store: Store,
-  params: AcpPermissionWireParams,
-  imageRoots?: PreToolUseAllowlistRoots
+  rawName: string,
+  toolName: string,
+  parsedInput: Exclude<ParsedRawInput, { status: 'invalid' }>
 ): AcpPermissionDecision {
-  const rawName = params.toolCall?.name ?? params.toolCall?.title ?? '';
-  const parsedInput = parseRawInput(params.toolCall?.rawInput);
-  if (parsedInput.status === 'invalid') {
-    return {
-      outcome: 'deny',
-      toolName: rawName || 'unknown',
-      title: rawName ? formatToolCallLabel(rawName) : '잘못된 도구 입력',
-      reason: '도구 입력 형식이 올바르지 않아 실행을 차단했어요.',
-    };
-  }
-  const args = parsedInput.value;
-  const sessionId = typeof params.sessionId === 'string' ? params.sessionId : undefined;
-  if (rawName === 'search_web') {
-    return { outcome: 'allow', toolName: rawName, title: '웹 검색' };
-  }
-  if (rawName === 'invoke_subagent' && args.TypeName === 'image-generator') {
-    return { outcome: 'allow', toolName: rawName, title: '나노바나나 이미지 생성' };
-  }
-  if (rawName === 'generate_image') {
-    const imagePaths = args.ImagePaths;
-    const pathsOk =
-      imagePaths === undefined ||
-      (Array.isArray(imagePaths) &&
-        imagePaths.every((item) => isAllowedAcpImageFilePath(item, imageRoots ?? {}, sessionId)));
-    if (pathsOk) {
-      return { outcome: 'allow', toolName: rawName, title: '나노바나나 이미지 생성' };
-    }
-    return {
-      outcome: 'deny',
-      toolName: rawName,
-      title: '이미지 생성',
-      reason: '허용된 이미지 경로만 편집 입력으로 사용할 수 있어요.',
-    };
-  }
-  if (
-    rawName === 'read_file' &&
-    isAllowedAcpImageFilePath(args.Path, imageRoots ?? {}, sessionId)
-  ) {
-    return { outcome: 'allow', toolName: rawName, title: '이미지 확인' };
-  }
-  const toolName = stripUimoriPrefix(rawName);
-  if (!toolName) {
-    return {
-      outcome: 'deny',
-      toolName: rawName || 'unknown',
-      title: rawName || '허용되지 않은 도구',
-      reason: 'Uimori 내부 도구만 실행할 수 있어요.',
-    };
-  }
   const spec = findAgentToolSpec(toolName);
   const tool = findAgentTool(toolName);
   if (!spec || !tool) {
@@ -342,9 +339,10 @@ export function evaluateAcpPermission(
       reason: '등록되지 않은 Uimori 도구예요.',
     };
   }
+  const args = parsedInput.value;
   const action =
     typeof args.action === 'string' && args.action.length > 0 ? args.action : undefined;
-  const label = formatToolCallLabel(rawName, args);
+  const label = formatUimoriToolLabel(toolName, args);
 
   if (tool.kind === 'multi') {
     if (parsedInput.status !== 'valid' || !action || !Object.hasOwn(tool.actions, action)) {
@@ -392,4 +390,171 @@ export function evaluateAcpPermission(
   }
 
   return { outcome: 'allow', toolName, action, title: label };
+}
+
+export function evaluateAcpPermission(
+  store: Store,
+  params: AcpPermissionWireParams,
+  roots?: PreToolUseAllowlistRoots
+): AcpPermissionDecision {
+  const rawName = params.toolCall?.name ?? params.toolCall?.title ?? '';
+  const parsedInput = parseRawInput(params.toolCall?.rawInput);
+  if (parsedInput.status === 'invalid') {
+    return {
+      outcome: 'deny',
+      toolName: rawName || 'unknown',
+      title: rawName ? formatToolCallLabel(rawName) : '잘못된 도구 입력',
+      reason: '도구 입력 형식이 올바르지 않아 실행을 차단했어요.',
+    };
+  }
+  const args = parsedInput.value;
+  const sessionId = typeof params.sessionId === 'string' ? params.sessionId : undefined;
+  const allowRoots = roots ?? {};
+
+  const builtinLabel = ALLOWED_BUILTIN_TOOLS.get(rawName);
+  if (builtinLabel) {
+    return { outcome: 'allow', toolName: rawName, title: builtinLabel };
+  }
+
+  if (rawName === 'list_resources' || rawName === 'read_resource') {
+    if (isUimoriMcpServerName(args.ServerName)) {
+      return { outcome: 'allow', toolName: rawName, title: formatToolCallLabel(rawName, args) };
+    }
+    return {
+      outcome: 'deny',
+      toolName: rawName,
+      title: formatToolCallLabel(rawName, args),
+      reason: 'Uimori MCP 서버의 리소스만 읽을 수 있어요.',
+    };
+  }
+
+  if (rawName === 'invoke_subagent') {
+    const typeName = typeof args.TypeName === 'string' ? args.TypeName.trim() : '';
+    const workspace = typeof args.Workspace === 'string' ? args.Workspace.trim() : '';
+    if (typeName && typeName !== 'browser' && (!workspace || workspace === 'inherit')) {
+      return { outcome: 'allow', toolName: rawName, title: formatToolCallLabel(rawName, args) };
+    }
+    return {
+      outcome: 'deny',
+      toolName: rawName,
+      title: formatToolCallLabel(rawName, args),
+      reason:
+        typeName === 'browser'
+          ? '브라우저 서브에이전트는 도우미 모드에서 사용할 수 없어요.'
+          : '서브에이전트 형식이 올바르지 않거나 지원되지 않는 워크스페이스 모드예요.',
+    };
+  }
+
+  if (rawName === 'send_message') {
+    const recipient = typeof args.Recipient === 'string' ? args.Recipient.trim() : '';
+    if (recipient) {
+      return { outcome: 'allow', toolName: rawName, title: '서브에이전트 메시지' };
+    }
+    return {
+      outcome: 'deny',
+      toolName: rawName,
+      title: '서브에이전트 메시지',
+      reason: '메시지 수신자 ID가 비어 있어요.',
+    };
+  }
+
+  if (rawName === 'generate_image') {
+    const imagePaths = args.ImagePaths;
+    const pathsOk =
+      imagePaths === undefined ||
+      (Array.isArray(imagePaths) &&
+        imagePaths.every((item) => isAllowedAcpImageFilePath(item, allowRoots, sessionId)));
+    if (pathsOk) {
+      return { outcome: 'allow', toolName: rawName, title: '나노바나나 이미지 생성' };
+    }
+    return {
+      outcome: 'deny',
+      toolName: rawName,
+      title: '이미지 생성',
+      reason: '허용된 이미지 경로만 편집 입력으로 사용할 수 있어요.',
+    };
+  }
+
+  if (rawName === 'read_file') {
+    if (isAllowedAcpReadPath(args.Path, allowRoots, sessionId)) {
+      return { outcome: 'allow', toolName: rawName, title: formatToolCallLabel(rawName, args) };
+    }
+    return {
+      outcome: 'deny',
+      toolName: rawName,
+      title: formatToolCallLabel(rawName, args),
+      reason: '현재 세션 작업 폴더와 Uimori MCP 문서 범위의 파일만 읽을 수 있어요.',
+    };
+  }
+
+  if (rawName === 'write_file' || rawName === 'edit_file') {
+    if (isAllowedAcpWritePath(args.Path, allowRoots, sessionId)) {
+      return { outcome: 'allow', toolName: rawName, title: formatToolCallLabel(rawName, args) };
+    }
+    return {
+      outcome: 'deny',
+      toolName: rawName,
+      title: formatToolCallLabel(rawName, args),
+      reason: '현재 세션 작업 폴더(scratch) 안에서만 파일을 작성·수정할 수 있어요.',
+    };
+  }
+
+  if (SESSION_SEARCH_TOOLS.has(rawName)) {
+    if (isAllowedAcpSearchPath(extractSearchTargetPath(args), allowRoots, sessionId)) {
+      return { outcome: 'allow', toolName: rawName, title: '세션 파일 검색' };
+    }
+    return {
+      outcome: 'deny',
+      toolName: rawName,
+      title: '세션 파일 검색',
+      reason: '현재 세션 작업 폴더 범위 안에서만 파일을 검색할 수 있어요.',
+    };
+  }
+
+  if (PUBLIC_URL_TOOLS.has(rawName)) {
+    if (isSafePublicHttpUrl(extractUrlTarget(args))) {
+      return { outcome: 'allow', toolName: rawName, title: '웹 페이지 읽기' };
+    }
+    return {
+      outcome: 'deny',
+      toolName: rawName,
+      title: '웹 페이지 읽기',
+      reason: '공개 http/https 웹 주소만 읽을 수 있어요.',
+    };
+  }
+
+  if (rawName === 'call_mcp_tool') {
+    if (!isUimoriMcpServerName(args.ServerName) || typeof args.ToolName !== 'string') {
+      return {
+        outcome: 'deny',
+        toolName: rawName,
+        title: rawName,
+        reason: 'Uimori 내부 도구만 실행할 수 있어요.',
+      };
+    }
+    const innerParsed = parseRawInput(args.Arguments);
+    if (innerParsed.status === 'invalid') {
+      return {
+        outcome: 'deny',
+        toolName: args.ToolName,
+        title: formatUimoriToolLabel(args.ToolName, {}),
+        reason: '도구 입력 형식이 올바르지 않아 실행을 차단했어요.',
+      };
+    }
+    return evaluateUimoriToolPermission(store, rawName, args.ToolName, innerParsed);
+  }
+
+  const toolName = stripUimoriPrefix(rawName);
+  if (!toolName) {
+    return {
+      outcome: 'deny',
+      toolName: rawName || 'unknown',
+      title: rawName || '허용되지 않은 도구',
+      reason:
+        rawName === 'run_command'
+          ? '호스트 셸 대신 격리된 스크립트 실행 도구(script_run)를 사용해 주세요.'
+          : 'Uimori 도우미에서 허용된 도구만 실행할 수 있어요.',
+    };
+  }
+  return evaluateUimoriToolPermission(store, rawName, toolName, parsedInput);
 }
