@@ -9,9 +9,9 @@
 - 원문·번역을 직접 편집하고, 회상 시점·장면 갈림길·독립 채팅 사본으로 분기를 자유롭게 오가요.
 - 이야기 기억, 작가 노트, 장면 삽화, 독립/전체 백업 기능을 제공해요.
 
-> **현재 버전 `v1.9.2` · DB 스키마 36**
+> **현재 버전 `v1.9.3` · DB 스키마 36**
 >
-> Antigravity 도우미가 세션별 워커 격리와 Node.js 권한 샌드박스(`script_run`), 세션 작업공간(`read_file`·`write_file`·서브에이전트)과 실시간 진행 단계 표시를 지원해 긴 분석·편집 작업도 중단 없이 이어갈 수 있어요. **Windows 포터블 v1.5.6·v1.6.0은 업데이트 전에 작업실 전체 백업을 내려받아 주세요.** [업데이트와 복구](docs/UPDATES.md) · [변경 이력](CHANGELOG.md) · [호환성 정책](docs/COMPATIBILITY.md)
+> 도우미가 사용자 메모를 읽거나 쓸 때 활동 내역에 **컨텍스트와 사용자 메모**라고 표시해요. 도구 설명에는 갈림길별 메모와 채팅 전체에 적용되는 작가 노트의 차이를 명시했어요. **Windows 포터블 v1.5.6·v1.6.0은 업데이트 전에 작업실 전체 백업을 내려받아 주세요.** [업데이트와 복구](docs/UPDATES.md) · [변경 이력](CHANGELOG.md) · [호환성 정책](docs/COMPATIBILITY.md)
 
 ## 화면 미리보기
 
@@ -27,7 +27,7 @@
 
 **준비물**: 64비트 Windows와 최신 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). Node.js와 SQLite 런타임이 함께 들어 있어요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 최신 Windows 무설치 압축 파일(`uimori-v1.9.2-win-x64.zip`)을 내려받아 원하는 폴더에 **모두 압축 해제**해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 최신 Windows 무설치 압축 파일(`uimori-v1.9.3-win-x64.zip`)을 내려받아 원하는 폴더에 **모두 압축 해제**해요.
 2. 폴더 안의 **`Uimori 실행.cmd`**를 더블클릭하면 서버가 켜지고 브라우저에서 [로컬 앱](http://127.0.0.1:4310)이 자동으로 열려요 (종료할 때는 실행 창에서 `Ctrl+C`).
 3. 업데이트 전 **설정 → 백업과 복원 → 백업 다운로드**로 작업실 사본을 보관해요. 서버를 종료한 뒤 **`Uimori 업데이트.cmd`**를 더블클릭하면 `data/`와 기존 `backups/`를 유지하면서 `app/`과 실행 파일·안내문 등을 갱신해요. [포터블 업데이트와 복구](docs/UPDATES.md#수동-릴리스-업데이트)
 
@@ -35,11 +35,11 @@
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v1.9.2` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v1.9.3` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v1.9.2 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v1.9.3 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
