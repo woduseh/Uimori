@@ -47,7 +47,7 @@ export const costEstimate = z.strictObject({
 });
 export type CostEstimate = z.infer<typeof costEstimate>;
 
-export const providerConnectionTest = z.strictObject({
+export const providerTestStatus = z.strictObject({
   id: z.string(),
   modelId: z.string(),
   modelRevision: revision,
@@ -78,7 +78,7 @@ export const providerConnectionTest = z.strictObject({
   }),
   estimatedCost: costEstimate.optional(),
 });
-export type ProviderConnectionTest = z.infer<typeof providerConnectionTest>;
+export type ProviderTestStatus = z.infer<typeof providerTestStatus>;
 
 export const jevSettings = z.strictObject({
   revision,
@@ -94,7 +94,7 @@ export const jevProviderStatus = z.strictObject({
   hasSavedKey: z.boolean(),
   modelId: z.string(),
   endpoint: z.string(),
-  latestTest: providerConnectionTest.nullable(),
+  latestTest: providerTestStatus.nullable(),
   settings: jevSettings,
 });
 export type JevProviderStatus = z.infer<typeof jevProviderStatus>;
@@ -220,17 +220,17 @@ export const providerOperations = {
   startJevTest: defineOperation(
     'providers.startJevTest',
     z.strictObject({ expectedRevision: revision.optional(), idempotencyKey }),
-    providerConnectionTest
+    providerTestStatus
   ),
   startModelTest: defineOperation(
     'providers.startModelTest',
     startModelTestInput,
-    providerConnectionTest
+    providerTestStatus
   ),
-  readConnectionTest: defineOperation(
-    'providers.readConnectionTest',
+  readProviderTest: defineOperation(
+    'providers.readProviderTest',
     z.strictObject({ id: nonBlank(200) }),
-    providerConnectionTest
+    providerTestStatus
   ),
   validateVertexCredential: defineOperation(
     'providers.validateVertexCredential',

@@ -143,7 +143,7 @@ export class JudgmentError extends Error {
     this.code = code;
     this.usage = usage;
     this.attempted = attempted;
-    this.name = 'JevError';
+    this.name = 'JudgmentError';
   }
 }
 const object = (value: unknown): Record<string, unknown> =>

@@ -3,7 +3,8 @@ import { formatNumber } from '../../lib/format.js';
 
 import type { Usage } from '../../../core/types.js';
 import type { Illustration, IllustrationUsageReport } from '../../../core/illustration.js';
-import { callEndpoint, labels } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
+import { runStatusLabels } from '../../lib/run-status-labels.js';
 import { illustrationProgress, illustrationTaskNames } from './illustration-progress.js';
 import { useAction } from '../../lib/useAction.js';
 import './illustrations.css';
@@ -75,7 +76,7 @@ export function IllustrationPhases({
               <span>
                 {phase.task === 'placement' && phase.status === 'completed' && progress.unresolved
                   ? '일부 미지정'
-                  : (labels[phase.status] ?? phase.status)}
+                  : (runStatusLabels[phase.status] ?? phase.status)}
               </span>
               {phase.detail && <span>{phase.detail}</span>}
             </dd>

@@ -30,7 +30,7 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { useModelSelection } from '../providers/model-selection.js';
 import { StoryUiStyleSelect } from '../reader/StoryUiStyleSelect.js';
-import { modelOptionLabel } from './storyLabels.js';
+import { modelOptionLabel } from '../../lib/model-labels.js';
 import { MainCallLimitField } from '../settings/MainCallLimitField.js';
 import { SettingLabel, settingFields } from '../settings/setting-fields.js';
 import type { SettingTarget } from '../settings/settings-categories.js';

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Connection } from '../../core/product.js';
-import type { ProviderConnectionTest } from '#contracts';
+import type { ProviderTestStatus } from '#contracts';
 import {
   isVertexInteractionsLocation,
   parseVertexEndpoint,
@@ -9,8 +9,8 @@ import {
 } from '../../core/vertex-location.js';
 import {
   CONNECTION_TEST_TIMEOUT_MS,
-  type ConnectionTestRunner,
-} from '../providers/provider-connection-test.js';
+  type ModelTestRunner,
+} from '../providers/provider-model-test.js';
 import { HelperToolError } from '../app-errors.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
@@ -58,7 +58,7 @@ export function readVertexLocations(store: Store, value: unknown) {
 }
 
 type Outcome = 'responded' | 'not_offered' | 'busy' | 'unavailable' | 'timeout' | 'error';
-function outcome(test: ProviderConnectionTest): Outcome {
+function outcome(test: ProviderTestStatus): Outcome {
   if (test.status === 'completed') return 'responded';
   if (test.error === 'HTTP_404') return 'not_offered';
   if (test.error === 'HTTP_429') return 'busy';
@@ -68,10 +68,10 @@ function outcome(test: ProviderConnectionTest): Outcome {
 }
 
 async function settled(
-  runner: ConnectionTestRunner,
-  view: ProviderConnectionTest,
+  runner: ModelTestRunner,
+  view: ProviderTestStatus,
   signal: AbortSignal
-): Promise<ProviderConnectionTest> {
+): Promise<ProviderTestStatus> {
   const deadline = Date.now() + CONNECTION_TEST_TIMEOUT_MS + 5_000;
   let current = view;
   while (current.status === 'running' && Date.now() < deadline) {
@@ -84,7 +84,7 @@ async function settled(
 
 export async function compareVertexLocations(
   store: Store,
-  runner: ConnectionTestRunner,
+  runner: ModelTestRunner,
   value: unknown,
   operationKey: string,
   stillAuthorized: () => void,

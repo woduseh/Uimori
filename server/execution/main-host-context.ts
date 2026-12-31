@@ -35,7 +35,7 @@ import {
   splitNativeHostContext,
 } from '../../core/provider-messages.js';
 import { ProviderContractError, type ProviderRequest, type Json } from '../../core/transport.js';
-import { modelUserNotes } from '../../core/notes.js';
+import { modelUserNotes } from '../../core/user-notes.js';
 import { latestStoryUiPins, parseStoryUi, projectStoryUiText } from '#story-ui';
 import { storyUiHistoryMode } from '../../core/context-projection.js';
 import { STORY_UI_CATALOG_ID } from '#story-ui';

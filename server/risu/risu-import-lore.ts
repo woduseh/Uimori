@@ -7,7 +7,7 @@ import {
   type LoreDecorators,
   type RisuCharBookEntry,
 } from './compat/lorebook.js';
-import { object, string, type RisuCard, type RisuCardLoreEntry } from './risu-import-card.js';
+import { asRecord, asString, type RisuCard, type RisuCardLoreEntry } from './risu-import-types.js';
 import type { RisuImportFindings } from './risu-import-findings.js';
 import { AppError } from '../app-errors.js';
 
@@ -107,7 +107,7 @@ function convertedLorebook(book: Record<string, unknown>, entries: RisuCardLoreE
     loresettings: undefined,
     loreExt: undefined,
     charbook: {
-      extensions: { ...object(book.extensions) },
+      extensions: { ...asRecord(book.extensions) },
       // https://github.com/kwaroran/RisuAI/blob/cad8595aa39620df4246f56918f0962c2aa0263a/src/ts/characterCards.ts#L1045-L1054 (2026-11-20):
       // convertCharbook builds the book settings only when recursive_scanning, scan_depth and
       // token_budget are all present (neither null nor undefined).
@@ -119,8 +119,8 @@ function convertedLorebook(book: Record<string, unknown>, entries: RisuCardLoreE
         (entry): RisuCharBookEntry => ({
           keys: strings(entry.keys),
           secondary_keys: strings(entry.secondary_keys),
-          content: string(entry.content),
-          extensions: { ...object(entry.extensions) },
+          content: asString(entry.content),
+          extensions: { ...asRecord(entry.extensions) },
           selective: entry.selective === true,
           use_regex: entry.use_regex === true,
           enabled: entry.enabled !== false,
@@ -143,7 +143,7 @@ export function importRisuLore({
   lore: RisuContent['lore'];
   loreActivation?: RisuContent['loreActivation'];
 } {
-  const book = object(card.character_book);
+  const book = asRecord(card.character_book);
   const entries = book.entries === undefined ? [] : book.entries;
   if (!Array.isArray(entries) || entries.length > RISU_IMPORT_MAX_LORE_ENTRIES)
     throw new AppError(400, 'RISU_IMPORT_INVALID_FILE');
@@ -155,7 +155,7 @@ export function importRisuLore({
   let activated = false;
   for (const [index, entry] of read.entries()) {
     const id = `lore-${index}`;
-    const name = string(entry.name) || string(entry.comment) || `로어 ${index + 1}`;
+    const name = asString(entry.name) || asString(entry.comment) || `로어 ${index + 1}`;
     const source = converted.lorebook[index];
     const report = nativeLoreDecoratorReport(source.content);
     const parsed = report.parsed;
@@ -201,7 +201,7 @@ export function importRisuLore({
     if (report.inlineDirective) findings.add('lore-inline-directive');
     if (!enabled || !content.trim()) continue;
     activated = true;
-    const loreText = string(content),
+    const loreText = asString(content),
       order = entry.insertion_order;
     lore.push({
       id,

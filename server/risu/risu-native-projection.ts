@@ -1,7 +1,7 @@
 import type { RisuContent } from '../../core/risu-content.js';
 import { normalizeRisuContentSource } from '../../core/risu-native.js';
 import type { ContentKind } from '../../core/product.js';
-import { object, string, type RisuCard } from './risu-import-card.js';
+import { asRecord, asString, type RisuCard } from './risu-import-types.js';
 import { createRisuImportFindings, type RisuImportFindings } from './risu-import-findings.js';
 import { importRisuLore } from './risu-import-lore.js';
 import { moduleLoreEntries } from './risu-module-json.js';
@@ -18,17 +18,17 @@ export function projectNativeRisuPackage(
   const standalone = !Object.keys(native.card).length && !!module;
   const card = structuredClone(native.card) as RisuCard;
   if (standalone) {
-    card.name = string(module.name);
-    card.creator_notes = string(module.description);
+    card.name = asString(module.name);
+    card.creator_notes = asString(module.description);
     card.extensions = { risuai: { ...module } };
   }
   if (module?.lorebook != null)
     card.character_book = {
-      ...object(card.character_book),
+      ...asRecord(card.character_book),
       entries: moduleLoreEntries(module.lorebook),
     } as RisuCard['character_book'];
   const title = text(card.name, 'card name', 200);
-  const notes = string(card.creator_notes);
+  const notes = asString(card.creator_notes);
   const description =
     typeof card.creator_notes === 'string' ? notes : standalone ? '' : base.description;
   if (description.length > 4000) findings.add('creator-notes-truncated');
@@ -44,7 +44,7 @@ export function projectNativeRisuPackage(
     revision: base.revision,
     title,
     description: description.length > 4000 ? `${description.slice(0, 3999)}…` : description,
-    body: string(card.description),
+    body: asString(card.description),
     ...(kind === 'bot' ? { identity: { name: title, description: '' } } : {}),
     nativeRisu: native,
     lore: lore.lore,
@@ -60,13 +60,13 @@ export function projectNativeRisuPackage(
       card.first_mes,
       ...(Array.isArray(card.alternate_greetings) ? card.alternate_greetings : []),
     ].flatMap((value, index) =>
-      string(value).trim()
+      asString(value).trim()
         ? [
             {
               id: `start-${index}`,
               title: index === 0 ? '기본 첫 메시지' : `첫 메시지 ${index + 1}`,
               mode: 'authored' as const,
-              text: string(value),
+              text: asString(value),
             },
           ]
         : []
@@ -77,7 +77,7 @@ export function projectNativeRisuPackage(
   };
   try {
     const values = importRisuVariableDefaults(
-      object(object(card.extensions).risuai).defaultVariables
+      asRecord(asRecord(card.extensions).risuai).defaultVariables
     );
     if (values)
       pkg.variableDefaults = { values, attachmentRoles: [kind === 'persona' ? 'persona' : 'bot'] };

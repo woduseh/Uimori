@@ -62,7 +62,7 @@ import { AttemptDetail } from '../web/features/providers/AttemptInspector.js';
 import {
   sortDiagnosticsRoutes,
   type RouteMetric,
-} from '../web/features/providers/SystemDiagnosticsSection.js';
+} from '../web/features/settings/SystemDiagnosticsSection.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { createTestStore, completedSource } from './fixtures/story.js';
 import { createTestDirectory } from './fixtures/test-directory.js';

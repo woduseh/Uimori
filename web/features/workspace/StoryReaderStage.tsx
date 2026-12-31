@@ -37,7 +37,8 @@ import {
   SourceReaderVolatileContext,
 } from '../reader/SourceReaderEnvContext.js';
 import { usePresentation } from './PresentationContext.js';
-import { useFocusReading, useScenePosition } from './SceneNavContext.js';
+import { useFocusReading } from './FocusReadingContext.js';
+import { useScenePosition } from './ScenePositionContext.js';
 import { useStoryBoardContext } from './StoryBoardContext.js';
 import { presentationRefreshKey, useReaderSceneIndex } from './useReaderSceneIndex.js';
 import { useStoryContext } from './StoryContext.js';

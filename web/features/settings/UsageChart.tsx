@@ -2,7 +2,7 @@ import { formatNumber } from '../../lib/format.js';
 import { useState } from 'react';
 import type { UsageReport } from '#contracts';
 import { EmptyState } from '../../ui/EmptyState.js';
-import { bucketLabel, shortDay, usageBuckets, usageUsd } from './usage-display.js';
+import { bucketLabel, shortDay, usageBuckets, usageUsd } from '../../lib/usage-display.js';
 
 export function UsageChart({ report }: { report: UsageReport }) {
   const { step, buckets } = usageBuckets(report);

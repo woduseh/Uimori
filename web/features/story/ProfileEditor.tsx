@@ -26,7 +26,7 @@ import { chatEndpoints, promptEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
 import { usePromptWorkspace } from '../library/usePromptWorkspace.js';
 import { isModelSelectable } from '../providers/model-selection.js';
-import { modelOptionLabel, promptPresetOptionLabel } from './storyLabels.js';
+import { modelOptionLabel, promptPresetOptionLabel } from '../../lib/model-labels.js';
 import { ContentAttachments } from './ContentAttachments.js';
 import { LoreContextPolicyEditor } from './LoreContextPolicyEditor.js';
 import type { LoreContextDefaults, LoreContextPolicy } from '../../../core/lore-context.js';

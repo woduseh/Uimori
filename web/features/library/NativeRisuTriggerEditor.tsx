@@ -16,7 +16,7 @@ import { parseJsonInput } from '../../lib/json-input.js';
 import { codeFieldName } from '../../ui/code-field-reveal.js';
 import { ItemDeleteDialog } from './ItemDeleteDialog.js';
 import { useStudioItem } from './EditorStudio.js';
-import { EditorHelperItemAction } from '../helper/EditorHelperAction.js';
+import { EditorHelperAction } from '../helper/EditorHelperAction.js';
 import './native-risu-trigger.css';
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -265,7 +265,7 @@ export function NativeRisuTriggerEditor({
       {value.length === 0 && pending && jsonEditor}
       {value.length > 0 && (
         <div className="native-trigger-actions">
-          <EditorHelperItemAction index={index} label={triggerTitle(entry, index)} />
+          <EditorHelperAction index={index} label={triggerTitle(entry, index)} />
           <button
             type="button"
             className="ghost"

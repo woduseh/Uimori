@@ -1,6 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react';
 import type { BotChatImportDialog as BotChatImportDialogPanel } from './BotChatImportDialog.js';
-import type { ChatContextDialog as ChatContextDialogPanel } from '../story/ChatContextDialog.js';
+import type { LastSceneLoreDialog as LastSceneLoreDialogPanel } from '../story/LastSceneLoreDialog.js';
 import type { ChatModelPicker as ChatModelPickerPanel } from '../story/ChatModelPicker.js';
 import type { ChatModulePicker as ChatModulePickerPanel } from '../story/ChatModulePicker.js';
 import type { IllustrationPresetPicker as IllustrationPresetPickerPanel } from '../illustration/IllustrationPresetPicker.js';
@@ -10,14 +10,14 @@ import { deferredPanel } from '../../ui/DeferredPanel.js';
 import { DestinationHeader } from '../../ui/DestinationHeader.js';
 import { Dialog } from '../../ui/Dialog.js';
 import type { ManuscriptExportDialog as ManuscriptExportDialogPanel } from '../story/ManuscriptExportDialog.js';
-import type { ManuscriptSearchPanel as ManuscriptSearchPanelComponent } from '../story/ManuscriptSearch.js';
+import type { ManuscriptSearchPanel as ManuscriptSearchPanelComponent } from '../story/ManuscriptSearchPanel.js';
 import type { OnboardingGuideDialog as OnboardingGuideDialogPanel } from './OnboardingGuideDialog.js';
 import type { OnboardingWelcome as OnboardingWelcomePanel } from './OnboardingWelcome.js';
 import type { DirectingPanel as DirectingPanelComponent } from '../story/DirectingPanel.js';
 import type { IllustrationGallery as IllustrationGalleryComponent } from '../illustration/IllustrationGallery.js';
 import type { RequestPreviewDialog as RequestPreviewDialogPanel } from '../story/RequestPreviewDialog.js';
 import type { ReadingSettingsContent as ReadingSettingsContentComponent } from './ReadingSettingsContent.js';
-import type { SceneDeleteDialog as SceneDeleteDialogPanel } from '../reader/SceneDeleteAction.js';
+import type { SceneDeleteDialog as SceneDeleteDialogPanel } from '../reader/SceneDeleteDialog.js';
 
 export function destinationFallback(title: string, navigation: ReactNode, content: ReactNode) {
   return (
@@ -108,7 +108,7 @@ export const RequestPreviewDialog = deferredPanel<ComponentProps<typeof RequestP
 
 export const SceneDeleteDialog = deferredPanel<ComponentProps<typeof SceneDeleteDialogPanel>>(
   '장면 삭제 범위',
-  async () => ({ default: (await import('../reader/SceneDeleteAction.js')).SceneDeleteDialog }),
+  async () => ({ default: (await import('../reader/SceneDeleteDialog.js')).SceneDeleteDialog }),
   (content, props) =>
     props.visible ? (
       <Dialog
@@ -137,11 +137,11 @@ export const ManuscriptExportDialog = deferredPanel<
   )
 );
 
-export const ChatContextDialog = deferredPanel<ComponentProps<typeof ChatContextDialogPanel>>(
+export const LastSceneLoreDialog = deferredPanel<ComponentProps<typeof LastSceneLoreDialogPanel>>(
   '마지막 장면의 로어',
-  async () => ({ default: (await import('../story/ChatContextDialog.js')).ChatContextDialog }),
+  async () => ({ default: (await import('../story/LastSceneLoreDialog.js')).LastSceneLoreDialog }),
   (content, props) => (
-    <Dialog open={!!props.mode} title={'마지막 장면의 로어'} onClose={props.onClose}>
+    <Dialog open={props.open} title={'마지막 장면의 로어'} onClose={props.onClose}>
       {content}
     </Dialog>
   )
@@ -202,7 +202,7 @@ export const ChatPromptOptions = deferredPanel<ComponentProps<typeof ChatPromptO
 export const ManuscriptSearchPanel = deferredPanel<
   ComponentProps<typeof ManuscriptSearchPanelComponent>
 >('채팅 검색', async () => ({
-  default: (await import('../story/ManuscriptSearch.js')).ManuscriptSearchPanel,
+  default: (await import('../story/ManuscriptSearchPanel.js')).ManuscriptSearchPanel,
 }));
 
 export const CommandPalette = deferredPanel<ComponentProps<typeof CommandPalettePanel>>(

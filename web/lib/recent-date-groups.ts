@@ -1,17 +1,10 @@
 import { formatDate } from './format.js';
-const _ko_recent: Record<string, string> = {
+const RECENT_GROUP_LABELS: Record<string, string> = {
   today: '오늘',
   yesterday: '어제',
   week: '최근 일주일',
   month: '지난 30일',
   unknown: '날짜 없음',
-  copyChat: '채팅 복사',
-  copyingChat: '복사 중',
-  pinChat: '상단 고정',
-  unpinChat: '고정 해제',
-  pinned: '고정됨',
-  pinFailed: '채팅 고정을 바꾸지 못했어요.',
-  copyFailed: '채팅을 복사하지 못했어요.',
 };
 
 export type RecentDateGroup<T> = { key: string; date?: Date; items: T[] };
@@ -109,5 +102,5 @@ export function recentDateGroupLabel(group: Pick<RecentDateGroup<unknown>, 'key'
     return formatDate(group.date!, { year: 'numeric', month: 'long' });
   if (group.key.startsWith('date:'))
     return formatDate(group.date!, { year: 'numeric', month: 'long', day: 'numeric' });
-  return _ko_recent[group.key] ?? group.key;
+  return RECENT_GROUP_LABELS[group.key] ?? group.key;
 }

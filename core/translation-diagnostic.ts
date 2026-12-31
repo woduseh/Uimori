@@ -1,5 +1,5 @@
 export type TranslationFailureDiagnostic = {
-  stage: 'preparation' | 'translation' | 'translation-refusal' | 'status' | 'image';
+  stage: 'preparation' | 'translation' | 'translation-refusal';
   code: string;
   attemptId?: string;
   blockId?: string;

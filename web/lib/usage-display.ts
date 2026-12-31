@@ -1,4 +1,4 @@
-import { formatNumber, formatDate } from '../../lib/format.js';
+import { formatNumber, formatDate } from './format.js';
 import type { UsageReport, UsageTotals } from '#contracts';
 
 export const usageNumber = (value: number) => formatNumber(value);

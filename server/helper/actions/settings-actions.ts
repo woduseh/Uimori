@@ -9,6 +9,11 @@ import {
   type AgentActionContext,
   type MultiActionToolDef,
 } from '../agent-action-types.js';
+import {
+  applyHelperIllustrationPresetSelect,
+  commitHelperIllustrationPresetPreview,
+  prepareHelperIllustrationPresetPreview,
+} from '../helper-illustration-preset-tools.js';
 import { readModelParameters } from '../helper-model-parameter-tools.js';
 import {
   deleteHelperFont,
@@ -20,7 +25,7 @@ import {
   saveHelperPalette,
   selectHelperFonts,
   selectHelperTheme,
-} from '../helper-presentation-tools.js';
+} from '../helper-appearance-tools.js';
 import { readModelPricing } from '../helper-pricing-tools.js';
 import {
   applyPromptCombinationDirect,
@@ -30,15 +35,12 @@ import {
   updatePromptCombinationDirect,
 } from '../helper-prompt-combination-tools.js';
 import {
-  applyHelperIllustrationPresetSelect,
   applyWorkspaceModelLifecycle,
   applyWorkspaceModelParametersUpdate,
   applyWorkspaceModelPricingMutation,
   applyHelperSettingsUpdate,
-  commitHelperIllustrationPresetPreview,
   deleteWorkspaceModel,
   listWorkspaceModels,
-  prepareHelperIllustrationPresetPreview,
   readHelperSettings,
   readHelperUsage,
   SETTINGS_UPDATE_BATCH_MAX,

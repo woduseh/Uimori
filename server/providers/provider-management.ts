@@ -1,6 +1,6 @@
-import { promptWorkspace } from '../library/prompt-workspace.js';
+import { modelWorkspace } from '../library/prompt-workspace.js';
 import { inputSuggestionSettings } from '../chat/input-suggestion-settings.js';
-import { workspaceModelRef, type ModelRef } from '../../core/product.js';
+import type { ModelRef } from '../../core/product.js';
 import type { ProductStore } from '../library/product-store.js';
 
 type ReferencingProfile = { chatId: string; title: string; roles: string[] };
@@ -25,15 +25,15 @@ export function managementImpact(
     if (kind === 'model') return ref.id === id;
     return store.stored('model', ref.id).connectionId === id;
   };
-  const workspace = promptWorkspace(store.store);
+  const workspace = modelWorkspace(store.store);
   const suggestionSettings = inputSuggestionSettings(store.db);
   const globalRoles = Object.entries({
-    ...workspace.modelRoutes,
-    title: workspaceModelRef(workspace, 'title'),
+    ...workspace.routes,
+    title: workspace.titleModel,
     inputSuggestion: suggestionSettings.modelSource === 'custom' ? suggestionSettings.model : null,
-    selectionRevision: workspaceModelRef(workspace, 'selectionRevision'),
-    illustrationPrompt: workspaceModelRef(workspace, 'illustrationPrompt'),
-    context: workspaceModelRef(workspace, 'context'),
+    selectionRevision: workspace.selectionRevisionModel,
+    illustrationPrompt: workspace.illustrationPromptModel,
+    context: workspace.contextModel,
     script: workspace.scriptModel ?? null,
   })
     .filter(([, ref]) => matches(ref))

@@ -228,5 +228,7 @@ export type AcpStreamEvent =
   | { type: 'turn.failed'; error: string };
 
 export function acpScopeKey(scope: AcpScope): string {
-  return scope.kind === 'chat' ? `chat:${scope.chatId}` : `library:${scope.workId}`;
+  return scope.kind === 'chat'
+    ? `chat:${scope.chatId}`
+    : `library:${scope.workId.replace(/^library:/u, '')}`;
 }

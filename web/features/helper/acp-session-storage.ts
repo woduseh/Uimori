@@ -13,13 +13,23 @@ export type AcpModelPreference = {
 };
 
 export function selectedAcpSession(scope: AcpScope): string | null {
-  return readOptionalStorage('local', storageKeys.helperSession(acpScopeKey(scope)));
+  const scopeKey = acpScopeKey(scope);
+  const selected = readOptionalStorage('local', storageKeys.helperSession(scopeKey));
+  if (selected !== null || scope.kind !== 'library') return selected;
+  return readOptionalStorage('local', storageKeys.helperSession(`library:${scopeKey}`));
 }
 
 export function rememberAcpSession(scope: AcpScope, sessionId: string | null): void {
-  const key = storageKeys.helperSession(acpScopeKey(scope));
-  if (sessionId) writeOptionalStorage('local', key, sessionId);
-  else removeOptionalStorage('local', key);
+  const scopeKey = acpScopeKey(scope);
+  const key = storageKeys.helperSession(scopeKey);
+  if (sessionId) {
+    if (!writeOptionalStorage('local', key, sessionId)) return;
+  } else {
+    removeOptionalStorage('local', key);
+  }
+  // A later clear must not bring back the old selection.
+  if (scope.kind === 'library')
+    removeOptionalStorage('local', storageKeys.helperSession(`library:${scopeKey}`));
 }
 
 function readPreferenceEntry(raw: unknown): AcpModelPreference | null {

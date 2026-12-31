@@ -51,7 +51,7 @@ export function transportCauseHint(cause: string | null | undefined): string | n
   return null;
 }
 
-export function providerFailureKey(
+export function providerFailureMessage(
   code: string | null | undefined,
   transportCause?: string | null
 ): string {

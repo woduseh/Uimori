@@ -3,10 +3,8 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PresentationProvider } from './features/workspace/PresentationContext.js';
-import {
-  FocusReadingProvider,
-  ScenePositionProvider,
-} from './features/workspace/SceneNavContext.js';
+import { FocusReadingProvider } from './features/workspace/FocusReadingContext.js';
+import { ScenePositionProvider } from './features/workspace/ScenePositionContext.js';
 import { StoryBoardProvider } from './features/workspace/StoryBoardContext.js';
 import { StoryProvider } from './features/workspace/StoryContext.js';
 import { WorkspaceNavProvider } from './features/workspace/WorkspaceNavContext.js';

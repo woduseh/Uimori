@@ -62,11 +62,6 @@ export function pruneTranslationHistory(db: DatabaseSync, sourceId: string): voi
   for (const row of jobs)
     if (!['completed', 'stale'].includes(String(row.status))) keep.add(String(row.id));
   for (const row of db
-    .prepare(`SELECT json_extract(input,'$.imageTarget.translationJobId') AS id
-    FROM jobs WHERE source_revision=? AND kind='image' AND status!='stale'`)
-    .all(sourceId))
-    if (row.id) keep.add(String(row.id));
-  for (const row of db
     .prepare(`SELECT json_extract(input,'$.placement.target.translationJobId') AS id
     FROM illustration_jobs WHERE source_revision=? AND json_extract(input,'$.task')='placement' AND status!='completed'`)
     .all(sourceId))

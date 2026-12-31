@@ -25,7 +25,7 @@ import {
 } from '../../../core/illustration-presets.js';
 import { PACKAGE_IMAGE_BANNER_WIDTH } from '../../../core/package-images.js';
 import { saveDownload } from '../../lib/api.js';
-import { illustrationPresetText, illustrationPresetTitle } from '../library/builtin-labels.js';
+import { illustrationPresetText, illustrationPresetTitle } from '../../lib/builtin-labels.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { IconButton } from '../../ui/IconButton.js';
 import {

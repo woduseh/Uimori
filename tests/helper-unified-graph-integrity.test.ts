@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { narrativeOperations } from '#contracts/operations';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
-import { patchHelperResources } from '../server/helper/helper-resource-batch.js';
+import { patchHelperResources } from '../server/helper/helper-resource-batch-patch.js';
 import { patchHelperResource } from '../server/helper/helper-resource-editing.js';
 import { saveHelperResource } from '../server/helper/helper-resource-tools.js';
 import { readNarrativeGraph } from '../server/library/narrative-graph-store.js';

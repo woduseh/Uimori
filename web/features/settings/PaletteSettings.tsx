@@ -13,7 +13,7 @@ import {
 } from '../../../core/theme-palettes.js';
 import { useThemes } from './ThemeContext.js';
 import { parseJsonInput } from '../../lib/json-input.js';
-import { paletteText, themeColorLabel } from '../library/builtin-labels.js';
+import { paletteText, themeColorLabel } from '../../lib/builtin-labels.js';
 import { appearanceEndpoints } from '#contracts';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';

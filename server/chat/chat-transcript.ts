@@ -18,7 +18,7 @@ import type { ImportChatTranscript } from '#contracts/operations';
 import { successfulTranslationsBatch } from '../execution/translation-artifacts.js';
 import { assertRequestImages } from '../execution/request-images.js';
 import { updateSceneContext } from './scene-context.js';
-import { visibleUserNotes, type UserNote } from '../../core/notes.js';
+import { visibleUserNotes, type UserNote } from '../../core/user-notes.js';
 import {
   captureSceneCheckpointInTransaction,
   readSceneCheckpoint,
@@ -85,7 +85,7 @@ export function exportChatTranscript(
     };
   });
   const scope = { chatId, history };
-  let visibleNotes = store.authorNotes.notes.entries(scope);
+  let visibleNotes = store.userNotes.entries(scope);
   if (head !== chat.headRevision) {
     const targetKey = head ?? ROOT_SCENE_CHECKPOINT_ID;
     const targetCheckpoint = context?.getCheckpoint
@@ -244,12 +244,12 @@ export function importChatTranscript(
       const bucket = notesByIndex.get(at);
       if (!bucket) return;
       for (const { index, note } of bucket) {
-        store.authorNotes.notes.write(chat.id, {
+        store.userNotes.write(chat.id, {
           text: note.text,
           author: note.author,
           kind: note.kind,
           ...(note.kind === 'imported-memory' ? { origin: note.origin } : {}),
-          expectedRevision: store.authorNotes.notes.revision(chat.id),
+          expectedRevision: store.userNotes.revision(chat.id),
           expectedHeadRevision: head,
           idempotencyKey: `import-note:${index}`,
         });

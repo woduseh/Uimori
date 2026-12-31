@@ -28,7 +28,7 @@ import {
   type VisualStageActions,
 } from '../web/features/reader/visuals/VisualStageContext.js';
 import type { usePackagePresentation } from '../web/features/library/PackagePresentation.js';
-import type { createNativeRisuAction } from '../web/features/reader/useNativeRisuAction.js';
+import type { createNativeRisuAction } from '../web/features/reader/native-risu-action.js';
 
 type Rect = {
   top: number;

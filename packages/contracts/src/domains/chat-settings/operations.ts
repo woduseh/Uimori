@@ -31,8 +31,8 @@ const optionsCommand = {
   values: optionValues,
 };
 export const stageOptionsInput = z.strictObject({ chatId, ...optionsCommand });
-export const fixOptionsInput = z.strictObject({ chatId, ...optionsCommand });
-export type ChatOptionsCommand = Omit<z.output<typeof fixOptionsInput>, 'chatId'>;
+export const saveFixedOptionsInput = z.strictObject({ chatId, ...optionsCommand });
+export type ChatOptionsCommand = Omit<z.output<typeof saveFixedOptionsInput>, 'chatId'>;
 export const cancelStagedOptionsInput = z.strictObject({
   chatId,
   pendingId: nonBlank(120),
@@ -140,7 +140,11 @@ const variableView = z.looseObject({
 
 export const chatSettingsOperations = {
   readOptions: defineOperation('chat-settings.readOptions', chatTarget, chatOptionState),
-  fixOptions: defineOperation('chat-settings.fixOptions', fixOptionsInput, chatOptionState),
+  saveFixedOptions: defineOperation(
+    'chat-settings.saveFixedOptions',
+    saveFixedOptionsInput,
+    chatOptionState
+  ),
   stageOptions: defineOperation('chat-settings.stageOptions', stageOptionsInput, chatOptionState),
   cancelStagedOptions: defineOperation(
     'chat-settings.cancelStagedOptions',

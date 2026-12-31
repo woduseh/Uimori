@@ -13,7 +13,7 @@ import {
   type IllustrationPresetCatalog,
 } from '../../../core/illustration-presets.js';
 import { promptControls } from '../../../core/risu-prompt.js';
-import { illustrationPresetTitle } from '../library/builtin-labels.js';
+import { illustrationPresetTitle } from '../../lib/builtin-labels.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import type { ChatTurnFrameState } from '../../../core/narrative-ledger.js';
 import { contentModuleRefs } from '../../../core/product.js';
@@ -64,7 +64,7 @@ import {
   StopIcon,
 } from '../../ui/ui-icons.js';
 import {
-  ChatContextDialog,
+  LastSceneLoreDialog,
   ChatModelPicker,
   ChatModulePicker,
   ChatPromptOptions,
@@ -72,7 +72,8 @@ import {
   RequestPreviewDialog,
 } from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
-import { useFocusReading, useScenePosition } from './SceneNavContext.js';
+import { useFocusReading } from './FocusReadingContext.js';
+import { useScenePosition } from './ScenePositionContext.js';
 import { useStoryContext, useStorySeenRuns } from './StoryContext.js';
 import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
 
@@ -769,8 +770,8 @@ export function StoryComposerDock() {
                 className="secondary"
                 data-closes-composer-menu
                 disabled={!story.detail?.chat.headRevision}
-                onPointerEnter={() => ChatContextDialog.preload()}
-                onFocus={() => ChatContextDialog.preload()}
+                onPointerEnter={() => LastSceneLoreDialog.preload()}
+                onFocus={() => LastSceneLoreDialog.preload()}
                 onClick={() => actions.openChatTool('lore')}
               >
                 <LoreIcon size={18} aria-hidden="true" />

@@ -17,7 +17,7 @@ import { isSafeThemeColor, themeWrapsBody } from '../../../core/themes.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { MoonIcon, SunIcon } from '../../ui/ui-icons.js';
 import { resolveWorkProseAttributes } from '../reader/visuals/visual-state.js';
-import { themeText } from './builtin-labels.js';
+import { themeText } from '../../lib/builtin-labels.js';
 import {
   FIGURE_SCALE_LABELS,
   FIGURE_STYLE_LABELS,

@@ -6,7 +6,8 @@ import {
   canRejudgeTranslation,
 } from '../../../core/translation-recovery.js';
 import type { Job } from '../../../core/types.js';
-import { callEndpoint, labels } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
+import { runStatusLabels } from '../../lib/run-status-labels.js';
 import { formatNumber } from '../../lib/format.js';
 import { useAction } from '../../lib/useAction.js';
 import { jobErrorDiagnostic } from '../story/job-error-diagnostics.js';
@@ -201,7 +202,7 @@ export function JobCard({
       data-job-id={job.id}
     >
       <h3>
-        {job.result?.mock ? `모의 ${title}` : title} <small>{labels[job.status]}</small>
+        {job.result?.mock ? `모의 ${title}` : title} <small>{runStatusLabels[job.status]}</small>
       </h3>
       {!hideText && job.result && (job.kind !== 'translation' || job.status === 'completed') && (
         <p>{job.result.text || job.result.label || ''}</p>

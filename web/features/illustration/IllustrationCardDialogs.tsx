@@ -21,7 +21,7 @@ import {
 } from '../../../core/illustration-presets.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { callEndpoint } from '../../lib/api.js';
-import { illustrationPresetTitle } from '../library/builtin-labels.js';
+import { illustrationPresetTitle } from '../../lib/builtin-labels.js';
 import { IllustrationCropDialog } from './IllustrationCropDialog.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { Dialog } from '../../ui/Dialog.js';

@@ -316,8 +316,8 @@ export const libraryOperations = {
     }),
     z.looseObject({ id: z.string(), revision })
   ),
-  previewContent: defineOperation(
-    'library.previewContent',
+  previewRisuContent: defineOperation(
+    'library.previewRisuContent',
     z.strictObject({
       id,
       revision: stringOrNumber.optional(),
@@ -328,8 +328,8 @@ export const libraryOperations = {
     }),
     risuPreviewOutput
   ),
-  previewContentDraft: defineOperation(
-    'library.previewContentDraft',
+  previewRisuContentDraft: defineOperation(
+    'library.previewRisuContentDraft',
     z.strictObject({
       id,
       revision: stringOrNumber,

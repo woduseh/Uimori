@@ -164,7 +164,6 @@ export const MODEL_ROLES = [
   'main',
   'translation',
   'inputSuggestion',
-  'image',
   'script',
   'context',
   'selectionRevision',
@@ -173,7 +172,7 @@ export const MODEL_ROLES = [
   'illustration',
 ] as const;
 export type ModelRole = (typeof MODEL_ROLES)[number];
-export type WorkspaceModelRole = Exclude<ModelRole, 'illustration' | 'image' | 'inputSuggestion'>;
+export type WorkspaceModelRole = Exclude<ModelRole, 'illustration' | 'inputSuggestion'>;
 export function workspaceModelRef(
   workspace: PromptWorkspace,
   role: WorkspaceModelRole
@@ -300,7 +299,7 @@ export type Attempt = {
   id: string;
   runId: string | null;
   jobId: string | null;
-  role: ModelRole;
+  role: ModelRole | 'helper' | 'image' | 'status';
   connectionId: string;
   modelId: string;
   status: string;

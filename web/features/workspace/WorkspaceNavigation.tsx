@@ -1,5 +1,5 @@
 import { Menu } from 'lucide-react';
-import { useReleaseUpdateStatus } from '../../lib/useUpdateStatus.js';
+import { useReleaseUpdateStatus } from '../../lib/useReleaseUpdateStatus.js';
 import { BotTreeNavigation } from './BotTreeNavigation.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { usePresentation } from './PresentationContext.js';

@@ -146,7 +146,7 @@ export type WorkspaceNavState = {
   resourceAnchor: ResourceAnchor | null;
   chatTool: { scope: string; kind: ChatToolKind } | null;
   mountedChatTools: {
-    context: boolean;
+    lore: boolean;
     export: boolean;
   };
   search: SearchModalState;
@@ -286,7 +286,7 @@ export function createInitialWorkspaceNavState(
     resourceAnchor: null,
     chatTool: null,
     mountedChatTools: {
-      context: false,
+      lore: false,
       export: false,
     },
     search: { open: false },
@@ -701,7 +701,7 @@ export function workspaceNavReducer(
         ...state,
         chatTool: { scope: action.scope, kind: action.kind },
         mountedChatTools: {
-          context: state.mountedChatTools.context || action.kind === 'lore',
+          lore: state.mountedChatTools.lore || action.kind === 'lore',
           export: state.mountedChatTools.export || action.kind === 'export',
         },
       };

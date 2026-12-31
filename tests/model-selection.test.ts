@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { modelOptionLabel } from '../web/features/story/storyLabels.js';
+import { modelOptionLabel } from '../web/lib/model-labels.js';
 import {
   isModelSelectable,
   mainModelSetup,

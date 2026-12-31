@@ -28,7 +28,7 @@ import { runIllustrationJob } from '../illustration/illustration-runner.js';
 import { illustrationJob } from '../illustration/illustrations.js';
 import { NOVELAI_CREDENTIAL_ID } from '../illustration/illustration-settings.js';
 import { readImage as readJevImage } from '../illustration/image-storage.js';
-import { validateTranslationJudgmentWire } from '../execution/jev-attribution.js';
+import { validateTranslationJudgmentWire } from '../execution/translation-judgment.js';
 import { JevCredentialStore } from '../execution/jev-credentials.js';
 import { assertJudgmentRuntimeWire, judgmentRuntime } from '../execution/judgment-runtime.js';
 import { runTranslationJob } from '../execution/translation-executor.js';

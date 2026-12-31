@@ -21,7 +21,7 @@ import { providerDefinition } from '../../../core/provider-definitions.js';
 import { parseVertexEndpoint, vertexModelsEndpoint } from '../../../core/vertex-location.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
-import { providerLabel } from '../library/builtin-labels.js';
+import { providerLabel } from '../../lib/builtin-labels.js';
 import { usePromptWorkspace } from '../library/usePromptWorkspace.js';
 import { copiedTitle } from '../story/copy-title.js';
 import { isModelSelectable } from './model-selection.js';

@@ -8,7 +8,7 @@ import {
 import { ChevronRight } from 'lucide-react';
 import { AddIcon, BackIcon, CloseIcon, EditIcon, PowerIcon } from '../../ui/ui-icons.js';
 import { useEffect, useRef, useState } from 'react';
-import type { UserNote, ImportedMemoryOrigin } from '../../../core/notes.js';
+import type { UserNote, ImportedMemoryOrigin } from '../../../core/user-notes.js';
 import { ApiError } from '../../lib/api.js';
 import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { SaveButton } from '../../ui/SaveButton.js';

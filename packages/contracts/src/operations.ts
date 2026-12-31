@@ -14,7 +14,7 @@ export * from './domains/query.js';
 export * from './domains/text.js';
 export * from './domains/chat-settings/operations.js';
 export * from './domains/risu/operations.js';
-export * from './domains/risuPreset/operations.js';
+export * from './domains/risu-preset/operations.js';
 export * from './domains/acp/operations.js';
 export * from './domains/illustrations/operations.js';
 export * from './domains/story/operations.js';

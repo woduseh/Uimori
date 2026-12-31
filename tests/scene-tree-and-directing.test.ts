@@ -437,21 +437,21 @@ describe('Wave 5: Scene Tree and Directing Board prompt injection', () => {
     const store = createStore();
     try {
       const chat = createFixtureChat(store, '작가 노트 체크포인트');
-      const rootNote = store.authorNotes.notes.write(chat.id, {
+      const rootNote = store.userNotes.write(chat.id, {
         text: '작품 전체 톤: 담백한 1인칭',
         author: 'user',
         expectedRevision: 0,
         expectedHeadRevision: null,
       });
       const s1 = completedSource(store, chat.id, '장면 1: 첫 만남.');
-      const s1Note = store.authorNotes.notes.write(chat.id, {
+      const s1Note = store.userNotes.write(chat.id, {
         text: '장면 1 이후 떡밥: 붉은 열쇠',
         author: 'user',
         expectedRevision: rootNote.revision,
         expectedHeadRevision: s1.id,
       });
       const s2 = completedSource(store, chat.id, '장면 2: 여관 도착.');
-      const edited = store.authorNotes.notes.write(chat.id, {
+      const edited = store.userNotes.write(chat.id, {
         text: '장면 1 이후 떡밥: 붉은 열쇠(부러짐)',
         author: 'user',
         expectedRevision: s1Note.revision,
@@ -460,7 +460,7 @@ describe('Wave 5: Scene Tree and Directing Board prompt injection', () => {
       });
       expect(edited.note.atRevision).toBe(s1.id);
 
-      const retired = store.authorNotes.notes.write(chat.id, {
+      const retired = store.userNotes.write(chat.id, {
         text: '',
         author: 'user',
         expectedRevision: edited.revision,
@@ -469,22 +469,20 @@ describe('Wave 5: Scene Tree and Directing Board prompt injection', () => {
         retired: true,
       });
       expect(
-        store.authorNotes.notes
-          .entries(store.authorNotes.notes.scope(chat.id, s2.id))
-          .map((n) => n.id)
+        store.userNotes.entries(store.userNotes.scope(chat.id, s2.id)).map((n) => n.id)
       ).toEqual([rootNote.note.id]);
 
       rewindChatBranch(store, chat.id, { toSourceId: s1.id, expectedHeadRevision: s2.id });
-      const atS1 = store.authorNotes.notes.entries(store.authorNotes.notes.scope(chat.id, s1.id));
+      const atS1 = store.userNotes.entries(store.userNotes.scope(chat.id, s1.id));
       expect(atS1.map((n) => n.text)).toEqual([
         '작품 전체 톤: 담백한 1인칭',
         '장면 1 이후 떡밥: 붉은 열쇠',
       ]);
 
       rewindChatBranch(store, chat.id, { toSourceId: null, expectedHeadRevision: s1.id });
-      const atRoot = store.authorNotes.notes.entries(store.authorNotes.notes.scope(chat.id, null));
+      const atRoot = store.userNotes.entries(store.userNotes.scope(chat.id, null));
       expect(atRoot.map((n) => n.text)).toEqual(['작품 전체 톤: 담백한 1인칭']);
-      expect(store.authorNotes.notes.revision(chat.id)).toBeGreaterThan(retired.revision);
+      expect(store.userNotes.revision(chat.id)).toBeGreaterThan(retired.revision);
     } finally {
       store.close();
     }
@@ -499,12 +497,12 @@ describe('Wave 5: Scene Tree and Directing Board prompt injection', () => {
         const parent = hasParent ? completedSource(store, id, '서막') : null;
         const fork = completedSource(store, id, '갈림길');
         const remember = (text: string, replacesId?: string) =>
-          store.authorNotes.notes.write(id, {
+          store.userNotes.write(id, {
             text,
             author: 'user',
             replacesId,
             expectedHeadRevision: store.chat(id).headRevision,
-            expectedRevision: store.authorNotes.notes.revision(id),
+            expectedRevision: store.userNotes.revision(id),
           }).note;
         const common = remember('열쇠');
         const left = completedSource(store, id, '왼쪽');
@@ -518,18 +516,16 @@ describe('Wave 5: Scene Tree and Directing Board prompt injection', () => {
           atRevision: parent?.id ?? null,
           atHash: parent ? store.source(parent.id).hash : null,
         };
-        const revision = store.authorNotes.notes.revision(id);
+        const revision = store.userNotes.revision(id);
         await deleteScenes(store, id, fork.id, {
           ...sceneDeletionImpact(store, id, fork.id).request,
           scope: 'only',
           idempotencyKey: randomUUID(),
         });
         const entries = () =>
-          store.authorNotes.notes.entries(
-            store.authorNotes.notes.scope(id, store.chat(id).headRevision)
-          );
+          store.userNotes.entries(store.userNotes.scope(id, store.chat(id).headRevision));
         expect(entries()).toEqual([{ ...common, ...anchor }]);
-        expect(store.authorNotes.notes.revision(id)).toBe(revision + 1);
+        expect(store.userNotes.revision(id)).toBe(revision + 1);
         for (const scene of [leaf, left]) {
           selectChatBranch(store, id, { targetHeadRevision: scene.id });
           expect(entries()).toEqual([{ ...edited, ...anchor }, local]);
@@ -553,7 +549,7 @@ describe('Wave 5: Scene Tree and Directing Board prompt injection', () => {
       const hidden = completedSource(store, id, '지울 갈래의 다른 결말');
       rewindChatBranch(store, id, { toSourceId: fork.id });
       const leaf = completedSource(store, id, '끝');
-      const { note, revision } = store.authorNotes.notes.write(id, {
+      const { note, revision } = store.userNotes.write(id, {
         text: '열쇠가 있다',
         author: 'user',
         expectedHeadRevision: leaf.id,
@@ -564,9 +560,7 @@ describe('Wave 5: Scene Tree and Directing Board prompt injection', () => {
       store.db
         .prepare('UPDATE chat_author_notes SET notes=? WHERE chat_id=?')
         .run(JSON.stringify([note, orphan, inactive]), id);
-      expect(store.authorNotes.notes.entries(store.authorNotes.notes.scope(id, leaf.id))).toEqual([
-        note,
-      ]);
+      expect(store.userNotes.entries(store.userNotes.scope(id, leaf.id))).toEqual([note]);
       const request = {
         ...sceneDeletionImpact(store, id, fork.id).request,
         scope: 'following' as const,
@@ -574,17 +568,13 @@ describe('Wave 5: Scene Tree and Directing Board prompt injection', () => {
       };
       const result = await deleteScenes(store, id, fork.id, request);
       expect(await deleteScenes(store, id, fork.id, request)).toEqual(result);
-      expect(store.authorNotes.notes.revision(id)).toBe(revision + 1);
+      expect(store.userNotes.revision(id)).toBe(revision + 1);
       const moved = { ...note, atRevision: parent.id, atHash: parent.hash };
-      expect(store.authorNotes.notes.entries(store.authorNotes.notes.scope(id, parent.id))).toEqual(
-        [moved]
-      );
+      expect(store.userNotes.entries(store.userNotes.scope(id, parent.id))).toEqual([moved]);
       const row = store.db.prepare('SELECT notes FROM chat_author_notes WHERE chat_id=?').get(id);
       expect(JSON.parse(String(row?.notes))).toEqual([moved, orphan, inactive]);
       selectChatBranch(store, id, { targetHeadRevision: sibling.id });
-      expect(
-        store.authorNotes.notes.entries(store.authorNotes.notes.scope(id, sibling.id))
-      ).toEqual([]);
+      expect(store.userNotes.entries(store.userNotes.scope(id, sibling.id))).toEqual([]);
     } finally {
       store.close();
     }
@@ -596,7 +586,7 @@ describe('Wave 5: Scene Tree and Directing Board prompt injection', () => {
       const chat = createFixtureChat(store, '노트 보존 경계');
       const s1 = completedSource(store, chat.id, 'Scene one text.');
       const s2 = completedSource(store, chat.id, 'Scene two text.');
-      store.authorNotes.notes.write(chat.id, {
+      store.userNotes.write(chat.id, {
         text: 'Remember the silver key.',
         author: 'user',
         expectedRevision: 0,
@@ -606,9 +596,7 @@ describe('Wave 5: Scene Tree and Directing Board prompt injection', () => {
 
       store.editSource(s2.id, { expectedRevision: 0, text: 'Scene two text (typo fixed).' });
       expect(
-        store.authorNotes.notes
-          .entries(store.authorNotes.notes.scope(chat.id, s2.id))
-          .map((note) => note.text)
+        store.userNotes.entries(store.userNotes.scope(chat.id, s2.id)).map((note) => note.text)
       ).toEqual(['Remember the silver key.']);
 
       const impact = sceneDeletionImpact(store, chat.id, s2.id);
@@ -617,9 +605,7 @@ describe('Wave 5: Scene Tree and Directing Board prompt injection', () => {
         ...impact.request,
         idempotencyKey: randomUUID(),
       });
-      const afterDelete = store.authorNotes.notes.entries(
-        store.authorNotes.notes.scope(chat.id, s1.id)
-      );
+      const afterDelete = store.userNotes.entries(store.userNotes.scope(chat.id, s1.id));
       expect(afterDelete.map((note) => note.text)).toEqual(['Remember the silver key.']);
       expect(afterDelete[0]?.atRevision).toBe(s1.id);
 

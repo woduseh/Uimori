@@ -14,7 +14,7 @@ import {
 } from 'react';
 import { Inbox, MessageCircle, PanelLeftClose, PanelLeftOpen, Sparkles } from 'lucide-react';
 import { libraryCategory } from '../../../core/library-organization.js';
-import { BotBranch, type BotNavigationProps } from './BotBranchItem.js';
+import { BotBranch, type BotNavigationProps } from './BotBranch.js';
 import {
   filterBotTree,
   indexBotTree,

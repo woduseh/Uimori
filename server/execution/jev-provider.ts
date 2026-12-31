@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { JevProviderStatus } from '../../core/jev-provider.js';
-import type { ProviderConnectionTest } from '#contracts';
+import type { ProviderTestStatus } from '#contracts';
 import type { ProviderResult } from '../../core/transport.js';
 import type { Store } from '../store.js';
 import type { JevCredentialStore } from './jev-credentials.js';
@@ -9,9 +9,9 @@ import { HttpError } from '../request-validation.js';
 import { jevSettings, JEV_SETTINGS_KEY } from './jev-settings.js';
 import { executeJudgment, JudgmentError, JEV_ENDPOINT, JEV_MODEL } from './judgment.js';
 import {
-  ProviderConnectionTestStore,
+  ProviderModelTestStore,
   CONNECTION_TEST_TIMEOUT_MS,
-} from '../providers/provider-connection-test.js';
+} from '../providers/provider-model-test.js';
 import { AppError, assertRevision } from '../app-errors.js';
 import { registerEndpoint } from '../endpoint.js';
 import { providerEndpoints } from '#contracts';
@@ -44,7 +44,7 @@ export function jevProviderRoutes(
     authenticated: (cookie?: string) => boolean;
   }
 ) {
-  const journal = new ProviderConnectionTestStore(store);
+  const journal = new ProviderModelTestStore(store);
   const status = (): JevProviderStatus => {
     const latest = store.db
       .prepare(
@@ -55,7 +55,7 @@ export function jevProviderRoutes(
       ...credentials.status(),
       modelId: JEV_MODEL,
       endpoint: JEV_ENDPOINT,
-      latestTest: latest ? (JSON.parse(latest.body) as ProviderConnectionTest) : null,
+      latestTest: latest ? (JSON.parse(latest.body) as ProviderTestStatus) : null,
       settings: jevSettings(store.db),
     };
   };
@@ -130,7 +130,7 @@ export function jevProviderRoutes(
             .get(CONNECTION_ID)
         )
           throw new AppError(409, 'CONNECTION_TEST_RUNNING');
-        const view: ProviderConnectionTest = {
+        const view: ProviderTestStatus = {
           id: randomUUID(),
           modelId: CONNECTION_ID,
           modelRevision: admittedRevision,

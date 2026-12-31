@@ -45,7 +45,6 @@ export type Resource = {
   relatedIds?: string[];
 };
 export type ModelInput = {
-  agentId?: string;
   role: 'main';
   contract: string;
   task: string;

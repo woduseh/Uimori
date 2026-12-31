@@ -8,6 +8,7 @@ import { useMemo, useState } from 'react';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { formatNumber } from '../../lib/format.js';
+import { queryKeys } from '../../lib/query-client.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
@@ -67,7 +68,7 @@ export function SystemDiagnosticsSection({ active = true }: { active?: boolean }
   const [sortBy, setSortBy] = useState<DiagnosticsRouteSort>('count');
   const [routesOpen, setRoutesOpen] = useState(true);
   const query = useQuery<RequestMetricsReport>({
-    queryKey: ['diagnostics', 'metrics'],
+    queryKey: queryKeys.diagnosticsMetrics,
     queryFn: ({ signal }) =>
       callEndpoint(personalWorkspaceEndpoints.readDiagnosticsMetrics, undefined, signal),
     enabled: active,

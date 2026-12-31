@@ -34,10 +34,8 @@ import { readerDetail } from '../server/chat/reader.js';
 import { resolveWorkStateAtRevision } from '../server/chat/scene-tree.js';
 import { inspectNextRequest } from '../server/execution/request-preview.js';
 import { diagnoseCode, previewCode } from '../server/helper/helper-code-tools.js';
-import {
-  patchHelperResource,
-  readHelperResource,
-} from '../server/helper/helper-resource-editing.js';
+import { patchHelperResource } from '../server/helper/helper-resource-editing.js';
+import { readHelperResource } from '../server/helper/helper-resource-reading.js';
 import { storeImage } from '../server/illustration/image-storage.js';
 import {
   exportNativeArchive,

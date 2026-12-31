@@ -16,7 +16,7 @@ import {
   readChatProfile,
   updateChatProfile,
 } from '../helper-chat-state-tools.js';
-import { listHelperChats, readHelperChatIndex } from '../helper-store-operations.js';
+import { listHelperChats, readHelperChatIndex } from '../helper-chat-read-tools.js';
 import {
   itemId,
   nonNegInt,

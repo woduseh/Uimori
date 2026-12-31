@@ -14,11 +14,11 @@ import { canRejudgeTranslation } from '../../core/translation-recovery.js';
 
 const recordGone = () => new AppError(404, 'LIBRARY_ITEM_DELETED');
 
-export function readerRoutes(app: FastifyInstance, store: Store) {
+export function readerDiagnosticsRoutes(app: FastifyInstance, store: Store) {
   registerEndpoint(
     app,
-    readerEndpoints.readSceneDetail,
-    readerOperations.readSceneDetail,
+    readerEndpoints.readAttemptSceneUsage,
+    readerOperations.readAttemptSceneUsage,
     ({ attemptId }) => {
       const row = store.db
         .prepare(`SELECT json_extract(request,'$.protocol') AS protocol,

@@ -2,7 +2,7 @@ import { modelRefSchema } from '#contracts/operations';
 import { defaultProfile } from '../../core/product.js';
 import { translationPolicy } from '../../core/translation-settings.js';
 import { validateCurrentPrompt } from '../library/prompt-workspace.js';
-import { validateModelSnapshot } from '../providers/provider-archive.js';
+import { validateModelSnapshot } from '../providers/provider-validation.js';
 import { executionSnapshot } from './execution-snapshot.js';
 import { translationSnapshot } from '../../core/translation-context.js';
 import type { Run, RunReceipt, RunSnapshot, Source } from '../../core/types.js';

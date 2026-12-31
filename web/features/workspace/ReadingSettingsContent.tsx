@@ -8,7 +8,7 @@ import type { NativeFigureScale } from '../../../core/native-work.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { Switch } from '../../ui/BooleanControls.js';
-import { paletteText } from '../library/builtin-labels.js';
+import { paletteText } from '../../lib/builtin-labels.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import type { ResponseDisplayMode } from '../../lib/presentation-settings.js';
 import { ReadabilitySettings } from '../reader/ReadabilitySettings.js';

@@ -11,7 +11,7 @@ import {
   type IllustrationPresetScope,
   type ResolvedIllustrationPreset,
 } from '../../../core/illustration-presets.js';
-import { illustrationPresetTitle } from '../library/builtin-labels.js';
+import { illustrationPresetTitle } from '../../lib/builtin-labels.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import {
   type IllustrationPresetOrganizationAction,

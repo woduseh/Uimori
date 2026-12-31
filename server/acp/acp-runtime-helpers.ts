@@ -88,11 +88,13 @@ export type SessionRow = {
 };
 
 export function rowToSession(row: SessionRow): AcpSession {
+  const scope = JSON.parse(row.scope) as AcpScope;
+  if (scope.kind === 'library') scope.workId = scope.workId.replace(/^library:/u, '');
   return {
     id: row.id,
-    scopeKey: row.scope_key,
+    scopeKey: row.scope_key.replace(/^library:library:/u, 'library:'),
     chatId: row.chat_id,
-    scope: JSON.parse(row.scope) as AcpScope,
+    scope,
     title: row.title,
     modelId: row.model_id,
     thoughtLevel: row.thought_level,

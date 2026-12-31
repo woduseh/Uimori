@@ -38,7 +38,7 @@ import {
   updateIllustrationSettings,
 } from '../server/illustration/illustration-settings.js';
 import { HELPER_ILLUSTRATION_MOMENTS_MAX } from '../server/helper/helper-illustration-generation.js';
-import { modelInUse } from '../server/helper/helper-model-usage.js';
+import { modelInUse } from '../server/helper/helper-model-in-use.js';
 import { NOVELAI_ORIGIN } from '../server/illustration/novelai-client.js';
 import { CredentialStore } from '../server/providers/credentials.js';
 import { writeRisuZip } from '../server/risu/risu-export-codec.js';

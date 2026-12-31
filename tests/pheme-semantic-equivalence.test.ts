@@ -33,7 +33,7 @@ import {
 } from '../core/creative-preset.js';
 import { DEFAULT_LORE_CONTEXT } from '../core/lore-context.js';
 import { encodeSelectCustomPromptValue } from '../core/native-preset-controls.js';
-import { USER_NOTES_GUIDANCE, type UserNote } from '../core/notes.js';
+import { USER_NOTES_GUIDANCE, type UserNote } from '../core/user-notes.js';
 import { encodeResponses } from '../core/openai-protocol.js';
 import { buildPrefixFingerprint, diffPrefixFingerprints } from '../core/prefix-fingerprint.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Library, LibraryConnection, ModelPreset } from '../core/product.js';
-import { modelOptionLabel, promptPresetOptionLabel } from '../web/features/story/storyLabels.js';
+import { modelOptionLabel, promptPresetOptionLabel } from '../web/lib/model-labels.js';
 
 function makeLibrary(): Library {
   return {
@@ -66,7 +66,7 @@ function makeLibrary(): Library {
   };
 }
 
-describe('storyLabels option formatters', () => {
+describe('model label option formatters', () => {
   it('shows async badge only when includeAsync is true and disambiguates duplicate title+connection', () => {
     const library = makeLibrary();
     const [m1, m2, m3, m4] = library.models;

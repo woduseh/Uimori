@@ -42,6 +42,7 @@ import {
   updateIllustrationReferences,
   updateIllustrationSettings,
 } from '../server/illustration/illustration-settings.js';
+import { managementImpact } from '../server/providers/provider-management.js';
 import { modelWorkspace, updateModelWorkspace } from '../server/library/prompt-workspace.js';
 import { CredentialStore } from '../server/providers/credentials.js';
 import { writeRisuZip } from '../server/risu/risu-export-codec.js';
@@ -1347,6 +1348,12 @@ describe('NovelAI illustration settings and jobs', () => {
     });
 
     expect(modelWorkspace(store).illustrationPromptModel).toEqual({ id: legacyModel.id });
+    expect(managementImpact(store.product, 'model', legacyModel.id).globalRoles).toContain(
+      'illustrationPrompt'
+    );
+    expect(managementImpact(store.product, 'connection', connection.id).globalRoles).toContain(
+      'illustrationPrompt'
+    );
     expect(illustrationSettingsView(store).promptModel).toEqual({ id: legacyModel.id });
     expect(resolveIllustrationPromptModel(store, undefined, 'codex')).toEqual({
       id: legacyModel.id,
@@ -1366,6 +1373,12 @@ describe('NovelAI illustration settings and jobs', () => {
       illustrationPromptModel: { id: unifiedModel.id },
     });
     expect(updated.illustrationPromptModel).toEqual({ id: unifiedModel.id });
+    expect(managementImpact(store.product, 'model', legacyModel.id).globalRoles).not.toContain(
+      'illustrationPrompt'
+    );
+    expect(managementImpact(store.product, 'model', unifiedModel.id).globalRoles).toContain(
+      'illustrationPrompt'
+    );
     const afterSettings = illustrationSettingsView(store);
     expect(afterSettings.promptModel).toEqual({ id: unifiedModel.id });
     expect(afterSettings.novelai.promptModel).toBeNull();
@@ -1382,6 +1395,9 @@ describe('NovelAI illustration settings and jobs', () => {
       illustrationPromptModel: null,
     });
     expect(cleared.illustrationPromptModel).toBeNull();
+    expect(managementImpact(store.product, 'connection', connection.id).globalRoles).not.toContain(
+      'illustrationPrompt'
+    );
     expect(illustrationSettingsView(store).promptModel).toBeNull();
     expect(resolveIllustrationPromptModel(store, undefined, 'novelai')).toBeNull();
   });

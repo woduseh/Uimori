@@ -198,7 +198,7 @@ export function usePackagePresentationBatch(
 
   const batchEnabled = Boolean(chatId && missingEntries.length >= 2);
   const batchQuery = useQuery<boolean>({
-    queryKey: ['package-presentation-batch', chatId ?? '', batchSignature],
+    queryKey: queryKeys.packagePresentationBatch(chatId, batchSignature),
     enabled: batchEnabled,
     retry: false,
     refetchOnWindowFocus: false,

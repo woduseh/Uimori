@@ -371,7 +371,7 @@ describe('activity feed ordered indexes and batched acknowledgement reads', () =
         WHERE status IN ('queued','running')
       UNION ALL
       SELECT j.chat_id,j.kind FROM jobs j JOIN sources s ON s.id=j.source_revision
-        WHERE j.kind!='status' AND j.status IN ('queued','running')
+        WHERE j.kind='translation' AND j.status IN ('queued','running')
         AND j.source_hash=COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash)
       UNION ALL
       SELECT j.chat_id,'illustration' FROM illustration_jobs j JOIN sources s ON s.id=j.source_revision
@@ -389,7 +389,7 @@ describe('activity feed ordered indexes and batched acknowledgement reads', () =
     );
 
     const queuedDetails = explain(
-      "SELECT id FROM jobs WHERE status='queued' AND kind!='status' ORDER BY created_at,id"
+      "SELECT id FROM jobs WHERE status='queued' AND kind='translation' ORDER BY created_at,id"
     );
     expect(
       queuedDetails.some(
@@ -476,8 +476,9 @@ describe('activity feed ordered indexes and batched acknowledgement reads', () =
         4
       );
       insertJob.run('j-q-tie-a', chatA, 'src-a', hashA, 'translation', 'queued', ts(20), ts(20), 5);
-      // Status job should be excluded from both chatActivities and queuedJobs.
+      // Retired job kinds can still exist in v1 databases.
       insertJob.run('j-q-status', chatA, 'src-a', hashA, 'status', 'queued', ts(10), ts(10), 6);
+      insertJob.run('j-q-image', chatA, 'src-a', hashA, 'image', 'queued', ts(11), ts(11), 1);
       // Stale-hash queued job should appear in queuedJobs but not chatActivities.
       insertJob.run(
         'j-q-stale',
@@ -504,6 +505,8 @@ describe('activity feed ordered indexes and batched acknowledgement reads', () =
       );
     });
 
+    expect(store.claimJob('j-q-status', 'worker', {})).toBeNull();
+    expect(store.claimJob('j-q-image', 'worker', {})).toBeNull();
     const indexedActivities = chatActivities(store);
     const indexedQueued = store.queuedJobs();
 

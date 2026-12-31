@@ -5,8 +5,8 @@ import type { IllustrationSettingsEditor as IllustrationSettingsEditorPanel } fr
 import type { PromptWorkspaceEditor as PromptWorkspaceEditorPanel } from '../library/PromptWorkspaceEditor.js';
 import type { ModelWorkspaceEditor as ModelWorkspaceEditorPanel } from '../providers/ModelWorkspaceEditor.js';
 import type { ProviderManagement as ProviderManagementPanel } from '../providers/ProviderManagement.js';
-import type { SystemDiagnosticsSection as SystemDiagnosticsPanel } from '../providers/SystemDiagnosticsSection.js';
-import type { UsagePanel as UsagePanelComponent } from '../providers/UsagePanel.js';
+import type { SystemDiagnosticsSection as SystemDiagnosticsPanel } from './SystemDiagnosticsSection.js';
+import type { UsagePanel as UsagePanelComponent } from './UsagePanel.js';
 import type { InputSuggestionSettingsPanel as InputSuggestionSettingsPanelComponent } from '../story/InputSuggestionSettingsPanel.js';
 import type { LoreContextDefaultsEditor as LoreContextDefaultsEditorPanel } from '../story/LoreContextDefaultsEditor.js';
 import type { AgentsAndSubscriptionsSettings as AgentsAndSubscriptionsSettingsPanel } from './AgentsAndSubscriptionsSettings.js';
@@ -90,13 +90,13 @@ export const InputSuggestionSettingsTab = deferredPanel<
 
 export const UsageSettingsTab = deferredPanel<ComponentProps<typeof UsagePanelComponent>>(
   '사용량',
-  async () => ({ default: (await import('../providers/UsagePanel.js')).UsagePanel })
+  async () => ({ default: (await import('./UsagePanel.js')).UsagePanel })
 );
 
 export const DiagnosticsSettingsTab = deferredPanel<ComponentProps<typeof SystemDiagnosticsPanel>>(
   '서버 진단',
   async () => ({
-    default: (await import('../providers/SystemDiagnosticsSection.js')).SystemDiagnosticsSection,
+    default: (await import('./SystemDiagnosticsSection.js')).SystemDiagnosticsSection,
   })
 );
 

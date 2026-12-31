@@ -50,7 +50,8 @@ import {
   saveContentWithUnifiedGraph,
 } from './helper-content-save.js';
 import { updateNativeContentImageMetadataInTransaction } from './helper-image-metadata.js';
-import { patchHelperResource, readHelperResource } from './helper-resource-editing.js';
+import { patchHelperResource } from './helper-resource-editing.js';
+import { readHelperResource } from './helper-resource-reading.js';
 import { resolveStoredWorkReferences } from './unified-work-document.js';
 
 const RESOURCE_KINDS = [

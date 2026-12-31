@@ -12,7 +12,7 @@ import {
 } from '../../../core/illustration-presets.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
-import { illustrationPresetTitle } from '../library/builtin-labels.js';
+import { illustrationPresetTitle } from '../../lib/builtin-labels.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { movePickerChoiceFocus } from '../../ui/picker-keyboard.js';
 import {

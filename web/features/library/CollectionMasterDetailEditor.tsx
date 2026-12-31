@@ -4,7 +4,7 @@ import { IconButton } from '../../ui/IconButton.js';
 import { ItemDeleteDialog } from './ItemDeleteDialog.js';
 import { AddIcon, UpIcon, DownIcon, DeleteIcon, DragHandleIcon } from '../../ui/ui-icons.js';
 import { useStudioItem } from './EditorStudio.js';
-import { EditorHelperItemAction } from '../helper/EditorHelperAction.js';
+import { EditorHelperAction } from '../helper/EditorHelperAction.js';
 import { reorderIndex, useReorderableList } from '../../ui/useReorderableList.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 
@@ -162,7 +162,7 @@ export function CollectionMasterDetailEditor({
             <div className="native-detail-heading">
               <h3>{items[index].title}</h3>
               {actions}
-              <EditorHelperItemAction index={index} label={items[index].title} />
+              <EditorHelperAction index={index} label={items[index].title} />
               {onMove && items.length > 1 && (
                 <>
                   <IconButton

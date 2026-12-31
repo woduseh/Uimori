@@ -11,7 +11,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { JEV_PROVIDER_DEFINITION, type JevProviderStatus } from '../../../core/jev-provider.js';
-import type { ProviderConnectionTest } from '#contracts';
+import type { ProviderTestStatus } from '#contracts';
 import { providerEndpoints } from '#contracts';
 import { ApiError, callEndpoint, definiteRejection } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -36,7 +36,7 @@ function testFailure(code: string | null): string {
   return '판단 결과를 확인하지 못했어요. 다시 테스트해 주세요.';
 }
 
-function relevance(test: ProviderConnectionTest): number | null {
+function relevance(test: ProviderTestStatus): number | null {
   const result = tryParseJson(test.text, null) as { scores?: { relevant?: unknown } } | null;
   const score = result?.scores?.relevant;
   return typeof score === 'number' && Number.isFinite(score) && score >= 0 && score <= 1
@@ -69,7 +69,7 @@ export function JevProviderSettings({
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
-  const [test, setTest] = useState<ProviderConnectionTest | null>(null);
+  const [test, setTest] = useState<ProviderTestStatus | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const attemptRef = useRef<Attempt | null>(null);
@@ -91,8 +91,8 @@ export function JevProviderSettings({
   const error = mutationError ?? (jevQuery.isError ? '연결 상태를 불러오지 못했어요.' : null);
 
   const acceptTest = useCallback(
-    (result: ProviderConnectionTest) => {
-      queryClient.setQueryData(queryKeys.connectionTest(result.id), result);
+    (result: ProviderTestStatus) => {
+      queryClient.setQueryData(queryKeys.providerTest(result.id), result);
       setTest(result);
       setTestError(null);
       if (result.status !== 'running') {
@@ -105,9 +105,9 @@ export function JevProviderSettings({
 
   const testPollingEnabled = Boolean(test && test.status === 'running' && !testError);
   const testPollQuery = useQuery({
-    queryKey: queryKeys.connectionTest(test?.id ?? ''),
+    queryKey: queryKeys.providerTest(test?.id ?? ''),
     queryFn: ({ signal }) =>
-      callEndpoint(providerEndpoints.readConnectionTest, { id: test!.id }, signal),
+      callEndpoint(providerEndpoints.readProviderTest, { id: test!.id }, signal),
     enabled: testPollingEnabled,
     refetchInterval: 1000,
     refetchOnWindowFocus: false,
@@ -139,7 +139,7 @@ export function JevProviderSettings({
     if (!attemptRef.current) {
       if (jevQuery.data.latestTest) {
         queryClient.setQueryData(
-          queryKeys.connectionTest(jevQuery.data.latestTest.id),
+          queryKeys.providerTest(jevQuery.data.latestTest.id),
           jevQuery.data.latestTest
         );
       }
@@ -252,7 +252,7 @@ export function JevProviderSettings({
       try {
         const result =
           test?.status === 'running'
-            ? await callEndpoint(providerEndpoints.readConnectionTest, { id: test.id })
+            ? await callEndpoint(providerEndpoints.readProviderTest, { id: test.id })
             : await callEndpoint(providerEndpoints.startJevTest, next);
         if (action.isMounted()) acceptTest(result);
       } catch (caught) {

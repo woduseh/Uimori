@@ -15,7 +15,7 @@ import {
   type ProviderExecutionOptions,
   type ProviderRequest,
 } from '../core/transport.js';
-import { validateModelSnapshot } from '../server/providers/provider-archive.js';
+import { validateModelSnapshot } from '../server/providers/provider-validation.js';
 import { encodeMainPreview } from '../server/execution/main-request.js';
 import { buildMainWebSearchSubRequest } from '../server/execution/main-web-search.js';
 import {

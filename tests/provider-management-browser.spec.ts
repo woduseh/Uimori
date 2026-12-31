@@ -11,7 +11,7 @@ import {
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import type { Connection, Library, ModelPreset, ModelWorkspace } from '../core/product.js';
 import { generateKeyPairSync } from 'node:crypto';
-import type { ProviderConnectionTest } from '#contracts';
+import type { ProviderTestStatus } from '#contracts';
 
 async function api<T>(
   request: APIRequestContext,
@@ -941,7 +941,7 @@ test('PMUI14 an uncertain response test reuses its key until an explicit new tes
     connection = await api<Connection>(request, '/connections', connectionInput(title)),
     model = await api<ModelPreset>(request, '/model-presets', modelInput(connection, title));
   const keys: string[] = [];
-  const complete: ProviderConnectionTest = {
+  const complete: ProviderTestStatus = {
     id: 'synthetic-idempotent-test',
     modelId: model.id,
     modelRevision: model.revision,
@@ -1394,18 +1394,18 @@ test('PMUI Vertex location comparison tests supported Interactions locations, ca
     data: { endpoint: endpoint('us').replace('synthetic-compare', 'another-project') },
   });
   expect(otherProject.status()).toBe(400);
-  const finished: Record<string, Partial<ProviderConnectionTest>> = {
+  const finished: Record<string, Partial<ProviderTestStatus>> = {
     us: { status: 'completed', latencyMs: 120 },
     eu: { status: 'error', error: 'HTTP_429' },
   };
   const posts: { idempotencyKey: string; location: string }[] = [],
-    tests = new Map<string, ProviderConnectionTest>(),
+    tests = new Map<string, ProviderTestStatus>(),
     released = new Set<string>();
   const view = (
     id: string,
     location: string,
-    outcome?: Partial<ProviderConnectionTest>
-  ): ProviderConnectionTest => ({
+    outcome?: Partial<ProviderTestStatus>
+  ): ProviderTestStatus => ({
     id,
     modelId: model.id,
     modelRevision: model.revision,

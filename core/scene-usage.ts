@@ -29,6 +29,7 @@ export type ContextReceipt = {
     status: 'included' | 'absent' | 'unverified';
     coveredSources: number;
   } | null;
+  // Read-only telemetry from v1 attempts.
   storyGuide?: { status: 'included' | 'unverified' };
   turnFrame?: TurnFrameTelemetry;
   writer?: WriterUsage;
@@ -50,7 +51,7 @@ export const MAIN_CONTEXT_PARTS = [
   'persona',
   'lore',
   'authorNote',
-  'storyGuide',
+  'storyGuide', // Read-only telemetry from v1 attempts.
   'summary',
   'history',
   'request',

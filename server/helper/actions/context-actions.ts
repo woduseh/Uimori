@@ -22,7 +22,7 @@ import type { WorkValues } from '../../../core/work-fields.js';
 import { record } from '../../request-validation.js';
 import type { MultiActionToolDef } from '../agent-action-types.js';
 import { readHelperChatVariables, updateHelperChatVariables } from '../helper-chat-state-tools.js';
-import { readHelperChatContext } from '../helper-context.js';
+import { readHelperUserNotes } from '../helper-user-notes-tools.js';
 import {
   hash64,
   itemId,
@@ -154,7 +154,7 @@ export const contextNotesTool: MultiActionToolDef<
     read: {
       effects: { readOnly: true, receipt: false, mcp: 'read', chatScoped: true },
       handler: (args, ctx) =>
-        readHelperChatContext(ctx.store, ctx.requireChatId(args), omitChatAndAction(args)),
+        readHelperUserNotes(ctx.store, ctx.requireChatId(args), omitChatAndAction(args)),
     },
     notes_write: {
       effects: {
@@ -167,7 +167,7 @@ export const contextNotesTool: MultiActionToolDef<
         const targetChat = ctx.requireChatId(args);
         const noteBody = args.body !== undefined ? record(args.body) : omitChatAndAction(args);
         const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
-          ctx.store.authorNotes.notes.write(targetChat, {
+          ctx.store.userNotes.write(targetChat, {
             author: ctx.mode === 'acp' ? '도우미' : 'MCP 에이전트',
             ...noteBody,
           })

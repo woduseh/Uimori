@@ -87,8 +87,8 @@ export const providerEndpoints = {
     status: 202,
     cache: 'no-store',
   }),
-  readConnectionTest: defineEndpoint<typeof operations.readConnectionTest>()({
-    operation: 'providers.readConnectionTest',
+  readProviderTest: defineEndpoint<typeof operations.readProviderTest>()({
+    operation: 'providers.readProviderTest',
     method: 'GET',
     path: '/provider-management/tests/:id',
     cache: 'no-store',

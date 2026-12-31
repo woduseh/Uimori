@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import type { UsageKind } from '#contracts';
 import { traceCallKind } from '../core/task-trace.js';
 import type { Store } from '../server/store.js';
 import { usageReport, usageCsv, usageReportDate } from '../server/providers/usage-report.js';
@@ -80,9 +81,10 @@ function add(
   chatId: string | null,
   input = wire(),
   output = result(),
-  at: string | null = '2026-09-26T15:30:00.000Z'
+  at: string | null = '2026-09-26T15:30:00.000Z',
+  kind?: UsageKind
 ) {
-  const id = store.attempts.start(chatId, null, null, input);
+  const id = store.attempts.start(chatId, null, null, input, { kind });
   store.attempts.finish(id, output);
   store.db.prepare('UPDATE attempts SET started_at=? WHERE id=?').run(at, id);
   return id;
@@ -90,8 +92,8 @@ function add(
 
 test('selection revision and historical helper attempts retain distinct usage and trace kinds', () => {
   const store = createTestStore();
-  expect(inferUsageKind({ role: 'helper', webSearch: true })).toBe('helper');
-  expect(inferUsageKind({ role: 'selectionRevision' })).toBe('selection-revision');
+  expect(inferUsageKind(wire({ webSearch: true }))).toBe('web-search');
+  expect(inferUsageKind(wire({ role: 'selectionRevision' }))).toBe('selection-revision');
   add(store, null, wire({ role: 'selectionRevision' }));
   for (const kind of ['helper', 'helper-artifact']) {
     const id = add(store, null);
@@ -168,7 +170,7 @@ test('reported values win over frozen estimates; partial, unknown, zero, failed 
 test('deleting a conversation keeps numerical usage but removes all payloads and ownership links', () => {
   const store = createTestStore();
   const chat = createFixtureChat(store, 'Private story');
-  add(store, chat.id, wire({ agentId: 'advisor-1' }), result(1));
+  add(store, chat.id, wire(), result(1), undefined, 'advisor');
   add(
     store,
     chat.id,
@@ -219,7 +221,6 @@ test('ephemeral input translation and a late detached completion never persist d
   });
   expect(JSON.stringify(row)).not.toContain('PRIVATE_CANARY');
   expect(Number(row.estimated_usd)).toBeCloseTo(0.003);
-  expect(inferUsageKind(wire({ agentId: 'advisor' }))).toBe('advisor');
 });
 
 test('ephemeral attempts retain a safe failure code, but deletion prevents late error restoration', () => {
@@ -272,7 +273,7 @@ test('writing rollup pairs token samples, distinguishes missing cache data and e
   record(500, null);
   const synthetic = record(1, { total_input_tokens: 1 });
   store.db.prepare('UPDATE attempts SET is_synthetic=1 WHERE id=?').run(synthetic);
-  add(store, null, wire({ agentId: 'advisor' }));
+  add(store, null, wire(), result(), undefined, 'advisor');
   add(store, null, wire(), result(), '2026-09-27T15:00:00.000Z');
   expect(readHelperUsage(store, { ...query, breakdown: 'writing' })).toMatchObject({
     totals: { calls: 6 },

@@ -46,19 +46,18 @@ export function readerJobIdsBatch(
   if (!sources.length) return bySource;
   const hashBySource = new Map(sources.map((s) => [s.id, s.hash]));
   const rows = store.db
-    .prepare(`SELECT j.id,j.source_revision,j.source_hash,j.kind FROM jobs j
+    .prepare(`SELECT j.id,j.source_revision,j.source_hash FROM jobs j
       WHERE j.source_revision IN (SELECT value FROM json_each(?))
-        AND j.kind!='status'
-        AND (j.kind!='translation' OR j.id=(
+        AND j.kind='translation'
+        AND j.id=(
           SELECT id FROM jobs WHERE source_revision=j.source_revision AND source_hash=j.source_hash AND kind='translation'
           ORDER BY revision DESC,created_at DESC,id DESC LIMIT 1
-        ))
+        )
       ORDER BY j.created_at,j.id`)
     .all(JSON.stringify(sources.map((s) => s.id))) as {
     id: string;
     source_revision: string;
     source_hash: string;
-    kind: string;
   }[];
   for (const row of rows) {
     if (row.source_hash !== hashBySource.get(row.source_revision)) continue;

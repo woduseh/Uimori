@@ -20,7 +20,7 @@ import {
 import type { IllustrationSettingsView } from '../../../core/illustration.js';
 import type { Library } from '../../../core/product.js';
 import { callEndpoint } from '../../lib/api.js';
-import { illustrationPresetTitle } from '../library/builtin-labels.js';
+import { illustrationPresetTitle } from '../../lib/builtin-labels.js';
 import { tryParseJson } from '../../lib/json.js';
 import { isModelSelectable } from '../providers/model-selection.js';
 import {

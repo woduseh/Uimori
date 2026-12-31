@@ -14,6 +14,12 @@ function requiredModelLabel(role: unknown) {
       return '번역';
     case 'context':
       return '도구 결과 정리';
+    case 'script':
+      return '확장 호출';
+    case 'title':
+      return '채팅 제목';
+    case 'illustrationPrompt':
+      return '삽화 프롬프트';
     case 'inputSuggestion':
       return '제안';
     case 'selectionRevision':

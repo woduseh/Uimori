@@ -66,7 +66,8 @@ import {
 } from './deferred-panels.js';
 import { usePresentation, useShellLayout } from './PresentationContext.js';
 import { PreferenceSyncNotice } from './PreferenceSyncNotice.js';
-import { useFocusReading, useScenePosition } from './SceneNavContext.js';
+import { useFocusReading } from './FocusReadingContext.js';
+import { useScenePosition } from './ScenePositionContext.js';
 import { useStoryContext } from './StoryContext.js';
 import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
 import { WorkspaceNavigation } from './WorkspaceNavigation.js';

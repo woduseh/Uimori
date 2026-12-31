@@ -3,8 +3,8 @@ import { CONTENT_HTTP_BODY_MAX_BYTES, PROMPT_HTTP_BODY_MAX_BYTES } from '../limi
 import type { readerOperations as operations } from './operations.js';
 
 export const readerEndpoints = {
-  readSceneDetail: defineEndpoint<typeof operations.readSceneDetail>()({
-    operation: 'reader.readSceneDetail',
+  readAttemptSceneUsage: defineEndpoint<typeof operations.readAttemptSceneUsage>()({
+    operation: 'reader.readAttemptSceneUsage',
     method: 'GET',
     path: '/attempts/:attemptId/scene-detail',
   }),
@@ -169,11 +169,6 @@ export const readerEndpoints = {
     operation: 'reader.continueJob',
     method: 'POST',
     path: '/jobs/:jobId/continue',
-  }),
-  readChatStory: defineEndpoint<typeof operations.readChatStory>()({
-    operation: 'reader.readChatStory',
-    method: 'GET',
-    path: '/chats/:chatId/story',
   }),
   generateTranslationGuide: defineEndpoint<typeof operations.generateTranslationGuide>()({
     operation: 'reader.generateTranslationGuide',

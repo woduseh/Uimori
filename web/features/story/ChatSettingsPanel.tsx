@@ -33,7 +33,7 @@ import {
 } from '../../../core/illustration-presets.js';
 import { illustrationEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
-import { illustrationPresetTitle } from '../library/builtin-labels.js';
+import { illustrationPresetTitle } from '../../lib/builtin-labels.js';
 import { IllustrationPresetPicker } from '../workspace/deferred-panels.js';
 import {
   ILLUSTRATION_GENERATOR_META,

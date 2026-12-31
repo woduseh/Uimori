@@ -58,7 +58,7 @@ export type ContextErrorCode = (typeof CONTEXT_ERROR_CODES)[number];
 const contextErrorCodes: ReadonlySet<string> = new Set(CONTEXT_ERROR_CODES);
 export const isContextErrorCode = (value: string): value is ContextErrorCode =>
   contextErrorCodes.has(value);
-export const MODEL_REQUIRED_PATTERN = /^MODEL_REQUIRED:([a-z]+)$/u;
+export const MODEL_REQUIRED_PATTERN = /^MODEL_REQUIRED:([a-z][a-zA-Z]*)$/u;
 export const CONTEXT_PROMPT_ERROR_CODES = [
   'PROMPT_PREFILL_UNSUPPORTED',
   'PROMPT_COMPLETED_ASSISTANT_AT_END_UNSUPPORTED',

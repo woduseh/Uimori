@@ -4,6 +4,7 @@ import {
   MODEL_REQUIRED_PATTERN,
   type ModelRequiredCode,
 } from '../../../core/context-plan.js';
+import { appErrorMessages } from '../../lib/api-errors.js';
 
 const promptUnsupported =
   '선택한 모델이 이 프롬프트의 구성(중간 시스템 메시지, 응답 시작 문구, 캐시 지점)을 받지 못해요. 프롬프트를 확인하거나 다른 모델을 선택해 주세요.';
@@ -11,18 +12,18 @@ const contextFailures = {
   CANCELLED: '요청한 작업을 끝나기 전에 취소했어요.',
   CONTEXT_CANCELLED: '요청한 작업을 끝나기 전에 취소했어요.',
   CONNECTION_NOT_AUTHORIZED:
-    '모델 연결을 쓸 수 없어요. 설정 > 프로바이더에서 연결을 확인해 주세요.',
+    '모델 연결을 쓸 수 없어요. 설정 → 프로바이더와 모델에서 연결을 확인해 주세요.',
   CONTEXT_COMPACTION_TIMEOUT: '요약이 제시간에 끝나지 않았어요. 다시 요청해 주세요.',
   CONTEXT_COMPACTION_REFUSED:
-    '컨텍스트 압축 모델이 요약을 거절했어요. 다시 요청하거나 다른 모델을 선택해 주세요.',
+    '도구 결과 정리 모델이 요약을 거절했어요. 다시 요청하거나 다른 모델을 선택해 주세요.',
   CONTEXT_COMPACTION_EMPTY:
-    '컨텍스트 압축 모델이 쓸 수 있는 요약을 돌려주지 않았어요. 다시 요청해 주세요.',
+    '도구 결과 정리 모델이 쓸 수 있는 요약을 돌려주지 않았어요. 다시 요청해 주세요.',
   CONTEXT_COMPACTION_EOF:
-    '컨텍스트 압축 모델이 쓸 수 있는 요약을 돌려주지 않았어요. 다시 요청해 주세요.',
+    '도구 결과 정리 모델이 쓸 수 있는 요약을 돌려주지 않았어요. 다시 요청해 주세요.',
   CONTEXT_COMPACTION_PARTIAL:
-    '컨텍스트 압축 모델이 쓸 수 있는 요약을 돌려주지 않았어요. 다시 요청해 주세요.',
+    '도구 결과 정리 모델이 쓸 수 있는 요약을 돌려주지 않았어요. 다시 요청해 주세요.',
   CONTEXT_COMPACTION_UNEXPECTED_TOOLS:
-    '컨텍스트 압축 모델이 쓸 수 있는 요약을 돌려주지 않았어요. 다시 요청해 주세요.',
+    '도구 결과 정리 모델이 쓸 수 있는 요약을 돌려주지 않았어요. 다시 요청해 주세요.',
   CONTEXT_COMPACTION_PROVIDER_ERROR:
     '프로바이더가 요약 요청에 오류를 돌려줬어요. 잠시 뒤 다시 요청해 주세요.',
   CONTEXT_COMPACTION_CALL_LIMIT:
@@ -32,12 +33,12 @@ const contextFailures = {
   CONTEXT_FIXED_INPUT_TOO_LARGE:
     '고정된 입력만으로 모델의 컨텍스트 한도를 넘었어요. 프롬프트와 첨부 자료를 줄이거나 입력 한도가 더 큰 모델을 선택해 주세요.',
   CONTEXT_TOOL_COMPACTION_FIXED_INPUT_TOO_LARGE:
-    '컨텍스트 압축 모델의 입력 한도가 너무 작아 요약할 수 없어요. 입력 한도가 더 큰 컨텍스트 압축 모델을 선택해 주세요.',
+    '도구 결과 정리 모델의 입력 한도가 너무 작아 요약할 수 없어요. 입력 한도가 더 큰 도구 결과 정리 모델을 선택해 주세요.',
   CONTEXT_SUMMARY_TARGET_TOO_SMALL:
-    '컨텍스트 압축 모델의 입력 한도가 너무 작아 요약할 수 없어요. 입력 한도가 더 큰 컨텍스트 압축 모델을 선택해 주세요.',
+    '도구 결과 정리 모델의 입력 한도가 너무 작아 요약할 수 없어요. 입력 한도가 더 큰 도구 결과 정리 모델을 선택해 주세요.',
   CONTEXT_SUMMARY_TOO_LARGE: '요약이 저장할 수 있는 길이보다 길게 돌아왔어요. 다시 요청해 주세요.',
   CONTEXT_SUMMARY_MODEL_DISABLED:
-    '컨텍스트 압축 모델이 꺼져 있어요. 설정 > 역할별 모델에서 켜거나 다른 모델을 선택해 주세요.',
+    '도구 결과 정리 모델이 꺼져 있어요. 설정 → 역할별 모델에서 켜거나 다른 모델을 선택해 주세요.',
   CONTEXT_DEPENDENCIES_CHANGED:
     '컨텍스트를 준비하는 동안 장면이나 설정이 바뀌었어요. 다시 요청해 주세요.',
   CONTEXT_SOURCE_HASH_MISMATCH:
@@ -93,7 +94,7 @@ export function knownContextError(stored: string): string | undefined {
   if (!code) return undefined;
   const role = MODEL_REQUIRED_PATTERN.exec(code)?.[1];
   return role
-    ? `설정 > 역할별 모델에서 ${String(role) === 'main' ? '본문' : String(role) === 'translation' ? '번역' : String(role) === 'context' ? '도구 결과 정리' : String(role) === 'helper' ? '선택 문장 수정' : '필요한'} 모델을 선택해 주세요.`
+    ? appErrorMessages.MODEL_REQUIRED({ role })
     : contextFailures[code as Exclude<ContextFailureCode, ModelRequiredCode>];
 }
 

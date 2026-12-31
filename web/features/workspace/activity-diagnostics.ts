@@ -105,15 +105,18 @@ function illustrationSettingsTarget(code: string | null): ActivitySettingsTarget
   ) {
     return { scope: 'app', tab: 'connections', label: '프로바이더 설정' };
   }
+  if (code === 'ILLUSTRATION_PROMPT_CALL_BUDGET_EXHAUSTED') {
+    return { scope: 'chat', section: 'prompts', label: '생성 설정' };
+  }
+  if (code === 'ILLUSTRATION_PROMPT_MODEL_REQUIRED') {
+    return { scope: 'app', tab: 'models', label: '역할별 모델' };
+  }
   if (
     code.startsWith('MODEL_UNAVAILABLE:') ||
     code.startsWith('MODEL_REQUIRED:') ||
     code.startsWith('ILLUSTRATION_PROMPT_')
   ) {
     return { scope: 'app', tab: 'illustrations', label: '삽화 설정' };
-  }
-  if (code === 'ILLUSTRATION_PROMPT_CALL_BUDGET_EXHAUSTED') {
-    return { scope: 'chat', section: 'prompts', label: '생성 설정' };
   }
   return null;
 }

@@ -2,6 +2,11 @@ import { defineEndpoint } from '../../endpoint.js';
 import type { storyOperations as operations } from './operations.js';
 
 export const storyEndpoints = {
+  readUserNotes: defineEndpoint<typeof operations.readUserNotes>()({
+    operation: 'story.readUserNotes',
+    method: 'GET',
+    path: '/chats/:chatId/story',
+  }),
   writeNote: defineEndpoint<typeof operations.writeNote>()({
     operation: 'story.writeNote',
     method: 'POST',

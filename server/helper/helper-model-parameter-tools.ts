@@ -1,6 +1,6 @@
 import { protocolOptionKeys } from '../../core/model-capabilities.js';
 import type { Connection, ModelPreset } from '../../core/product.js';
-import { SAVED_MODEL_INPUT_KEYS } from '../providers/provider-archive.js';
+import { SAVED_MODEL_INPUT_KEYS } from '../providers/provider-validation.js';
 import { HelperToolError } from '../app-errors.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';

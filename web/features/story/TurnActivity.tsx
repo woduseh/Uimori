@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Job, ReaderActivity, ReaderRun, Source } from '../../../core/types.js';
 import { SceneInspector } from '../reader/SceneInspector.js';
-import { labels } from '../../lib/api.js';
+import { runStatusLabels } from '../../lib/run-status-labels.js';
 import { ELAPSED_LABEL_REFRESH_MS, elapsedLabel } from '../workspace/activity-notices.js';
 import type { Illustration } from '../../../core/illustration.js';
 import { illustrationProgress } from '../illustration/illustration-progress.js';
@@ -124,14 +124,14 @@ function TurnActivityContent({
         : run.executionMode === 'batch'
           ? `${asyncExecutionLabel(run.executionProtocol)} 처리 중…`
           : '장면을 쓰는 중'
-      : `본문 ${labels[run.status] ?? run.status}`;
+      : `본문 ${runStatusLabels[run.status] ?? run.status}`;
   const important = entries.filter((item) => item.status !== 'completed');
   const summary = [
     ...(authored ? [] : [mainLabel]),
     ...important.map(
       (item) =>
         item.summary ??
-        `${item.label ?? names[item.kind] ?? '작업'} ${labels[item.status] ?? item.status}`
+        `${item.label ?? names[item.kind] ?? '작업'} ${runStatusLabels[item.status] ?? item.status}`
     ),
   ].join(', ');
   const timing =

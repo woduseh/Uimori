@@ -7,7 +7,7 @@ import { providerOperations } from '#contracts/operations';
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Connection, ModelGeneration, ModelPreset } from '../../core/product.js';
-import type { ProviderConnectionTest } from '#contracts';
+import type { ProviderTestStatus } from '#contracts';
 import {
   generationFromModel,
   protocolOptionKeys,
@@ -46,12 +46,12 @@ type TestOptions = Pick<ProviderExecutionOptions, 'resolveCredential' | 'execute
   signal: AbortSignal;
   track: (work: Promise<void>) => void;
 };
-export type ConnectionTestRunner = {
+export type ModelTestRunner = {
   start(
     input: StartModelTest,
     stillAuthorized: () => void
-  ): { view: ProviderConnectionTest; done: Promise<void> };
-  get(id: string): ProviderConnectionTest;
+  ): { view: ProviderTestStatus; done: Promise<void> };
+  get(id: string): ProviderTestStatus;
   recover(): void;
 };
 
@@ -83,20 +83,20 @@ export function connectionTestRequest(model: ModelPreset, connection: Connection
   };
 }
 
-export class ProviderConnectionTestStore {
+export class ProviderModelTestStore {
   private readonly store: Store;
   constructor(store: Store) {
     this.store = store;
   }
-  get(id: string): ProviderConnectionTest {
+  get(id: string): ProviderTestStatus {
     const row = this.store.db
       .prepare('SELECT body FROM provider_connection_tests WHERE id=?')
       .get(id) as Pick<TestRow, 'body'> | undefined;
     if (!row) throw new HttpError(404, 'Connection test not found');
-    return JSON.parse(row.body) as ProviderConnectionTest;
+    return JSON.parse(row.body) as ProviderTestStatus;
   }
   create({ id: modelId, expectedRevision, idempotencyKey: key, location }: StartModelTest): {
-    view: ProviderConnectionTest;
+    view: ProviderTestStatus;
     target?: Target;
   } {
     const runningKey = location === undefined ? modelId : `${modelId}#${location}`;
@@ -146,7 +146,7 @@ export class ProviderConnectionTestStore {
           error instanceof ProviderContractError ? error.code : 'Invalid connection test model'
         );
       }
-      const view: ProviderConnectionTest = {
+      const view: ProviderTestStatus = {
         id: randomUUID(),
         modelId,
         modelRevision: model.revision,
@@ -182,7 +182,7 @@ export class ProviderConnectionTestStore {
   finish(
     id: string,
     result: Pick<
-      ProviderConnectionTest,
+      ProviderTestStatus,
       | 'status'
       | 'text'
       | 'truncated'
@@ -196,7 +196,7 @@ export class ProviderConnectionTestStore {
   ) {
     const current = this.get(id);
     if (current.status !== 'running') return;
-    const view: ProviderConnectionTest = {
+    const view: ProviderTestStatus = {
       ...current,
       ...result,
       finishedAt: new Date().toISOString(),
@@ -227,11 +227,8 @@ function safeCode(code: string | undefined): string | null {
   return code && /^[A-Z][A-Z0-9_]{0,79}$/u.test(code) ? code : code ? 'PROVIDER_ERROR' : null;
 }
 
-export function createConnectionTestRunner(
-  store: Store,
-  options: TestOptions
-): ConnectionTestRunner {
-  const journal = new ProviderConnectionTestStore(store);
+export function createModelTestRunner(store: Store, options: TestOptions): ModelTestRunner {
+  const journal = new ProviderModelTestStore(store);
   return {
     get: (id) => journal.get(id),
     recover: () => journal.recover(),
@@ -358,9 +355,9 @@ export function createConnectionTestRunner(
   };
 }
 
-export function connectionTestRoutes(
+export function modelTestRoutes(
   app: FastifyInstance,
-  runner: ConnectionTestRunner,
+  runner: ModelTestRunner,
   authenticated: (cookie?: string) => boolean
 ) {
   registerEndpoint(
@@ -375,8 +372,8 @@ export function connectionTestRoutes(
   );
   registerEndpoint(
     app,
-    providerEndpoints.readConnectionTest,
-    providerOperations.readConnectionTest,
+    providerEndpoints.readProviderTest,
+    providerOperations.readProviderTest,
     ({ id }) => runner.get(id)
   );
 }

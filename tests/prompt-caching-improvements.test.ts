@@ -30,7 +30,7 @@ import {
   validateModelOptions,
 } from '../core/model-capabilities.js';
 import { modelRequestFields } from '../core/model-request-fields.js';
-import { modelUserNotes } from '../core/notes.js';
+import { modelUserNotes } from '../core/user-notes.js';
 import { encodeResponses } from '../core/openai-protocol.js';
 import { defaultProfile, type ModelSnapshot } from '../core/product.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
@@ -974,8 +974,8 @@ describe('Ultra-long-form context compaction hysteresis and inherited boundary',
           ...planned10,
           loreContext: {
             ...planned10.loreContext!,
-            canonHash: store.authorNotes.notes.canonHash(
-              store.authorNotes.notes.scope(chat.id, history.at(-2)!.revision)
+            canonHash: store.userNotes.canonHash(
+              store.userNotes.scope(chat.id, history.at(-2)!.revision)
             ),
             dependencies: history.slice(0, -1).map((h) => ({
               sourceRevision: h.revision,

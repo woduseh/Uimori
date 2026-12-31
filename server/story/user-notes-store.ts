@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { validateUserNote, visibleUserNotes, type UserNote } from '../../core/notes.js';
+import {
+  validateUserNote,
+  visibleUserNotes,
+  type UserNote,
+  type UserNotesDetail,
+  type UserNotesSnapshot,
+} from '../../core/user-notes.js';
 import { sourceHash, type SourceScope } from '../../core/source-history.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
 import {
@@ -9,17 +15,40 @@ import {
   ROOT_SCENE_CHECKPOINT_ID,
   writeSceneCheckpointRow,
 } from '../chat/scene-tree.js';
+import type { RunSnapshot } from '../../core/types.js';
 import type { Store } from '../store.js';
 import { AppError } from '../app-errors.js';
 
 type Row = Record<string, any>;
-export class StoryNotes {
+export class UserNotesStore {
   readonly store: Store;
   constructor(store: Store) {
     this.store = store;
   }
   get db() {
     return this.store.db;
+  }
+  prepare(snapshot: RunSnapshot): UserNotesSnapshot | undefined {
+    this.store.chat(snapshot.chatId);
+    const scope = { chatId: snapshot.chatId, history: snapshot.history },
+      notes = this.entries(scope);
+    return notes.length
+      ? {
+          canonHash: this.canonHash(scope),
+          notes,
+        }
+      : undefined;
+  }
+  prepareRunInTransaction(snapshot: RunSnapshot): RunSnapshot {
+    const story = this.prepare(snapshot);
+    return story ? { ...snapshot, story } : snapshot;
+  }
+  detail(chatId: string): UserNotesDetail {
+    const scope = this.scope(chatId, this.store.chat(chatId).headRevision);
+    return {
+      notes: this.entries(scope),
+      notesRevision: this.revision(chatId),
+    };
   }
   scope(chatId: string, headRevision: string | null): SourceScope {
     this.store.chat(chatId);

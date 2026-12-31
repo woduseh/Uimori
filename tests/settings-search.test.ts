@@ -65,6 +65,9 @@ describe('settings search', () => {
     ])
       expect(searchSettings(app, query)[0]?.label, query).toBe(expected);
     expect(searchSettings(app, '문장 다듬기')[0]?.target).toBe('selectionRevisionModel');
+    for (const query of ['작품 스크립트', 'askAux', '인물 프로필 추출']) {
+      expect(searchSettings(app, query)[0]?.target, query).toBe('script');
+    }
     expect(searchSettings(chat, 'ㅈㄱㄴㅌ')[0]?.target).toBe('note');
     expect(searchSettings(chat, '작노')[0]?.target).toBe('note');
     expect(searchSettings(chat, '기억과 메모')[0]?.key).toBe('story');

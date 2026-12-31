@@ -73,8 +73,8 @@ export function workspaceRoutes(
   );
   registerEndpoint(
     app,
-    libraryEndpoints.previewContent,
-    libraryOperations.previewContent,
+    libraryEndpoints.previewRisuContent,
+    libraryOperations.previewRisuContent,
     ({ id, ...query }) => {
       product.assertAvailable('content', id);
       return nativeRisuPreview(store, id, query);
@@ -82,8 +82,8 @@ export function workspaceRoutes(
   );
   registerEndpoint(
     app,
-    libraryEndpoints.previewContentDraft,
-    libraryOperations.previewContentDraft,
+    libraryEndpoints.previewRisuContentDraft,
+    libraryOperations.previewRisuContentDraft,
     ({ id, ...body }, _request, reply) => {
       product.assertAvailable('content', id);
       const disconnected = new AbortController();

@@ -1,7 +1,7 @@
 import { normalizeStoryUiStyle, type StoryUiStyle } from '#story-ui/scan';
 import type { Theme, ThemeDefinition } from '../../../core/themes.js';
 import { AddIcon } from '../../ui/ui-icons.js';
-import { themeText } from '../library/builtin-labels.js';
+import { themeText } from '../../lib/builtin-labels.js';
 import { ThemeGrid, type ThemeCardActions } from './ThemeGrid.js';
 import type { ThemeBotOption } from './ThemeScopeBar.js';
 import { baselineThemeColors } from './theme-color-input.js';

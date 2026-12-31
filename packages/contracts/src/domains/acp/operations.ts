@@ -233,7 +233,47 @@ export const updateAcpInstructionsInput = z.strictObject({
   instructions: z.string().max(ACP_CUSTOM_INSTRUCTIONS_MAX_CHARS),
 });
 
+export const agentPermissions = z.strictObject({
+  helperConfirmPaidGeneration: z.boolean(),
+  mcpAllowDelete: z.boolean(),
+  mcpAllowPaidGeneration: z.boolean(),
+});
+export type AgentPermissions = z.infer<typeof agentPermissions>;
+export const updateAgentPermissionsInput = agentPermissions.partial();
+export type UpdateAgentPermissions = z.infer<typeof updateAgentPermissionsInput>;
+
+export const mcpAuditEntry = z.strictObject({
+  id: z.int().positive(),
+  at: z.string(),
+  tool: z.string(),
+  action: z.string().nullable(),
+  targetId: z.string().nullable(),
+  readOnly: z.boolean(),
+  ok: z.boolean(),
+  errorCode: z.string().nullable(),
+  elapsedMs: z.int().nonnegative(),
+});
+export type McpAuditEntry = z.infer<typeof mcpAuditEntry>;
+
+export const mcpStatus = z.strictObject({
+  enabled: z.boolean(),
+  endpoint: z.string(),
+  recentCalls: z.array(mcpAuditEntry),
+});
+export type McpStatus = z.infer<typeof mcpStatus>;
+
 export const acpOperations = {
+  readAgentPermissions: defineOperation(
+    'acp.readAgentPermissions',
+    z.strictObject({}),
+    agentPermissions
+  ),
+  updateAgentPermissions: defineOperation(
+    'acp.updateAgentPermissions',
+    updateAgentPermissionsInput,
+    agentPermissions
+  ),
+  readMcpStatus: defineOperation('acp.readMcpStatus', z.strictObject({}), mcpStatus),
   readStatus: defineOperation(
     'acp.readStatus',
     z.strictObject({

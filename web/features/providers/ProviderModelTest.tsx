@@ -5,10 +5,10 @@ import { providerEndpoints } from '#contracts';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Activity as TestIcon, Globe as LocationIcon } from 'lucide-react';
 import type { ModelPreset } from '../../../core/product.js';
-import type { ProviderConnectionTest } from '#contracts';
+import type { ProviderTestStatus } from '#contracts';
 import { callEndpoint, definiteRejection } from '../../lib/api.js';
 import { ProviderRejectionNotice, rejectionMessage } from './provider-rejection.js';
-import { providerFailureKey } from './provider-failure.js';
+import { providerFailureMessage } from './provider-failure.js';
 import {
   VERTEX_LOCATION_CHOICES,
   isVertexInteractionsLocation,
@@ -21,7 +21,7 @@ import './ProviderModelTest.css';
 type TestDisplay = {
   pending: boolean;
   idempotencyKey: string;
-  result?: ProviderConnectionTest;
+  result?: ProviderTestStatus;
   error?: string;
   rejected?: boolean;
   cancelled?: boolean;
@@ -84,7 +84,7 @@ export function useProviderModelTests() {
     try {
       result = result
         ? await callEndpoint(
-            providerEndpoints.readConnectionTest,
+            providerEndpoints.readProviderTest,
             { id: result.id },
             controller.signal
           )
@@ -109,7 +109,7 @@ export function useProviderModelTests() {
         await pause(controller.signal);
         if (!active()) return;
         result = await callEndpoint(
-          providerEndpoints.readConnectionTest,
+          providerEndpoints.readProviderTest,
           { id: result.id },
           controller.signal
         );
@@ -149,31 +149,17 @@ export function useProviderModelTests() {
   return { records, start, cancel, dismiss };
 }
 
-const statusLabel: Record<ProviderConnectionTest['status'], string> = {
-  get running() {
-    return '응답 확인 중…';
-  },
-  get completed() {
-    return '응답에 성공했어요.';
-  },
-  get refused() {
-    return '모델이 응답을 거절했어요.';
-  },
-  get partial() {
-    return '응답이 끝까지 도착하지 않았어요.';
-  },
-  get error() {
-    return '응답에 실패했어요.';
-  },
-  get cancelled() {
-    return '테스트가 취소됐어요.';
-  },
-  get interrupted() {
-    return '실행 결과를 확인하지 못했어요.';
-  },
+const statusLabel: Record<ProviderTestStatus['status'], string> = {
+  running: '응답 확인 중…',
+  completed: '응답에 성공했어요.',
+  refused: '모델이 응답을 거절했어요.',
+  partial: '응답이 끝까지 도착하지 않았어요.',
+  error: '응답에 실패했어요.',
+  cancelled: '테스트가 취소됐어요.',
+  interrupted: '실행 결과를 확인하지 못했어요.',
 };
 function responded(record: TestDisplay | undefined): record is TestDisplay & {
-  result: ProviderConnectionTest & { latencyMs: number };
+  result: ProviderTestStatus & { latencyMs: number };
 } {
   return (
     !!record &&
@@ -206,8 +192,8 @@ function connectionTestFailure(code: string, transportCause?: string): string | 
   if (code === 'ENDPOINT_NOT_APPROVED') return '프로바이더 편집에서 요청 주소를 확인해 주세요.';
   if (code === 'SERVER_RESTARTED' || code === 'SERVER_STOPPING')
     return '서버가 중단되어 결과를 확인할 수 없어요. 테스트를 자동으로 다시 보내지 않아요.';
-  const key = providerFailureKey(code, transportCause);
-  return key === '응답을 만들지 못했어요.' ? undefined : key;
+  const message = providerFailureMessage(code, transportCause);
+  return message === '응답을 만들지 못했어요.' ? undefined : message;
 }
 
 function LocationResults({

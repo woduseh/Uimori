@@ -5,7 +5,7 @@ import { HelperToolError } from '../../app-errors.js';
 import { executeDbQueryAsync } from '../../db/db-query.js';
 import type { MultiActionToolDef, SingleToolDef } from '../agent-action-types.js';
 import { invokeHelperGuideTool } from '../helper-guide-tools.js';
-import { requestHelperScene, translateHelperScene } from '../helper-story-tools.js';
+import { requestHelperScene, translateHelperScene } from '../helper-scene-generation-tools.js';
 import { inspectHelperTask, listHelperTasks } from '../helper-task-tools.js';
 import {
   itemId,

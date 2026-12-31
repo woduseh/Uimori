@@ -10,17 +10,13 @@ export {
 import { TRANSLATION_GUIDE_POLICY, type BotTranslationGuide } from './translation-guide.js';
 import { TRANSLATION_TEXT_MAX_CHARS } from './content-limits.js';
 import { visibleStoryHistory } from './narrative-visibility.js';
-import {
-  collectRoleResources,
-  executeTool,
-  resourceCatalog,
-  type ToolAction,
-} from './writer-tools.js';
+import { collectRoleResources, resourceCatalog } from './writer-input.js';
+import { executeTool, type ToolAction } from './writer-tools.js';
 import type { TranslationContextMode } from './translation-settings.js';
 import { toolCorrectionOutcome, toolResultChars } from './tool-outcome.js';
 import type { Resource, RunSnapshot, ToolEvent, ToolEventTiming } from './types.js';
 import { translationSnapshot } from './translation-context.js';
-import { USER_NOTES_GUIDANCE } from './notes.js';
+import { USER_NOTES_GUIDANCE } from './user-notes.js';
 import {
   compiledPackages,
   packageContextFromCompiled,

@@ -1,5 +1,5 @@
 import { AppError, asAppError, HelperToolError } from '../app-errors.js';
-import { HelperResourceBatchError } from './helper-resource-batch.js';
+import { HelperResourceBatchError } from './helper-resource-batch-patch.js';
 import { HelperResourcePatchError } from './helper-resource-patch-error.js';
 import { HttpError } from '../request-validation.js';
 

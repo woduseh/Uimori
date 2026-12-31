@@ -151,7 +151,7 @@ test('pruneExpiredExecutionInputs strips superseded and expired ended runs while
     doneChat.id,
     null,
     null,
-    wire('image', 'UNLINKED_BODY')
+    wire('illustration', 'UNLINKED_BODY')
   );
   store.attempts.finish(unlinkedAttempt, finishedResult('completed', 'Image Plan'));
 

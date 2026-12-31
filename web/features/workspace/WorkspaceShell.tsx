@@ -33,7 +33,7 @@ import { CloseIcon, HelperIcon } from '../../ui/ui-icons.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import {
   BotChatImportDialog,
-  ChatContextDialog,
+  LastSceneLoreDialog,
   ChatPromptOptions,
   DirectingPanel,
   HelperPanel,
@@ -47,7 +47,7 @@ import {
   destinationFallback,
 } from './deferred-panels.js';
 import { usePresentation, useShellLayout } from './PresentationContext.js';
-import { useFocusReading } from './SceneNavContext.js';
+import { useFocusReading } from './FocusReadingContext.js';
 import { AppUpdateBanner } from './AppUpdateBanner.js';
 import { PreferenceSyncNotice } from './PreferenceSyncNotice.js';
 import { StoryComposerDock } from './StoryComposerDock.js';
@@ -477,10 +477,10 @@ export function WorkspaceShell() {
                 }}
               />
             )}
-            {mountedChatTools.context && (
-              <ChatContextDialog
-                key={`context-tools:${story.selected}`}
-                mode={currentChatTool === 'lore' ? 'lore' : null}
+            {mountedChatTools.lore && (
+              <LastSceneLoreDialog
+                key={`lore-tools:${story.selected}`}
+                open={currentChatTool === 'lore'}
                 chatId={story.detail.chat.id}
                 headRevision={story.detail.chat.headRevision}
                 onClose={() => {

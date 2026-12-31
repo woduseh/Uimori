@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import type { ReaderRun } from '../core/types.js';
+import { knownContextError } from '../web/features/story/context-error.js';
 import { resolveMainRunDiagnostic } from '../web/features/story/main-run-diagnostics.js';
 import { RetryFailure } from '../web/features/story/RetryFailure.js';
 import { RunError, RunNotices } from '../web/features/story/run-task-widgets.js';
@@ -34,6 +35,31 @@ function makeReaderRun(overrides: Partial<ReaderRun> = {}): ReaderRun {
 }
 
 describe('resolveMainRunDiagnostic and resolveActivityDiagnostic', () => {
+  test.each([
+    ['script', '확장 호출'],
+    ['selectionRevision', '선택 문장 수정'],
+    ['inputSuggestion', '제안'],
+    ['title', '채팅 제목'],
+    ['illustrationPrompt', '삽화 프롬프트'],
+  ])('names the missing %s model in stored errors', (role, label) => {
+    expect(knownContextError(`MODEL_REQUIRED:${role}`)).toBe(
+      `설정 → 역할별 모델에서 ${label} 모델을 선택해 주세요.`
+    );
+  });
+
+  test.each([
+    [
+      'ILLUSTRATION_PROMPT_CALL_BUDGET_EXHAUSTED',
+      { scope: 'chat', section: 'prompts', label: '생성 설정' },
+    ],
+    ['ILLUSTRATION_PROMPT_MODEL_REQUIRED', { scope: 'app', tab: 'models', label: '역할별 모델' }],
+    ['ILLUSTRATION_PROMPT_TIMEOUT', { scope: 'app', tab: 'illustrations', label: '삽화 설정' }],
+  ] as const)('opens the matching settings for %s', (error, target) => {
+    expect(
+      resolveActivityDiagnostic({ kind: 'illustration', status: 'failed', error })?.settingsTarget
+    ).toEqual(target);
+  });
+
   test('maps newly added main-run error codes to natural Korean diagnostics and settings targets', () => {
     const cases = [
       {

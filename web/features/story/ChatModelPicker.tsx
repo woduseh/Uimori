@@ -7,7 +7,7 @@ import { LoadingState } from '../../ui/LoadingState.js';
 
 import { isModelSelectable } from '../providers/model-selection.js';
 import { asyncExecutionLabel } from '../providers/pricing-display.js';
-import { modelLabel } from './storyLabels.js';
+import { modelLabel } from '../../lib/model-labels.js';
 import { CheckIcon, SearchIcon, SettingsIcon } from '../../ui/ui-icons.js';
 import './chat-model-picker.css';
 import { EmptyState } from '../../ui/EmptyState.js';

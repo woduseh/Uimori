@@ -1051,7 +1051,7 @@ test('Helper panel drops the prompt card target when another editor opens', asyn
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const sent = await mockHelperSession(page, { kind: 'library', workId: 'library:prompts' }, held);
+  const sent = await mockHelperSession(page, { kind: 'library', workId: 'prompts' }, held);
   const prefix = `도우미 대상 ${Date.now()}`;
   const create = async (title: string) => {
     const response = await request.post('/api/prompt-presets', {
@@ -1171,7 +1171,7 @@ test('Helper panel attaches open library bot context, submits on Ctrl+Enter incl
 }) => {
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
   const bot = await createContent(request, `도우미 컨텍스트 봇 ${Date.now()}`);
-  const sentPayloads = await mockHelperSession(page, { kind: 'library', workId: 'library:bot' });
+  const sentPayloads = await mockHelperSession(page, { kind: 'library', workId: 'bot' });
 
   await page.goto('/');
   await navigationAction(page, '서재');
@@ -1267,8 +1267,8 @@ test('Helper panel creates AGY conversations with picked model and thought level
   const sessions: AcpSession[] = [
     {
       id: 'old-session',
-      scopeKey: 'library:library:bot',
-      scope: { kind: 'library', workId: 'library:bot' },
+      scopeKey: 'library:bot',
+      scope: { kind: 'library', workId: 'bot' },
       chatId: null,
       title: '기존 대화',
       modelId: 'model-A',

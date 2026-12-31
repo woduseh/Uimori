@@ -36,7 +36,7 @@ import {
   EditIcon,
   UploadIcon,
 } from '../../ui/ui-icons.js';
-import { paletteText, themeText } from '../library/builtin-labels.js';
+import { paletteText, themeText } from '../../lib/builtin-labels.js';
 import { copiedTitle } from '../story/copy-title.js';
 import type { BotThemeTarget } from '../workspace/workspace-nav-reducer.js';
 import { FontSettings } from './FontSettings.js';

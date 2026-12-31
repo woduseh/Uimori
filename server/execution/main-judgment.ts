@@ -70,7 +70,6 @@ export function validateMainJudgmentWire(
 ) {
   validateMainJudgmentInput(input);
   if (
-    wire.agentId ||
     wire.nativeScript ||
     wire.judgment?.kind !== 'main-refusal' ||
     wire.judgment.inputHash !== mainJudgmentInputHash(input)
