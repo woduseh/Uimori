@@ -716,6 +716,45 @@ function createRichVisualWork(store: ReturnType<typeof createTestStore>) {
 }
 
 describe('PR 2.1: selectVisualScene, projectWriterVisualPalette, compileSceneVisualState', () => {
+  test('keeps a late preset focus in the last slot with original indexes and visible images', () => {
+    const { work, entities } = createRichVisualWork(createTestStore());
+    const cast = [entities.yujin, entities.hana, entities.cheolmin, entities.hinano];
+    const visuals = work.work.visuals!;
+    const catalog = buildNativeVisualCatalog({
+      images: work.work.images,
+      visuals,
+      entities: cast,
+      audience: 'writer',
+    });
+    const actors = [
+      ...visuals.presets!.clubroom_opening!.actors!,
+      { imageId: 'Hinano_Sleep_default' },
+    ];
+    const scene = (focus: { focusEntityId?: string; focusIndex?: number }, maxStageActors = 3) =>
+      selectVisualScene({
+        catalog,
+        entities: cast,
+        cast: [],
+        openingPresetId: 'late',
+        maxStageActors,
+        visuals: { ...visuals, presets: { late: { mode: 'stage', actors, ...focus } } },
+      });
+    for (const focus of [{ focusEntityId: entities.hinano.id, focusIndex: 0 }, { focusIndex: 3 }]) {
+      const selected = scene(focus);
+      const ids = [entities.yujin.id, entities.hana.id, entities.hinano.id];
+      expect(selected.initial.actors.map((actor) => actor.entityId)).toEqual(ids);
+      expect(selected.presetActorEntityIds).toEqual(ids);
+      expect(selected.initial).toMatchObject({ focus: 2, focusEntityId: entities.hinano.id });
+    }
+    actors.unshift({ imageId: 'missing' });
+    expect(scene({ focusIndex: 4 }, 1).initial).toMatchObject({
+      focus: 0,
+      focusEntityId: entities.hinano.id,
+      actors: [{ imageId: 'Hinano_Sleep_default' }],
+    });
+    expect(scene({ focusIndex: 0 }).initial.focus).toBeUndefined();
+  });
+
   test('separates physical cast from references and absences and honors group-chat mode: none', () => {
     const store = createTestStore();
     const { work, entities } = createRichVisualWork(store);

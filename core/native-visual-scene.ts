@@ -628,13 +628,20 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
   let focusEntityId: string | undefined;
 
   if (preset && preset.actors !== undefined) {
-    // Author-authored preset actor list takes priority
-    const originalIndexToResolved = new Map<number, number>();
-    for (let i = 0; i < preset.actors.length && actors.length < maxStageActors; i++) {
-      const spec = preset.actors[i]!;
-      let item = catalog.itemsById.get(spec.imageId);
-      if (!item) continue;
-      const entityId = spec.entityId ?? item.entityId;
+    // Resolve focus against the visible preset before capping the stage slots.
+    const visible = preset.actors.flatMap((spec, index) => {
+      const item = catalog.itemsById.get(spec.imageId);
+      return item ? [{ index, item, entityId: spec.entityId ?? item.entityId }] : [];
+    });
+    const focused =
+      (preset.focusEntityId
+        ? visible.find((actor) => actor.entityId === preset.focusEntityId)
+        : undefined) ?? visible.find((actor) => actor.index === preset.focusIndex);
+    const slots = visible.slice(0, maxStageActors);
+    if (focused && !slots.includes(focused)) slots[slots.length - 1] = focused;
+    for (const slot of slots) {
+      let { item } = slot;
+      const { entityId } = slot;
       const entity = entityId ? entitiesById.get(entityId) : undefined;
       if (entityId && beatSupersededEntities.has(entityId)) {
         const latestOutfit = activeOutfitByEntity[entityId];
@@ -654,25 +661,12 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
           if (upgraded) item = upgraded;
         }
       }
-      const resolvedIdx = actors.length;
+      if (slot === focused) {
+        focus = actors.length;
+        focusEntityId = entityId;
+      }
       actors.push(toStageActor(item, entity, entityId));
-      originalIndexToResolved.set(i, resolvedIdx);
       if (entityId) presetActorEntityIds.push(entityId);
-    }
-
-    if (preset.focusEntityId) {
-      const idx = actors.findIndex((actor) => actor.entityId === preset.focusEntityId);
-      if (idx >= 0) {
-        focus = idx;
-        focusEntityId = preset.focusEntityId;
-      }
-    }
-    if (focus === undefined && preset.focusIndex !== undefined) {
-      const mapped = originalIndexToResolved.get(preset.focusIndex);
-      if (mapped !== undefined && actors[mapped]) {
-        focus = mapped;
-        focusEntityId = actors[mapped]!.entityId;
-      }
     }
   } else {
     for (const member of [...physicalMembers, ...requestedMembers]) {
