@@ -12,6 +12,8 @@ import {
 import { editableResource } from '../core/resource-editing.js';
 import {
   buildAcpEnvironment,
+  buildAcpSpawnArgs,
+  cleanupSessionBrainDir,
   cleanupStaleAcpMcpDirs,
   ensureAcpWorkspace,
   resolveAcpPaths,
@@ -22,8 +24,10 @@ import {
   saveAcpImageToUimori,
   stageUimoriImageForAcp,
 } from '../server/acp/acp-image-airlock.js';
+import { parseProcessPerSessionSupport } from '../server/acp/acp-probes.js';
 import { AcpProcess } from '../server/acp/acp-process.js';
-import { rowToSession } from '../server/acp/acp-runtime-helpers.js';
+import { rowToSession, type SessionMemory } from '../server/acp/acp-runtime-helpers.js';
+import { handleAcpSessionUpdate, type AcpTurnEventHost } from '../server/acp/acp-turn-handler.js';
 import {
   evaluateAcpPermission,
   formatToolCallLabel,
@@ -989,8 +993,13 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
 
     const rootId = 'session_root_123';
     const subId = 'session_sub_456';
+    const otherId = 'session_other_789';
     const stagedSessionDir = join(paths.stagedImagesDir, rootId);
     const brainSessionDir = join(paths.brainDir, rootId);
+    const subBrainDir = join(paths.brainDir, subId);
+    const subStepDir = join(subBrainDir, '.system_generated', 'steps', '2');
+    const subScratchDir = join(subBrainDir, 'scratch');
+    const otherBrainDir = join(paths.brainDir, otherId, 'scratch');
     const stepOutputDir = join(brainSessionDir, '.system_generated', 'steps', '13');
     const scratchDir = join(brainSessionDir, 'scratch');
     const mcpUimoriDir = join(paths.mcpDir, 'uimori_257187e5');
@@ -998,6 +1007,9 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
     mkdirSync(stagedSessionDir, { recursive: true });
     mkdirSync(stepOutputDir, { recursive: true });
     mkdirSync(scratchDir, { recursive: true });
+    mkdirSync(subStepDir, { recursive: true });
+    mkdirSync(subScratchDir, { recursive: true });
+    mkdirSync(otherBrainDir, { recursive: true });
     mkdirSync(mcpUimoriDir, { recursive: true });
     mkdirSync(otherMcpDir, { recursive: true });
 
@@ -1005,6 +1017,9 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
     const generatedJpg = join(brainSessionDir, 'edited_123.jpg');
     const stepOutputTxt = join(stepOutputDir, 'output.txt');
     const scratchMd = join(scratchDir, 'ledger-summary.md');
+    const subStepOutputTxt = join(subStepDir, 'output.txt');
+    const subScratchMd = join(subScratchDir, 'sub-notes.md');
+    const otherScratchMd = join(otherBrainDir, 'foreign.md');
     const mcpSchemaJson = join(mcpUimoriDir, 'context_notes.json');
     const otherMcpJson = join(otherMcpDir, 'secret.json');
     const outsidePng = join(dir, 'outside.png');
@@ -1013,6 +1028,8 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
     writeFileSync(stagedPng, 'png');
     writeFileSync(generatedJpg, 'jpg');
     writeFileSync(stepOutputTxt, '{"rows":[]}');
+    writeFileSync(subStepOutputTxt, '{"sub":true}');
+    writeFileSync(otherScratchMd, 'other');
     writeFileSync(mcpSchemaJson, '{}');
     writeFileSync(otherMcpJson, '{}');
     writeFileSync(outsidePng, 'png');
@@ -1082,6 +1099,37 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
           conversationId: subId,
           rootConversationId: rootId,
           toolCall: { name: 'read_file', args: { Path: stagedPng } },
+        },
+        roots
+      )
+    ).toEqual({ allowed: true, decision: 'auto_approve' });
+    // Subagents can read their own truncated step output and write/search inside their own brain/<subId>.
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: subId,
+          rootConversationId: rootId,
+          toolCall: { name: 'read_file', args: { Path: subStepOutputTxt } },
+        },
+        roots
+      )
+    ).toEqual({ allowed: true, decision: 'auto_approve' });
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: subId,
+          rootConversationId: rootId,
+          toolCall: { name: 'write_file', args: { Path: subScratchMd, Content: 'notes' } },
+        },
+        roots
+      )
+    ).toEqual({ allowed: true, decision: 'auto_approve' });
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: subId,
+          rootConversationId: rootId,
+          toolCall: { name: 'grep_search', args: { SearchPath: subBrainDir } },
         },
         roots
       )
@@ -1192,6 +1240,26 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
         {
           conversationId: rootId,
           toolCall: { name: 'write_file', args: { Path: stepOutputTxt, Content: 'tamper' } },
+        },
+        roots
+      ).allowed
+    ).toBe(false);
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: subId,
+          rootConversationId: rootId,
+          toolCall: { name: 'write_file', args: { Path: subStepOutputTxt, Content: 'tamper' } },
+        },
+        roots
+      ).allowed
+    ).toBe(false);
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: subId,
+          rootConversationId: rootId,
+          toolCall: { name: 'read_file', args: { Path: otherScratchMd } },
         },
         roots
       ).allowed
@@ -3113,6 +3181,171 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
       ).json() as AcpStatus;
       expect(status.state).toBe('error');
       expect(status.error).toContain('HTTP MCP');
+    } finally {
+      ctx.cleanupEnv();
+    }
+  });
+
+  test('supports --process-per-session detection, session brain cleanup, and plan/rawInput turn updates', () => {
+    const dir = createTempDir('uimori-acp-followup-');
+    const paths = resolveAcpPaths(join(dir, 'app.sqlite'));
+    ensureAcpWorkspace(paths);
+
+    expect(buildAcpSpawnArgs(paths)).not.toContain('--process-per-session');
+    expect(buildAcpSpawnArgs(paths, { processPerSession: true })).toContain(
+      '--process-per-session'
+    );
+    expect(
+      parseProcessPerSessionSupport(
+        'Usage: agy acp [flags]\n  --process-per-session   Serve each session from an isolated worker process\n'
+      )
+    ).toBe(true);
+    expect(parseProcessPerSessionSupport('Usage: agy acp [flags]\n  --sandbox\n')).toBe(false);
+
+    // cleanupSessionBrainDir deletes only the requested valid session directory
+    const targetBrain = join(paths.brainDir, 'sess_delete_me', 'scratch');
+    const siblingBrain = join(paths.brainDir, 'sess_keep_me', 'scratch');
+    mkdirSync(targetBrain, { recursive: true });
+    mkdirSync(siblingBrain, { recursive: true });
+    writeFileSync(join(targetBrain, 'notes.md'), 'temp');
+    writeFileSync(join(siblingBrain, 'notes.md'), 'keep');
+    cleanupSessionBrainDir(paths, '../escape');
+    cleanupSessionBrainDir(paths, 'sess_delete_me');
+    expect(existsSync(join(paths.brainDir, 'sess_delete_me'))).toBe(false);
+    expect(existsSync(join(siblingBrain, 'notes.md'))).toBe(true);
+
+    // handleAcpSessionUpdate streams plan checklists and refreshes tool labels when rawInput arrives
+    const store = new Store(join(dir, 'app.sqlite'));
+    try {
+      const emitted: AcpStreamEvent[] = [];
+      const memory: SessionMemory = {
+        chatId: null,
+        messages: [],
+        historyState: 'loaded',
+        needsConfig: false,
+        configuring: false,
+        usage: null,
+        configOptions: [],
+        startingTurn: null,
+        liveTurn: {
+          assistantMessage: {
+            id: 'a1',
+            role: 'assistant',
+            text: '',
+            createdAt: new Date().toISOString(),
+          },
+        },
+        pendingPermissions: new Map(),
+        subscribers: new Set(),
+        bridgeIds: new Set(),
+      };
+      const host: AcpTurnEventHost = {
+        store,
+        paths,
+        sessions: new Map([['sess-plan', memory]]),
+        replaying: new Map(),
+        getMemory: () => memory,
+        getConfigOptions: () => [],
+        updateConfigOptions: () => {},
+        emit: (_sid, event) => emitted.push(event),
+      };
+
+      handleAcpSessionUpdate(host, {
+        sessionId: 'sess-plan',
+        update: {
+          sessionUpdate: 'plan',
+          entries: [
+            { content: '장면 분석', status: 'completed', priority: 'high' },
+            { content: '패치 적용', status: 'in_progress' },
+            { content: '검증', status: 'pending' },
+          ],
+        },
+      });
+      expect(memory.liveTurn?.assistantMessage.plan).toEqual([
+        { content: '장면 분석', status: 'completed', priority: 'high' },
+        { content: '패치 적용', status: 'in_progress' },
+        { content: '검증', status: 'pending' },
+      ]);
+      expect(emitted.at(-1)).toEqual({
+        type: 'plan.updated',
+        entries: memory.liveTurn?.assistantMessage.plan,
+      });
+
+      // tool_call arrives without rawInput, then tool_call_update supplies rawInput, then completes without rawInput
+      handleAcpSessionUpdate(host, {
+        sessionId: 'sess-plan',
+        update: {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'tc-1',
+          name: 'read_file',
+          status: 'in_progress',
+        },
+      });
+      expect(memory.liveTurn?.assistantMessage.toolCalls?.[0]?.title).toBe('세션 파일 읽기');
+
+      handleAcpSessionUpdate(host, {
+        sessionId: 'sess-plan',
+        update: {
+          sessionUpdate: 'tool_call_update',
+          toolCallId: 'tc-1',
+          name: 'read_file',
+          rawInput: { Path: '/brain/sess-plan/preview.png' },
+          status: 'in_progress',
+        },
+      });
+      expect(memory.liveTurn?.assistantMessage.toolCalls?.[0]?.title).toBe('이미지 확인');
+
+      handleAcpSessionUpdate(host, {
+        sessionId: 'sess-plan',
+        update: {
+          sessionUpdate: 'tool_call_update',
+          toolCallId: 'tc-1',
+          name: 'read_file',
+          status: 'completed',
+        },
+      });
+      // Subsequent status-only update without rawInput must preserve the resolved rich label
+      expect(memory.liveTurn?.assistantMessage.toolCalls?.[0]?.title).toBe('이미지 확인');
+      expect(memory.liveTurn?.assistantMessage.toolCalls?.[0]?.status).toBe('completed');
+    } finally {
+      store.close();
+    }
+  });
+
+  test('evicts oldest idle remote ACP sessions when exceeding maxIdleRemoteSessions and removes brain dir on session delete', async () => {
+    const ctx = await startMockAcpApp();
+    try {
+      const paths = resolveAcpPaths(join(ctx.dir, 'app.sqlite'), {
+        homeDir: join(ctx.dir, 'acp-home'),
+        workDir: join(ctx.dir, 'acp-work'),
+      });
+      const createdIds: string[] = [];
+      for (let i = 0; i < 6; i++) {
+        const res = await ctx.app.inject({
+          method: 'POST',
+          url: '/api/acp/sessions',
+          payload: { scope: { kind: 'library', workId: `w${i}` }, title: `Session ${i}` },
+        });
+        expect(res.statusCode).toBe(200);
+        createdIds.push((res.json() as { id: string }).id);
+      }
+
+      // Default idle remote session cap is 4; oldest 2 idle sessions must be evicted.
+      const statusRes = await ctx.app.inject({ method: 'GET', url: '/api/acp/status' });
+      expect((statusRes.json() as AcpStatus).activeSessions).toBe(4);
+
+      // Deleting a session cleans up its brain/<sessionId>/scratch directory too.
+      const targetId = createdIds[createdIds.length - 1]!;
+      const brainScratch = join(paths.brainDir, targetId, 'scratch');
+      mkdirSync(brainScratch, { recursive: true });
+      writeFileSync(join(brainScratch, 'draft.md'), 'cleanup me');
+
+      const delRes = await ctx.app.inject({
+        method: 'DELETE',
+        url: `/api/acp/sessions/${targetId}`,
+      });
+      expect(delRes.statusCode).toBe(200);
+      expect(existsSync(join(paths.brainDir, targetId))).toBe(false);
     } finally {
       ctx.cleanupEnv();
     }

@@ -4,6 +4,8 @@ import {
   type AcpEditorPayload,
   type AcpMessage,
   type AcpPermissionRequest,
+  type AcpPlanEntry,
+  type AcpPlanEntryStatus,
   type AcpScope,
   type AcpSelectionPayload,
   type AcpSession,
@@ -41,6 +43,8 @@ export type AcpRuntimeOptions = {
   testMode?: boolean;
   quotaProbe?: (executable: string, paths: AcpPaths) => Promise<AcpQuotaProbeResult>;
   modelsProbe?: (executable: string, paths: AcpPaths) => Promise<AcpModelsProbeResult>;
+  processPerSessionProbe?: (executable: string) => Promise<boolean>;
+  maxIdleRemoteSessions?: number;
   getInternalMcpUrl: () => string | null;
   internalMcpToken: string;
   onSessionsChanged?: () => void;
@@ -159,6 +163,41 @@ export function mapToolStatus(raw: unknown): AcpToolCallState['status'] {
   if (raw === 'failed' || raw === 'error') return 'failed';
   if (raw === 'rejected' || raw === 'cancelled' || raw === 'denied') return 'rejected';
   return 'pending';
+}
+
+function mapPlanStatus(raw: unknown): AcpPlanEntryStatus {
+  const value = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (value === 'in_progress' || value === 'running') return 'in_progress';
+  if (value === 'completed' || value === 'done' || value === 'succeeded') return 'completed';
+  if (value === 'cancelled' || value === 'canceled' || value === 'skipped' || value === 'failed') {
+    return 'cancelled';
+  }
+  return 'pending';
+}
+
+export function normalizePlanEntries(raw: unknown): AcpPlanEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const result: AcpPlanEntry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    const content =
+      typeof obj.content === 'string'
+        ? obj.content.trim()
+        : typeof obj.title === 'string'
+          ? obj.title.trim()
+          : '';
+    if (!content) continue;
+    result.push({
+      content: content.slice(0, 300),
+      status: mapPlanStatus(obj.status),
+      ...(typeof obj.priority === 'string' && obj.priority.trim()
+        ? { priority: obj.priority.trim() }
+        : {}),
+    });
+    if (result.length >= 32) break;
+  }
+  return result;
 }
 
 export function readAcpSessionRow(store: Store, id: string): SessionRow | undefined {

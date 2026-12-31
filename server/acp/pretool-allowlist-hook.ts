@@ -133,9 +133,15 @@ function isWithinUimoriMcpDir(filePath: string, mcpDir?: string, allowDirItself 
   return allowDirItself ? true : segments.length > 1;
 }
 
-function effectiveSessionId(rootConversationId?: string, conversationId?: string): string | null {
-  const candidate = rootConversationId?.trim() || conversationId?.trim() || '';
-  return SAFE_SESSION_ID.test(candidate) ? candidate : null;
+function collectAllowedSessionIds(rootConversationId?: string, conversationId?: string): string[] {
+  const ids: string[] = [];
+  for (const candidate of [rootConversationId, conversationId]) {
+    const trimmed = candidate?.trim() ?? '';
+    if (trimmed && SAFE_SESSION_ID.test(trimmed) && !ids.includes(trimmed)) {
+      ids.push(trimmed);
+    }
+  }
+  return ids;
 }
 
 export function isAllowedAcpImageFilePath(
@@ -148,11 +154,13 @@ export function isAllowedAcpImageFilePath(
   const ext = extname(filePath).toLowerCase();
   if (!ALLOWED_IMAGE_EXTENSIONS.has(ext)) return false;
 
-  const sessionId = effectiveSessionId(rootConversationId, conversationId);
-  if (!sessionId) return false;
+  const sessionIds = collectAllowedSessionIds(rootConversationId, conversationId);
+  if (sessionIds.length === 0) return false;
   const allowedDirs: string[] = [];
-  if (roots.stagedImagesDir) allowedDirs.push(join(roots.stagedImagesDir, sessionId));
-  if (roots.brainDir) allowedDirs.push(join(roots.brainDir, sessionId));
+  for (const sessionId of sessionIds) {
+    if (roots.stagedImagesDir) allowedDirs.push(join(roots.stagedImagesDir, sessionId));
+    if (roots.brainDir) allowedDirs.push(join(roots.brainDir, sessionId));
+  }
   return allowedDirs.some((dir) => isWithinDir(filePath, dir));
 }
 
@@ -165,11 +173,13 @@ export function isAllowedAcpReadPath(
   if (typeof filePath !== 'string' || !filePath.trim()) return false;
   if (isWithinUimoriMcpDir(filePath, roots.mcpDir, false)) return true;
 
-  const sessionId = effectiveSessionId(rootConversationId, conversationId);
-  if (!sessionId) return false;
-  if (roots.brainDir && isWithinDir(filePath, join(roots.brainDir, sessionId))) return true;
-  if (roots.stagedImagesDir && isWithinDir(filePath, join(roots.stagedImagesDir, sessionId))) {
-    return true;
+  const sessionIds = collectAllowedSessionIds(rootConversationId, conversationId);
+  if (sessionIds.length === 0) return false;
+  for (const sessionId of sessionIds) {
+    if (roots.brainDir && isWithinDir(filePath, join(roots.brainDir, sessionId))) return true;
+    if (roots.stagedImagesDir && isWithinDir(filePath, join(roots.stagedImagesDir, sessionId))) {
+      return true;
+    }
   }
   return false;
 }
@@ -181,14 +191,18 @@ export function isAllowedAcpWritePath(
   conversationId?: string
 ): boolean {
   if (typeof filePath !== 'string' || !filePath.trim()) return false;
-  const sessionId = effectiveSessionId(rootConversationId, conversationId);
-  if (!sessionId || !roots.brainDir) return false;
-  const rel = relativeToDir(filePath, join(roots.brainDir, sessionId));
-  if (rel === null || rel === '') return false;
-  const firstSegment = rel.split(sep).filter(Boolean)[0]?.toLowerCase();
-  // Protect internal runtime transcripts and system step outputs from mutation.
-  if (firstSegment === '.system_generated') return false;
-  return true;
+  if (!roots.brainDir) return false;
+  const sessionIds = collectAllowedSessionIds(rootConversationId, conversationId);
+  if (sessionIds.length === 0) return false;
+  for (const sessionId of sessionIds) {
+    const rel = relativeToDir(filePath, join(roots.brainDir, sessionId));
+    if (rel === null || rel === '') continue;
+    const firstSegment = rel.split(sep).filter(Boolean)[0]?.toLowerCase();
+    // Protect internal runtime transcripts and system step outputs from mutation.
+    if (firstSegment === '.system_generated') return false;
+    return true;
+  }
+  return false;
 }
 
 export function isAllowedAcpSearchPath(
@@ -199,11 +213,16 @@ export function isAllowedAcpSearchPath(
 ): boolean {
   if (typeof dirPath !== 'string' || !dirPath.trim()) return false;
   if (isWithinUimoriMcpDir(dirPath, roots.mcpDir, true)) return true;
-  const sessionId = effectiveSessionId(rootConversationId, conversationId);
-  if (!sessionId) return false;
-  if (roots.brainDir && isWithinDir(dirPath, join(roots.brainDir, sessionId), true)) return true;
-  if (roots.stagedImagesDir && isWithinDir(dirPath, join(roots.stagedImagesDir, sessionId), true)) {
-    return true;
+  const sessionIds = collectAllowedSessionIds(rootConversationId, conversationId);
+  if (sessionIds.length === 0) return false;
+  for (const sessionId of sessionIds) {
+    if (roots.brainDir && isWithinDir(dirPath, join(roots.brainDir, sessionId), true)) return true;
+    if (
+      roots.stagedImagesDir &&
+      isWithinDir(dirPath, join(roots.stagedImagesDir, sessionId), true)
+    ) {
+      return true;
+    }
   }
   return false;
 }
@@ -413,7 +432,7 @@ export function evaluatePreToolUse(
 
   if (toolName === 'send_message') {
     const recipient = typeof args.Recipient === 'string' ? args.Recipient.trim() : '';
-    const hasSession = Boolean(effectiveSessionId(rootConversationId, conversationId));
+    const hasSession = collectAllowedSessionIds(rootConversationId, conversationId).length > 0;
     if (hasSession && recipient && recipient !== conversationId) {
       return { allowed: true, decision: 'auto_approve' };
     }

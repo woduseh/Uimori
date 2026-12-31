@@ -14,6 +14,42 @@ const ACP_MODELS_CACHE_MS = 10 * 60 * 1000;
 const ACP_MODELS_RETRY_MS = 30_000;
 const ACP_VERSION_RETRY_MS = 30_000;
 
+export function parseProcessPerSessionSupport(helpText: string): boolean {
+  return /(?:^|\s)--process-per-session(?:\s|$)/u.test(helpText);
+}
+
+export async function probeProcessPerSessionSupport(
+  executable: string,
+  signal?: AbortSignal
+): Promise<boolean> {
+  const resolved = resolveAcpExecutable(executable);
+  if (!resolved.found) return false;
+  try {
+    const { stdout, stderr } = await execFileAsync(resolved.command, ['acp', '--help'], {
+      timeout: 4_000,
+      windowsHide: true,
+      shell: resolved.useShell,
+      signal,
+    });
+    return parseProcessPerSessionSupport(`${stdout}\n${stderr}`);
+  } catch (error) {
+    if (error && typeof error === 'object') {
+      const stdout =
+        typeof (error as { stdout?: unknown }).stdout === 'string'
+          ? (error as { stdout: string }).stdout
+          : '';
+      const stderr =
+        typeof (error as { stderr?: unknown }).stderr === 'string'
+          ? (error as { stderr: string }).stderr
+          : '';
+      if (stdout || stderr) {
+        return parseProcessPerSessionSupport(`${stdout}\n${stderr}`);
+      }
+    }
+    return false;
+  }
+}
+
 export type AcpProbeHost = {
   readonly store: Store;
   readonly paths: AcpPaths;
@@ -22,6 +58,7 @@ export type AcpProbeHost = {
   readonly testMode: boolean;
   readonly quotaProbeFn?: (executable: string, paths: AcpPaths) => Promise<AcpQuotaProbeResult>;
   readonly modelsProbeFn?: (executable: string, paths: AcpPaths) => Promise<AcpModelsProbeResult>;
+  readonly processPerSessionProbeFn?: (executable: string) => Promise<boolean>;
   currentExecutable(): string;
   isProcAlive(): boolean;
   getState(): AcpConnectionState;
@@ -41,6 +78,8 @@ export class AcpProbeManager {
   private probedVersion = false;
   private versionRetryAt = 0;
   private versionPromise: Promise<void> | null = null;
+  private processPerSession: boolean | null = null;
+  private processPerSessionPromise: Promise<boolean> | null = null;
 
   private readonly host: AcpProbeHost;
 
@@ -64,6 +103,7 @@ export class AcpProbeManager {
     this.probedVersion = false;
     this.version = null;
     this.versionRetryAt = 0;
+    this.processPerSession = null;
     this.quotaAt = 0;
     this.modelsAt = 0;
     this.modelsRetryAt = 0;
@@ -84,8 +124,44 @@ export class AcpProbeManager {
     this.modelsAt = Date.now();
   }
 
-  pendingPromises(): (Promise<void> | null)[] {
-    return [this.versionPromise, this.quotaPromise, this.modelsPromise];
+  pendingPromises(): (Promise<unknown> | null)[] {
+    return [
+      this.versionPromise,
+      this.processPerSessionPromise,
+      this.quotaPromise,
+      this.modelsPromise,
+    ];
+  }
+
+  async probeProcessPerSessionIfNeeded(): Promise<boolean> {
+    if (this.closed) return false;
+    if (this.processPerSession !== null) return this.processPerSession;
+    if (!this.host.processPerSessionProbeFn && (this.host.customArgs || this.host.testMode)) {
+      return false;
+    }
+    if (this.processPerSessionPromise) {
+      return this.processPerSessionPromise;
+    }
+    const executable = this.host.currentExecutable();
+    const runner = this.host.processPerSessionProbeFn
+      ? (cmd: string) => this.host.processPerSessionProbeFn!(cmd)
+      : (cmd: string) => probeProcessPerSessionSupport(cmd, this.host.signal);
+    const task = (async () => {
+      try {
+        const supported = await runner(executable);
+        if (!this.closed) this.processPerSession = supported;
+        return supported;
+      } catch {
+        if (!this.closed) this.processPerSession = false;
+        return false;
+      }
+    })().finally(() => {
+      if (this.processPerSessionPromise === task) {
+        this.processPerSessionPromise = null;
+      }
+    });
+    this.processPerSessionPromise = task;
+    return task;
   }
 
   async probeVersionIfNeeded(options?: { notify?: boolean }): Promise<void> {

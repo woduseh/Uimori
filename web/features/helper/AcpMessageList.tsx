@@ -83,14 +83,17 @@ export const AcpAssistantMessageRow = memo(function AcpAssistantMessageRow({
   onPreviewImage: (image: AcpGeneratedImage) => void;
 }) {
   const toolCalls = message.toolCalls ?? [];
+  const plan = message.plan ?? [];
   const generatedImages = message.generatedImages ?? [];
   const rejectedCalls = toolCalls.filter((item) => item.status === 'rejected');
   const activeCalls = toolCalls.filter((item) => item.status !== 'rejected');
   const hasAnswer = message.text.trim().length > 0;
   const hasThought = Boolean(message.thought?.trim());
+  const hasPlan = plan.length > 0;
   const hasVisibleContent =
     hasAnswer ||
     hasThought ||
+    hasPlan ||
     toolCalls.length > 0 ||
     generatedImages.length > 0 ||
     Boolean(message.error) ||
@@ -103,9 +106,10 @@ export const AcpAssistantMessageRow = memo(function AcpAssistantMessageRow({
         {'도우미'}
       </strong>
 
-      {(hasThought || activeCalls.length > 0) && (
+      {(hasThought || hasPlan || activeCalls.length > 0) && (
         <AcpActivityBlock
           thought={message.thought}
+          plan={plan}
           calls={activeCalls}
           isStreaming={isStreamingThis}
           hasAnswer={hasAnswer}

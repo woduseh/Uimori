@@ -19,6 +19,7 @@ import type { Store } from '../store.js';
 import {
   buildAcpEnvironment,
   buildAcpSpawnArgs,
+  cleanupSessionBrainDir,
   cleanupStaleAcpMcpDirs,
   DEFAULT_ACP_IDLE_SHUTDOWN_MS,
   ensureAcpWorkspace,
@@ -74,6 +75,8 @@ import { resolveOptionId, type AcpPermissionWireParams } from './permission-gate
 
 export { UIMORI_ACP_SYSTEM_PROMPT, type AcpRuntimeOptions } from './acp-runtime-helpers.js';
 
+const DEFAULT_MAX_IDLE_REMOTE_SESSIONS = 4;
+
 export class AcpRuntime {
   readonly store: Store;
   readonly paths: AcpPaths;
@@ -81,6 +84,7 @@ export class AcpRuntime {
   private readonly resolveExecutableFn?: () => string;
   private readonly customArgs?: string[];
   private readonly idleShutdownMs: number;
+  private readonly maxIdleRemoteSessions: number;
   private readonly getInternalMcpUrl: () => string | null;
   private readonly internalMcpToken: string;
   private readonly onSessionsChanged?: () => void;
@@ -117,6 +121,7 @@ export class AcpRuntime {
     this.resolveExecutableFn = options.resolveExecutable;
     this.customArgs = options.args;
     this.idleShutdownMs = options.idleShutdownMs ?? DEFAULT_ACP_IDLE_SHUTDOWN_MS;
+    this.maxIdleRemoteSessions = options.maxIdleRemoteSessions ?? DEFAULT_MAX_IDLE_REMOTE_SESSIONS;
     this.getInternalMcpUrl = options.getInternalMcpUrl;
     this.internalMcpToken = options.internalMcpToken;
     this.onSessionsChanged = options.onSessionsChanged;
@@ -132,6 +137,7 @@ export class AcpRuntime {
       testMode: options.testMode === true,
       quotaProbeFn: options.quotaProbe,
       modelsProbeFn: options.modelsProbe,
+      processPerSessionProbeFn: options.processPerSessionProbe,
       currentExecutable: () => this.currentExecutable(),
       isProcAlive: () => Boolean(this.proc?.alive),
       getState: () => this.connectionState,
@@ -182,6 +188,7 @@ export class AcpRuntime {
       unregisterBridge: (bridgeId) => this.unregisterBridge(bridgeId),
       ensureProcess: () => this.ensureProcess(),
       markSessionActive: (proc, id, memory) => this.markSessionActive(proc, id, memory),
+      touchActiveSession: (id) => this.touchActiveSession(id),
       forgetSession: (id) => this.forgetSession(id),
       emit: (sessionId, event) => this.emit(sessionId, event),
       notifySessionsChanged: () => this.onSessionsChanged?.(),
@@ -348,13 +355,42 @@ export class AcpRuntime {
     void this.proc.request('session/close', { sessionId }, 5_000).catch(() => {});
   }
 
+  private touchActiveSession(id: string): void {
+    this.activeSessionIds.delete(id);
+    this.activeSessionIds.add(id);
+    this.evictIdleRemoteSessions(id);
+  }
+
+  private evictIdleRemoteSessions(keepId: string): void {
+    if (!this.supportsSessionClose || this.maxIdleRemoteSessions <= 0) return;
+    if (this.activeSessionIds.size <= this.maxIdleRemoteSessions) return;
+    for (const candidateId of [...this.activeSessionIds]) {
+      if (this.activeSessionIds.size <= this.maxIdleRemoteSessions) break;
+      if (candidateId === keepId) continue;
+      if (this.replaying.has(candidateId) || this.resumePromises.has(candidateId)) continue;
+      const memory = this.sessions.get(candidateId);
+      if (
+        memory &&
+        (memory.liveTurn ||
+          memory.startingTurn ||
+          memory.configuring ||
+          memory.pendingPermissions.size > 0)
+      ) {
+        continue;
+      }
+      this.activeSessionIds.delete(candidateId);
+      if (memory) this.unregisterSessionBridges(memory);
+      this.closeRemoteSession(candidateId);
+    }
+  }
+
   private markSessionActive(proc: AcpProcess, id: string, memory: SessionMemory): void {
     if (proc !== this.proc || !proc.alive) throw new AppError(503, 'ACP_UNAVAILABLE');
     if (this.sessions.get(id) !== memory) {
       if (!this.sessions.has(id)) this.closeRemoteSession(id);
       throw new AppError(404, 'ACP_SESSION_NOT_FOUND');
     }
-    this.activeSessionIds.add(id);
+    this.touchActiveSession(id);
     // Loading or resuming a session can reset its model. Verify the saved choice
     // before the next prompt, without preventing the user from picking a new one.
     memory.needsConfig = true;
@@ -559,7 +595,11 @@ export class AcpRuntime {
       ensureAcpWorkspace(this.paths);
       cleanupStaleAcpMcpDirs(this.paths);
       const env = buildAcpEnvironment(this.paths);
-      const args = this.customArgs ?? buildAcpSpawnArgs(this.paths);
+      const processPerSession = this.customArgs
+        ? false
+        : await this.probes.probeProcessPerSessionIfNeeded();
+      if (this.closed) throw new AppError(503, 'ACP_UNAVAILABLE');
+      const args = this.customArgs ?? buildAcpSpawnArgs(this.paths, { processPerSession });
       const proc = new AcpProcess({
         executable,
         args,
@@ -715,6 +755,7 @@ export class AcpRuntime {
     this.forgetSession(id);
     this.store.db.prepare('DELETE FROM acp_sessions WHERE id=?').run(id);
     cleanupSessionStagedImages(this.paths, id);
+    cleanupSessionBrainDir(this.paths, id);
     this.onSessionsChanged?.();
     this.maybeFlushPendingExecutableRefresh();
     this.scheduleIdleShutdown();
@@ -736,6 +777,7 @@ export class AcpRuntime {
     for (const sessionId of affected) {
       this.forgetSession(sessionId);
       cleanupSessionStagedImages(this.paths, sessionId);
+      cleanupSessionBrainDir(this.paths, sessionId);
     }
     this.onSessionsChanged?.();
     this.maybeFlushPendingExecutableRefresh();
@@ -783,6 +825,7 @@ export class AcpRuntime {
       throw error;
     }
     memory.startingTurn = null;
+    this.touchActiveSession(row.id);
     this.clearIdleTimer();
 
     const now = new Date().toISOString();
