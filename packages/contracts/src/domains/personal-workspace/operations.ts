@@ -164,6 +164,9 @@ export const usageTotals = z.strictObject({
   partialCalls: count,
   unknownCostCalls: count,
   runningCalls: count,
+  unreportedRefusedCalls: count.optional(),
+  unreportedCancelledCalls: count.optional(),
+  unreportedErrorCalls: count.optional(),
 });
 export type UsageTotals = z.infer<typeof usageTotals>;
 export const usageReport = z.strictObject({

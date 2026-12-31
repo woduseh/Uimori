@@ -14,10 +14,14 @@ import { UsageChart } from './UsageChart.js';
 import {
   exactCost,
   knownCost,
+  unreportedUsageBreakdown,
   usageCompact,
   usageCost,
+  usageCostNote,
+  usageModelCostSuffix,
   usageNumber,
   usagePeriod,
+  usageTokenNote,
   validUsageRange,
 } from '../../lib/usage-display.js';
 import './usage-report.css';
@@ -40,47 +44,45 @@ function TotalsTable({ rows, label }: { rows: Row[]; label: string }) {
           </tr>
         </thead>
         <tbody>
-          {rows.map((item) => (
-            <tr key={item.id}>
-              <th scope="row">
-                {item.label}
-                {item.detail && <small>{item.detail}</small>}
-              </th>
-              <td>{usageNumber(item.calls)}</td>
-              <td
-                title={`입력 ${usageNumber(item.inputTokens)}, 출력 ${usageNumber(item.outputTokens)}`}
-              >
-                {item.calls === item.unknownInputCalls && item.calls === item.unknownOutputCalls
-                  ? '미확인'
-                  : usageCompact(item.inputTokens + item.outputTokens)}
-                <small>
-                  {`입력 ${
-                    item.calls === item.unknownInputCalls
-                      ? '미확인'
-                      : usageCompact(item.inputTokens)
-                  }, 출력 ${
-                    item.calls === item.unknownOutputCalls
-                      ? '미확인'
-                      : usageCompact(item.outputTokens)
-                  }`}
-                </small>
-                {(item.unknownInputCalls > 0 || item.unknownOutputCalls > 0) && (
+          {rows.map((item) => {
+            const { total: excludedCalls } = unreportedUsageBreakdown(item);
+            const allExcluded = item.calls > 0 && excludedCalls === item.calls;
+            const absentTokenLabel = allExcluded ? '미포함' : '미확인';
+            const tokenNote = usageTokenNote(item);
+            const costNote = usageCostNote(item);
+            return (
+              <tr key={item.id}>
+                <th scope="row">
+                  {item.label}
+                  {item.detail && <small>{item.detail}</small>}
+                </th>
+                <td>{usageNumber(item.calls)}</td>
+                <td
+                  title={`입력 ${usageNumber(item.inputTokens)}, 출력 ${usageNumber(item.outputTokens)}`}
+                >
+                  {item.calls === item.unknownInputCalls && item.calls === item.unknownOutputCalls
+                    ? absentTokenLabel
+                    : usageCompact(item.inputTokens + item.outputTokens)}
                   <small>
-                    {`미확인: ${Number(item.unknownInputCalls) === 0 ? '' : `입력 ${formatNumber(Number(item.unknownInputCalls))}회`}${Number(item.unknownInputCalls) === 0 ? '' : `${Number(item.unknownOutputCalls) === 0 ? '' : ', '}`}${Number(item.unknownOutputCalls) === 0 ? '' : `출력 ${formatNumber(Number(item.unknownOutputCalls))}회`}`}
+                    {`입력 ${
+                      item.calls === item.unknownInputCalls
+                        ? absentTokenLabel
+                        : usageCompact(item.inputTokens)
+                    }, 출력 ${
+                      item.calls === item.unknownOutputCalls
+                        ? absentTokenLabel
+                        : usageCompact(item.outputTokens)
+                    }`}
                   </small>
-                )}
-              </td>
-              <td title={exactCost(item)}>
-                {usageCost(item)}
-                {item.unknownCostCalls > 0 && (
-                  <small>{`미확인 ${formatNumber(Number(item.unknownCostCalls))}회`}</small>
-                )}
-                {item.partialCalls > 0 && (
-                  <small>{`부분 추정 ${formatNumber(Number(item.partialCalls))}회`}</small>
-                )}
-              </td>
-            </tr>
-          ))}
+                  {tokenNote && <small>{tokenNote}</small>}
+                </td>
+                <td title={exactCost(item)}>
+                  {usageCost(item)}
+                  {costNote && <small>{costNote}</small>}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
       {!rows.length && <EmptyState title={'선택한 기간에 기록이 없어요.'} />}
@@ -281,11 +283,10 @@ export function UsagePanel({
             <section aria-label={'사용 비용'}>
               <h4>{'사용 비용'}</h4>
               <strong title={exactCost(current.totals)}>{usageCost(current.totals)}</strong>
-              {(current.totals.unknownCostCalls > 0 || current.totals.partialCalls > 0) && (
-                <small className="usage-incomplete">
-                  {`${Number(current.totals.unknownCostCalls) === 0 ? '' : `미확인 ${formatNumber(Number(current.totals.unknownCostCalls))}회`}${Number(current.totals.unknownCostCalls) === 0 ? '' : `${Number(current.totals.partialCalls) === 0 ? '' : ', '}`}${Number(current.totals.partialCalls) === 0 ? '' : `부분 추정 ${formatNumber(Number(current.totals.partialCalls))}회`}`}
-                </small>
-              )}
+              {(() => {
+                const note = usageCostNote(current.totals);
+                return note ? <small className="usage-incomplete">{note}</small> : null;
+              })()}
             </section>
             <section aria-label={'호출'}>
               <h4>{'호출'}</h4>
@@ -298,33 +299,41 @@ export function UsagePanel({
             </section>
             <section aria-label={'확인된 토큰'}>
               <h4>{'확인된 토큰'}</h4>
-              <strong
-                title={`입력 ${usageNumber(current.totals.inputTokens)}, 출력 ${usageNumber(current.totals.outputTokens)}`}
-              >
-                {current.totals.calls > 0 &&
-                current.totals.calls === current.totals.unknownInputCalls &&
-                current.totals.calls === current.totals.unknownOutputCalls
-                  ? '미확인'
-                  : usageCompact(current.totals.inputTokens + current.totals.outputTokens)}
-              </strong>
-              <small>
-                {`입력 ${
-                  current.totals.calls > 0 &&
-                  current.totals.calls === current.totals.unknownInputCalls
-                    ? '미확인'
-                    : usageCompact(current.totals.inputTokens)
-                }, 출력 ${
-                  current.totals.calls > 0 &&
-                  current.totals.calls === current.totals.unknownOutputCalls
-                    ? '미확인'
-                    : usageCompact(current.totals.outputTokens)
-                }`}
-              </small>
-              {(current.totals.unknownInputCalls > 0 || current.totals.unknownOutputCalls > 0) && (
-                <small>
-                  {`미확인: ${Number(current.totals.unknownInputCalls) === 0 ? '' : `입력 ${formatNumber(Number(current.totals.unknownInputCalls))}회`}${Number(current.totals.unknownInputCalls) === 0 ? '' : `${Number(current.totals.unknownOutputCalls) === 0 ? '' : ', '}`}${Number(current.totals.unknownOutputCalls) === 0 ? '' : `출력 ${formatNumber(Number(current.totals.unknownOutputCalls))}회`}`}
-                </small>
-              )}
+              {(() => {
+                const { total: excludedCalls } = unreportedUsageBreakdown(current.totals);
+                const absentTokenLabel =
+                  current.totals.calls > 0 && excludedCalls === current.totals.calls
+                    ? '미포함'
+                    : '미확인';
+                const tokenNote = usageTokenNote(current.totals);
+                return (
+                  <>
+                    <strong
+                      title={`입력 ${usageNumber(current.totals.inputTokens)}, 출력 ${usageNumber(current.totals.outputTokens)}`}
+                    >
+                      {current.totals.calls > 0 &&
+                      current.totals.calls === current.totals.unknownInputCalls &&
+                      current.totals.calls === current.totals.unknownOutputCalls
+                        ? absentTokenLabel
+                        : usageCompact(current.totals.inputTokens + current.totals.outputTokens)}
+                    </strong>
+                    <small>
+                      {`입력 ${
+                        current.totals.calls > 0 &&
+                        current.totals.calls === current.totals.unknownInputCalls
+                          ? absentTokenLabel
+                          : usageCompact(current.totals.inputTokens)
+                      }, 출력 ${
+                        current.totals.calls > 0 &&
+                        current.totals.calls === current.totals.unknownOutputCalls
+                          ? absentTokenLabel
+                          : usageCompact(current.totals.outputTokens)
+                      }`}
+                    </small>
+                    {tokenNote && <small>{tokenNote}</small>}
+                  </>
+                );
+              })()}
             </section>
           </div>
           {current.totals.calls === 0 ? (
@@ -359,7 +368,7 @@ export function UsagePanel({
                               maximumFractionDigits: 1,
                             })
                           : '—'}
-                        {item.unknownCostCalls || item.partialCalls ? ', 일부 미확인' : ''}
+                        {usageModelCostSuffix(item)}
                       </small>
                     </div>
                   </div>

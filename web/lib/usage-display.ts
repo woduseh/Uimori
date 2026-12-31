@@ -19,8 +19,70 @@ export const usageUsd = (value: number) =>
       })
         .replace('USD', 'US$')
         .replace(/\s/u, '');
-export const usageCost = (item: UsageTotals) =>
-  item.calls > 0 && item.calls === item.unknownCostCalls ? '미확인' : usageUsd(knownCost(item));
+export function unreportedUsageBreakdown(item: UsageTotals) {
+  const refused = item.unreportedRefusedCalls ?? 0;
+  const cancelled = item.unreportedCancelledCalls ?? 0;
+  const errored = item.unreportedErrorCalls ?? 0;
+  const total = refused + cancelled + errored;
+  return {
+    refused,
+    cancelled,
+    errored,
+    total,
+    otherUnknownCost: Math.max(0, item.unknownCostCalls - total),
+    otherUnknownInput: Math.max(0, item.unknownInputCalls - total),
+    otherUnknownOutput: Math.max(0, item.unknownOutputCalls - total),
+  };
+}
+
+export function usageExcludedSummary(item: UsageTotals): string | null {
+  const { refused, cancelled, errored } = unreportedUsageBreakdown(item);
+  const parts: string[] = [];
+  if (refused > 0) parts.push(`거절 ${formatNumber(refused)}회`);
+  if (cancelled > 0) parts.push(`중단 ${formatNumber(cancelled)}회`);
+  if (errored > 0) parts.push(`오류 ${formatNumber(errored)}회`);
+  return parts.length ? `${parts.join(', ')} 미포함` : null;
+}
+
+export function usageCostNote(item: UsageTotals): string | null {
+  const { otherUnknownCost } = unreportedUsageBreakdown(item);
+  const excluded = usageExcludedSummary(item);
+  const parts: string[] = [];
+  if (excluded) parts.push(excluded);
+  if (otherUnknownCost > 0) parts.push(`미확인 ${formatNumber(otherUnknownCost)}회`);
+  if (item.partialCalls > 0) parts.push(`부분 추정 ${formatNumber(item.partialCalls)}회`);
+  return parts.length ? parts.join(', ') : null;
+}
+
+export function usageTokenNote(item: UsageTotals): string | null {
+  const { otherUnknownInput, otherUnknownOutput } = unreportedUsageBreakdown(item);
+  if (otherUnknownInput === 0 && otherUnknownOutput === 0) return null;
+  const parts: string[] = [];
+  if (otherUnknownInput > 0) parts.push(`입력 ${formatNumber(otherUnknownInput)}회`);
+  if (otherUnknownOutput > 0) parts.push(`출력 ${formatNumber(otherUnknownOutput)}회`);
+  return `미확인: ${parts.join(', ')}`;
+}
+
+export function usageModelCostSuffix(item: UsageTotals): string {
+  const { total, otherUnknownCost } = unreportedUsageBreakdown(item);
+  if (otherUnknownCost > 0 || item.partialCalls > 0) return ', 일부 미확인';
+  if (total > 0) return ', 일부 미포함';
+  return '';
+}
+
+export const usageCost = (item: UsageTotals) => {
+  if (item.calls > 0 && item.calls === item.unknownCostCalls) {
+    const { refused, cancelled, errored, total } = unreportedUsageBreakdown(item);
+    if (total === item.calls) {
+      if (refused === item.calls) return '거절됨';
+      if (cancelled === item.calls) return '중단됨';
+      if (errored === item.calls) return '오류';
+      return '미포함';
+    }
+    return '미확인';
+  }
+  return usageUsd(knownCost(item));
+};
 export const exactCost = (item: UsageTotals) =>
   `프로바이더 보고 ${`US$${formatNumber(item.reportedUsd, { maximumFractionDigits: 20 })}`}, 추정 ${`US$${formatNumber(item.estimatedUsd, { maximumFractionDigits: 20 })}`}, 부분 추정 ${`US$${formatNumber(item.partialUsd, { maximumFractionDigits: 20 })}`}`;
 export const shortDay = (day: string) =>
@@ -52,6 +114,7 @@ export type UsageBucket = {
   calls: number;
   amount: number;
   unknown: number;
+  excluded: number;
   partial: number;
 };
 export function usageBuckets(report: Pick<UsageReport, 'from' | 'to' | 'days'>): {
@@ -71,6 +134,7 @@ export function usageBuckets(report: Pick<UsageReport, 'from' | 'to' | 'days'>):
       calls: 0,
       amount: 0,
       unknown: 0,
+      excluded: 0,
       partial: 0,
     })
   );
@@ -79,16 +143,29 @@ export function usageBuckets(report: Pick<UsageReport, 'from' | 'to' | 'days'>):
     const index = Math.floor((Date.parse(`${day.day}T00:00:00Z`) - start) / DAY / step);
     const bucket = buckets[index];
     if (!bucket) continue;
+    const { total: excluded, otherUnknownCost } = unreportedUsageBreakdown(day);
     bucket.calls += day.calls;
     bucket.amount += knownCost(day);
-    bucket.unknown += day.unknownCostCalls;
+    bucket.unknown += otherUnknownCost;
+    bucket.excluded += excluded;
     bucket.partial += day.partialCalls;
   }
   return { step, buckets };
 }
 export function bucketLabel(item: UsageBucket) {
   const date = item.from === item.to ? item.from : `${item.from} – ${item.to}`;
-  return `${date}, ${
-    item.calls ? (item.calls === item.unknown ? '비용 미확인' : usageUsd(item.amount)) : '기록 없음'
-  }${Number(item.calls) === 0 ? '' : `, ${formatNumber(Number(item.calls))}회`}${Number(item.unknown) === 0 ? '' : `, 미확인 ${formatNumber(Number(item.unknown))}회`}${Number(item.partial) === 0 ? '' : `, 부분 추정 ${formatNumber(Number(item.partial))}회`}`;
+  const allUnpriced = item.calls > 0 && item.calls === item.unknown + item.excluded;
+  const amountText = !item.calls
+    ? '기록 없음'
+    : allUnpriced
+      ? item.unknown === 0
+        ? '비용 미포함'
+        : '비용 미확인'
+      : usageUsd(item.amount);
+  const parts = [date, amountText];
+  if (item.calls > 0) parts.push(`${formatNumber(item.calls)}회`);
+  if (item.excluded > 0) parts.push(`미포함 ${formatNumber(item.excluded)}회`);
+  if (item.unknown > 0) parts.push(`미확인 ${formatNumber(item.unknown)}회`);
+  if (item.partial > 0) parts.push(`부분 추정 ${formatNumber(item.partial)}회`);
+  return parts.join(', ');
 }
