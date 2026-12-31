@@ -184,7 +184,7 @@ function recentConversation(
     });
 }
 
-function fitJevStateConversation(
+function fitJudgmentConversation(
   conversation: readonly { role: string; text: string; truncated: boolean }[],
   request: string,
   summary: { kind: 'derived-conversation-summary'; text: string } | undefined,
@@ -263,6 +263,8 @@ function selectionInputs(
     request,
     ...(summary ? { summary } : {}),
   };
+  // Keep the historical JEV version and model in the input hash. The runtime checks
+  // the selected judgment provider and model separately against the recorded request.
   const inputHash = sha256Hex(
     JSON.stringify({
       version: 'lore-selection-jev-v6-retained-capacity',
@@ -281,7 +283,7 @@ export function loreSelectionInputHash(target: LoreSelectionTarget): string {
   return selectionInputs(target).inputHash;
 }
 
-function jevBatchInputs(targets: LoreSelectionTarget[]) {
+function batchJudgmentInputs(targets: LoreSelectionTarget[]) {
   const packages = compiledPackages(targets[0].snapshot, 'main');
   const originals = targets.map((target) => selectionInputs(target, packages));
   const mapping = new Map<string, { owner: number; entry: Candidate }>();
@@ -303,7 +305,7 @@ function jevBatchInputs(targets: LoreSelectionTarget[]) {
     mapping,
     input: {
       ...originals[0],
-      key: 'jev-batch',
+      key: 'judgment-batch',
       inputHash,
       partial: originals.some((input) => input.partial) ? ('catalog' as const) : undefined,
       payload: { ...originals[0].payload, catalog },
@@ -316,7 +318,7 @@ export function loreSelectionAttemptInputHashes(snapshot: RunSnapshot): string[]
     (target) => target.package.loreActivation?.mode !== 'risu-keyword'
   );
   if (targets.length < 2) return targets.map(loreSelectionInputHash);
-  const batch = jevBatchInputs(targets);
+  const batch = batchJudgmentInputs(targets);
   return [...batch.originals.map((input) => input.inputHash), batch.input.inputHash];
 }
 
@@ -460,12 +462,14 @@ function selectByRisuKeyword(
   };
 }
 
+type LoreJudgmentHooks = Pick<JudgmentHooks, 'credential' | 'fetch' | 'settings' | 'target'>;
+
 async function selectOne(
   target: LoreSelectionTarget,
   hooks: MainHooks,
   usage: Usage,
   reserveCalls: number,
-  jevHooks?: Pick<JudgmentHooks, 'credential' | 'fetch' | 'settings' | 'target'>,
+  judgmentHooks?: LoreJudgmentHooks,
   inputs?: ReturnType<typeof selectionInputs>
 ): Promise<LoreSelectionEntry> {
   if (target.package.loreActivation?.mode === 'risu-keyword') {
@@ -516,11 +520,11 @@ async function selectOne(
         },
       ])
     );
-    const longContext = jevHooks?.settings?.longContext === true;
-    const limits = judgmentLimits(jevHooks?.target, longContext);
-    const model = jevHooks?.target?.modelId ?? JEV_MODEL;
+    const longContext = judgmentHooks?.settings?.longContext === true;
+    const limits = judgmentLimits(judgmentHooks?.target, longContext);
+    const model = judgmentHooks?.target?.modelId ?? JEV_MODEL;
     const errorPrefix =
-      jevHooks?.target && jevHooks.target.provider !== 'typesafe' ? 'JUDGMENT' : 'JEV';
+      judgmentHooks?.target && judgmentHooks.target.provider !== 'typesafe' ? 'JUDGMENT' : 'JEV';
     const maxQuestions = Math.min(LORE_SELECTION_LIMITS.ids, limits.maxQuestions);
     const requestLimit = Math.min(policy.judgment.maxInputTokens, limits.requestTokens);
     const questionLimit = limits.questionTokens;
@@ -558,7 +562,7 @@ async function selectOne(
         )
       );
       if (stateTokens > targetStateBudget) {
-        conversationForState = fitJevStateConversation(
+        conversationForState = fitJudgmentConversation(
           payload.conversation,
           payload.request,
           payload.summary,
@@ -623,7 +627,7 @@ async function selectOne(
     }
     if (
       !catalog.length ||
-      !judgmentRequestFits(makeRequest(catalog), jevHooks?.target, requestLimit, longContext)
+      !judgmentRequestFits(makeRequest(catalog), judgmentHooks?.target, requestLimit, longContext)
     )
       return abandoned(`${errorPrefix}_INPUT_BUDGET`);
     try {
@@ -635,7 +639,7 @@ async function selectOne(
           signal: hooks.signal,
           onAttemptStart: hooks.onAttemptStart,
           onAttemptFinish: hooks.onAttemptFinish,
-          ...jevHooks,
+          ...judgmentHooks,
           onStarted: () => {
             usage.modelCalls++;
           },
@@ -710,7 +714,7 @@ export async function prepareLoreSelection(
   hooks: MainHooks,
   options: {
     reserveCalls: number;
-    jev?: Pick<JudgmentHooks, 'credential' | 'fetch' | 'settings' | 'target'>;
+    judgment?: LoreJudgmentHooks;
   }
 ): Promise<{ snapshot: RunSnapshot; usage: Usage }> {
   const usage = emptyUsage();
@@ -725,13 +729,13 @@ export async function prepareLoreSelection(
   );
   for (const target of keywordTargets) entries.push(selectByRisuKeyword(target));
   if (modelTargets.length > 1) {
-    const batch = jevBatchInputs(modelTargets);
+    const batch = batchJudgmentInputs(modelTargets);
     const selected = await selectOne(
       modelTargets[0],
       hooks,
       usage,
       options.reserveCalls,
-      options.jev,
+      options.judgment,
       batch.input
     );
     for (const [owner, original] of batch.originals.entries()) {
@@ -774,6 +778,6 @@ export async function prepareLoreSelection(
     return { snapshot: { ...snapshot, loreSelection: { version: 1, entries } }, usage };
   }
   for (const target of modelTargets)
-    entries.push(await selectOne(target, hooks, usage, options.reserveCalls, options.jev));
+    entries.push(await selectOne(target, hooks, usage, options.reserveCalls, options.judgment));
   return { snapshot: { ...snapshot, loreSelection: { version: 1, entries } }, usage };
 }

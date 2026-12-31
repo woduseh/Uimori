@@ -192,10 +192,10 @@
 - `chat.maxCalls` limits writing-model calls in one run. It includes the requests made after tool results. [Web search](GENERATION.md#집필-중-웹-검색) and auxiliary model calls are accounted for separately. The limit does not cap the cost of the scene or apply to in-app helper turns.
 - Activity records explain execution, not model reasoning or the quality of an answer.
 
-### Authored notes
+### User notes and the chat author note
 
-- `context_notes` `read` returns `notes`, `notesRevision`, and `headRevision` (optionally evaluated at `atSourceId` on any branch).
-- **작가 노트** steers writing in both native and Risu prompts. It persists until changed or cleared. [이야기 기억과 컨텍스트·메모](USAGE.md#이야기-기억과-컨텍스트메모) separates it from **메모·정정**.
+- **사용자 메모와 정정** follow the selected branch. Use `context_notes` with `notes_write` to save a user note (stored kind `author-note`). The `read` action returns `notes`, `notesRevision`, and `headRevision`. Pass `atSourceId` to inspect another branch.
+- **작가 노트** guides writing across the whole chat in native and Risu prompts until changed or cleared. Use `chat_manage` with `profile_read` or `profile_update` for the `authorNote` field. See [이야기 기억과 컨텍스트·메모](USAGE.md#이야기-기억과-컨텍스트메모).
 
 ### Risu code checks
 

@@ -910,7 +910,7 @@ describe('v0.61 PR 1 — 1M Era Token & Context Budgets (P0~P2)', () => {
     });
     const jevResult = await prepareLoreSelection(jevSnapshot, dummyHooks, {
       reserveCalls: 1,
-      jev: { credential: () => 'test-key', fetch: sendJev },
+      judgment: { credential: () => 'test-key', fetch: sendJev },
     });
     expect(sendJev).toHaveBeenCalledTimes(1);
     expect(jevResult.snapshot.loreSelection?.entries[0]?.error).toBeUndefined();

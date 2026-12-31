@@ -46,7 +46,7 @@ import {
   resolveWritingEngine,
   type MainWritingProgram,
 } from '../../core/creative-preset.js';
-import { compileNativePresetToSemanticIr } from './native-pheme-preset.js';
+import { compileNativePresetToSemanticIr } from './native-preset-compiler.js';
 import { PROMPT_COMPILER_VERSION } from '../../core/risu-prompt.js';
 import { projectVisibleLogicalHistory } from '../../core/narrative-visibility.js';
 

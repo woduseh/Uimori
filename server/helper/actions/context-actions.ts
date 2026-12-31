@@ -60,7 +60,13 @@ const contextNotesSchema = z.strictObject({
   text: z.string().max(32_000).optional(),
   replacesId: itemId.optional(),
   retired: z.boolean().optional(),
-  kind: z.string().max(40).optional(),
+  kind: z
+    .string()
+    .max(40)
+    .optional()
+    .describe(
+      "notes_write uses 'author-note' (default user note) or 'imported-memory'. ledger_write uses 'fact', 'epistemic' or 'thread'."
+    ),
   origin: z.string().max(40).optional(),
   author: z.string().max(200).optional(),
   body: openObject
@@ -146,7 +152,7 @@ export const contextNotesTool: MultiActionToolDef<
   kind: 'multi',
   name: 'context_notes',
   description:
-    'Manage chat context, memory & branch state: author notes, Risu variables, branch-safe narrative ledger & turn frame, NativeWork controls & 0-LLM workState, and $0 character perspective inspection (narrative_eyes).',
+    'Manage branch-scoped user notes and corrections (read, notes_write), Risu variables, the branch-safe narrative ledger and turn frame, NativeWork controls and 0-LLM workState, and $0 character perspective inspection (narrative_eyes). For the chat-wide authorNote, use chat_manage profile_read or profile_update.',
   schema: contextNotesSchema,
   actionNames: CONTEXT_NOTES_ACTIONS,
   mcpExposed: true,

@@ -433,10 +433,10 @@ describe('Wave 5: Scene Tree and Directing Board prompt injection', () => {
     }
   });
 
-  test('author notes preserve original atRevision on edit and restore across branch rewind and null-root rewind', () => {
+  test('user notes preserve original atRevision on edit and restore across branch rewind and null-root rewind', () => {
     const store = createStore();
     try {
-      const chat = createFixtureChat(store, '작가 노트 체크포인트');
+      const chat = createFixtureChat(store, '사용자 메모 체크포인트');
       const rootNote = store.userNotes.write(chat.id, {
         text: '작품 전체 톤: 담백한 1인칭',
         author: 'user',
@@ -580,7 +580,7 @@ describe('Wave 5: Scene Tree and Directing Board prompt injection', () => {
     }
   });
 
-  test('author notes survive scene edits, re-anchor when their scene is deleted, and remain intact on restore-to-root failures without secret leaks', async () => {
+  test('user notes survive scene edits, re-anchor when their scene is deleted, and remain intact on restore-to-root failures without secret leaks', async () => {
     const store = createStore();
     try {
       const chat = createFixtureChat(store, '노트 보존 경계');

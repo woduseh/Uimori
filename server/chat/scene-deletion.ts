@@ -535,7 +535,7 @@ function removeScenes(
   scrubDeletedScenesFromCheckpointsInTransaction(store, chatId, ids, retainedDescendants);
   if (headRevision !== previousHead) {
     restoreSceneCheckpointInTransaction(store, chatId, headRevision, {
-      preserveAuthorNotes: true,
+      preserveUserNotes: true,
     });
     if (headRevision) {
       captureSceneCheckpointInTransaction(store, chatId, headRevision);

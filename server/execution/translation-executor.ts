@@ -144,7 +144,7 @@ export type TranslationJobBridge = {
   ) => MaybePromise<void>;
 };
 export type TranslationJobHooks = {
-  jev?: Pick<JudgmentHooks, 'credential' | 'fetch' | 'settings' | 'readImage' | 'target'>;
+  judgment?: Pick<JudgmentHooks, 'credential' | 'fetch' | 'settings' | 'readImage' | 'target'>;
   executeBatch?: import('../../core/transport.js').ProviderExecutionOptions['executeBatch'];
   peekRecordedBatch?: import('../../core/transport.js').ProviderExecutionOptions['peekRecordedBatch'];
   executeCodex?: import('../../core/transport.js').ProviderExecutionOptions['executeCodex'];
@@ -602,7 +602,7 @@ async function judgeRefusal(run: TranslationRun, text: string) {
       policy.judgment,
       {
         signal: hooks.signal,
-        ...hooks.jev,
+        ...hooks.judgment,
         ...(evaluatedSourceHash ? { evaluatedSourceHash } : {}),
         onAttemptStart: async (wire) => {
           const id = await hooks.onAttemptStart(wire);
