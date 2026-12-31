@@ -27,7 +27,7 @@ import {
   SearchIcon,
   UploadIcon,
 } from '../../ui/ui-icons.js';
-import { NativeDeleteDialog } from './NativeDeleteDialog.js';
+import { ItemDeleteDialog } from './ItemDeleteDialog.js';
 import { GenericPortraitEditor } from './PackagePortraitEditor.js';
 import { nextDocumentId } from './native-editor-helpers.js';
 import {
@@ -659,7 +659,7 @@ export function NativeContentImagesEditor({
           )}
         </div>
       )}
-      <NativeDeleteDialog
+      <ItemDeleteDialog
         target={pendingDelete ? pendingDelete.title || pendingDelete.id : null}
         action={'이미지 삭제'}
         onCancel={() => setPendingDelete(null)}

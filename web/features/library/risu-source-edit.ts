@@ -8,15 +8,15 @@ import {
 } from '../../../core/risu-native.js';
 import type { ContentEditModel, ResourceModel } from '../../../core/resource-editing.js';
 
-export type NativeSourcePart = 'greetings' | 'lore' | 'regex' | 'triggers' | 'card' | 'module';
+export type RisuSourcePart = 'greetings' | 'lore' | 'regex' | 'triggers' | 'card' | 'module';
 const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
 
-export function editNativeSource(
+export function editRisuSource(
   native: RisuContentSource,
-  part: NativeSourcePart,
+  part: RisuSourcePart,
   raw: string
 ): RisuContentSource {
   const parsed = parseJsonInput(raw);
@@ -52,7 +52,7 @@ export function editNativeSource(
   return validateRisuContentSource(next);
 }
 
-export function resourceWithNativeSource(
+export function resourceWithRisuSource(
   model: ResourceModel,
   source: RisuContentSource
 ): ContentEditModel {

@@ -33,7 +33,7 @@ import {
 } from '../core/creative-preset.js';
 import { DEFAULT_LORE_CONTEXT } from '../core/lore-context.js';
 import { encodeSelectCustomPromptValue } from '../core/native-preset-controls.js';
-import { AUTHOR_NOTE_GUIDANCE, type AuthorNote } from '../core/notes.js';
+import { USER_NOTES_GUIDANCE, type UserNote } from '../core/notes.js';
 import { encodeResponses } from '../core/openai-protocol.js';
 import { buildPrefixFingerprint, diffPrefixFingerprints } from '../core/prefix-fingerprint.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
@@ -758,7 +758,7 @@ describe('Suite 6: Note Precedence & PHI Exclusion', () => {
     const bot = makeBotPackage({
       phi: 'Global Note: Maintain weathered maritime tone.',
     });
-    const notes: AuthorNote[] = [
+    const notes: UserNote[] = [
       {
         id: 'note-author-1',
         chatId: 'chat-pheme-test',
@@ -1274,7 +1274,7 @@ describe('Suite 9: Multi-Protocol Wire & Multi-Turn Cache Prefix Stability', () 
       logicalHistory: RunSnapshot['logicalHistory'];
       pacing: string;
       viewpoint: string;
-      notes?: AuthorNote[];
+      notes?: UserNote[];
       readDiscoverable?: boolean;
       themeChoices?: RunSnapshot['storyUiThemeChoices'];
       request: string;
@@ -1593,9 +1593,9 @@ describe('Suite 9: Multi-Protocol Wire & Multi-Turn Cache Prefix Stability', () 
       '<active_response_controls scope="current_response">'
     );
 
-    // Calm, trusting IR host contract: AUTHOR_NOTE_GUIDANCE from Turn 1 + SEMANTIC_IR_RETRIEVAL_GUIDANCE (zero nagging)
+    // Calm, trusting IR host contract: USER_NOTES_GUIDANCE from Turn 1 + SEMANTIC_IR_RETRIEVAL_GUIDANCE (zero nagging)
     for (const turn of [turn1Empty, turn2, turn3]) {
-      expect(turn.request.stable.contract).toContain(AUTHOR_NOTE_GUIDANCE);
+      expect(turn.request.stable.contract).toContain(USER_NOTES_GUIDANCE);
       expect(turn.request.stable.contract).toContain(SEMANTIC_IR_RETRIEVAL_GUIDANCE);
       expect(turn.request.stable.contract).not.toContain(CONTEXT_RETRIEVAL_GUIDANCE);
       expect(turn.request.stable.contract).not.toMatch(/\b(DO NOT|NEVER|STRICTLY NECESSARY)\b/);

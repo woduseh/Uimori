@@ -1,14 +1,14 @@
 import { formatNumber } from '../../lib/format.js';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { IconButton } from '../../ui/IconButton.js';
-import { NativeDeleteDialog } from './NativeDeleteDialog.js';
+import { ItemDeleteDialog } from './ItemDeleteDialog.js';
 import { AddIcon, UpIcon, DownIcon, DeleteIcon, DragHandleIcon } from '../../ui/ui-icons.js';
 import { useStudioItem } from './EditorStudio.js';
 import { EditorHelperItemAction } from '../helper/EditorHelperAction.js';
 import { reorderIndex, useReorderableList } from '../../ui/useReorderableList.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 
-export function NativeCollectionEditor({
+export function CollectionMasterDetailEditor({
   label,
   items,
   onAdd,
@@ -208,7 +208,7 @@ export function NativeCollectionEditor({
           />
         )}
       </div>
-      <NativeDeleteDialog
+      <ItemDeleteDialog
         target={removing === null ? null : (items[removing]?.title ?? '')}
         action={`${label} 삭제`}
         onCancel={() => setRemoving(null)}

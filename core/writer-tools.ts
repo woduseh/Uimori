@@ -51,7 +51,7 @@ import {
 } from './lore-context.js';
 import { countTextTokens, textTokenExcerpt } from './text-tokens.js';
 import { isTokenizerProfileId, type TokenizerProfileId } from './tokenizer-profiles.js';
-import { AUTHOR_NOTE_GUIDANCE } from './notes.js';
+import { USER_NOTES_GUIDANCE } from './notes.js';
 import { PROMPT_COMPILER_VERSIONS } from './risu-prompt.js';
 import { SEMANTIC_PROMPT_IR_VERSION } from './semantic-prompt-ir.js';
 import { candidateTerms, createCandidateSearch } from './candidate-search.js';
@@ -214,7 +214,7 @@ export type MainInput = ModelInput & {
     loreContext?: LorePlacement;
     nativeRisuPosition?: import('./risu-native.js').NativeRisuLorePosition;
   }[];
-  notes?: import('./notes.js').AuthorNote[];
+  notes?: import('./notes.js').UserNote[];
   catalogPage?: { total: number; listed: number; remaining: string };
   matchingReferences?: Pick<Resource, 'id' | 'title'>[];
 };
@@ -395,7 +395,7 @@ export function buildMainInput(
     input.notes = structuredClone(snapshot.story.notes);
   }
   if (isSemanticIr || snapshot.story?.notes.length) {
-    input.contract += '\n' + AUTHOR_NOTE_GUIDANCE;
+    input.contract += '\n' + USER_NOTES_GUIDANCE;
   }
   const validatedHistory = validateSourceHistory({
     chatId: snapshot.chatId,

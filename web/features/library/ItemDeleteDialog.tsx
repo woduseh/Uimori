@@ -2,7 +2,7 @@ import { Dialog } from '../../ui/Dialog.js';
 import { CloseIcon } from '../../ui/ui-icons.js';
 import '../../ui/deletion.css';
 
-export function NativeDeleteDialog({
+export function ItemDeleteDialog({
   target,
   action,
   onCancel,

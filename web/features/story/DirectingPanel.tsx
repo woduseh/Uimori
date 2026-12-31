@@ -33,7 +33,7 @@ import { StoryBoardSlots } from '../reader/StoryBoardSlots.js';
 import { extractStoryPinHeader } from '../reader/story-pin-header.js';
 import { scopedStoryBoardCss, useStoryUiPresentation } from '../reader/story-ui-theme.js';
 import { type NarrativeDraftState, NarrativeStateTab } from './NarrativeStateTab.js';
-import { StoryPanel } from './StoryPanel.js';
+import { UserNotesPanel } from './UserNotesPanel.js';
 import { WorkControlsTab } from './WorkControlsTab.js';
 import type { useStoryBoard } from './useStoryBoard.js';
 import '../reader/story-board.css';
@@ -595,7 +595,7 @@ export function DirectingPanel({
               </div>
             </div>
 
-            <StoryPanel
+            <UserNotesPanel
               chatId={chatId}
               headRevision={headRevision}
               settingsRevision={settingsRevision}

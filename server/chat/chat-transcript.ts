@@ -18,7 +18,7 @@ import type { ImportChatTranscript } from '#contracts/operations';
 import { successfulTranslationsBatch } from '../execution/translation-artifacts.js';
 import { assertRequestImages } from '../execution/request-images.js';
 import { updateSceneContext } from './scene-context.js';
-import { visibleAuthorNotes, type AuthorNote } from '../../core/notes.js';
+import { visibleUserNotes, type UserNote } from '../../core/notes.js';
 import {
   captureSceneCheckpointInTransaction,
   readSceneCheckpoint,
@@ -95,9 +95,9 @@ export function exportChatTranscript(
         });
     if (targetCheckpoint?.authorNotes !== undefined) {
       if (targetCheckpoint.authorNotes) {
-        const parsed = JSON.parse(targetCheckpoint.authorNotes.notes) as AuthorNote[];
+        const parsed = JSON.parse(targetCheckpoint.authorNotes.notes) as UserNote[];
         visibleNotes = Array.isArray(parsed)
-          ? visibleAuthorNotes(scope, parsed).filter((note) => !note.retired)
+          ? visibleUserNotes(scope, parsed).filter((note) => !note.retired)
           : [];
       } else {
         visibleNotes = [];

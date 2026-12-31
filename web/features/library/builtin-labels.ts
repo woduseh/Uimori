@@ -87,7 +87,7 @@ const usageKindKeys: Record<UsageKind, string> = {
   summary: '컨텍스트 요약',
   advisor: '협업 조언',
   'selection-revision': '선택 문장 수정',
-  helper: '구 도우미·문장 수정',
+  helper: '구 도우미, 문장 수정',
   'helper-artifact': '도우미 산출물',
   judgment: '판정',
   image: '삽화와 이미지',

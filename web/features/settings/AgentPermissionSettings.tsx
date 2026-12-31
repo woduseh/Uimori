@@ -25,7 +25,7 @@ import { AcpLoginCommand } from '../helper/AcpLoginCommand.js';
 import { AcpAutoInstallAction, AcpInteractiveLogin } from '../helper/AcpQuickSetup.js';
 import '../helper/helper.css';
 import { NovelAISubscriptionCard } from '../illustration/NovelAISubscriptionCard.js';
-import { CodexAgentSettings } from '../providers/CodexAgentSettings.js';
+import { CodexSubscriptionSettings } from '../providers/CodexSubscriptionSettings.js';
 import { type SettingsSaveRegistration, useSettingsSaveHandler } from './useSettingsSaveHandler.js';
 import './agent-permissions.css';
 
@@ -523,7 +523,7 @@ export function AgentPermissionSettings({
             )}
           </section>
 
-          <CodexAgentSettings
+          <CodexSubscriptionSettings
             active={active}
             onOpenModels={onOpenModels}
             cliUpdate={codexCli}

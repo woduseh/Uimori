@@ -35,7 +35,7 @@ import {
   splitNativeHostContext,
 } from '../../core/provider-messages.js';
 import { ProviderContractError, type ProviderRequest, type Json } from '../../core/transport.js';
-import { modelAuthorNotes } from '../../core/notes.js';
+import { modelUserNotes } from '../../core/notes.js';
 import { latestStoryUiPins, parseStoryUi, projectStoryUiText } from '#story-ui';
 import { storyUiHistoryMode } from '../../core/context-projection.js';
 import { STORY_UI_CATALOG_ID } from '#story-ui';
@@ -263,7 +263,7 @@ export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderR
       ...(input.imagePlacement
         ? { imagePlacement: resolveWriterImagePlacement(snapshot, input) }
         : {}),
-      ...(input.notes && !used.has('notes') ? { notes: modelAuthorNotes(input.notes) } : {}),
+      ...(input.notes && !used.has('notes') ? { notes: modelUserNotes(input.notes) } : {}),
       ...(input.catalogPage ? { catalogPage: input.catalogPage } : {}),
     }),
     catalog: json(input.catalog),

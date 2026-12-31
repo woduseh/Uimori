@@ -30,7 +30,7 @@ import {
   validateModelOptions,
 } from '../core/model-capabilities.js';
 import { modelRequestFields } from '../core/model-request-fields.js';
-import { modelAuthorNotes } from '../core/notes.js';
+import { modelUserNotes } from '../core/notes.js';
 import { encodeResponses } from '../core/openai-protocol.js';
 import { defaultProfile, type ModelSnapshot } from '../core/product.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
@@ -175,7 +175,7 @@ function buildTranslationWireRequest(options: {
     ...generationWithDefaultAutomaticCache(options.model, options.model.connection.protocol),
     ...(options.structuredOutput ? { structuredOutput: true } : {}),
   };
-  const notes = mode !== 'source-only' ? modelAuthorNotes(options.snapshot.story?.notes ?? []) : [];
+  const notes = mode !== 'source-only' ? modelUserNotes(options.snapshot.story?.notes ?? []) : [];
   return withNativeHostContext({
     role: 'translation',
     ...modelRequestFields(options.model),

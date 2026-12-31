@@ -53,7 +53,7 @@ const sleep = (ms: number, signal: AbortSignal) =>
     signal.addEventListener('abort', abort, { once: true });
   });
 
-export type LoadedCodexReference = {
+export type LoadedIllustrationReference = {
   role: LabeledIllustrationReference['role'];
   label: string;
   mime: string;
@@ -84,7 +84,7 @@ export async function runFixtureBackend(
 export async function runCodexBackend(
   ctx: IllustrationRunnerContext,
   context: IllustrationScene,
-  references: LoadedCodexReference[]
+  references: LoadedIllustrationReference[]
 ): Promise<GeneratedIllustration[]> {
   const { input, diagnostic, hooks } = ctx;
   if (!input.codex || !hooks.generateCodexImage)

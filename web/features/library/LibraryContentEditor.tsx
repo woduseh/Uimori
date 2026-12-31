@@ -33,7 +33,7 @@ import { normalizeNativeWorkControlsForSave } from './native-work-controls-helpe
 import { ResourceExportButton } from './ResourceExportButton.js';
 import { changedValuePaths } from './editor-values.js';
 import { formatNumber } from '../../lib/format.js';
-import { nativeContentDraft, withNativeContentTitle } from './native-content-draft.js';
+import { risuContentDraft, withRisuContentTitle } from './risu-content-draft.js';
 import { useResourceAnchor } from './resource-anchor.js';
 import {
   ResourceEditorActions,
@@ -128,7 +128,7 @@ const freshContent = (kind: ContentKind): ContentEditModel => {
     text: '',
     loading: 'pinned',
     relatedIds: [],
-    package: nativeContentDraft(kind),
+    package: risuContentDraft(kind),
   };
 };
 
@@ -242,7 +242,7 @@ export function ContentEditor({
   const isAnyNative = isAnyNativeContent(value);
   const risuValue = isLegacyRisuContent(value) ? value : null;
   const risuPackage = useMemo(
-    () => risuValue?.package ?? nativeContentDraft(value.kind),
+    () => risuValue?.package ?? risuContentDraft(value.kind),
     [risuValue, value.kind]
   );
   const graphQuery = useQuery({
@@ -430,7 +430,7 @@ export function ContentEditor({
                 loading: value.loading,
                 relatedIds: [],
                 package: copying
-                  ? withNativeContentTitle(packageSnapshot(), copyName)
+                  ? withRisuContentTitle(packageSnapshot(), copyName)
                   : packageSnapshot(),
               };
         const result = await session.save(nextModel, { copy: copying });
@@ -565,7 +565,7 @@ export function ContentEditor({
                           : {
                               ...current,
                               title,
-                              package: withNativeContentTitle(current.package, title),
+                              package: withRisuContentTitle(current.package, title),
                             }
                       );
                     }}

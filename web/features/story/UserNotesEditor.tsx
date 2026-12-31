@@ -8,20 +8,20 @@ import {
 import { ChevronRight } from 'lucide-react';
 import { AddIcon, BackIcon, CloseIcon, EditIcon, PowerIcon } from '../../ui/ui-icons.js';
 import { useEffect, useRef, useState } from 'react';
-import type { AuthorNote, ImportedMemoryOrigin } from '../../../core/notes.js';
+import type { UserNote, ImportedMemoryOrigin } from '../../../core/notes.js';
 import { ApiError } from '../../lib/api.js';
 import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { useAction } from '../../lib/useAction.js';
 import './context.css';
 
-type AuthorNoteCommand = {
+type UserNoteCommand = {
   expectedHeadRevision: string | null;
   author: string;
   text: string;
   replacesId?: string;
   retired?: true;
-  kind?: AuthorNote['kind'];
+  kind?: UserNote['kind'];
   origin?: ImportedMemoryOrigin;
 };
 type NoteDraft = {
@@ -30,11 +30,11 @@ type NoteDraft = {
   initialText: string;
   text: string;
   author: string;
-  kind: AuthorNote['kind'];
+  kind: UserNote['kind'];
   origin?: ImportedMemoryOrigin;
 };
 
-export function AuthorNotesEditor({
+export function UserNotesEditor({
   headRevision,
   notes,
   onSave,
@@ -46,8 +46,8 @@ export function AuthorNotesEditor({
   revealRequest,
 }: {
   headRevision: string | null;
-  notes: AuthorNote[];
-  onSave: (command: AuthorNoteCommand) => Promise<void>;
+  notes: UserNote[];
+  onSave: (command: UserNoteCommand) => Promise<void>;
   onRefresh: () => Promise<void>;
   onError: (error: string | null) => void;
   onDirtyChange: (dirty: boolean) => void;
@@ -88,7 +88,7 @@ export function AuthorNotesEditor({
     onDirtyChange(draft !== null || retiring !== null || busy);
   }, [draft, retiring, busy, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
-  const fromNote = (note?: AuthorNote): NoteDraft => ({
+  const fromNote = (note?: UserNote): NoteDraft => ({
     originalId: note?.id ?? null,
     headRevision,
     initialText: note?.text ?? '',
@@ -97,7 +97,7 @@ export function AuthorNotesEditor({
     kind: note?.kind ?? 'author-note',
     ...(note?.origin ? { origin: note.origin } : {}),
   });
-  function begin(note?: AuthorNote) {
+  function begin(note?: UserNote) {
     setDraft(fromNote(note));
     requestAnimationFrame(() => editor.current?.focus());
     setRetiring(null);

@@ -14,7 +14,7 @@ import { IconButton } from '../../ui/IconButton.js';
 import { CodeField } from '../../ui/CodeField.js';
 import { parseJsonInput } from '../../lib/json-input.js';
 import { codeFieldName } from '../../ui/code-field-reveal.js';
-import { NativeDeleteDialog } from './NativeDeleteDialog.js';
+import { ItemDeleteDialog } from './ItemDeleteDialog.js';
 import { useStudioItem } from './EditorStudio.js';
 import { EditorHelperItemAction } from '../helper/EditorHelperAction.js';
 import './native-risu-trigger.css';
@@ -296,7 +296,7 @@ export function NativeRisuTriggerEditor({
           </button>
         </div>
       )}
-      <NativeDeleteDialog
+      <ItemDeleteDialog
         target={removing === null ? null : triggerTitle(value[removing], removing)}
         action={'항목 삭제'}
         onCancel={() => setRemoving(null)}

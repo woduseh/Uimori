@@ -21,7 +21,7 @@ const _ko_taskTrace_kind: Record<string, string> = {
   'input-suggestion': '다음 입력 제안',
   judgment: '판정',
   'selection-revision': '선택 문장 수정',
-  helper: '구 도우미·문장 수정',
+  helper: '구 도우미, 문장 수정',
   'helper-artifact': '도우미 산출물',
   'legacy-status': '이전 보조 작업',
   'connection-test': '연결 확인',

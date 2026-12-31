@@ -20,7 +20,7 @@ import type { TranslationContextMode } from './translation-settings.js';
 import { toolCorrectionOutcome, toolResultChars } from './tool-outcome.js';
 import type { Resource, RunSnapshot, ToolEvent, ToolEventTiming } from './types.js';
 import { translationSnapshot } from './translation-context.js';
-import { AUTHOR_NOTE_GUIDANCE } from './notes.js';
+import { USER_NOTES_GUIDANCE } from './notes.js';
 import {
   compiledPackages,
   packageContextFromCompiled,
@@ -192,7 +192,7 @@ export function translationInput(
     referencePolicy: [
       ...(notes
         ? [
-            AUTHOR_NOTE_GUIDANCE +
+            USER_NOTES_GUIDANCE +
               ' Explicit source-time notes are already supplied as context evidence.',
           ]
         : []),

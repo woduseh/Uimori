@@ -7,8 +7,8 @@ import {
   type SettingsSaveRegistration,
 } from '../settings/useSettingsSaveHandler.js';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { AuthorNotesEditor } from './AuthorNotesEditor.js';
-import type { StoryDetail } from '../../../core/story.js';
+import { UserNotesEditor } from './UserNotesEditor.js';
+import type { UserNotesDetail } from '../../../core/user-notes.js';
 import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import './story.css';
@@ -27,11 +27,11 @@ type PanelProps = {
   refreshKey?: unknown;
 };
 
-export function StoryPanel(props: PanelProps) {
-  return <StoryPanelEditor key={props.chatId} {...props} />;
+export function UserNotesPanel(props: PanelProps) {
+  return <UserNotesPanelEditor key={props.chatId} {...props} />;
 }
 
-function StoryPanelEditor({
+function UserNotesPanelEditor({
   chatId,
   headRevision,
   settingsRevision,
@@ -58,10 +58,10 @@ function StoryPanelEditor({
   }, [hasUnsavedChanges, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
-  const query = useQuery<StoryDetail>({
+  const query = useQuery<UserNotesDetail>({
     queryKey: queryKeys.storyDetail(chatId, scopeKey),
     queryFn: ({ signal }) =>
-      callEndpoint(readerEndpoints.readChatStory, { chatId }, signal) as Promise<StoryDetail>,
+      callEndpoint(readerEndpoints.readChatStory, { chatId }, signal) as Promise<UserNotesDetail>,
     enabled: active,
   });
   const detail = query.data ?? null;
@@ -85,7 +85,7 @@ function StoryPanelEditor({
     await queryClient.fetchQuery({
       queryKey: queryKeys.storyDetail(chatId, scopeKey),
       queryFn: ({ signal }) =>
-        callEndpoint(readerEndpoints.readChatStory, { chatId }, signal) as Promise<StoryDetail>,
+        callEndpoint(readerEndpoints.readChatStory, { chatId }, signal) as Promise<UserNotesDetail>,
       staleTime: 0,
     });
   }
@@ -101,7 +101,7 @@ function StoryPanelEditor({
           {error}
         </p>
       )}
-      <AuthorNotesEditor
+      <UserNotesEditor
         headRevision={headRevision}
         notes={detail?.notes ?? []}
         revealRequest={active ? revealNotes : undefined}

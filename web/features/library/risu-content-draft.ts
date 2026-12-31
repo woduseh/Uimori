@@ -1,7 +1,7 @@
 import type { RisuContent } from '../../../core/risu-content.js';
 import type { ContentKind } from '../../../core/product.js';
 
-export function withNativeContentTitle(value: RisuContent, title: string): RisuContent {
+export function withRisuContentTitle(value: RisuContent, title: string): RisuContent {
   const native = value.nativeRisu;
   return {
     ...value,
@@ -13,7 +13,7 @@ export function withNativeContentTitle(value: RisuContent, title: string): RisuC
   };
 }
 
-export function nativeContentDraft(kind: ContentKind): RisuContent {
+export function risuContentDraft(kind: ContentKind): RisuContent {
   return {
     version: 2,
     id: 'draft',

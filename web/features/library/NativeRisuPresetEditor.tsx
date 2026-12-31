@@ -42,7 +42,7 @@ import {
   type EditorReveal,
 } from '../../ui/code-field-reveal.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
-import { NativeDeleteDialog } from './NativeDeleteDialog.js';
+import { ItemDeleteDialog } from './ItemDeleteDialog.js';
 import {
   AddIcon,
   UpIcon,
@@ -697,7 +697,7 @@ export function NativeRisuPresetEditor({
           }
         />
       </StudioPanel>
-      <NativeDeleteDialog
+      <ItemDeleteDialog
         target={removing === null ? null : blockTitle(items[removing] ?? {})}
         action={'블록 삭제'}
         onCancel={() => setRemoving(null)}

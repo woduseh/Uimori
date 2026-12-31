@@ -59,8 +59,8 @@ export function useIllustrationLayout({
   anchors,
   canInline,
   inlineAnchors,
-  nativeMode = false,
-  nativeResolution,
+  risuHtmlMode = false,
+  risuHtmlResolution,
   plainExcerptResolution,
   defaultCollapsed = false,
   refresh,
@@ -75,8 +75,8 @@ export function useIllustrationLayout({
   anchors: string[];
   canInline: boolean;
   inlineAnchors?: string[];
-  nativeMode?: boolean;
-  nativeResolution?: IllustrationSlotResolution;
+  risuHtmlMode?: boolean;
+  risuHtmlResolution?: IllustrationSlotResolution;
   plainExcerptResolution?: IllustrationSlotResolution;
   defaultCollapsed?: boolean;
 }) {
@@ -150,8 +150,8 @@ export function useIllustrationLayout({
     },
     [hero, mode, translationHash]
   );
-  const nativeTargets = useMemo<DomIllustrationTarget[]>(() => {
-    if (!nativeMode || !canInline) return [];
+  const risuHtmlTargets = useMemo<DomIllustrationTarget[]>(() => {
+    if (!risuHtmlMode || !canInline) return [];
     const list: DomIllustrationTarget[] = [];
     for (const cut of cuts) {
       if (cut.stale || cut === hero || !cut.job.target) continue;
@@ -178,9 +178,9 @@ export function useIllustrationLayout({
       });
     }
     return list;
-  }, [nativeMode, canInline, cuts, hero, mode, translationHash, contentHash]);
+  }, [risuHtmlMode, canInline, cuts, hero, mode, translationHash, contentHash]);
   const plainExcerptTargets = useMemo<DomIllustrationTarget[]>(() => {
-    if (nativeMode || !canInline) return [];
+    if (risuHtmlMode || !canInline) return [];
     const list: DomIllustrationTarget[] = [];
     for (const cut of cuts) {
       if (cut.stale || cut === hero || !cut.job.target) continue;
@@ -197,12 +197,12 @@ export function useIllustrationLayout({
       }
     }
     return list;
-  }, [nativeMode, canInline, cuts, hero, mode, contentHash]);
+  }, [risuHtmlMode, canInline, cuts, hero, mode, contentHash]);
   const after = useCallback(
     (cut: Cut) => {
       if (!canInline || cut.stale || cut === hero || !cut.job.target) return null;
-      if (nativeMode) {
-        if (nativeResolution?.[cut.key]?.status !== 'placed') return null;
+      if (risuHtmlMode) {
+        if (risuHtmlResolution?.[cut.key]?.status !== 'placed') return null;
         return candidateAnchor(cut) ?? cut.job.target.endAnchor;
       }
       const pinned = activePin(cut);
@@ -224,8 +224,8 @@ export function useIllustrationLayout({
     [
       canInline,
       hero,
-      nativeMode,
-      nativeResolution,
+      risuHtmlMode,
+      risuHtmlResolution,
       candidateAnchor,
       activePin,
       anchors,
@@ -236,7 +236,7 @@ export function useIllustrationLayout({
   );
   const placedViaPlainExcerpt = useCallback(
     (cut: Cut) =>
-      !nativeMode &&
+      !risuHtmlMode &&
       canInline &&
       !cut.stale &&
       cut !== hero &&
@@ -244,7 +244,7 @@ export function useIllustrationLayout({
       mode === 'original' &&
       !!cut.job.target?.endExcerpt &&
       plainExcerptResolution?.[cut.key]?.status === 'placed',
-    [nativeMode, canInline, hero, activePin, mode, plainExcerptResolution]
+    [risuHtmlMode, canInline, hero, activePin, mode, plainExcerptResolution]
   );
   const isPlaced = useCallback(
     (cut: Cut) => Boolean(after(cut) || placedViaPlainExcerpt(cut)),
@@ -274,8 +274,8 @@ export function useIllustrationLayout({
         return placementActive
           ? '번역문에 삽화 위치를 연결하고 있어요.'
           : '번역문에서 이 장면의 위치를 찾지 못했어요. 위치만 다시 연결할 수 있어요.';
-      if (nativeMode) {
-        const status = nativeResolution?.[cut.key];
+      if (risuHtmlMode) {
+        const status = risuHtmlResolution?.[cut.key];
         if (status?.status === 'failed') {
           if (status.reason === 'hidden-in-dom')
             return '현재 화면에서 숨겨지거나 접힌 구간이라 본문 밖에 표시했어요.';
@@ -286,7 +286,7 @@ export function useIllustrationLayout({
       }
       return '이 구간의 표시용 HTML 또는 본문 변환 때문에 문단 위치를 연결하지 못했어요.';
     },
-    [hero, isPlaced, needsMapping, placementActive, nativeMode, nativeResolution]
+    [hero, isPlaced, needsMapping, placementActive, risuHtmlMode, risuHtmlResolution]
   );
   const startPinning = useCallback(
     (cut: Cut) => {
@@ -441,7 +441,7 @@ export function useIllustrationLayout({
   );
   const allCollapsed = cuts.length > 0 && cuts.every((cut) => collapsed(cut.key));
   return {
-    nativeTargets,
+    risuHtmlTargets,
     plainExcerptTargets,
     pinMode: pinningCut !== null,
     commitPin,

@@ -879,7 +879,7 @@ describe('VisualStageContext split and layout scan performance', () => {
 });
 
 describe('useIllustrationLayout memoization', () => {
-  it('keeps plainExcerptTargets, nativeTargets, inline, and inlineByKey referentially stable and avoids Prose re-renders', () => {
+  it('keeps plainExcerptTargets, risuHtmlTargets, inline, and inlineByKey referentially stable and avoids Prose re-renders', () => {
     const env = installDomEnv(() => ({
       top: 0,
       bottom: 20,
@@ -938,7 +938,7 @@ describe('useIllustrationLayout memoization', () => {
         mode: 'original',
         anchors,
         canInline: true,
-        nativeMode: false,
+        risuHtmlMode: false,
         defaultCollapsed: false,
         refresh: NOOP_ASYNC,
         onError: NOOP,
@@ -975,7 +975,7 @@ describe('useIllustrationLayout memoization', () => {
     const first = snapshots[0]!;
     const second = snapshots[snapshots.length - 1]!;
     expect(second.plainExcerptTargets).toBe(first.plainExcerptTargets);
-    expect(second.nativeTargets).toBe(first.nativeTargets);
+    expect(second.risuHtmlTargets).toBe(first.risuHtmlTargets);
     expect(second.inline).toBe(first.inline);
     expect(second.inlineByKey).toBe(first.inlineByKey);
     expect(proseRenderCount).toBe(0);

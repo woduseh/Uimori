@@ -19,7 +19,7 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { QuotaMeter } from '../../ui/QuotaMeter.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import { CheckIcon, CopyIcon, RefreshIcon } from '../../ui/ui-icons.js';
-import './codex-agent-settings.css';
+import './codex-subscription-settings.css';
 
 const runtimeErrors: Record<string, string> = {
   get CODEX_DISABLED() {
@@ -94,7 +94,7 @@ function codexStatusSummary(status: CodexRuntimeStatus): {
   return { label: '로그인 필요', toneClass: ' is-caution' };
 }
 
-export function CodexAgentSettings({
+export function CodexSubscriptionSettings({
   active = true,
   onOpenModels,
   cliUpdate,
