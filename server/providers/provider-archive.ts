@@ -10,6 +10,7 @@ import { TOKENIZER_PROFILES } from '../../core/tokenizer-profiles.js';
 import { ProviderOptionsError, validateProviderOptions } from '../../core/provider-options.js';
 import { parseVertexEndpoint } from '../../core/vertex-location.js';
 import {
+  isBatchProtocol,
   supportsBatchExecution,
   validateProviderEndpoint,
   PROVIDER_PROTOCOLS,
@@ -118,11 +119,13 @@ export function validateModelGeneration(
     if (
       value.executionMode === 'batch' &&
       protocol !== undefined &&
-      !supportsBatchExecution(protocol)
+      !(endpoint === undefined
+        ? isBatchProtocol(protocol)
+        : supportsBatchExecution({ protocol, endpoint }))
     )
       throw new HttpError(
         400,
-        'Batch execution requires an OpenAI Responses, OpenAI Chat, Anthropic Messages or Google Agent Platform (Vertex AI) connection'
+        'Batch execution requires an official OpenAI Responses (https://api.openai.com/v1), Anthropic Messages or Google Agent Platform (Vertex AI) connection'
       );
     if (
       value.executionMode === 'batch' &&

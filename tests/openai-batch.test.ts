@@ -1,15 +1,21 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import { fetch as undiciFetch, type RequestInit as UndiciRequestInit } from 'undici';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { resolveModelPricing } from '../core/model-pricing.js';
 import { encodeOpenAIBatch, decodeOpenAIBatchBody } from '../core/openai-batch-protocol.js';
 import { estimateCost } from '../core/pricing-estimate.js';
-import type { OpenAIProtocol } from '../core/product.js';
+import {
+  OPENAI_API_ENDPOINT,
+  supportsBatchExecution,
+  type OpenAIProtocol,
+} from '../core/product.js';
 import {
   executeProvider,
   type ProviderExecutionOptions,
   type ProviderRequest,
 } from '../core/transport.js';
+import { validateModelSnapshot } from '../server/providers/provider-archive.js';
 import { encodeMainPreview } from '../server/execution/main-request.js';
 import { buildMainWebSearchSubRequest } from '../server/execution/main-web-search.js';
 import {
@@ -36,6 +42,19 @@ const protocols = ['openai-responses-v1', 'openai-chat-v1'] as const;
 
 afterEach(() => vi.restoreAllMocks());
 
+// Keep the actual endpoint policy and multipart serialization in the test.
+// Only the last network hop is redirected to the local HTTP fixture.
+function routeOpenAITo(origin: string) {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = new URL(String(input));
+    expect(url.origin).toBe('https://api.openai.com');
+    return (await undiciFetch(
+      origin + url.pathname,
+      init as UndiciRequestInit
+    )) as unknown as Response;
+  });
+}
+
 function request(): ProviderRequest {
   return {
     role: 'main',
@@ -51,10 +70,7 @@ function request(): ProviderRequest {
   };
 }
 
-function fixture(
-  protocol: OpenAIProtocol = 'openai-responses-v1',
-  endpoint = 'https://api.openai.com/v1'
-) {
+function fixture(protocol: OpenAIProtocol = 'openai-responses-v1', endpoint = OPENAI_API_ENDPOINT) {
   const store = createTestStore();
   const chat = createFixtureChat(store, 'OpenAI Batch');
   const run = queued(store, chat.id);
@@ -72,7 +88,7 @@ function fixture(
     modelId,
     maxOutputTokens: 2048,
     temperature: null,
-    executionMode: 'batch',
+    executionMode: supportsBatchExecution(connection) ? 'batch' : 'realtime',
   });
   let id = '';
   const execute = (input = request(), overrides: Partial<ProviderExecutionOptions> = {}) =>
@@ -83,6 +99,7 @@ function fixture(
         signal: new AbortController().signal,
         resolveCredential: () => key,
         executionMode: 'batch',
+        peekRecordedBatch: () => new ProviderBatchRun(store, owner).peekNextBatch(),
         executeBatch: (c, r, opts) => new ProviderBatchRun(store, owner, 1).execute(c, r, opts),
         onWire(wire, existing) {
           id = existing
@@ -95,6 +112,7 @@ function fixture(
     );
   return {
     store,
+    chat,
     run,
     execute,
     target: { ...target, connection },
@@ -130,188 +148,300 @@ function resultLine(id: string, body: unknown = completion()) {
   );
 }
 
-test.each(protocols)(
-  '%s uploads one real multipart JSONL file, resumes a durable ID and replays only its own result',
-  async (protocol) => {
-    const responses = protocol === 'openai-responses-v1';
-    const path = responses ? '/v1/responses' : '/v1/chat/completions';
-    let status = 'in_progress';
-    const controller = new AbortController();
-    let poll = 0;
-    let downloads = 0;
-    const server = await loopbackProvider((req, res) => {
-      if (req.url === '/api/v1/files') return void res.end('{"id":"file-input"}');
-      if (req.url === '/api/v1/batches')
-        return void res.end('{"id":"batch_test","status":"validating"}');
-      if (req.url === '/api/v1/batches/batch_test') {
-        if (++poll === 1) {
-          res.writeHead(503);
-          res.end();
-          return;
-        }
-        res.end(
-          JSON.stringify({
-            id: 'batch_test',
-            status,
-            output_file_id: status === 'completed' ? 'file-output' : null,
-          })
-        );
-        return;
-      }
-      if (req.url === '/api/v1/files/file-output/content') {
-        if (++downloads === 1) {
-          res.writeHead(502);
-          res.end();
-          return;
-        }
-        const body = responses
-          ? completion()
-          : {
-              id: 'chatcmpl_test',
-              choices: [
-                {
-                  index: 0,
-                  message: { role: 'assistant', content: '안개 속의 등불.', refusal: null },
-                  finish_reason: 'stop',
-                },
-              ],
-              usage: {
-                prompt_tokens: 100,
-                completion_tokens: 12,
-                prompt_tokens_details: { cached_tokens: 20 },
-              },
-            };
-        res.end(
-          resultLine('someone-else', completion('unrelated')) + '\r\n' + resultLine(ctx.id, body)
-        );
-        return;
-      }
-      res.writeHead(404);
-      res.end();
-    });
-    onTestFinished(server.close);
-    const ctx = fixture(protocol, server.origin + '/api/v1');
-    const input = request();
-    const data = Buffer.from('synthetic immutable image');
-    const hash = createHash('sha256').update(data).digest('hex');
-    input.prompt = {
-      compilerVersion: 'risu-native-prompt-2',
-      values: {},
-      cachePlan: [],
-      messages: [
-        {
-          id: 'image',
-          role: 'user',
-          completion: 'complete',
-          provenance: { blockId: 'image', origin: 'current' },
-          content: [
-            {
-              type: 'image',
-              image: {
-                hash,
-                mime: 'image/webp',
-                name: 'test.webp',
-                width: 32,
-                height: 32,
-                input: { hash, width: 32, height: 32 },
-              },
-            },
-            { type: 'text', text: '원고\n다음 문장 ' + key },
-          ],
-        },
-      ],
+test.each([
+  ['openai-chat-v1', OPENAI_API_ENDPOINT],
+  ['openai-chat-v1', 'https://compatible.invalid/v1'],
+  ['openai-responses-v1', 'https://compatible.invalid/v1'],
+  ['openai-responses-v1', 'https://api.openai.com.invalid/v1'],
+  ['openai-responses-v1', 'https://api.openai.com/v1/proxy'],
+  ['openai-responses-v1', 'http://api.openai.com/v1'],
+] as const)(
+  '%s at %s rejects a new batch before credentials, uploads or realtime fallback',
+  async (protocol, endpoint) => {
+    const ctx = fixture(protocol, endpoint);
+    const { connection } = ctx.target;
+    const model = {
+      title: 'Batch',
+      modelId,
+      temperature: null,
+      maxOutputTokens: 2048,
+      connectionId: connection.id,
+      executionMode: 'batch' as const,
     };
-    const original = structuredClone(input);
-    const resolveImage = () => ({
-      mime: 'image/webp' as const,
-      base64: data.toString('base64'),
-      width: 32,
-      height: 32,
-    });
-    const first = ctx.execute(input, { signal: controller.signal, resolveImage });
-    await vi.waitFor(() => expect(ctx.row()?.status).toBe('in_progress'), {
-      timeout: 4000,
-      interval: 5,
-    });
-    controller.abort(new Error('server stopping'));
-    expect((await first).status).toBe('cancelled');
-    expect(recoverableBatchRun(ctx.store, ctx.run.id)).toBe(true);
-    expect(ctx.row()).toMatchObject({ batch_id: 'batch_test', custom_id: ctx.id, protocol });
-    const upload = server.requests[0];
-    expect(upload.headers['content-type']).toMatch(/^multipart\/form-data; boundary=/);
-    const form = await new Response(upload.body, {
-      headers: { 'content-type': upload.headers['content-type']! },
-    }).formData();
-    expect(form.get('purpose')).toBe('batch');
-    expect(form.get('expires_after[anchor]')).toBeNull();
-    expect(form.get('expires_after[seconds]')).toBeNull();
-    const file = form.get('file') as File;
-    expect(file.name).toMatch(/\.jsonl$/);
-    const jsonl = await file.text();
-    expect(jsonl.trimEnd().split('\n')).toHaveLength(1);
-    const line = JSON.parse(jsonl);
-    expect(line).toMatchObject({
-      custom_id: ctx.id,
-      method: 'POST',
-      url: path,
-      body: { model: modelId },
-    });
-    const preview = encodeMainPreview(input, ctx.target);
-    for (const field of ['stream', 'stream_options', 'service_tier', 'background']) {
-      expect(line.body).not.toHaveProperty(field);
-      expect(preview.body).not.toHaveProperty(field);
-    }
-    expect(jsonl).toContain('data:image/webp;base64,' + data.toString('base64'));
-    expect(jsonl).toContain(key);
-    const saved = String(
-      ctx.store.db.prepare('SELECT request FROM attempts WHERE id=?').get(ctx.id)?.request
+    expect(() => ctx.store.product.model(model)).toThrow(/official OpenAI Responses/);
+    expect(
+      resolveModelPricing(
+        {
+          ...model,
+          pricing: {
+            mode: 'manual',
+            rates: { input: 4, output: 20, cacheRead: null, cacheWrite: null },
+            batchRates: { input: 2, output: 10, cacheRead: null, cacheWrite: null },
+          },
+        },
+        connection
+      )
+    ).toBeUndefined();
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('No network expected'));
+    const resolveCredential = vi.fn(() => key);
+    const executeBatch = vi.fn();
+    await expect(ctx.execute(request(), { resolveCredential, executeBatch })).rejects.toThrow(
+      'BATCH_EXECUTION_UNSUPPORTED_PROTOCOL'
     );
-    expect(saved).not.toContain(key);
-    expect(saved).not.toContain(data.toString('base64'));
-    expect(saved).toContain('uimori-image://');
-    expect(JSON.parse(saved)).toMatchObject({
-      headers: { authorization: '[REDACTED]' },
-      executionMode: 'batch',
-      protocol,
-      url: server.origin + '/api/v1/batches',
-      bodySha256: createHash('sha256').update(JSON.stringify(line.body)).digest('hex'),
-    });
-    expect(JSON.parse(server.requests[1].body)).toEqual({
-      input_file_id: 'file-input',
-      endpoint: path,
-      completion_window: '24h',
-    });
-    expect(input).toEqual(original);
-    const before = server.requests.length;
-    const changed = { ...input, generation: { ...input.generation!, maxOutputTokens: 4096 } };
-    expect((await ctx.execute(changed, { resolveImage })).error?.code).toBe(
-      'OPENAI_BATCH_RECOVERY_MISMATCH'
-    );
-    expect(server.requests).toHaveLength(before);
-    status = 'completed';
-    const result = await ctx.execute(input, { resolveImage });
-    expect(result).toMatchObject({
-      status: 'completed',
-      text: '안개 속의 등불.',
-      usage: { inputTokens: 100, outputTokens: 12 },
-    });
-    expect(downloads).toBe(2);
-    expect(server.requests.every((r) => r.headers.authorization === 'Bearer ' + key)).toBe(true);
-    const pollReq = server.requests.find((r) => r.url.endsWith('/batches/batch_test'))!;
-    expect(pollReq.headers['content-type']).toBeUndefined();
-    expect(pollReq.headers.accept).toBe('application/json');
-    const resultReq = server.requests.find((r) => r.url.endsWith('/files/file-output/content'))!;
-    expect(resultReq.headers['content-type']).toBeUndefined();
-    expect(resultReq.headers.accept).toBe('*/*');
-    expect(server.requests.filter((r) => r.url.endsWith('/batches'))).toHaveLength(1);
-    expect(server.requests.filter((r) => r.url.endsWith('/files'))).toHaveLength(1);
-    expect(String(ctx.row()?.result)).not.toContain('unrelated');
-    const after = server.requests.length;
-    expect(await ctx.execute(input, { resolveImage })).toEqual(result);
-    expect(server.requests).toHaveLength(after);
-    expect(batchRecoveryMismatchCode(protocol)).toBe('OPENAI_BATCH_RECOVERY_MISMATCH');
+    expect(executeBatch).not.toHaveBeenCalled();
+    expect(
+      await new ProviderBatchRun(ctx.store, { kind: 'run', id: ctx.run.id }).execute(
+        { id: connection.id, protocol, endpoint, credentialRef: 'OPENAI_TEST' },
+        request(),
+        { signal: new AbortController().signal, resolveCredential }
+      )
+    ).toMatchObject({ error: { code: 'BATCH_EXECUTION_UNSUPPORTED_PROTOCOL' } });
+    expect(resolveCredential).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(ctx.row()).toBeUndefined();
   }
 );
+
+test.each(protocols)(
+  'v1.9.0 %s at a custom address may only recover an already submitted batch',
+  async (protocol) => {
+    const endpoint = 'https://compatible.invalid/v1';
+    const ctx = fixture(protocol, endpoint);
+    const { connection } = ctx.target;
+    expect(validateModelSnapshot({ ...ctx.target, executionMode: 'batch' }).executionMode).toBe(
+      'batch'
+    );
+    const input = request();
+    const { body } = encodeOpenAIBatch(input, protocol);
+    const hash = (value: unknown) =>
+      createHash('sha256').update(JSON.stringify(value)).digest('hex');
+    const id = ctx.store.attempts.start(ctx.chat.id, ctx.run.id, null, {
+      connectionId: connection.id,
+      protocol,
+      role: 'main',
+      modelId,
+      method: 'POST',
+      url: endpoint + '/batches',
+      headers: {},
+      body,
+      bodySha256: hash(body),
+      stablePrefixSha256: hash(input.stable),
+      executionMode: 'batch',
+    });
+    const now = new Date().toISOString();
+    ctx.store.db
+      .prepare(
+        "INSERT INTO provider_batches(attempt_id,owner_kind,run_id,protocol,ordinal,custom_id,request_sha256,status,created_at,updated_at) VALUES(?,'run',?,?,0,?,?,'reserved',?,?)"
+      )
+      .run(id, ctx.run.id, protocol, id, hash(body), now, now);
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      expect(init?.method).toBe('GET');
+      if (String(url) === endpoint + '/batches/batch_legacy')
+        return Response.json({
+          id: 'batch_legacy',
+          status: 'completed',
+          output_file_id: 'file_out',
+        });
+      expect(String(url)).toBe(endpoint + '/files/file_out/content');
+      return new Response(
+        resultLine(
+          id,
+          protocol === 'openai-responses-v1'
+            ? completion()
+            : {
+                choices: [
+                  {
+                    index: 0,
+                    message: { role: 'assistant', content: '안개 속의 등불.' },
+                    finish_reason: 'stop',
+                  },
+                ],
+              }
+        )
+      );
+    });
+    expect((await ctx.execute()).error?.code).toBe('BATCH_EXECUTION_UNSUPPORTED_PROTOCOL');
+    ctx.store.db
+      .prepare("UPDATE provider_batches SET status='creating' WHERE attempt_id=?")
+      .run(id);
+    expect((await ctx.execute()).error?.code).toBe('OPENAI_BATCH_CREATE_UNCERTAIN');
+    expect(fetch).not.toHaveBeenCalled();
+    ctx.store.db
+      .prepare(
+        "UPDATE provider_batches SET status='in_progress',batch_id='batch_legacy' WHERE attempt_id=?"
+      )
+      .run(id);
+    const result = await ctx.execute();
+    expect(result).toMatchObject({ status: 'completed', text: '안개 속의 등불.' });
+    expect(await ctx.execute()).toEqual(result);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  }
+);
+
+test('official Responses uploads one real multipart JSONL file, resumes a durable ID and replays only its own result', async () => {
+  const protocol = 'openai-responses-v1';
+  const path = '/v1/responses';
+  let status = 'in_progress';
+  const controller = new AbortController();
+  let poll = 0;
+  let downloads = 0;
+  const server = await loopbackProvider((req, res) => {
+    if (req.url === '/v1/files') return void res.end('{"id":"file-input"}');
+    if (req.url === '/v1/batches') return void res.end('{"id":"batch_test","status":"validating"}');
+    if (req.url === '/v1/batches/batch_test') {
+      if (++poll === 1) {
+        res.writeHead(503);
+        res.end();
+        return;
+      }
+      res.end(
+        JSON.stringify({
+          id: 'batch_test',
+          status,
+          output_file_id: status === 'completed' ? 'file-output' : null,
+        })
+      );
+      return;
+    }
+    if (req.url === '/v1/files/file-output/content') {
+      if (++downloads === 1) {
+        res.writeHead(502);
+        res.end();
+        return;
+      }
+      const body = completion();
+      res.end(
+        resultLine('someone-else', completion('unrelated')) + '\r\n' + resultLine(ctx.id, body)
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  onTestFinished(server.close);
+  routeOpenAITo(server.origin);
+  const ctx = fixture();
+  const input = request();
+  const data = Buffer.from('synthetic immutable image');
+  const hash = createHash('sha256').update(data).digest('hex');
+  input.prompt = {
+    compilerVersion: 'risu-native-prompt-2',
+    values: {},
+    cachePlan: [],
+    messages: [
+      {
+        id: 'image',
+        role: 'user',
+        completion: 'complete',
+        provenance: { blockId: 'image', origin: 'current' },
+        content: [
+          {
+            type: 'image',
+            image: {
+              hash,
+              mime: 'image/webp',
+              name: 'test.webp',
+              width: 32,
+              height: 32,
+              input: { hash, width: 32, height: 32 },
+            },
+          },
+          { type: 'text', text: '원고\n다음 문장 ' + key },
+        ],
+      },
+    ],
+  };
+  const original = structuredClone(input);
+  const resolveImage = () => ({
+    mime: 'image/webp' as const,
+    base64: data.toString('base64'),
+    width: 32,
+    height: 32,
+  });
+  const first = ctx.execute(input, { signal: controller.signal, resolveImage });
+  await vi.waitFor(() => expect(ctx.row()?.status).toBe('in_progress'), {
+    timeout: 4000,
+    interval: 5,
+  });
+  controller.abort(new Error('server stopping'));
+  expect((await first).status).toBe('cancelled');
+  expect(recoverableBatchRun(ctx.store, ctx.run.id)).toBe(true);
+  expect(ctx.row()).toMatchObject({ batch_id: 'batch_test', custom_id: ctx.id, protocol });
+  const upload = server.requests[0];
+  expect(upload.headers['content-type']).toMatch(/^multipart\/form-data; boundary=/);
+  const form = await new Response(upload.body, {
+    headers: { 'content-type': upload.headers['content-type']! },
+  }).formData();
+  expect(form.get('purpose')).toBe('batch');
+  expect(form.get('expires_after[anchor]')).toBe('created_at');
+  expect(form.get('expires_after[seconds]')).toBe('172800');
+  const file = form.get('file') as File;
+  expect(file.name).toMatch(/\.jsonl$/);
+  const jsonl = await file.text();
+  expect(jsonl.trimEnd().split('\n')).toHaveLength(1);
+  const line = JSON.parse(jsonl);
+  expect(line).toMatchObject({
+    custom_id: ctx.id,
+    method: 'POST',
+    url: path,
+    body: { model: modelId },
+  });
+  const preview = encodeMainPreview(input, ctx.target);
+  for (const field of ['stream', 'stream_options', 'service_tier', 'background']) {
+    expect(line.body).not.toHaveProperty(field);
+    expect(preview.body).not.toHaveProperty(field);
+  }
+  expect(jsonl).toContain('data:image/webp;base64,' + data.toString('base64'));
+  expect(jsonl).toContain(key);
+  const saved = String(
+    ctx.store.db.prepare('SELECT request FROM attempts WHERE id=?').get(ctx.id)?.request
+  );
+  expect(saved).not.toContain(key);
+  expect(saved).not.toContain(data.toString('base64'));
+  expect(saved).toContain('uimori-image://');
+  expect(JSON.parse(saved)).toMatchObject({
+    headers: { authorization: '[REDACTED]' },
+    executionMode: 'batch',
+    protocol,
+    url: OPENAI_API_ENDPOINT + '/batches',
+    bodySha256: createHash('sha256').update(JSON.stringify(line.body)).digest('hex'),
+  });
+  expect(JSON.parse(server.requests[1].body)).toEqual({
+    input_file_id: 'file-input',
+    endpoint: path,
+    completion_window: '24h',
+    output_expires_after: { anchor: 'created_at', seconds: 7 * 24 * 3600 },
+  });
+  expect(input).toEqual(original);
+  const before = server.requests.length;
+  const changed = { ...input, generation: { ...input.generation!, maxOutputTokens: 4096 } };
+  expect((await ctx.execute(changed, { resolveImage })).error?.code).toBe(
+    'OPENAI_BATCH_RECOVERY_MISMATCH'
+  );
+  expect(server.requests).toHaveLength(before);
+  status = 'completed';
+  const result = await ctx.execute(input, { resolveImage });
+  expect(result).toMatchObject({
+    status: 'completed',
+    text: '안개 속의 등불.',
+    usage: { inputTokens: 100, outputTokens: 12 },
+  });
+  expect(downloads).toBe(2);
+  expect(server.requests.every((r) => r.headers.authorization === 'Bearer ' + key)).toBe(true);
+  const pollReq = server.requests.find((r) => r.url.endsWith('/batches/batch_test'))!;
+  expect(pollReq.headers['content-type']).toBeUndefined();
+  expect(pollReq.headers.accept).toBe('application/json');
+  const resultReq = server.requests.find((r) => r.url.endsWith('/files/file-output/content'))!;
+  expect(resultReq.headers['content-type']).toBeUndefined();
+  expect(resultReq.headers.accept).toBe('*/*');
+  expect(server.requests.filter((r) => r.url.endsWith('/batches'))).toHaveLength(1);
+  expect(server.requests.filter((r) => r.url.endsWith('/files'))).toHaveLength(1);
+  expect(String(ctx.row()?.result)).not.toContain('unrelated');
+  const after = server.requests.length;
+  expect(await ctx.execute(input, { resolveImage })).toEqual(result);
+  expect(server.requests).toHaveLength(after);
+  expect(batchRecoveryMismatchCode(protocol)).toBe('OPENAI_BATCH_RECOVERY_MISMATCH');
+});
 
 function mockBatch(handle: (path: string) => Response | Promise<Response>) {
   const calls: string[] = [];
@@ -682,7 +812,7 @@ test('upload failure is redacted, marks the reservation failed, and does not sub
 });
 
 test('official OpenAI endpoint sets input/output expiration and retries transient upload errors', async () => {
-  const ctx = fixture('openai-responses-v1', 'https://api.openai.com/v1');
+  const ctx = fixture('openai-responses-v1', 'https://api.openai.com/v1/');
   let uploadCalls = 0;
   let seenUploadForm: FormData | undefined;
   let seenCreateBody: Record<string, unknown> | undefined;
@@ -945,6 +1075,7 @@ test('main run records OPENAI_BATCH_CREATE_UNCERTAIN as interrupted with executi
     res.end();
   });
   onTestFinished(server.close);
+  routeOpenAITo(server.origin);
   const temp = createTestDirectory('uimori-openai-batch-uncertain-');
   onTestFinished(temp.remove);
   const app = await createApp({
@@ -959,7 +1090,7 @@ test('main run records OPENAI_BATCH_CREATE_UNCERTAIN as interrupted with executi
   const conn = app.store.product.connection({
     title: 'OpenAI',
     protocol: 'openai-responses-v1',
-    endpoint: server.origin + '/v1',
+    endpoint: OPENAI_API_ENDPOINT,
     apiKey: key,
     enabled: true,
   });
@@ -1064,36 +1195,28 @@ test('the app resumes OpenAI writing and translation across server restarts, inc
       const id = inputs[n - 1].custom_id;
       if (n === 1)
         return void res.end(resultLine(id, completion('A lantern appeared in the harbor.')));
-      const message =
+      const body =
         n === 2
           ? {
-              role: 'assistant',
-              content: null,
-              tool_calls: [
+              ...completion(),
+              output: [
                 {
-                  id: 'call_harbor',
-                  type: 'function',
-                  function: { name: 'knowledge_search', arguments: '{"query":"harbor"}' },
+                  type: 'function_call',
+                  id: 'fc_harbor',
+                  call_id: 'call_harbor',
+                  name: 'knowledge_search',
+                  arguments: '{"query":"harbor"}',
                 },
               ],
             }
-          : { role: 'assistant', content: '항구에 등불 하나가 나타났다.' };
-      return void res.end(
-        resultLine(id, {
-          choices: [{ index: 0, message, finish_reason: n === 2 ? 'tool_calls' : 'stop' }],
-          service_tier: 'default',
-          usage: {
-            prompt_tokens: 100,
-            completion_tokens: 12,
-            prompt_tokens_details: { cached_tokens: 20 },
-          },
-        })
-      );
+          : completion('항구에 등불 하나가 나타났다.');
+      return void res.end(resultLine(id, body));
     }
     res.writeHead(404);
     res.end();
   });
   onTestFinished(server.close);
+  routeOpenAITo(server.origin);
   const temp = createTestDirectory('uimori-openai-batch-');
   onTestFinished(temp.remove);
   async function boot() {
@@ -1109,16 +1232,16 @@ test('the app resumes OpenAI writing and translation across server restarts, inc
   onTestFinished(async () => {
     await app.close();
   });
-  const models = protocols.map((protocol) => {
-    const conn = app.store.product.connection({
-      title: protocol,
-      protocol,
-      endpoint: server.origin + '/v1',
-      apiKey: key,
-      enabled: true,
-    });
-    return app.store.product.model({
-      title: 'batch-' + protocol,
+  const conn = app.store.product.connection({
+    title: 'OpenAI',
+    protocol: 'openai-responses-v1',
+    endpoint: OPENAI_API_ENDPOINT,
+    apiKey: key,
+    enabled: true,
+  });
+  const [main, translation] = ['main', 'translation'].map((role) =>
+    app.store.product.model({
+      title: 'batch-' + role,
       modelId,
       connectionId: conn.id,
       temperature: null,
@@ -1126,22 +1249,11 @@ test('the app resumes OpenAI writing and translation across server restarts, inc
       executionMode: 'batch',
       pricing: {
         mode: 'manual',
-        rates: {
-          input: 4,
-          cacheRead: 1,
-          cacheWrite: protocol === 'openai-chat-v1' ? null : 4,
-          output: 20,
-        },
-        batchRates: {
-          input: 2,
-          cacheRead: 0.5,
-          cacheWrite: protocol === 'openai-chat-v1' ? null : 2,
-          output: 10,
-        },
+        rates: { input: 4, cacheRead: 1, cacheWrite: 4, output: 20 },
+        batchRates: { input: 2, cacheRead: 0.5, cacheWrite: 2, output: 10 },
       },
-    });
-  });
-  const [main, translation] = models;
+    })
+  );
   const testRun = await app.inject({
     method: 'POST',
     url: '/api/provider-management/models/' + main.id + '/test',
@@ -1241,13 +1353,13 @@ test('the app resumes OpenAI writing and translation across server restarts, inc
   expect(job.result?.text).toBe('항구에 등불 하나가 나타났다.');
   expect(batches.map((b) => b.endpoint)).toEqual([
     '/v1/responses',
-    '/v1/chat/completions',
-    '/v1/chat/completions',
+    '/v1/responses',
+    '/v1/responses',
   ]);
   expect(batches.map((b) => b.input_file_id)).toEqual(['file-1', 'file-2', 'file-3']);
   expect(inputs).toHaveLength(3);
-  expect(inputs[2].body.messages).toContainEqual(
-    expect.objectContaining({ role: 'tool', tool_call_id: 'call_harbor' })
+  expect(inputs[2].body.input).toContainEqual(
+    expect.objectContaining({ type: 'function_call_output', call_id: 'call_harbor' })
   );
   const prices = app.store.db
     .prepare(

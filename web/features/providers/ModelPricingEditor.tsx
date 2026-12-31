@@ -342,7 +342,7 @@ export function ModelPricingEditor({
                 {draft.flexEnabled && longInput('flexLongContext', 'Flex')}
               </>
             )}
-            {supportsBatchExecution(connection?.protocol) && (
+            {supportsBatchExecution(connection) && (
               <>
                 <ToggleRow
                   label={
@@ -421,7 +421,7 @@ export function ModelPricingEditor({
             snapshot={snapshot}
             emptyMessage={
               draft.mode === 'manual' &&
-              supportsBatchExecution(connection?.protocol) &&
+              supportsBatchExecution(connection) &&
               value.executionMode === 'batch' &&
               !draft.batchEnabled
                 ? `${asyncExecutionLabel(connection?.protocol)} 요금 직접 입력을 켜면 추정 비용을 볼 수 있어요.`

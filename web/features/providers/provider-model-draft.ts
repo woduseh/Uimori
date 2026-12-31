@@ -222,7 +222,7 @@ function supportedDraft(draft: ModelDraft, connection: LibraryConnection): Model
   }
   if (connection.protocol === 'codex-app-server-v1' || connection.protocol === 'fixture-sse-v1')
     next.providerOptions = '';
-  if (!supportsBatchExecution(connection.protocol)) next.executionMode = 'realtime';
+  if (!supportsBatchExecution(connection)) next.executionMode = 'realtime';
   return next;
 }
 export function selectModelConnection(
@@ -274,7 +274,7 @@ export function modelPayload(draft: ModelDraft, connection: LibraryConnection) {
     ...(draft.reasoningMode ? { reasoningMode: draft.reasoningMode } : {}),
     ...(draft.reasoningContext ? { reasoningContext: draft.reasoningContext } : {}),
     ...(draft.serviceTier ? { serviceTier: draft.serviceTier } : {}),
-    ...(supportsBatchExecution(connection.protocol) && draft.executionMode === 'batch'
+    ...(supportsBatchExecution(connection) && draft.executionMode === 'batch'
       ? { executionMode: 'batch' as const }
       : {}),
     ...(draft.cacheMode ? { cacheMode: draft.cacheMode } : {}),

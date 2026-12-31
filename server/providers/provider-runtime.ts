@@ -1,4 +1,4 @@
-import { supportsBatchExecution, type Connection } from '../../core/product.js';
+import { isBatchProtocol, type Connection } from '../../core/product.js';
 import { hasBatchAttempt, ProviderBatchRun, recoverableBatchJob } from './provider-batch.js';
 import { createProviderCallFaults } from '../../core/provider-call-faults.js';
 import { imageInputSupported } from '../../core/provider-images.js';
@@ -254,7 +254,7 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
               if (
                 wire.judgment ||
                 queued.kind !== 'translation' ||
-                !supportsBatchExecution(wire.protocol) ||
+                !isBatchProtocol(wire.protocol) ||
                 wire.executionMode !== 'batch'
               )
                 throw new Error('Invalid Batch attempt recovery');

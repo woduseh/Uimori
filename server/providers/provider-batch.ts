@@ -1,6 +1,7 @@
 import { AnthropicProtocolError } from '../../core/anthropic-protocol.js';
 import { OpenAIProtocolError } from '../../core/openai-protocol.js';
 import {
+  isBatchProtocol,
   isOpenAIProtocol,
   supportsBatchExecution,
   type BatchProviderProtocol,
@@ -293,14 +294,20 @@ export class ProviderBatchRun {
     let awaitingCreate = false;
     try {
       const connection = validateConnection(connectionValue);
-      if (!supportsBatchExecution(connection.protocol))
+      if (!isBatchProtocol(connection.protocol))
         throw new ProviderContractError('BATCH_EXECUTION_UNSUPPORTED_PROTOCOL');
       adapter = ADAPTERS[connection.protocol];
       const prefix = adapter.errorPrefix;
+      const existing = this.row(ordinal);
+      // Never upload or start a new round for a retired connection, even if
+      // v1.9.0 had already reserved a local attempt before shutdown.
+      if (!supportsBatchExecution(connection) && !existing?.batchId) {
+        if (existing?.status === 'creating') return batchFailure(prefix + '_CREATE_UNCERTAIN');
+        return batchFailure('BATCH_EXECUTION_UNSUPPORTED_PROTOCOL');
+      }
       const request = validateRequest(requestValue);
       prepared = await adapter.prepare(connection, request, options);
 
-      const existing = this.row(ordinal);
       if (
         existing &&
         (existing.protocol !== connection.protocol ||

@@ -626,11 +626,21 @@ const providerOptionCases = [
     protocol: 'openai-chat-v1',
     endpoint: 'https://compatible.invalid/v1',
     modelId: 'openai-chat-test',
-    choices: { '실행 방식': 'batch' },
-    saved: { executionMode: 'batch' },
-    badge: 'Batch' as string | null,
-    absent: ['thinkingLevel'],
-    hidden: [] as string[],
+    choices: {},
+    saved: {},
+    badge: null as string | null,
+    absent: ['executionMode', 'thinkingLevel'],
+    hidden: ['실행 방식'],
+  },
+  {
+    protocol: 'openai-responses-v1',
+    endpoint: 'https://compatible.invalid/v1',
+    modelId: 'gpt-6.2-astra-custom',
+    choices: { '서비스 등급': 'flex' },
+    saved: { serviceTier: 'flex' },
+    badge: null as string | null,
+    absent: ['executionMode'],
+    hidden: ['실행 방식'],
   },
   {
     protocol: 'vertex-gemini-v1',
@@ -689,7 +699,7 @@ for (const [index, item] of providerOptionCases.entries()) {
     await form.getByLabel('모델 프리셋 이름').fill(title);
     await form.getByLabel('모델 ID', { exact: true }).fill(item.modelId);
     await expect(form.getByLabel('모델 ID', { exact: true })).toBeEditable();
-    if (item.protocol.startsWith('openai-'))
+    if (item.protocol.startsWith('openai-') && item.badge)
       await expect(form.getByLabel('실행 방식', { exact: true })).toHaveValue('realtime');
     for (const [label, value] of Object.entries(item.choices)) {
       await form.getByRole('button', { name: tabFor(label), exact: true }).click();
@@ -697,8 +707,8 @@ for (const [index, item] of providerOptionCases.entries()) {
     }
     for (const label of item.hidden)
       await expect(form.getByLabel(label, { exact: true })).toHaveCount(0);
-    if (item.protocol.startsWith('openai-'))
-      await expect(form.getByText(/비동기 큐\(50% 할인\)/)).toBeVisible();
+    if (item.protocol.startsWith('openai-') && item.badge)
+      await expect(form.getByText(/본문과 번역만 비동기/)).toBeVisible();
     if (item.protocol === 'openai-responses-v1') {
       await form.getByRole('button', { name: '기본', exact: true }).click();
       const verbositySelect = form.getByLabel('응답 상세도', { exact: true });
@@ -789,8 +799,12 @@ for (const [index, item] of providerOptionCases.entries()) {
         .getByRole('dialog', { name: '설정', exact: true })
         .evaluate((node) => node.scrollWidth <= node.clientWidth + 1)
     ).toBe(true);
-    if (visualReview)
-      await form.screenshot({ path: info.outputPath(`provider-parameters-${index}-mobile.png`) });
+    if (visualReview) {
+      await form
+        .getByLabel('최대 출력 토큰', { exact: true })
+        .evaluate((element) => element.scrollIntoView({ block: 'center' }));
+      await page.screenshot({ path: info.outputPath(`provider-parameters-${index}-mobile.png`) });
+    }
     if (item.choices['캐시 방식']) {
       await form.getByRole('button', { name: '고급', exact: true }).click();
       await form.getByLabel('캐시 방식', { exact: true }).scrollIntoViewIfNeeded();
@@ -823,6 +837,14 @@ for (const [index, item] of providerOptionCases.entries()) {
       if (item.hidden.includes(label)) continue;
       await form.getByRole('button', { name: tabFor(label), exact: true }).click();
       await expect(form.getByLabel(label, { exact: true })).toHaveValue(value!);
+    }
+    if (item.protocol.startsWith('openai-') && !item.badge) {
+      await expect(form.getByLabel('실행 방식', { exact: true })).toHaveCount(0);
+      await form.getByRole('button', { name: '고급', exact: true }).click();
+      const pricing = form.getByTestId('model-pricing-editor');
+      await pricing.locator('summary').first().click();
+      await pricing.getByLabel('요금 기준', { exact: true }).selectOption('manual');
+      await expect(pricing.getByLabel('Batch 요금 직접 입력', { exact: true })).toHaveCount(0);
     }
     if (item.saved.executionMode === 'batch' && item.badge) {
       await form.getByRole('button', { name: '기본', exact: true }).click();
@@ -865,6 +887,51 @@ for (const [index, item] of providerOptionCases.entries()) {
     expect(observed.legacyReads).toEqual([]);
   });
 }
+
+test('an external Responses endpoint keeps a saved batch inactive until the user explicitly saves realtime', async ({
+  page,
+  request,
+}) => {
+  const title = 'OpenAI 전환 ' + Date.now();
+  const observed = observe(page);
+  const connection = await api<Connection>(request, '/connections', {
+    ...connectionInput(title),
+    endpoint: 'https://api.openai.com/v1/',
+    enabled: false,
+  });
+  const batch = { ...modelInput(connection, title), executionMode: 'batch' };
+  const saved = await api<ModelPreset>(request, '/model-presets', batch);
+  await settings(page);
+  await page.getByRole('button', { name: '프로바이더 관리', exact: true }).click();
+  await page.getByLabel('프로바이더와 모델 검색').fill(title);
+  await page.getByRole('button', { name: title + ' 프로바이더 수정', exact: true }).click();
+  const provider = page.getByRole('form', { name: '프로바이더 편집 양식' });
+  await provider.getByLabel('API 기본 주소').fill('https://compatible.invalid/v1');
+  await expect(provider.getByText(/Batch 모델 1개를 실행할 수 없어요/)).toBeVisible();
+  await provider.getByRole('button', { name: '프로바이더 변경 저장', exact: true }).click();
+  await expect
+    .poll(
+      async () =>
+        (await library(request)).connections.find((item) => item.id === connection.id)?.endpoint
+    )
+    .toBe('https://compatible.invalid/v1');
+  expect((await request.put('/api/model-presets/' + saved.id, { data: batch })).status()).toBe(400);
+  const read = async () => (await library(request)).models.find((item) => item.id === saved.id);
+  expect((await read())?.executionMode).toBe('batch');
+  await settings(page);
+  await page.getByLabel('프로바이더와 모델 검색').fill(title);
+  await expect(
+    page.getByRole('article', { name: title + ' 모델' }).getByText('실행 방식 확인 필요')
+  ).toBeVisible();
+  await openProviderModel(page, title);
+  const model = page.getByRole('form', { name: '모델 편집 양식' });
+  await expect(model.getByLabel('실행 방식', { exact: true })).toHaveCount(0);
+  await expect(model.getByText(/이대로 저장하면 실시간 실행/)).toBeVisible();
+  await model.getByRole('button', { name: '모델 변경 저장', exact: true }).click();
+  await expect.poll(read).not.toHaveProperty('executionMode');
+  expect(observed.errors).toEqual([]);
+  expect(observed.generations).toEqual([]);
+});
 
 test('PMUI14 an uncertain response test reuses its key until an explicit new test follows a completed result', async ({
   page,

@@ -11,7 +11,7 @@
 
 > **현재 버전 `v1.9.0` · DB 스키마 36**
 >
-> OpenAI Responses와 Chat Completions 모델에서 본문과 번역을 [Batch로 예약](docs/PROVIDERS.md#실시간-및-비동기-batch--deferred-실행-openai--anthropic--vertex-ai)할 수 있어요. 설정에서 모델 프리셋의 실행 방식을 바꾸면 다음 요청부터 적용돼요. 기존 프리셋은 그대로 유지돼요. **Windows 포터블 v1.5.6·v1.6.0은 업데이트 전에 작업실 전체 백업을 내려받아 주세요.** [업데이트와 복구](docs/UPDATES.md) · [변경 이력](CHANGELOG.md) · [호환성 정책](docs/COMPATIBILITY.md)
+> OpenAI 공식 주소를 사용하는 Responses 연결에서 본문과 번역을 [Batch로 예약](docs/PROVIDERS.md#실시간-및-비동기-batch--deferred-실행-openai--anthropic--vertex-ai)할 수 있어요. Chat Completions와 사용자 지정 주소에서는 실시간 요청을 지원해요. **Windows 포터블 v1.5.6·v1.6.0은 업데이트 전에 작업실 전체 백업을 내려받아 주세요.** [업데이트와 복구](docs/UPDATES.md) · [변경 이력](CHANGELOG.md) · [호환성 정책](docs/COMPATIBILITY.md)
 
 ## 화면 미리보기
 
@@ -116,7 +116,7 @@ RisuAI 카드·모듈·프리셋을 평문 폴더로 편집할 때는 [우이후
 | 문서 | 내용 |
 | --- | --- |
 | [역할별 모델](docs/GLOBAL-MODELS.md) · [생성 설정](docs/MODEL-PARAMETERS.md) · [단가](docs/MODEL-PRICING.md) | 본문·번역·보조 모델 선택, 프롬프트 캐시, 응답 테스트와 비용 추정 |
-| [프로바이더](docs/PROVIDERS.md) | Vertex(Interactions·Deferred)·Google AI Studio Gemini, OpenAI Responses·Chat 호환 및 Anthropic Messages 실시간·Batch, Vercel, DeepSeek, Codex 프로바이더와 합성 시험 |
+| [프로바이더](docs/PROVIDERS.md) | Vertex(Interactions·Deferred)·Google AI Studio Gemini, 공식 OpenAI Responses와 Anthropic Messages 실시간·Batch, Chat 호환 실시간, Vercel, DeepSeek, Codex 프로바이더와 합성 시험 |
 | [개인 서버 배포](docs/SELF-HOST.md) · [Tailscale 배포](docs/TAILSCALE-DEPLOY.md) | Docker Compose, Nginx HTTPS·Tailscale Serve/Funnel, 로그인, 영구 데이터, 에이전트 CLI와 업데이트 |
 | [자동 백업](docs/AUTOMATIC-BACKUPS.md) · [데이터 형식](docs/DATA-MIGRATIONS.md) · [호환성 정책](docs/COMPATIBILITY.md) · [업데이트 안내](docs/UPDATES.md) | 한국 시간 일일 스냅샷, 검증된 `backup:restore`, 1.x 호환 원칙, 스키마 업그레이드, 수동 업데이트와 롤백 |
 | [보안 정책](SECURITY.md) · [변경 이력](CHANGELOG.md) | 인증·API 키·샌드박스 보안 경계, 취약점 제보 절차, 주요 마일스톤 요약 |

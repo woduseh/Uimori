@@ -56,11 +56,13 @@ Lua의 전체 대화 전달은 개별 스크립트 JSON 값과 예산을 구분�
 
 실시간 본문·번역은 프로바이더가 HTTP 오류를 반환하거나 응답 도중 연결이 끊겼을 때 같은 생성 요청을 자동 재전송하지 않아요. 이미 처리됐을 가능성이 있으므로 다시 보내기 전에 결과와 호출 기록을 확인해 주세요. 설정에서 허용한 거절 대응은 새 실행이나 별도 시도로 기록해요.
 
-일반 실시간 provider 요청은 서버가 끊기면 결과를 확정할 수 없으므로 기존처럼 active Run과 번역 Job을 `interrupted`로 바꿔 자동 재전송하지 않아요. `OpenAI Responses`·`OpenAI Chat Completions`·`Anthropic Messages` Batch 또는 `Google Agent Platform (Vertex AI)` Deferred 실행(본문 Run·번역 Job)은 `provider_batches`의 durable 상태가 있고 모든 외부 호출이 비동기 기록에 연결된 작업만 다시 `queued`로 되돌려 worker가 이어 받아요. 실시간 요약·판정·거절 fallback·스크립트 모델 호출 등이 섞였으면 완료 기록이 있어도 자동 재진입하지 않아요. 원격 호출 완료와 로컬 재생 영수증 저장 사이의 중단을 구분할 수 없기 때문이에요. 안전하게 저장된 실시간 준비 호출이 있는 경우도 수동 확인 대상으로 남기는 보수적인 경계예요.
+일반 실시간 provider 요청은 서버가 끊기면 결과를 확정할 수 없으므로 기존처럼 active Run과 번역 Job을 `interrupted`로 바꿔 자동 재전송하지 않아요. 공식 `OpenAI Responses`·`Anthropic Messages` Batch 또는 `Google Agent Platform (Vertex AI)` Deferred 실행(본문 Run·번역 Job)은 `provider_batches`의 durable 상태가 있고 모든 외부 호출이 비동기 기록에 연결된 작업만 다시 `queued`로 되돌려 worker가 이어 받아요. 실시간 요약·판정·거절 fallback·스크립트 모델 호출 등이 섞였으면 완료 기록이 있어도 자동 재진입하지 않아요. 원격 호출 완료와 로컬 재생 영수증 저장 사이의 중단을 구분할 수 없기 때문이에요. 안전하게 저장된 실시간 준비 호출이 있는 경우도 수동 확인 대상으로 남기는 보수적인 경계예요.
 
 복구 worker는 작업을 처음부터 임의 재실행하는 대신 같은 실행 경로(`runMain` / `runAuxiliaryJob`)를 재진입해 Batch 라운드 순서·프로토콜·요청 해시를 대조해요. 이미 `batchId`가 있는 라운드는 생성 API를 다시 호출하지 않고 조회부터 시작하고, 이미 결과를 회수한 라운드는 저장된 결과를 다시 decode해요. provider tool call 뒤에 저장된 `tool_events`(번역은 `jobs.input.toolEvents`)도 replay receipt로 사용하므로 읽기·도우미 도구나 terminal 제출을 중복 실행하지 않아요. 거절된 도구 기록은 상태 변경으로 재생하지 않아요. Lua `editRequest`는 저장된 요청 순번·입력 hash·수정 prompt를 대조해 재사용하며, 같은 입력이라도 정상 후속 라운드는 별도로 실행해요. 도구 후속 요청의 크기 추정에는 실제 전송된 수정 prompt를 사용하고, 추정을 위해 Lua를 추가 실행하지 않아요. 실제 전송은 해당 라운드의 수정 결과와 프로바이더 연결 조건을 다시 확인해요.
 
 새 Batch를 만들기 전에는 로컬 row를 `reserved`로 먼저 기록해요. `reserved` 상태는 아직 원격 생성 시도를 시작하지 않았으므로 재시작 후 안전하게 생성할 수 있어요. 원격 생성 시도 직전에 `creating`으로 바꾸며, `creating`인데 `batchId`가 없으면 응답 수신 전 서버가 끊긴 것인지 알 수 없으므로 자동 재전송하지 않아요. 중복 과금 방지가 자동 복구보다 우선이에요.
+
+v1.9.0에서 Chat Completions나 사용자 지정 Responses 주소로 이미 접수한 배치는 저장된 `batchId`로 결과만 회수해요. 파일을 다시 올리거나 다음 라운드를 제출하지 않고 실시간으로도 자동 전환하지 않아요.
 
 OpenAI Batch는 `reserved` 단계에서 모델 요청 한 건을 JSONL 파일로 올려요. 각 요청의 `custom_id`에 우이모리의 호출 ID를 넣어요. 파일 업로드 도중 멈추면 파일만 다시 올릴 수 있어요. 유료 처리의 시작점인 `POST /batches`는 같은 호출에 한 번만 보내요. 완료 후에는 `output_file_id`와 `error_file_id`가 가리키는 파일에서 해당 호출 ID를 찾아요. 이미 완료한 요청이 있으면 배치 자체가 만료됐어도 결과를 회수할 수 있어요.
 

@@ -37,7 +37,7 @@ import {
 } from '../../core/auxiliary.js';
 import {
   isGeminiProtocol,
-  supportsBatchExecution,
+  isBatchProtocol,
   type Connection,
   type ModelSnapshot,
   type TaskRole,
@@ -160,9 +160,7 @@ export type AuxiliaryStoreBridge = {
 export type AuxiliaryJobHooks = {
   jev?: Pick<JudgmentHooks, 'credential' | 'fetch' | 'settings' | 'readImage' | 'target'>;
   executeBatch?: import('../../core/transport.js').ProviderExecutionOptions['executeBatch'];
-  peekRecordedBatch?: () =>
-    | { protocol: string; batchId: string | null; status: string }
-    | undefined;
+  peekRecordedBatch?: import('../../core/transport.js').ProviderExecutionOptions['peekRecordedBatch'];
   executeCodex?: import('../../core/transport.js').ProviderExecutionOptions['executeCodex'];
   resolveCredential?: import('../../core/transport.js').ProviderExecutionOptions['resolveCredential'];
   signal: AbortSignal;
@@ -622,7 +620,7 @@ export async function runAuxiliaryJob(
     const batchExecution =
       job.kind === 'translation' &&
       target.executionMode === 'batch' &&
-      supportsBatchExecution(authorized.protocol) &&
+      isBatchProtocol(authorized.protocol) &&
       Boolean(hooks.executeBatch);
     if (!batchExecution) {
       const recordedBatch = hooks.peekRecordedBatch?.();
@@ -671,6 +669,7 @@ export async function runAuxiliaryJob(
       result = await executeProvider(transportConnection(authorized), body, {
         signal: hooks.signal,
         resolveCredential: hooks.resolveCredential,
+        peekRecordedBatch: hooks.peekRecordedBatch,
         executeBatch: batchExecution ? hooks.executeBatch : undefined,
         executeCodex: hooks.executeCodex,
         executionMode: batchExecution ? 'batch' : undefined,
@@ -912,7 +911,7 @@ export async function runAuxiliaryJob(
         if (
           job.kind === 'translation' &&
           activeTarget?.executionMode === 'batch' &&
-          supportsBatchExecution(activeTarget.connection.protocol) &&
+          isBatchProtocol(activeTarget.connection.protocol) &&
           hooks.executeBatch
         )
           await store.recordToolEvent?.(jobId, generation, owner, value, retryRound);

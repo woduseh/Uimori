@@ -14,8 +14,9 @@ const { object } = openAIProtocol;
 // Apply these exclusions after merging provider options. The JSONL line is a
 // synchronous, non-streamed request. The outer batch controls scheduling.
 export function encodeOpenAIBatch(request: ProviderRequest, protocol: OpenAIProtocol) {
-  const responses = protocol === 'openai-responses-v1';
-  const encoded = responses ? encodeResponses(request) : encodeChat(request, protocol);
+  // Recovery still has to reproduce the request hash and decode v1.9.0 Chat turns.
+  const encoded =
+    protocol === 'openai-responses-v1' ? encodeResponses(request) : encodeChat(request, protocol);
   const body = encoded.body as Record<string, Json>;
   for (const key of [
     'stream',
@@ -25,7 +26,7 @@ export function encodeOpenAIBatch(request: ProviderRequest, protocol: OpenAIProt
     'background_options',
   ])
     delete body[key];
-  return { ...encoded, body, path: responses ? '/v1/responses' : '/v1/chat/completions' };
+  return { ...encoded, body };
 }
 
 export function decodeOpenAIBatchBody(
