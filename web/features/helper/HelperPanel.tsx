@@ -1,4 +1,9 @@
-import { ACP_MAX_IMAGE_BASE64_CHARS, ACP_MAX_IMAGES_PER_MESSAGE, acpEndpoints } from '#contracts';
+import {
+  ACP_MAX_IMAGE_BASE64_CHARS,
+  ACP_MAX_IMAGES_PER_MESSAGE,
+  ACP_MESSAGE_BODY_LIMIT,
+  acpEndpoints,
+} from '#contracts';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import {
   type ChangeEvent,
@@ -86,6 +91,7 @@ import {
 } from './acp-session-storage.js';
 import { editorHelperSubject, editorHelperSuggestions } from './editor-helper.js';
 import { acpConnectionProblem, acpModelOption } from './acp-status.js';
+import { acpMessageFits } from './acp-message-size.js';
 import { AcpModelPicker } from './AcpModelPicker.js';
 import { useAcpSessionStream } from './useAcpSessionStream.js';
 import './helper.css';
@@ -94,6 +100,7 @@ export type { HelperHandoff };
 
 const EMPTY_MESSAGES: AcpMessage[] = [];
 const EMPTY_PERMISSIONS: AcpPermissionRequest[] = [];
+const MESSAGE_TOO_LARGE = `이미지를 포함한 메시지는 ${ACP_MESSAGE_BODY_LIMIT / 1024 / 1024}MiB까지 보낼 수 있어요. 이미지 수나 크기를 줄여 주세요.`;
 
 const SUPPORTED_IMAGE_MIME = new Set<AcpImageMimeType>([
   'image/png',
@@ -743,12 +750,15 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       pendingImageReads.current.delete(incoming);
     }
     setImages((current) => {
-      const merged = [...current, ...next];
-      if (merged.length > ACP_MAX_IMAGES_PER_MESSAGE) {
+      const merged = [...current, ...next].slice(0, ACP_MAX_IMAGES_PER_MESSAGE);
+      if (!acpMessageFits({ text: '', images: merged })) {
+        setActionError(MESSAGE_TOO_LARGE);
+        return current;
+      }
+      if (current.length + next.length > ACP_MAX_IMAGES_PER_MESSAGE) {
         setActionError(
           `이미지는 한 번에 최대 ${ACP_MAX_IMAGES_PER_MESSAGE}장까지 첨부할 수 있어요.`
         );
-        return merged.slice(0, ACP_MAX_IMAGES_PER_MESSAGE);
       }
       return merged;
     });
@@ -792,14 +802,24 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       sendingRef.current = true;
       setSending(true);
       setActionError(null);
-      if (!preserveDraft) {
-        autoDraftRef.current = null;
-        setDraft('');
-      }
       try {
         const payloadEditor =
           attachedEditor?.payload ??
           (effectiveLiveEditor ? buildPayloadFromLiveEditor(effectiveLiveEditor) : undefined);
+        const body = {
+          text,
+          ...(sentImages.length ? { images: sentImages } : {}),
+          ...(payloadEditor ? { editor: payloadEditor } : {}),
+          ...(attachedSelection ? { selection: attachedSelection } : {}),
+        };
+        if (sentImages.length && !acpMessageFits(body)) {
+          setActionError(MESSAGE_TOO_LARGE);
+          return;
+        }
+        if (!preserveDraft) {
+          autoDraftRef.current = null;
+          setDraft('');
+        }
         let targetId = selectedSessionId;
         if (!targetId) {
           const created = await handleCreateSession();
@@ -809,15 +829,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
           }
           targetId = created.id;
         }
-        const payloadImages = sentImages.length > 0 ? sentImages : undefined;
-        const payloadSelection = attachedSelection ?? undefined;
-        await callEndpoint(acpEndpoints.sendMessage, {
-          id: targetId,
-          text,
-          ...(payloadImages ? { images: payloadImages } : {}),
-          ...(payloadEditor ? { editor: payloadEditor } : {}),
-          ...(payloadSelection ? { selection: payloadSelection } : {}),
-        });
+        await callEndpoint(acpEndpoints.sendMessage, { id: targetId, ...body });
         setImages((current) => (current === sentImages ? [] : current));
         setExplicitEditor((current) => (current === attachedEditor ? null : current));
         setAttachedSelection((current) => (current === attachedSelection ? null : current));

@@ -8,6 +8,10 @@ import { callEndpoint } from '../../lib/api.js';
 
 export const maxPackageImages = RISU_ASSET_MAX;
 
+export function remainingPackageImages(existingCount: number) {
+  return Math.max(0, maxPackageImages - existingCount);
+}
+
 export type PackageImageBatchResult = {
   uploaded: PackageImage[];
   failed: { name: string; reason: string }[];
@@ -25,7 +29,7 @@ export async function uploadPackageImageBatch({
   signal: AbortSignal;
   allowedUse: PackageImage['allowedUse'];
 }): Promise<PackageImageBatchResult> {
-  const remaining = Math.max(0, maxPackageImages - existingCount);
+  const remaining = remainingPackageImages(existingCount);
   const candidates = files.slice(0, remaining);
   const skippedLimit = Math.max(0, files.length - candidates.length);
   const uploaded: PackageImage[] = [];

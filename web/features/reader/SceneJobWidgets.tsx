@@ -1,4 +1,6 @@
 import { readerEndpoints } from '#contracts';
+import { useState } from 'react';
+import { Dialog } from '../../ui/Dialog.js';
 import {
   canContinueTranslation,
   canRejudgeTranslation,
@@ -20,6 +22,63 @@ export const activeJob = (job: Job) => job.status === 'queued' || job.status ===
 export const jobTitle = (job: Job) =>
   job.kind === 'translation' ? '한국어 번역' : '이전 보조 작업';
 
+export function TranslationCandidateAction({
+  job,
+  disabled,
+  onAccept,
+}: {
+  job: Job;
+  disabled: boolean;
+  onAccept: () => void;
+}) {
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  if (!canRejudgeTranslation(job)) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className="secondary scene-translation-action"
+        disabled={disabled}
+        onClick={() => setPreviewId(job.id)}
+      >
+        {'번역 후보 확인'}
+      </button>
+      {previewId === job.id && (
+        <Dialog open wide title="번역 후보 확인" onClose={() => setPreviewId(null)}>
+          <p className="muted">
+            {'거절 판정을 마치지 못했어요. 모델을 다시 호출하지 않고 이 번역을 사용할 수 있어요.'}
+            {job.previousResult && ' 기존 번역은 변경 이력에 남아요.'}
+          </p>
+          <div className="translation-candidate-text">{job.result?.text}</div>
+          <div className="form-actions">
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => {
+                setPreviewId(null);
+                onAccept();
+              }}
+            >
+              {'이 번역 사용'}
+            </button>
+            <button type="button" className="secondary" onClick={() => setPreviewId(null)}>
+              {'취소'}
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+export const jobActionEndpoints = {
+  retry: readerEndpoints.retryJob,
+  cancel: readerEndpoints.cancelJob,
+  continue: readerEndpoints.continueJob,
+  rejudge: readerEndpoints.rejudgeJob,
+  accept: readerEndpoints.acceptTranslationCandidate,
+};
+
 export function JobActions({
   job,
   refresh,
@@ -37,18 +96,10 @@ export function JobActions({
   });
   const pending = action.busy;
   const error = action.error;
-  const perform = (operation: 'retry' | 'cancel' | 'rejudge' | 'continue') =>
+  const perform = (operation: keyof typeof jobActionEndpoints) =>
     action.run(async () => {
       onError(null);
-      const endpoint =
-        operation === 'retry'
-          ? readerEndpoints.retryJob
-          : operation === 'cancel'
-            ? readerEndpoints.cancelJob
-            : operation === 'continue'
-              ? readerEndpoints.continueJob
-              : readerEndpoints.rejudgeJob;
-      await callEndpoint(endpoint, { jobId: job.id });
+      await callEndpoint(jobActionEndpoints[operation], { jobId: job.id });
       await refresh();
     });
   const continuable = canContinueTranslation(job);
@@ -65,6 +116,11 @@ export function JobActions({
           {'이어서 번역'}
         </button>
       )}
+      <TranslationCandidateAction
+        job={job}
+        disabled={pending}
+        onAccept={() => void perform('accept')}
+      />
       {canRejudgeTranslation(job) && (
         <button
           type="button"

@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { isJudgeRefusalRun, sanitizePartialStoryText } from '../../../core/partial-run-recovery.js';
 import type { ProviderRejection } from '../../../core/provider-rejection.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
+import { AcceptPartialRunButton } from './AcceptPartialRunButton.js';
 import { HistoryIcon, IssueIcon } from '../../ui/ui-icons.js';
 import './retry-failure.css';
 import { type ActivitySettingsTarget, resolveMainRunDiagnostic } from './main-run-diagnostics.js';
@@ -33,9 +34,15 @@ export function RetryFailure({
   onDetails?: () => void;
   onHistory?: () => void;
 }) {
+  const judgmentPending = !!onRejudge;
   const previewText = useMemo(
-    () => (partialText ? sanitizePartialStoryText(partialText) : ''),
-    [partialText]
+    () =>
+      judgmentPending
+        ? (partialText ?? '')
+        : partialText
+          ? sanitizePartialStoryText(partialText)
+          : '',
+    [partialText, judgmentPending]
   );
   const canAccept = !!onAcceptPartial && previewText.length > 0;
   const judgeRefusal = isJudgeRefusalRun({ status: status as 'refused', error: error ?? null });
@@ -63,19 +70,12 @@ export function RetryFailure({
             : undefined;
   const message = statusMessage ?? diagnostic?.summary ?? '응답을 만들지 못했어요.';
   const acceptButton = canAccept ? (
-    <button
-      type="button"
-      className={judgeRefusal ? 'secondary' : 'primary'}
+    <AcceptPartialRunButton
+      judgeRefusal={judgeRefusal}
+      judgmentPending={judgmentPending}
       disabled={disabled}
-      title={
-        judgeRefusal
-          ? '거절 판정 오탐인 경우 이 응답을 정식 장면으로 반영해요.'
-          : '여기까지 받아온 본문의 불완전한 꼬리를 정리해 정식 장면으로 반영해요.'
-      }
       onClick={onAcceptPartial}
-    >
-      {judgeRefusal ? '그대로 본문에 반영' : '본문으로 살리기'}
-    </button>
+    />
   ) : null;
   const retryButton = onRetry ? (
     <button
@@ -92,7 +92,9 @@ export function RetryFailure({
     <div className="turn-failure chat-retry-failure" role="group" aria-label={'실패한 요청'}>
       <p>
         {onRejudge
-          ? '본문은 생성됐지만 거절 판정을 마치지 못했어요. 생성된 본문으로 판정만 다시 시도할 수 있어요.'
+          ? canAccept
+            ? '거절 판정을 마치지 못했어요. 생성된 본문을 확인한 뒤 그대로 반영하거나 판정만 다시 시도할 수 있어요.'
+            : '본문은 생성됐지만 거절 판정을 마치지 못했어요. 생성된 본문으로 판정만 다시 시도할 수 있어요.'
           : (partialSalvageMessage ?? message)}
       </p>
       {canAccept && (

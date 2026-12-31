@@ -1,6 +1,7 @@
 import { legacyWorkPolicyWarning } from '../../../core/native-work-policy-compat.js';
 import { isNativeWorkContent } from '../../../core/content-model.js';
 import { UiError } from '../../lib/ui-error.js';
+import { apiBinary } from '../../lib/api.js';
 import { parseJsonInput, readJsonFile } from '../../lib/json-input.js';
 import {
   CHAT_BACKUP_FORMAT,
@@ -22,6 +23,10 @@ const invalid = (): never => {
   throw new UiError('Uimori 자료 백업, 채팅 백업 또는 전체 작업실 백업 파일을 선택해 주세요.');
 };
 const decoder = new TextDecoder();
+
+export function uploadBackupArchive(file: File, signal?: AbortSignal) {
+  return apiBinary<{ uploadId: string }>('/uploads?purpose=backup', file, signal);
+}
 
 export async function inspectBackupFile(file: File): Promise<BackupFileContents> {
   const signature = new Uint8Array(await file.slice(0, 16).arrayBuffer());

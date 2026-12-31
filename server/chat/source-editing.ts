@@ -5,6 +5,7 @@ import {
   TRANSLATION_HISTORY_RETENTION_LIMIT,
 } from './text-retention.js';
 import { readSourceTranslationSelection } from '../execution/run-projections.js';
+import { releaseCompletedJobInputs } from '../execution/execution-retention.js';
 import { autoTranslationDefaults } from '../execution/auto-translation-defaults.js';
 import { currentChatTranslationGuide } from '../execution/translation-guide.js';
 import { canContinueTranslation, canRejudgeTranslation } from '../../core/translation-recovery.js';
@@ -308,25 +309,62 @@ export function requestTranslation(
     return store.job(jobId);
   });
 }
+export function isCurrentTranslation(store: Store, job: Job): boolean {
+  const source = store.sourceMetadata(job.sourceRevision);
+  return (
+    source.chatId === job.chatId &&
+    source.hash === job.sourceHash &&
+    latestTranslation(store, source.id, source.hash)?.id === job.id
+  );
+}
+
+export function acceptTranslationCandidate(store: Store, id: string) {
+  return store.transaction(() => {
+    const job = store.job(id);
+    if (!canRejudgeTranslation(job) || !isCurrentTranslation(store, job))
+      throw new AppError(409, 'REVISION_CONFLICT');
+    const result = {
+      mock: false,
+      sourceRevision: job.sourceRevision,
+      sourceHash: job.sourceHash,
+      text: job.result!.text,
+    };
+    validateTranslationArtifact(
+      { ...job, result },
+      { id: job.sourceRevision, hash: job.sourceHash }
+    );
+    const now = new Date().toISOString();
+    store.db
+      .prepare('UPDATE job_results SET generation=?,result=?,created_at=? WHERE job_id=?')
+      .run(job.generation, JSON.stringify(result), now, id);
+    store.db
+      .prepare("UPDATE jobs SET status='completed',owner=NULL,error=NULL,updated_at=? WHERE id=?")
+      .run(now, id);
+    releaseCompletedJobInputs(store.db, id);
+    pruneTranslationHistory(store.db, job.sourceRevision);
+    pruneSourceEdits(store.db, { sourceId: job.sourceRevision });
+    store.event(job.chatId, 'job.completed', id);
+    return { id, chatId: job.chatId, status: 'completed' as const };
+  });
+}
+
 export function rejudgeTranslation(store: Store, id: string): Job {
   return store.transaction(() => {
     const original = store.job(id);
     const recoveryId = createHash('sha256').update(`translation-judgment:${id}`).digest('hex');
     if (store.db.prepare('SELECT 1 FROM jobs WHERE id=?').get(recoveryId))
       return store.job(recoveryId);
-    const source = store.source(original.sourceRevision);
     const input = record(original.input);
     if (
       !canRejudgeTranslation(original) ||
-      source.hash !== original.sourceHash ||
-      latestTranslation(store, source.id)?.id !== id ||
+      !isCurrentTranslation(store, original) ||
       translationPolicy(input.translationPolicy).judgment.enabled === false
     )
       throw new HttpError(409, 'Translation judgment recovery unavailable');
     const time = new Date().toISOString();
     const recoveryInput: Record<string, unknown> = {
       ...input,
-      judgmentRecovery: { text: original.result!.text, sourceHash: source.hash },
+      judgmentRecovery: { text: original.result!.text, sourceHash: original.sourceHash },
     };
     delete recoveryInput.autoTranslateRunId;
     delete recoveryInput.partialContinuation;
@@ -347,15 +385,15 @@ export function rejudgeTranslation(store: Store, id: string): Job {
       )
       .run(
         recoveryId,
-        source.chatId,
-        source.id,
-        source.hash,
-        nextTranslationRevision(store, source.id),
+        original.chatId,
+        original.sourceRevision,
+        original.sourceHash,
+        nextTranslationRevision(store, original.sourceRevision),
         JSON.stringify(recoveryInput),
         time,
         time
       );
-    store.event(source.chatId, 'job.queued', recoveryId);
+    store.event(original.chatId, 'job.queued', recoveryId);
     return store.job(recoveryId);
   });
 }

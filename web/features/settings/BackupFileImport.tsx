@@ -7,8 +7,8 @@ import { CHAT_BACKUP_VERSION, type ChatBackup } from '../../../core/chat-backup.
 import type { NativeArchivePrepare } from '../../../core/native-archive.js';
 import type { NativeTransferFile, NativeTransferPrepare } from '../../../core/native-transfer.js';
 import { transferEndpoints } from '#contracts';
-import { apiBinary, callEndpoint, definiteImportFailure } from '../../lib/api.js';
-import { chatBackupPolicyWarning, inspectBackupFile } from './backup-file.js';
+import { callEndpoint, definiteImportFailure } from '../../lib/api.js';
+import { chatBackupPolicyWarning, inspectBackupFile, uploadBackupArchive } from './backup-file.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { useAction } from '../../lib/useAction.js';
@@ -77,7 +77,7 @@ export function BackupFileImport({
       }
       const key = crypto.randomUUID();
       if (contents.archive) {
-        const upload = await apiBinary<{ uploadId: string }>('/uploads', file);
+        const upload = await uploadBackupArchive(file);
         const preview = (await callEndpoint(
           contents.kind === 'chat'
             ? transferEndpoints.prepareChatArchive

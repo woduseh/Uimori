@@ -686,6 +686,7 @@ export function readerRuns(
         ...(runImageAliases !== undefined ? { imageAliases: runImageAliases } : {}),
         canRejudge: !!row.canRejudge,
         canAcceptPartial: canAcceptPartialRun({
+          canRejudge: !!row.canRejudge,
           status: row.status,
           sourceRevision: row.sourceRevision,
           error: row.error,

@@ -16,10 +16,11 @@ import type { FastifyInstance } from 'fastify';
 import { HttpError } from '../request-validation.js';
 import { AppError } from '../app-errors.js';
 import { registerRawRoute } from '../endpoint.js';
+import { NATIVE_ARCHIVE_MAX_BYTES } from '../../core/native-archive.js';
 import { RISU_IMPORT_MAX_UPLOAD_BYTES } from '../../core/risu-import.js';
 
 export const UPLOAD_MAX_BYTES = RISU_IMPORT_MAX_UPLOAD_BYTES;
-export const UPLOAD_TOTAL_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+export const UPLOAD_TOTAL_MAX_BYTES = 4 * 1024 * 1024 * 1024;
 export const UPLOAD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const ID = /^[a-f0-9]{32}$/u;
 // Overlapping writers share one disk snapshot. Include buffered bytes before they reach stat().
@@ -145,12 +146,16 @@ export function uploadRoutes(app: FastifyInstance, dbPath: string) {
   );
   registerRawRoute(
     app,
-    { method: 'POST', url: '/api/uploads', cache: 'no-store', bodyLimit: UPLOAD_MAX_BYTES },
+    { method: 'POST', url: '/api/uploads', cache: 'no-store', bodyLimit: NATIVE_ARCHIVE_MAX_BYTES },
     async (_input, request) => {
       if (request.headers['content-type'] !== 'application/octet-stream')
         throw new HttpError(415, 'Expected application/octet-stream');
+      const { purpose } = request.query as { purpose?: string };
+      const limit = purpose === 'backup' ? NATIVE_ARCHIVE_MAX_BYTES : UPLOAD_MAX_BYTES;
+      if (Number(request.headers['content-length']) > limit)
+        throw new AppError(413, 'UPLOAD_TOO_LARGE', { maxBytes: limit });
       pruneUploads(dbPath);
-      return storeUpload(dbPath, request.raw);
+      return storeUpload(dbPath, request.raw, limit);
     }
   );
 }

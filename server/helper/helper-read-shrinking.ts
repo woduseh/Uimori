@@ -65,28 +65,33 @@ export function smallerHelperRead(
   args: Record<string, unknown>,
   chatId: string | undefined
 ): { name: string; arguments: Record<string, unknown> } | undefined {
+  let reduced = false;
   if (name === 'resource_read' && Array.isArray(args.items)) {
-    return {
-      name,
-      arguments: {
-        items: args.items.map((item) =>
-          item && typeof item === 'object' && !Array.isArray(item)
-            ? { ...item, limit: 1, textLimit: 1000 }
-            : item
-        ),
-      },
-    };
+    const items = args.items.map((item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+      const textLimit = Math.min(item.textLimit ?? 1000, 1000);
+      if (item.limit !== 1 || item.textLimit !== textLimit) reduced = true;
+      return { ...item, limit: 1, textLimit };
+    });
+    return reduced ? { name, arguments: { ...args, items } } : undefined;
   }
   const pages = readPages(name, args);
   if (!pages.length) return undefined;
   const smaller: Record<string, unknown> = {
     ...args,
     ...(chatId && isChatScoped(name, args) ? { chatId } : {}),
-    ...(name === 'db_query' ? { maxCellChars: 500 } : {}),
   };
+  if (name === 'db_query') {
+    const requestedCellChars = args.maxCellChars === undefined ? 16_000 : Number(args.maxCellChars);
+    const nextCellChars = Math.min(requestedCellChars, 500);
+    if (nextCellChars < requestedCellChars) reduced = true;
+    smaller.maxCellChars = nextCellChars;
+  }
   for (const { key, current, cap } of pages) {
     const requested = Number(args[key] ?? current);
-    smaller[key] = Math.max(1, Math.min(cap, Math.floor(requested / 2)));
+    const next = Math.max(1, Math.min(cap, Math.floor(requested / 2)));
+    if (next < requested) reduced = true;
+    smaller[key] = next;
   }
-  return { name, arguments: smaller };
+  return reduced ? { name, arguments: smaller } : undefined;
 }

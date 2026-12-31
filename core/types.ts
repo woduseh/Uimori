@@ -226,6 +226,8 @@ export type Job = {
   executionMode?: import('./product.js').ModelExecutionMode;
   executionProtocol?: import('./product.js').ProviderProtocol;
   translationLayout?: TranslationLayout;
+  /** Job details can refer to a candidate superseded since the scene was read. */
+  judgmentRecoveryAvailable?: boolean;
   status:
     | 'queued'
     | 'running'

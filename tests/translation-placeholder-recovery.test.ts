@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test, vi } from 'vitest';
 import type { Job, Source } from '../core/types.js';
-import { retryable } from '../web/features/reader/SceneJobWidgets.js';
+import { JobActions, retryable } from '../web/features/reader/SceneJobWidgets.js';
 import { SceneProseBody } from '../web/features/reader/SceneProseBody.js';
 import { SceneRepresentationControl } from '../web/features/reader/SceneRepresentationControl.js';
 import { deriveSceneRepresentation } from '../web/features/reader/scene-representation.js';
@@ -103,6 +103,16 @@ describe('translation placeholder failure causes and retry actions', () => {
       judgmentPending: true as const,
     };
     const job = makeTranslationJob({ status, error, result });
+    const actions = (target: Job) =>
+      renderToStaticMarkup(
+        createElement(JobActions, { job: target, onError: vi.fn(), refresh: vi.fn(async () => {}) })
+      );
+    expect(actions(job)).toContain('번역 후보 확인');
+    expect(actions(job)).toContain('번역 판정만 다시 시도');
+    expect(actions({ ...job, judgmentRecoveryAvailable: false })).not.toContain('번역 후보 확인');
+    expect(actions({ ...job, result: { ...result, judgmentRefused: true } })).not.toContain(
+      '번역 후보 확인'
+    );
     const derive = (job: Job, translationRequestPending = false) =>
       deriveSceneRepresentation({
         source: makeSource(),

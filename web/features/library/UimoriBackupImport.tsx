@@ -1,11 +1,11 @@
 import { transferEndpoints } from '#contracts';
 import type { NativeArchivePrepare } from '../../../core/native-archive.js';
 import type { NativeTransferFile, NativeTransferPrepare } from '../../../core/native-transfer.js';
-import { apiBinary, callEndpoint } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { formatNumber } from '../../lib/format.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { CheckIcon } from '../../ui/ui-icons.js';
-import { inspectBackupFile } from '../settings/backup-file.js';
+import { inspectBackupFile, uploadBackupArchive } from '../settings/backup-file.js';
 
 export type UimoriResourceSelection = {
   name: string;
@@ -40,7 +40,7 @@ export async function prepareUimoriBackupFile(
     return { kind: 'redirect', guidance: { name: file.name, kind: contents.kind } };
   }
   if (contents.archive) {
-    const upload = await apiBinary<{ uploadId: string }>('/uploads', file, signal);
+    const upload = await uploadBackupArchive(file, signal);
     const preview = (await callEndpoint(
       transferEndpoints.prepareArchive,
       { uploadId: upload.uploadId },

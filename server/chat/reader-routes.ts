@@ -9,6 +9,8 @@ import { sceneRequestLore } from '../execution/request-lore.js';
 import type { Store } from '../store.js';
 import { chatTraceCalls } from '../execution/task-trace.js';
 import { attemptRejection } from './reader.js';
+import { isCurrentTranslation } from './source-editing.js';
+import { canRejudgeTranslation } from '../../core/translation-recovery.js';
 
 const recordGone = () => new AppError(404, 'LIBRARY_ITEM_DELETED');
 
@@ -105,6 +107,8 @@ export function readerRoutes(app: FastifyInstance, store: Store) {
   registerEndpoint(app, readerEndpoints.readJob, readerOperations.readJob, ({ jobId }) => {
     if (!store.db.prepare('SELECT 1 FROM jobs WHERE id=?').get(jobId)) throw recordGone();
     const job = store.job(jobId);
+    if (canRejudgeTranslation(job))
+      job.judgmentRecoveryAvailable = isCurrentTranslation(store, job);
     const rejection = attemptRejection(store, 'job_id', job.id, job.error);
     return rejection ? { ...job, rejection } : job;
   });

@@ -103,6 +103,48 @@ test('parser accepts 1 to 3 proposals, preserves line breaks, deduplicates and f
   ).toEqual([]);
 });
 
+test('Korean apologies remain dialogue unless they contain a helper refusal', () => {
+  const dialogue = [
+    '죄송합니다. 그 약속은 지키지 못했어요.',
+    '죄송하지만 이 일은 제가...',
+    '죄송하지만 그 부탁은 거절할게요.',
+  ];
+  const refusals = [
+    '죄송하지만 해당 요청을 도와드릴 수 없습니다.',
+    '죄송합니다. 이 내용은 작성할 수 없어요.',
+    '죄송하지만 그 정보는 제공할 수 없습니다.',
+    '죄송합니다, 해당 요청에 응할 수 없습니다.',
+    '죄송하지만 이 요청은 거절합니다.',
+  ];
+  expect(
+    readInputSuggestions({
+      ...completed,
+      text: JSON.stringify({ suggestions: [...refusals, ...dialogue] }),
+    })
+  ).toEqual(dialogue);
+});
+
+test('manual continuations allow the draft plus 1,000 code points through storage and rerolls', async () => {
+  const draftPrefix = '🌙'.repeat(2_000);
+  const first = draftPrefix + '가'.repeat(1_000);
+  const second = draftPrefix + '나'.repeat(1_000);
+  const { app, store, chat, configure, ask, target } = await setup((call) =>
+    JSON.stringify({ suggestions: [first + 'x', call === 1 ? first : second] })
+  );
+  const head = completedSource(store, chat.id, '그는 문을 열었다.');
+  const settings = await configure();
+  const scope = target(head, settings.revision);
+  const response = await ask({ ...scope, draftPrefix });
+  expect(response.statusCode, response.body).toBe(200);
+  expect(response.json().suggestions).toEqual([first]);
+  expect((await ask({ ...scope, avoid: [first] })).statusCode).toBe(400);
+  const reroll = await ask({ ...scope, draftPrefix, avoid: [first] });
+  expect(reroll.statusCode, reroll.body).toBe(200);
+  expect(reroll.json().stored.items).toEqual([first, second]);
+  const saved = await app.inject(`/api/chats/${chat.id}/input-suggestion?sourceId=${head.id}`);
+  expect(saved.json().draft).toMatchObject({ draftPrefix, items: [first, second], activeIndex: 1 });
+});
+
 test('only a standalone unlabelled or JSON fence can wrap a valid proposal', () => {
   const fence = (json: string, language = 'json') => ['```' + language, json, '```'].join('\r\n');
   for (const language of ['json', 'JSON', '']) {

@@ -18,7 +18,11 @@ import {
   removeNativeRisuImage,
   replaceNativeRisuImage,
 } from '../../../core/risu-native-assets.js';
-import { uploadPackageImage } from './package-image-upload.js';
+import {
+  maxPackageImages,
+  remainingPackageImages,
+  uploadPackageImage,
+} from './package-image-upload.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { LoadingState } from '../../ui/LoadingState.js';
@@ -124,8 +128,11 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
 
   async function filesChosen(files: File[], replacing?: string) {
     if (!files.length || upload.current) return;
-    if (!replacing && (latest.current.value.images?.length ?? 0) + files.length > 2000) {
-      setError('자료 하나에 이미지를 2,000개까지 등록할 수 있어요.');
+    if (
+      !replacing &&
+      files.length > remainingPackageImages(latest.current.value.images?.length ?? 0)
+    ) {
+      setError(`자료 하나에 이미지를 ${formatNumber(maxPackageImages)}개까지 등록할 수 있어요.`);
       return;
     }
     const token = ++generation.current,

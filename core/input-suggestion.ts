@@ -2,6 +2,7 @@ import {
   INPUT_SUGGESTION_DEFAULT_TIMEOUT_SECONDS,
   INPUT_SUGGESTION_MAX_CANDIDATES,
   INPUT_SUGGESTION_MAX_CHARS,
+  inputSuggestionMaxChars,
   INPUT_SUGGESTION_MAX_TURNS,
   INPUT_SUGGESTION_SLIDE_CHUNK,
   type InputSuggestionEffort,
@@ -53,7 +54,7 @@ Write in the human's input language, usually Korean even when the story prose is
 When a partial draft or brief intent note from the user is provided, respect their exact intent and voice: continue or flesh it out naturally into complete user message candidates without contradicting or overriding what they started.
 When rejected suggestions are listed, propose genuinely different angles, intents, or participation styles instead of minor rewordings.
 Propose 1 to ${INPUT_SUGGESTION_MAX_CANDIDATES} candidates in {"suggestions":[...]}. Candidate 1 must be the strongest, most grounded next message this user is most likely to type. Only add a 2nd or 3rd candidate when genuinely distinct, natural continuations fit (for example: in-character direct action/dialogue vs emotional pivot/detour vs authorial pacing/scene shift) — never pad with forced menu-like options. Uncertainty over exact wording alone is not a reason to return an empty list.
-Never include control tags, tool calls, placeholders, assistant commentary, or explanations. Return exactly one JSON object {"suggestions":["..."]} with at most ${INPUT_SUGGESTION_MAX_CANDIDATES} non-empty strings (each at most ${INPUT_SUGGESTION_MAX_CHARS} characters). Escape newlines as \\n. No Markdown fence or extra keys. If no plausible suggestion is possible, return {"suggestions":[]}.`;
+Never include control tags, tool calls, placeholders, assistant commentary, or explanations. Return exactly one JSON object {"suggestions":["..."]} with at most ${INPUT_SUGGESTION_MAX_CANDIDATES} non-empty strings (each at most ${INPUT_SUGGESTION_MAX_CHARS} characters plus the length of any supplied draft). Escape newlines as \\n. No Markdown fence or extra keys. If no plausible suggestion is possible, return {"suggestions":[]}.`;
 
 export type InputSuggestionTurn = {
   id?: string;
@@ -552,15 +553,18 @@ export function inputSuggestionRequest(
 }
 
 const assistantReply =
-  /^(?:(?:sorry[,!. ]*|i(?:'|’)m sorry[,!. ]*)?i (?:can(?:not|['’]t)|am unable to) (?:help|assist|comply|continue|provide|generate|write|fulfill)|as an ai\b|(?:죄송하지만|죄송합니다)[, .!]*(?:해당|이 |그 |요청|도와)|(?:추천|제안)(?:하는)? (?:메시지|입력|문장)\s*[:：])/iu;
+  /^(?:(?:sorry[,!. ]*|i(?:'|’)m sorry[,!. ]*)?i (?:can(?:not|['’]t)|am unable to) (?:help|assist|comply|continue|provide|generate|write|fulfill)|as an ai\b|(?:추천|제안)(?:하는)? (?:메시지|입력|문장)\s*[:：])/iu;
+const koreanRefusal =
+  /^(?:(?:죄송하지만|죄송합니다)[,\s.!]*[^.!?\n]{0,80}?)?(?:(?:도와\s*드릴|작성할|제공할|응할)\s*수\s*없|(?:(?:해당|이|그)\s*)?요청(?:을|은)?\s*거절)/u;
 
-function cleanCandidate(raw: unknown): string | null {
+function cleanCandidate(raw: unknown, maxChars: number): string | null {
   if (typeof raw !== 'string') return null;
   const value = raw.replace(/\r\n?/gu, '\n').trim();
   if (
     !value ||
-    [...value].length > INPUT_SUGGESTION_MAX_CHARS ||
+    [...value].length > maxChars ||
     assistantReply.test(value) ||
+    koreanRefusal.test(value) ||
     /\{\{|<\/?(?:think|analysis|tool_call|uimori|script)\b|^[`]{3}/iu.test(value)
   )
     return null;
@@ -596,10 +600,11 @@ export function readInputSuggestions(
     const draftNorm = options?.draftPrefix
       ? options.draftPrefix.replace(/\s+/gu, ' ').trim().toLowerCase()
       : '';
+    const maxChars = inputSuggestionMaxChars(options?.draftPrefix);
     const dedup = new Set<string>();
     const out: string[] = [];
     for (const item of rawList) {
-      const cleaned = cleanCandidate(item);
+      const cleaned = cleanCandidate(item, maxChars);
       if (!cleaned) continue;
       const norm = cleaned.replace(/\s+/gu, ' ').toLowerCase();
       if (draftNorm && norm === draftNorm) continue;

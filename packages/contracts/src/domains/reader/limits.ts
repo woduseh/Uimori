@@ -8,6 +8,9 @@ export const INPUT_SUGGESTION_MAX_CANDIDATES = 3;
 export const INPUT_SUGGESTION_MAX_HISTORY = 12;
 export const INPUT_SUGGESTION_MAX_AVOID = 8;
 export const INPUT_SUGGESTION_DRAFT_PREFIX_MAX_CHARS = 2_000;
+export function inputSuggestionMaxChars(draftPrefix = '') {
+  return [...draftPrefix].length + INPUT_SUGGESTION_MAX_CHARS;
+}
 export const INPUT_SUGGESTION_MIN_TIMEOUT_SECONDS = 5;
 export const INPUT_SUGGESTION_MAX_TIMEOUT_SECONDS = 300;
 export const INPUT_SUGGESTION_DEFAULT_TIMEOUT_SECONDS = 120;

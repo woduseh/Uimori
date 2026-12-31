@@ -5,6 +5,7 @@ import { activityFeed } from '../server/activity-feed.js';
 import { readerActivities, readerDetail, readerRuns } from '../server/chat/reader.js';
 import { pruneExpiredExecutionInputs } from '../server/execution/execution-retention.js';
 import { mainJudgmentInput } from '../server/execution/main-judgment.js';
+import { acceptPartialRun } from '../server/execution/partial-run-accept.js';
 import type { Store } from '../server/store.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { completedSource, createTestStore, queued } from './fixtures/story.js';
@@ -26,6 +27,40 @@ function failedJudgment(store: Store, chatId: string) {
   store.finishRun(run.id, 'failed', 'JEV_EXECUTION_FAILED', candidate);
   return run.id;
 }
+
+test('direct acceptance requires the original candidate, an idle head and no scene invalidation', async () => {
+  const store = createTestStore();
+  const chat = createFixtureChat(store, '본문 직접 반영');
+  const id = failedJudgment(store, chat.id);
+  const active = queued(store, chat.id);
+  await expect(acceptPartialRun(store, id)).rejects.toMatchObject({ statusCode: 409 });
+  store.startRun(active.id);
+  store.completeRun(active.id, '먼저 완료한 다른 장면', emptyUsage());
+  await expect(acceptPartialRun(store, id)).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+  const changed = failedJudgment(store, chat.id);
+  store.db.prepare('UPDATE runs SET partial_text=? WHERE id=?').run('다른 본문', changed);
+  const invalid = failedJudgment(store, chat.id);
+  store.db
+    .prepare(
+      "UPDATE runs SET snapshot=json_set(snapshot,'$.invalidatedBySceneDeletion',json('true')) WHERE id=?"
+    )
+    .run(invalid);
+  const interrupted = failedJudgment(store, chat.id);
+  store.db
+    .prepare(
+      "UPDATE runs SET status='interrupted',snapshot=json_remove(snapshot,'$.mainJudgmentPending') WHERE id=?"
+    )
+    .run(interrupted);
+  for (const rejected of [changed, invalid, interrupted]) {
+    expect(readerRuns(store, chat.id).find((row) => row.id === rejected)?.canAcceptPartial).toBe(
+      false
+    );
+    await expect(acceptPartialRun(store, rejected)).rejects.toMatchObject({
+      code: 'RUN_ACCEPT_PARTIAL_UNAVAILABLE',
+    });
+  }
+  expect(store.detail(chat.id).sources).toHaveLength(1);
+});
 
 test.each(['ordinary', 'judgment', 'legacy judgment'])(
   '%s retry supersedes the failure in the reader, activity and history without replaying the request',

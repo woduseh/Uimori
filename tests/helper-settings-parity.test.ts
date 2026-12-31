@@ -99,6 +99,30 @@ test('chat.botAssets distinguishes inherited and explicit values and supports re
   expect(store.chat(chatId).settings).not.toHaveProperty('botAssets');
 });
 
+test('judgment updates accept just the advertised rates, preserving zero and rejecting unsupported prices', async () => {
+  const store = createTestStore();
+  const update = (rates: Record<string, number | null>, provider = 'typesafe') =>
+    settings(store, {
+      action: 'model_pricing_update',
+      judgment: true,
+      ...(provider === 'openai' ? { judgmentTarget: { provider, modelId: 'gpt-6-luna' } } : {}),
+      pricing: { mode: 'manual', rates },
+    });
+  const rates = { input: 0, output: 2 };
+  const standard = { ...rates, cacheRead: null, cacheWrite: null };
+  expect(await update(rates)).toMatchObject({ pricing: { rates: standard } });
+  for (const key of ['cacheRead', 'cacheWrite', 'cacheWrite1h']) {
+    expect(await update({ ...rates, [key]: 0 })).toMatchObject({ code: 'INVALID_MODEL_PRICING' });
+  }
+  expect(await settings(store, { action: 'model_pricing_read', judgment: true })).toMatchObject({
+    pricing: { rates: standard },
+  });
+  expect(await update(rates, 'openai')).toMatchObject({ code: 'INVALID_MODEL_PRICING' });
+  expect(await update({ ...rates, cacheRead: 0 }, 'openai')).toMatchObject({
+    pricing: { rates: { ...standard, cacheRead: 0 } },
+  });
+});
+
 test('judgment pricing also persists new rates when only the backfill is a preview', async () => {
   const store = createTestStore();
   const read = () => settings(store, { action: 'model_pricing_read', judgment: true });

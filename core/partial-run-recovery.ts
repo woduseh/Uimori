@@ -1,4 +1,5 @@
 import { scanStoryUi } from '#story-ui/scan';
+import { canRecoverMainJudgment, type MainJudgmentCandidate } from './main-judgment-recovery.js';
 import {
   findCustomViewClose,
   incompleteLegacyUiStart,
@@ -53,27 +54,30 @@ export function isJudgeRefusalRun(run: Pick<Run, 'status' | 'error'>): boolean {
   return run.status === 'refused' && run.error === 'MAIN_RESPONSE_REFUSED';
 }
 
-export function canAcceptPartialRun(
-  run: Pick<Run, 'status' | 'sourceRevision' | 'partialText'> & {
-    error?: Run['error'];
-    snapshot?: Pick<RunSnapshot, 'invalidatedBySceneDeletion'>;
-  }
-): boolean {
+type RecoverableRun = MainJudgmentCandidate & {
+  // Reader projections omit the full judgment snapshot and provide its eligibility instead.
+  canRejudge?: boolean;
+  snapshot?: Pick<RunSnapshot, 'invalidatedBySceneDeletion' | 'replacement'>;
+};
+
+export function canAcceptPartialRun(run: RecoverableRun): boolean {
+  if (
+    run.sourceRevision ||
+    run.snapshot?.invalidatedBySceneDeletion ||
+    typeof run.partialText !== 'string'
+  )
+    return false;
+  if (run.status === 'failed' || run.status === 'interrupted')
+    return !!run.partialText.trim() && (run.canRejudge ?? canRecoverMainJudgment(run));
   return (
     (run.status === 'refused' || run.status === 'partial' || run.status === 'cancelled') &&
-    !run.sourceRevision &&
     !(run.status === 'cancelled' && run.error?.includes('PROVIDER_UNCERTAIN')) &&
-    !run.snapshot?.invalidatedBySceneDeletion &&
-    typeof run.partialText === 'string' &&
     sanitizePartialStoryText(run.partialText).length > 0
   );
 }
 
 export function canAcceptPartialRunAtHead(
-  run: Pick<Run, 'status' | 'sourceRevision' | 'parentRevision' | 'partialText'> & {
-    error?: Run['error'];
-    snapshot?: Pick<RunSnapshot, 'invalidatedBySceneDeletion' | 'replacement'>;
-  },
+  run: RecoverableRun & Pick<Run, 'parentRevision'>,
   head: {
     headRevision: string | null;
     headSourceHash?: string | null;

@@ -14,6 +14,7 @@ import { splitSource } from '../core/source-blocks.js';
 import { DEFAULT_ILLUSTRATION_PRESET_ID } from '../core/illustration-presets.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { validateModelPricing } from '../core/model-pricing.js';
+import * as textTokens from '../core/text-tokens.js';
 import { editableResource } from '../core/resource-editing.js';
 import { createAcpToolServices } from '../server/acp/internal-mcp.js';
 import { evaluateAcpPermission } from '../server/acp/permission-gate.js';
@@ -1390,6 +1391,49 @@ async function expectHintRuns(fx: Fixture, hint: Hint) {
 }
 
 describe('recovery hints name callable tools with valid arguments', () => {
+  test('a detailed read error offers a smaller MCP request only while the limit can shrink', async () => {
+    const fx = createFixture();
+    const args = { action: 'graph_read', contentId: fx.botId, limit: 4 };
+    const tokens = vi.spyOn(textTokens, 'countTextTokens').mockReturnValue(200_000);
+    const result = await runOverMcp(fx, 'entity_manage', args);
+    expect(result.value).toMatchObject({
+      code: 'HELPER_READ_TOO_LARGE',
+      error: expect.stringContaining('Single graph item'),
+      nextRead: { name: 'entity_manage', arguments: { ...args, limit: 2 } },
+    });
+    const minimal = await runOverMcp(fx, 'entity_manage', { ...args, limit: 1 });
+    expect(minimal.code).toBe('HELPER_READ_TOO_LARGE');
+    expect(minimal.value).not.toHaveProperty('nextRead');
+    tokens.mockRestore();
+    await expectHintRuns(fx, hintsIn(result.value)[0]!);
+  });
+
+  test('shrink hints never enlarge a small field or repeat a minimal batch', () => {
+    const item = { kind: 'content', id: 'a', limit: 1, textLimit: 8 };
+    expect(smallerHelperRead('resource_read', { items: [item] }, undefined)).toBeUndefined();
+    const batch = { items: [item, { ...item, limit: 2 }] };
+    expect(smallerHelperRead('resource_read', batch, undefined)?.arguments.items).toEqual([
+      item,
+      item,
+    ]);
+    expect(
+      smallerHelperRead('resource_read', { ...item, textLimit: 1 }, undefined)
+    ).toBeUndefined();
+    expect(
+      smallerHelperRead('db_query', { limit: 4, maxCellChars: 100 }, undefined)?.arguments
+    ).toEqual({
+      limit: 2,
+      maxCellChars: 100,
+    });
+    expect(smallerHelperRead('db_query', { limit: 1 }, undefined)?.arguments).toEqual({
+      limit: 1,
+      maxCellChars: 500,
+    });
+    expect(
+      smallerHelperRead('db_query', { limit: 1, maxCellChars: 500 }, undefined)
+    ).toBeUndefined();
+  });
+
   const possibleReads = CASES.filter(([, tool, action]) => {
     const readOnly = effectsOf(findAgentTool(tool)!, action).readOnly;
     return readOnly === true || typeof readOnly === 'function';

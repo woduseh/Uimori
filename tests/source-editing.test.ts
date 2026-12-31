@@ -1,5 +1,6 @@
 import { readRunSnapshot, readStoredRunSnapshot } from '../server/execution/run-projections.js';
 import {
+  acceptTranslationCandidate,
   rejudgeTranslation,
   stageTranslationJudgment,
   sourceVersions,
@@ -418,4 +419,23 @@ test.each(['source edit', 'newer translation'])('rejects judgment recovery after
     store.editSource(original.id, { text: 'Changed', expectedRevision: 0 });
   if (reason === 'newer translation') store.retranslate(original.id);
   expect(() => rejudgeTranslation(store, job.id)).toThrow('recovery unavailable');
+  expect(() => acceptTranslationCandidate(store, job.id)).toThrow('REVISION_CONFLICT');
+  expect(store.job(job.id).status).toBe('failed');
+});
+
+test.each([
+  { judgmentRefused: true },
+  { partial: true },
+  { mock: true },
+  { text: ' \n' },
+  { sourceHash: 'different' },
+  { sourceRevision: 'different' },
+])('cannot promote an ineligible translation candidate %j', (override) => {
+  const store = createTestStore();
+  const { successful, job } = failedJudgment(store);
+  store.db
+    .prepare('UPDATE job_results SET result=? WHERE job_id=?')
+    .run(JSON.stringify({ ...job.result, ...override }), job.id);
+  expect(() => acceptTranslationCandidate(store, job.id)).toThrow('REVISION_CONFLICT');
+  expect(store.job(job.id).previousResult?.jobId).toBe(successful.id);
 });
