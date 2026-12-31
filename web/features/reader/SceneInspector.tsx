@@ -21,6 +21,7 @@ import {
   RunNotices,
   rawRunRecord,
 } from '../story/run-task-widgets.js';
+import { activeFlashback } from '../story/flashback.js';
 import { SceneNarrativeSection } from './SceneNarrativeSection.js';
 import { SceneReceipt } from './SceneUsage.js';
 import { AuxiliaryError, JobActions, jobPayloadRecord, jobTitle } from './SceneJobWidgets.js';
@@ -36,6 +37,7 @@ import { asyncExecutionLabel, sceneCostLabels } from '../providers/pricing-displ
 import { usageCompact } from '../../lib/usage-display.js';
 import './scene-inspector.css';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
+import { CodeIcon, ExternalLinkIcon } from '../../ui/ui-icons.js';
 
 function RunNumbers({ run }: { run: ReaderRun }) {
   const cost = sceneCostLabels(run.estimatedCost);
@@ -433,7 +435,7 @@ export function SceneInspector({
     Boolean(runWorkDirection) ||
     runReadScope?.mode === 'flashback' ||
     Boolean(sceneOverride) ||
-    Boolean(source);
+    Boolean(source && activeFlashback(turnFrameQuery.data)?.sourceId === source.id);
   const record: ApiRecord<Run> = {
     value: runQuery.data ?? null,
     error: runQuery.error ? toUiMessage(runQuery.error) : null,
@@ -541,44 +543,48 @@ export function SceneInspector({
           workSession={controls.data?.workSession ?? undefined}
           frame={turnFrameQuery.data}
           frameLoaded={turnFrameQuery.isSuccess && Boolean(turnFrameQuery.data)}
-          frameError={
-            turnFrameQuery.isError
-              ? toUiMessage(turnFrameQuery.error, '장면 공개 범위 설정을 불러오지 못했어요.')
-              : null
-          }
-          onRetryFrame={() => void turnFrameQuery.refetch()}
         />
       )}
-      {linked && (
-        <ul className="scene-jobs" aria-label={'후속 작업'}>
-          {jobs.map((job) => (
-            <LinkedJob key={job.id} job={job} refresh={refresh} onError={onError} />
-          ))}
-          {source && illustrations.length > 0 && (
-            <LinkedIllustrations
-              items={illustrations}
-              source={source}
-              refresh={refresh}
-              onError={onError}
-            />
+      {(linked || !authored) && (
+        <div className="scene-inspector-footer">
+          {linked && (
+            <ul className="scene-jobs" aria-label={'후속 작업'}>
+              {jobs.map((job) => (
+                <LinkedJob key={job.id} job={job} refresh={refresh} onError={onError} />
+              ))}
+              {source && illustrations.length > 0 && (
+                <LinkedIllustrations
+                  items={illustrations}
+                  source={source}
+                  refresh={refresh}
+                  onError={onError}
+                />
+              )}
+            </ul>
           )}
-        </ul>
-      )}
-      {!authored && (
-        <div className="scene-inspector-tools">
-          {onInspect && (
-            <button type="button" className="secondary" onClick={() => onInspect(run.id)}>
-              {'작업 현황에서 보기'}
-            </button>
+          {!authored && (
+            <div className="scene-inspector-tools">
+              {onInspect && (
+                <button
+                  type="button"
+                  className="scene-inspector-tool"
+                  onClick={() => onInspect(run.id)}
+                >
+                  <ExternalLinkIcon size={14} aria-hidden="true" />
+                  {'작업 현황에서 보기'}
+                </button>
+              )}
+              <button
+                type="button"
+                className="scene-inspector-tool scene-inspector-raw-toggle"
+                aria-pressed={rawOpen}
+                onClick={() => setRawOpen((old) => !old)}
+              >
+                <CodeIcon size={14} aria-hidden="true" />
+                {'원본 기록'}
+              </button>
+            </div>
           )}
-          <button
-            type="button"
-            className="secondary scene-inspector-raw-toggle"
-            aria-pressed={rawOpen}
-            onClick={() => setRawOpen((old) => !old)}
-          >
-            {'원본 기록'}
-          </button>
         </div>
       )}
       {rawOpen && (

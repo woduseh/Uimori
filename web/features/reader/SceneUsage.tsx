@@ -22,6 +22,7 @@ import {
 import { ContextSummaryStatus } from '../story/ContextSummaryStatus.js';
 import { endpointRecord, queryKeys, type RecordSource } from '../../lib/query-client.js';
 import { RequestLoreView } from '../providers/AttemptInspector.js';
+import { ScrollStrip } from '../../ui/ScrollStrip.js';
 import { DropdownIcon } from '../../ui/ui-icons.js';
 import './scene-usage.css';
 
@@ -74,9 +75,23 @@ function SceneContextBar({ usage }: { usage: SceneUsageReceipt }) {
   const estimate = usage.context!.estimatedInputTokens;
   return (
     <div className="scene-context">
-      <p>
-        {`컨텍스트 ${String(context.estimated) === 'true' ? `약 ${formatNumber(share * 100, { maximumFractionDigits: 1 })}%` : `${formatNumber(share * 100, { maximumFractionDigits: 1 })}%`} (${formatNumber(context.input)} / ${formatNumber(context.limit)})`}
-      </p>
+      <div className="scene-context-head">
+        <p>
+          {`컨텍스트 ${String(context.estimated) === 'true' ? `약 ${formatNumber(share * 100, { maximumFractionDigits: 1 })}%` : `${formatNumber(share * 100, { maximumFractionDigits: 1 })}%`} (${formatNumber(context.input)} / ${formatNumber(context.limit)})`}
+        </p>
+        {segments.length > 0 && (
+          <button
+            type="button"
+            className="scene-receipt-expand"
+            aria-expanded={open}
+            aria-controls={`${id}-parts`}
+            onClick={() => setOpen(!open)}
+          >
+            <DropdownIcon size={14} aria-hidden="true" />
+            {open ? '구분 접기' : '구분 보기'}
+          </button>
+        )}
+      </div>
       {segments.length ? (
         <>
           <ContextBar
@@ -85,19 +100,9 @@ function SceneContextBar({ usage }: { usage: SceneUsageReceipt }) {
             limit={context.limit}
             threshold={threshold}
           />
-          <div className="context-breakdown-summary">
+          <ScrollStrip className="scene-context-legend-strip">
             <ContextLegend segments={segments} />
-            <button
-              type="button"
-              className="scene-receipt-expand"
-              aria-expanded={open}
-              aria-controls={`${id}-parts`}
-              onClick={() => setOpen(!open)}
-            >
-              <DropdownIcon size={14} aria-hidden="true" />
-              {open ? '구분 접기' : '구분 보기'}
-            </button>
-          </div>
+          </ScrollStrip>
           {open && (
             <div id={`${id}-parts`}>
               <ContextTable
@@ -178,7 +183,7 @@ function SceneCache({
 function summaryText(summary: NonNullable<NonNullable<SceneUsageReceipt['receipt']>['summary']>) {
   if (summary.status === 'included')
     return `장면 ${formatNumber(Number(summary.coveredSources))}개 요약 포함 확인`;
-  return summary.status === 'absent' ? '사용하지 않음' : '전송 포함 여부 미확인';
+  return summary.status === 'absent' ? null : '전송 포함 여부 미확인';
 }
 
 function useSceneUsageDetail(attemptId: string | undefined) {
