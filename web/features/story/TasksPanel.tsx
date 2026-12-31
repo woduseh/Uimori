@@ -18,12 +18,13 @@ import {
   resolveActivityDiagnostic,
 } from '../workspace/activity-diagnostics.js';
 import { ActivityDetails } from '../workspace/ActivityStatus.js';
-import { callEndpoint, labels } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
+import { runStatusLabels } from '../../lib/run-status-labels.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { formatNumber } from '../../lib/format.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
-import { illustrationPresetTitle } from '../library/builtin-labels.js';
+import { illustrationPresetTitle } from '../../lib/builtin-labels.js';
 import {
   illustrationActive,
   illustrationDirectingModeLabels,
@@ -310,8 +311,8 @@ export function TasksPanel({
                 tone={tone}
                 statusLabel={
                   translation
-                    ? `본문 ${labels[run.status] ?? run.status}`
-                    : (labels[run.status] ?? run.status)
+                    ? `본문 ${runStatusLabels[run.status] ?? run.status}`
+                    : (runStatusLabels[run.status] ?? run.status)
                 }
                 request={run.request}
                 focused={run.id === inspectedRun}
@@ -322,7 +323,7 @@ export function TasksPanel({
                     value: translation && (
                       <TaskStatusBadge
                         tone={taskStatusTone(translation.status)}
-                        label={`번역 ${labels[translation.status]}`}
+                        label={`번역 ${runStatusLabels[translation.status]}`}
                       />
                     ),
                   },
@@ -423,7 +424,7 @@ export function TasksPanel({
               <TaskHistoryRow
                 key={job.id}
                 tone={taskStatusTone(job.status)}
-                statusLabel={`번역 ${labels[job.status]}`}
+                statusLabel={`번역 ${runStatusLabels[job.status]}`}
                 request={sceneLabels?.get(job.sourceRevision) ?? '다른 갈림길의 장면'}
                 actions={
                   sceneLabels?.has(job.sourceRevision) && (

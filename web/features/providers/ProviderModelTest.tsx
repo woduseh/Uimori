@@ -8,7 +8,7 @@ import type { ModelPreset } from '../../../core/product.js';
 import type { ProviderTestStatus } from '#contracts';
 import { callEndpoint, definiteRejection } from '../../lib/api.js';
 import { ProviderRejectionNotice, rejectionMessage } from './provider-rejection.js';
-import { providerFailureKey } from './provider-failure.js';
+import { providerFailureMessage } from './provider-failure.js';
 import {
   VERTEX_LOCATION_CHOICES,
   isVertexInteractionsLocation,
@@ -206,8 +206,8 @@ function connectionTestFailure(code: string, transportCause?: string): string | 
   if (code === 'ENDPOINT_NOT_APPROVED') return '프로바이더 편집에서 요청 주소를 확인해 주세요.';
   if (code === 'SERVER_RESTARTED' || code === 'SERVER_STOPPING')
     return '서버가 중단되어 결과를 확인할 수 없어요. 테스트를 자동으로 다시 보내지 않아요.';
-  const key = providerFailureKey(code, transportCause);
-  return key === '응답을 만들지 못했어요.' ? undefined : key;
+  const message = providerFailureMessage(code, transportCause);
+  return message === '응답을 만들지 못했어요.' ? undefined : message;
 }
 
 function LocationResults({

@@ -38,7 +38,7 @@ import { Switch } from '../../ui/BooleanControls.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { JudgmentPricingEditor, judgmentPricingPayload } from './ModelPricingEditor.js';
-import { modelOptionLabel } from '../story/storyLabels.js';
+import { modelOptionLabel } from '../../lib/model-labels.js';
 import { pricingDraft, type ModelDraft } from './provider-model-draft.js';
 import { useAction } from '../../lib/useAction.js';
 import '../../ui/settings-actions.css';
@@ -391,7 +391,7 @@ export function ModelWorkspaceEditor({
               'script',
               draft.scriptModel ?? null,
               (ref) => change({ ...draft, scriptModel: ref }),
-              '카드 Lua 스크립트 호출용'
+              '작품 스크립트(askAux), 카드 Lua, 삽화 인물 외형 추출용'
             )}
             {(() => {
               const effective =

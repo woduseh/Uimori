@@ -31,7 +31,7 @@ import { ResourceEditorSession } from './resource-editor-session.js';
 import { PromptControlFields } from './PromptControlFields.js';
 import { CombinationLeaveDialog, PromptCombinationManager } from './PromptCombinationManager.js';
 import { SettingsDetail } from '../settings/SettingsDetail.js';
-import { promptPresetOptionLabel } from '../story/storyLabels.js';
+import { promptPresetOptionLabel } from '../../lib/model-labels.js';
 import {
   ResourceEditorProvider,
   ResourceEditorStatus,

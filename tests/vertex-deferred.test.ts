@@ -30,7 +30,7 @@ import { prepareVertexAccount } from '../server/providers/vertex-credentials.js'
 import { VERTEX_DEFERRED_MAX_BYTES } from '../server/providers/vertex-deferred-adapter.js';
 import type { Store } from '../server/store.js';
 import { asyncExecutionLabel } from '../web/features/providers/pricing-display.js';
-import { providerFailureKey } from '../web/features/providers/provider-failure.js';
+import { providerFailureMessage } from '../web/features/providers/provider-failure.js';
 import { jobErrorDiagnostic } from '../web/features/story/job-error-diagnostics.js';
 import { resolveActivityDiagnostic } from '../web/features/workspace/activity-diagnostics.js';
 import { activityStatusLabel } from '../web/features/workspace/ActivityStatus.js';
@@ -1364,8 +1364,8 @@ describe('End-to-end Vertex Deferred for main runs, translation jobs, pricing, a
     ).toBe('번역 Deferred 처리 중');
     expect(asyncExecutionLabel('vertex-gemini-v1')).toBe('Deferred');
     expect(asyncExecutionLabel('anthropic-messages-v1')).toBe('Batch');
-    expect(providerFailureKey('VERTEX_INTERACTIONS_LOCATION_UNSUPPORTED')).toContain('global');
-    expect(providerFailureKey('VERTEX_DEFERRED_GLOBAL_LOCATION_REQUIRED')).toContain('global');
+    expect(providerFailureMessage('VERTEX_INTERACTIONS_LOCATION_UNSUPPORTED')).toContain('global');
+    expect(providerFailureMessage('VERTEX_DEFERRED_GLOBAL_LOCATION_REQUIRED')).toContain('global');
 
     // Korean UI diagnostics for Vertex Deferred & Interactions location codes
     expect(jobErrorDiagnostic('AUXILIARY_PROVIDER_VERTEX_DEFERRED_TOO_LARGE')).toEqual({

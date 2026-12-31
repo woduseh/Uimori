@@ -42,7 +42,7 @@ import {
   type LoreDropPosition,
 } from './risu-lore-document.js';
 import { useStudioItem } from './EditorStudio.js';
-import { EditorHelperItemAction } from '../helper/EditorHelperAction.js';
+import { EditorHelperAction } from '../helper/EditorHelperAction.js';
 import './native-risu-lore.css';
 import '../../ui/deletion.css';
 import { EmptyState } from '../../ui/EmptyState.js';
@@ -493,7 +493,7 @@ export function NativeRisuLoreEditor({
               <h3>
                 {folder && <FolderIcon size={20} aria-hidden="true" />} {title}
               </h3>
-              {!folder && <EditorHelperItemAction index={index} label={title} />}
+              {!folder && <EditorHelperAction index={index} label={title} />}
               <IconButton
                 label={folder ? '폴더 위로' : '로어 위로'}
                 icon={UpIcon}

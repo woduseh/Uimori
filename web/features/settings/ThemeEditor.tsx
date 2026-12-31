@@ -8,7 +8,7 @@ import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { CloseIcon, DisplayIcon, ResetIcon, StopIcon } from '../../ui/ui-icons.js';
-import { storyUiStyleLabel, themeColorLabel } from '../library/builtin-labels.js';
+import { storyUiStyleLabel, themeColorLabel } from '../../lib/builtin-labels.js';
 import { StoryUiThemePreview } from '../reader/StoryUiThemePreview.js';
 import { ThemeAssetEditor } from './ThemeAssetEditor.js';
 import { themeTemplate } from './ThemeFrame.js';

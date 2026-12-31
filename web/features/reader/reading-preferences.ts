@@ -1,11 +1,11 @@
 import { storageKeys } from '../../lib/storage-keys.js';
 export const QUOTE_PAIRS = [
-  { id: 'double', open: '"', close: '"', labelKey: '"큰따옴표"' },
-  { id: 'curlyDouble', open: '“', close: '”', labelKey: '“큰따옴표”' },
-  { id: 'single', open: "'", close: "'", labelKey: "'작은따옴표'" },
-  { id: 'curlySingle', open: '‘', close: '’', labelKey: '‘작은따옴표’' },
-  { id: 'corner', open: '「', close: '」', labelKey: '「낫표」' },
-  { id: 'doubleCorner', open: '『', close: '』', labelKey: '『겹낫표』' },
+  { id: 'double', open: '"', close: '"', label: '"큰따옴표"' },
+  { id: 'curlyDouble', open: '“', close: '”', label: '“큰따옴표”' },
+  { id: 'single', open: "'", close: "'", label: "'작은따옴표'" },
+  { id: 'curlySingle', open: '‘', close: '’', label: '‘작은따옴표’' },
+  { id: 'corner', open: '「', close: '」', label: '「낫표」' },
+  { id: 'doubleCorner', open: '『', close: '』', label: '『겹낫표』' },
 ] as const;
 
 export type QuotePairId = (typeof QUOTE_PAIRS)[number]['id'];

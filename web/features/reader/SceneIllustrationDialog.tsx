@@ -23,7 +23,7 @@ import {
   ILLUSTRATION_GENERATOR_META,
   illustrationPresetSelectGroups,
 } from '../illustration/illustration-preset-ui.js';
-import { illustrationPresetTitle } from '../library/builtin-labels.js';
+import { illustrationPresetTitle } from '../../lib/builtin-labels.js';
 import { IllustrationPresetPicker } from '../workspace/deferred-panels.js';
 import { useSourceReaderEnv } from './SourceReaderEnvContext.js';
 

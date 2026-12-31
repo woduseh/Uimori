@@ -3,7 +3,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { AcpSessionDetail, AcpStatus, AcpStreamEvent } from '../core/acp.js';
+import {
+  acpScopeKey,
+  type AcpSessionDetail,
+  type AcpStatus,
+  type AcpStreamEvent,
+} from '../core/acp.js';
 import { editableResource } from '../core/resource-editing.js';
 import {
   buildAcpEnvironment,
@@ -18,6 +23,7 @@ import {
   stageUimoriImageForAcp,
 } from '../server/acp/acp-image-airlock.js';
 import { AcpProcess } from '../server/acp/acp-process.js';
+import { rowToSession } from '../server/acp/acp-runtime-helpers.js';
 import {
   evaluateAcpPermission,
   formatToolCallLabel,
@@ -31,6 +37,11 @@ import { updateAgentPermissions } from '../server/helper/agent-permissions.js';
 import { illustrationPresentation } from '../server/illustration/illustration-presentation.js';
 import { LibraryOrganizationStore } from '../server/library/library-organization.js';
 import { Store } from '../server/store.js';
+import {
+  rememberAcpSession,
+  selectedAcpSession,
+} from '../web/features/helper/acp-session-storage.js';
+import { storageKeys } from '../web/lib/storage-keys.js';
 import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
 import { completedSource } from './fixtures/story.js';
 
@@ -822,6 +833,49 @@ function pauseFirstResume() {
   });
   return { entered, release, restore: () => spy.mockRestore() };
 }
+
+describe('ACP library session compatibility', () => {
+  const scope = { kind: 'library', workId: 'bot' } as const;
+  const legacy = { kind: 'library', workId: 'library:bot' } as const;
+
+  test('old and new scopes match the same session without rewriting the stored row', () => {
+    expect(acpScopeKey(scope)).toBe('library:bot');
+    expect(acpScopeKey(legacy)).toBe(acpScopeKey(scope));
+    const session = rowToSession({
+      id: 'old',
+      scope_key: 'library:library:bot',
+      chat_id: null,
+      scope: JSON.stringify(legacy),
+      title: 'Library',
+      model_id: null,
+      thought_level: null,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    });
+    expect(session).toMatchObject({ scope, scopeKey: acpScopeKey(scope) });
+  });
+
+  test('uses the legacy selection only until a canonical selection is stored or cleared', () => {
+    const entries = new Map([[storageKeys.helperSession('library:library:bot'), 'old']]);
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => entries.get(key) ?? null,
+      setItem: (key: string, value: string) => entries.set(key, value),
+      removeItem: (key: string) => entries.delete(key),
+    });
+    try {
+      expect(selectedAcpSession(scope)).toBe('old');
+      expect(selectedAcpSession({ kind: 'chat', chatId: 'bot' })).toBeNull();
+      entries.set(storageKeys.helperSession('library:bot'), 'new');
+      expect(selectedAcpSession(legacy)).toBe('new');
+      rememberAcpSession(scope, null);
+      expect(selectedAcpSession(scope)).toBeNull();
+      rememberAcpSession(legacy, 'next');
+      expect(entries.get(storageKeys.helperSession('library:bot'))).toBe('next');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
 
 describe('ACP security isolation and PreToolUse allowlist hook', () => {
   test('PreToolUse hook emits exit-0 JSON decisions: allow for Uimori MCP, auto_approve for safe built-ins, deny with guidance for blocked or malformed payloads', () => {
@@ -1896,7 +1950,7 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
         await ctx.app.inject({
           method: 'POST',
           url: '/api/acp/sessions',
-          payload: { scope: { kind: 'library', workId: 'library:bot' } },
+          payload: { scope: { kind: 'library', workId: 'bot' } },
         })
       ).json() as { id: string };
 
@@ -3051,7 +3105,7 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
       const res = await ctx.app.inject({
         method: 'POST',
         url: '/api/acp/sessions',
-        payload: { scope: { kind: 'library', workId: 'library:bot' } },
+        payload: { scope: { kind: 'library', workId: 'bot' } },
       });
       expect(res.statusCode).toBe(503);
       const status = (

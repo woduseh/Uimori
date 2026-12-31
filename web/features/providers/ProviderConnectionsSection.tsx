@@ -6,7 +6,7 @@ import {
   isVertexInteractionsLocation,
   parseVertexEndpoint,
 } from '../../../core/vertex-location.js';
-import { providerLabel } from '../library/builtin-labels.js';
+import { providerLabel } from '../../lib/builtin-labels.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import {

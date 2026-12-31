@@ -163,11 +163,11 @@ export function ReadabilitySettings({
           <details className="reading-quote-settings">
             <SettingLabel name="quotes" as="summary" />
             <div className="reading-quote-rules">
-              {QUOTE_PAIRS.map(({ id, labelKey }) => (
+              {QUOTE_PAIRS.map(({ id, label }) => (
                 <label key={id}>
-                  {labelKey}
+                  {label}
                   <select
-                    aria-label={`${labelKey} 스타일`}
+                    aria-label={`${label} 스타일`}
                     value={value.quoteRoles[id]}
                     onChange={(event) =>
                       onChange({

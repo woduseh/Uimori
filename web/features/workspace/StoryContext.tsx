@@ -30,7 +30,7 @@ import { ReaderEditingContext } from '../reader/ReaderEditingContext.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { isModelSelectable } from '../providers/model-selection.js';
 import { watchPresentationWriteFailure } from '../../lib/presentation-settings.js';
-import { modelLabel } from '../story/storyLabels.js';
+import { modelLabel } from '../../lib/model-labels.js';
 import { useThemes } from '../settings/ThemeContext.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import { useBottomFollow } from '../../ui/useBottomFollow.js';

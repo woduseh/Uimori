@@ -1,7 +1,7 @@
 import { storyUiStyles, type StoryUiStyleSetting } from '#story-ui/scan';
 
 import { useThemes } from '../settings/ThemeContext.js';
-import { storyUiStyleLabel, themeText } from '../library/builtin-labels.js';
+import { storyUiStyleLabel, themeText } from '../../lib/builtin-labels.js';
 
 export function StoryUiStyleSelect({
   value,

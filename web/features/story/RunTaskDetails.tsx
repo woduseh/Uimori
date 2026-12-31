@@ -2,7 +2,8 @@ import { type ChatJob, readerEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { isJudgeRefusalRun } from '../../../core/partial-run-recovery.js';
 import type { Job, ReaderRun, Run } from '../../../core/types.js';
-import { callEndpoint, labels } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
+import { runStatusLabels } from '../../lib/run-status-labels.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { ContextSummaryStatus } from './ContextSummaryStatus.js';
 import { AcceptPartialRunButton } from './AcceptPartialRunButton.js';
@@ -46,7 +47,7 @@ export function TranslationTaskDetails({
       source={endpointRecord(readerEndpoints.readJob, { jobId: job.id }) as RecordSource<Job>}
       revision={revision}
       disclosure={false}
-      title={`번역, ${labels[job.status]}, 작업 관리`}
+      title={`번역, ${runStatusLabels[job.status]}, 작업 관리`}
     >
       {(full) => <JobCard job={full} refresh={refresh} onError={onError} hideText />}
     </LazyDiagnostics>

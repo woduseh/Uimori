@@ -99,7 +99,6 @@ export function illustrationErrorMessage(
         : '삽화 생성을 완료하지 못했어요.')
   );
 }
-export const illustrationErrorUiMessage = illustrationErrorMessage;
 export const illustrationGeneratorLabels: Record<Illustration['generator'], string> = {
   codex: 'Codex',
   comfyui: 'ComfyUI',

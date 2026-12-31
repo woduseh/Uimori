@@ -48,7 +48,7 @@ import { useSceneReading } from './useSceneReading.js';
 import { buildRevisionTarget, currentAnchor, deriveSceneJobs } from './source-reader-dom.js';
 import { useOptionalPresentation } from '../workspace/PresentationContext.js';
 import { useSourceReaderEnv, useSourceReaderVolatile } from './SourceReaderEnvContext.js';
-import { createNativeRisuAction } from './useNativeRisuAction.js';
+import { createNativeRisuAction } from './native-risu-action.js';
 import './source-edit.css';
 import { Badge } from '../../ui/Badge.js';
 import { EditIcon } from '../../ui/ui-icons.js';

@@ -42,12 +42,15 @@ export const endpointRecord = <E extends Endpoint>(
 
 export const queryKeys = {
   health: ['health'] as const,
+  diagnosticsMetrics: ['diagnostics', 'metrics'] as const,
   updateStatus: ['update-status'] as const,
   session: ['session'] as const,
   chats: ['chats'] as const,
   resourcePrevious: (kind: string, id: string, revision: number) =>
     ['resource-previous', kind, id, revision] as const,
   packagePresentation: (key: string) => ['package-presentation', key] as const,
+  packagePresentationBatch: (chatId: string | undefined, signature: string) =>
+    ['package-presentation-batch', chatId ?? '', signature] as const,
   illustrationGalleryPrefix: ['illustration-gallery'] as const,
   illustrationGallery: (filters: Record<string, string>) =>
     ['illustration-gallery', filters] as const,
@@ -140,6 +143,9 @@ export const queryKeys = {
   risuStartPreview: (identity: string, viewportKey: string) =>
     ['risu-start-preview', identity, viewportKey] as const,
   risuDraftStartPreview: (key: string) => ['risu-draft-preview', key] as const,
+  risuOnboardingFabPrefix: (chatId: string) => ['risu-onboarding-fab', chatId] as const,
+  risuOnboardingFab: (chatId: string, refreshKey: string) =>
+    ['risu-onboarding-fab', chatId, refreshKey] as const,
   risuInteractions: (chatId: string) => ['risu-interactions', chatId] as const,
   activityAcknowledgements: (chatId: string) => ['activity-acknowledgements', chatId] as const,
   chatActivities: (chatId: string) => ['chat-activities', chatId] as const,

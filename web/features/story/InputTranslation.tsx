@@ -11,7 +11,7 @@ import {
 } from '../../ui/popover.js';
 import './input-translation.css';
 import '../../ui/activity-status.css';
-const _ko_prompts_language: Record<string, string> = {
+const INPUT_LANGUAGE_LABELS: Record<string, string> = {
   en: '영어',
   ja: '일본어',
   ko: '한국어',
@@ -84,7 +84,7 @@ export function InputTranslationControls({
         >
           {INPUT_TRANSLATION_LANGUAGES.map((language) => (
             <option key={language.code} value={language.code}>
-              {_ko_prompts_language[language.code] ?? language.code}
+              {INPUT_LANGUAGE_LABELS[language.code] ?? language.code}
             </option>
           ))}
         </select>
@@ -134,8 +134,8 @@ export function InputTranslationControls({
         <summary
           ref={languageTrigger}
           aria-disabled={disabled || undefined}
-          aria-label={`입력 번역 언어: ${_ko_prompts_language[current.code] ?? current.code}`}
-          title={`입력 번역 언어: ${_ko_prompts_language[current.code] ?? current.code}`}
+          aria-label={`입력 번역 언어: ${INPUT_LANGUAGE_LABELS[current.code] ?? current.code}`}
+          title={`입력 번역 언어: ${INPUT_LANGUAGE_LABELS[current.code] ?? current.code}`}
           onClick={(event) => {
             if (disabled) event.preventDefault();
           }}
@@ -161,7 +161,7 @@ export function InputTranslationControls({
                 languageTrigger.current?.focus();
               }}
             >
-              {_ko_prompts_language[language.code] ?? language.code}
+              {INPUT_LANGUAGE_LABELS[language.code] ?? language.code}
               {translation.language === language.code && <Check size={16} aria-hidden="true" />}
             </button>
           ))}

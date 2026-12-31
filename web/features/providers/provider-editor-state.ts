@@ -2,7 +2,7 @@ import { parseOwnJson } from '../../lib/json.js';
 import type { SetStateAction } from 'react';
 import type { LibraryConnection, ModelPreset, ProviderProtocol } from '../../../core/product.js';
 import { compareModelDisplayOrder } from '../../../core/model-order.js';
-import { providerLabel } from '../library/builtin-labels.js';
+import { providerLabel } from '../../lib/builtin-labels.js';
 import { initialModel, type ModelDraft } from './provider-model-draft.js';
 
 export type VertexAccountDraft = {

@@ -121,5 +121,4 @@ const serviceTierNames: Record<string, string> = {
   deferred: 'Deferred',
 };
 export const serviceTierLabel = (value: string) => serviceTierNames[value] ?? value;
-export const asyncExecutionLabel = (protocol?: string | null): 'Deferred' | 'Batch' =>
-  protocol === 'vertex-gemini-v1' ? 'Deferred' : 'Batch';
+export { asyncExecutionLabel } from '../../lib/model-labels.js';

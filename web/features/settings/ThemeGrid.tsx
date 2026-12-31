@@ -13,7 +13,7 @@ import {
   FavoriteIcon,
   SearchIcon,
 } from '../../ui/ui-icons.js';
-import { storyUiStyleLabel, themeText } from '../library/builtin-labels.js';
+import { storyUiStyleLabel, themeText } from '../../lib/builtin-labels.js';
 import { matchesSettingsSearch } from './settings-search.js';
 
 export function useFavoriteThemes() {

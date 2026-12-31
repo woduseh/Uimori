@@ -1,7 +1,7 @@
 import { Fragment, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { storageKeys } from '../../lib/storage-keys.js';
-import { useReleaseUpdateStatus } from '../../lib/useUpdateStatus.js';
+import { useReleaseUpdateStatus } from '../../lib/useReleaseUpdateStatus.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { IconButton } from '../../ui/IconButton.js';

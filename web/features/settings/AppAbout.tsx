@@ -7,7 +7,7 @@ import { callEndpoint } from '../../lib/api.js';
 import { deployedUpdateMonitor } from '../../lib/app-update.js';
 import { formatDate } from '../../lib/format.js';
 import { queryKeys } from '../../lib/query-client.js';
-import { useReleaseUpdateStatus } from '../../lib/useUpdateStatus.js';
+import { useReleaseUpdateStatus } from '../../lib/useReleaseUpdateStatus.js';
 import { ExpandIcon, ExternalLinkIcon } from '../../ui/ui-icons.js';
 import license from '../../../LICENSE?raw';
 import notices from '../../../THIRD_PARTY_NOTICES.md?raw';

@@ -3,8 +3,10 @@ import {
   type Library,
   type ModelPreset,
   type PromptPresetSummary,
-} from '../../../core/product.js';
-import { asyncExecutionLabel } from '../providers/pricing-display.js';
+} from '../../core/product.js';
+
+export const asyncExecutionLabel = (protocol?: string | null): 'Deferred' | 'Batch' =>
+  protocol === 'vertex-gemini-v1' ? 'Deferred' : 'Batch';
 
 export function modelLabel(model: ModelPreset, library: Library | null) {
   const connection = library?.connections.find((item) => item.id === model.connectionId);

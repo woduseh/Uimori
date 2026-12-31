@@ -24,7 +24,7 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { PromptControlFields } from './PromptControlFields.js';
 import { NativeRisuRegexEditor } from './NativeRisuRegexEditor.js';
 import { StudioPanel, useStudioItem } from './EditorStudio.js';
-import { EditorHelperItemAction } from '../helper/EditorHelperAction.js';
+import { EditorHelperAction } from '../helper/EditorHelperAction.js';
 import {
   useBufferedEditorState,
   useUnappliedEditorField,
@@ -400,7 +400,7 @@ export function NativeRisuPresetEditor({
                     </small>
                   </button>
                 )}
-                <EditorHelperItemAction index={index} label={blockTitle(entry)} section="blocks" />
+                <EditorHelperAction index={index} label={blockTitle(entry)} section="blocks" />
                 {compact ? (
                   <ActionMenu label={'블록 메뉴'}>
                     {items.length > 1 && (

@@ -21,7 +21,7 @@ import type { Library } from '../../../core/product.js';
 import { ValidationError } from '../../../core/validation-error.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
-import { illustrationPresetText, illustrationPresetTitle } from '../library/builtin-labels.js';
+import { illustrationPresetText, illustrationPresetTitle } from '../../lib/builtin-labels.js';
 import { uploadPackageImage } from '../library/package-image-upload.js';
 import { copiedTitle } from '../story/copy-title.js';
 import { readRecovery, writeRecovery } from '../library/editor-recovery.js';
@@ -51,7 +51,7 @@ import {
   IllustrationPresetLightbox,
   IllustrationPresetPreviewDialog,
 } from './IllustrationPresetPreviewDialog.js';
-import { illustrationErrorUiMessage } from './illustration-labels.js';
+import { illustrationErrorMessage } from './illustration-labels.js';
 import {
   inspectIllustrationPresetFromImage,
   readIllustrationPresetImportFile,
@@ -74,7 +74,7 @@ const localizedDefinition = (preset: IllustrationPreset): IllustrationPresetDefi
 });
 
 const messageOf = (error: unknown): string =>
-  error instanceof IllustrationError ? illustrationErrorUiMessage(error.code) : toUiMessage(error);
+  error instanceof IllustrationError ? illustrationErrorMessage(error.code) : toUiMessage(error);
 
 const isWorkflowError = (error: unknown) =>
   error instanceof IllustrationError

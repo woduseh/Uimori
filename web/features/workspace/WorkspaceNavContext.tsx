@@ -54,7 +54,7 @@ import { focusSidePanelTab, SidePanelTabs } from '../../ui/SidePanelTabs.js';
 import { selectedAcpSession } from '../helper/acp-session-storage.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import { usePresentation, useShellLayout } from './PresentationContext.js';
-import { useFocusReading } from './SceneNavContext.js';
+import { useFocusReading } from './FocusReadingContext.js';
 import { useStoryContext } from './StoryContext.js';
 import {
   type ChatToolKind,
@@ -430,7 +430,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       state.helper.scope ??
       (helperChatScope
         ? { kind: 'chat', chatId: story.selected }
-        : { kind: 'library', workId: `library:${state.library.tab}` }),
+        : { kind: 'library', workId: state.library.tab }),
     [state.helper.scope, helperChatScope, story.selected, state.library.tab]
   );
 

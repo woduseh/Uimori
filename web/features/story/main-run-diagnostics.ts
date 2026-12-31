@@ -1,5 +1,5 @@
 import type { ProviderRejection } from '../../../core/provider-rejection.js';
-import { providerFailureKey } from '../providers/provider-failure.js';
+import { providerFailureMessage } from '../providers/provider-failure.js';
 import { rejectionMessage } from '../providers/provider-rejection.js';
 import { jobErrorDiagnostic } from './job-error-diagnostics.js';
 import { knownContextError } from './context-error.js';
@@ -320,7 +320,7 @@ export function resolveMainRunDiagnostic({
 
   if (rawError.startsWith('TRANSPORT_ERROR') || rawError.startsWith('UND_ERR_SOCKET')) {
     return {
-      summary: providerFailureKey(rawError),
+      summary: providerFailureMessage(rawError),
       action: '연결 상태와 프로바이더 설정을 확인한 뒤 다시 시도해 주세요.',
       code: isErrorCodeLike(rawError) ? rawError : null,
       providerDetail: rejection?.message ?? null,

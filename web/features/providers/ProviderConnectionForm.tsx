@@ -12,7 +12,7 @@ import {
   type ProviderProtocol,
 } from '../../../core/product.js';
 import { PROVIDER_DEFINITIONS, providerDefinition } from '../../../core/provider-definitions.js';
-import { providerLabel, providerLimitations } from '../library/builtin-labels.js';
+import { providerLabel, providerLimitations } from '../../lib/builtin-labels.js';
 import { ToggleRow } from '../../ui/ToggleRow.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { IconButton } from '../../ui/IconButton.js';

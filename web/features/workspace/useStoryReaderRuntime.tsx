@@ -24,7 +24,7 @@ import {
   type SourceReaderVolatileEnv,
 } from '../reader/SourceReaderEnvContext.js';
 import { usePresentation } from './PresentationContext.js';
-import { useFocusReading } from './SceneNavContext.js';
+import { useFocusReading } from './FocusReadingContext.js';
 import { useStoryContext } from './StoryContext.js';
 import { useWorkspaceActions } from './WorkspaceNavContext.js';
 

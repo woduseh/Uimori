@@ -5,7 +5,7 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { useEffect, useState } from 'react';
 import { CalendarDays, Download } from 'lucide-react';
 import type { InputSuggestionStats, UsageReport, UsageTotals } from '#contracts';
-import { usageKindLabel } from '../library/builtin-labels.js';
+import { usageKindLabel } from '../../lib/builtin-labels.js';
 import { personalWorkspaceEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
@@ -19,7 +19,7 @@ import {
   usageNumber,
   usagePeriod,
   validUsageRange,
-} from './usage-display.js';
+} from '../../lib/usage-display.js';
 import './usage-report.css';
 import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '../../lib/query-client.js';

@@ -74,7 +74,7 @@ export const settingFields = {
   illustrationPrompt: ['삽화 프롬프트 모델'],
   context: ['도구 결과 정리 모델', '컨텍스트 보조 모델'],
   title: ['채팅 제목 모델'],
-  script: ['확장 호출 모델', 'Lua 스크립트 모델'],
+  script: ['확장 호출 모델', 'Lua 스크립트 모델', '작품 스크립트', 'askAux', '인물 프로필 추출'],
   translationContext: ['번역 참고 범위'],
   translationLimit: ['번역 작업 호출 한도', '번역 호출 한도'],
   mainRefusal: ['본문 거절 감지', '본문 거절 판정', '본문 거절 확신 기준'],

@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 import { formatNumber } from '../../lib/format.js';
-import { usageCompact } from '../providers/usage-display.js';
+import { usageCompact } from '../../lib/usage-display.js';
 import './context-breakdown.css';
 
 export type ContextTone =

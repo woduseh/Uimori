@@ -8,7 +8,8 @@ import type { Job, ReaderRun, Run, Source, ToolEvent } from '../../../core/types
 import { WEB_SEARCH_TOOL_NAME } from '../../../core/web-search.js';
 import { canContinueTranslation } from '../../../core/translation-recovery.js';
 import type { Illustration, IllustrationUsageReport } from '../../../core/illustration.js';
-import { callEndpoint, labels } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
+import { runStatusLabels } from '../../lib/run-status-labels.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { endpointRecord, queryKeys, type RecordSource } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
@@ -32,7 +33,7 @@ import {
 } from '../illustration/IllustrationActivity.js';
 import { illustrationProgress } from '../illustration/illustration-progress.js';
 import { asyncExecutionLabel, sceneCostLabels } from '../providers/pricing-display.js';
-import { usageCompact } from '../providers/usage-display.js';
+import { usageCompact } from '../../lib/usage-display.js';
 import './scene-inspector.css';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 
@@ -174,7 +175,7 @@ function LinkedJob({
         <TurnStatusLabel quiet={job.status === 'completed'} className="scene-job-state">
           {job.kind === 'translation' && job.status === 'running' && job.executionMode === 'batch'
             ? `${asyncExecutionLabel(job.executionProtocol)} 처리 중`
-            : (labels[job.status] ?? job.status)}
+            : (runStatusLabels[job.status] ?? job.status)}
         </TurnStatusLabel>
       </span>
       {expanded && (
@@ -231,7 +232,7 @@ function LinkedIllustrations({
         <TurnStatusLabel quiet={!expanded} className="scene-job-state">
           {progress.status === 'partial'
             ? '위치 확인 필요'
-            : (labels[progress.status] ?? progress.status)}
+            : (runStatusLabels[progress.status] ?? progress.status)}
         </TurnStatusLabel>
       </span>
       {expanded && (
@@ -486,7 +487,7 @@ export function SceneInspector({
             <span className="scene-inspector-title">
               <TaskStatusBadge
                 tone={taskStatusTone(run.status)}
-                label={labels[run.status] ?? run.status}
+                label={runStatusLabels[run.status] ?? run.status}
               />
               {modelTitle && <strong>{modelTitle}</strong>}
               {modelId && modelId.trim() !== modelTitle?.trim() && <small>{modelId}</small>}

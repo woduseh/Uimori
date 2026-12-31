@@ -1,21 +1,21 @@
-import type { ProviderProtocol } from '../../../core/product.js';
-import type { TokenizerProfileId } from '../../../core/tokenizer-profiles.js';
+import type { ProviderProtocol } from '../../core/product.js';
+import type { TokenizerProfileId } from '../../core/tokenizer-profiles.js';
 import type { UsageKind } from '#contracts';
 import { normalizeStoryUiStyle, type StoryUiStyle } from '#story-ui/scan';
-import type { BuiltinThemeId, ThemeColorKey } from '../../../core/themes.js';
-import type { BuiltinPaletteId } from '../../../core/theme-palettes.js';
-import { DEFAULT_ILLUSTRATION_PRESET_ID } from '../../../core/illustration-presets.js';
+import type { BuiltinThemeId, ThemeColorKey } from '../../core/themes.js';
+import type { BuiltinPaletteId } from '../../core/theme-palettes.js';
+import { DEFAULT_ILLUSTRATION_PRESET_ID } from '../../core/illustration-presets.js';
 
-const providerLabels: Record<ProviderProtocol, () => string> = {
-  'codex-app-server-v1': () => 'Codex, ChatGPT 구독',
-  'fixture-sse-v1': () => '로컬 fixture (검사용)',
-  'vertex-gemini-v1': () => 'Google Agent Platform',
-  'google-gemini-v1': () => 'Google AI Studio Gemini',
-  'openai-responses-v1': () => 'OpenAI Responses',
-  'anthropic-messages-v1': () => 'Anthropic Messages',
-  'vercel-chat-v1': () => 'Vercel AI Gateway',
-  'deepseek-chat-v1': () => 'DeepSeek, OpenAI 호환',
-  'openai-chat-v1': () => 'OpenAI 호환, 별도 프로바이더',
+const providerLabels: Record<ProviderProtocol, string> = {
+  'codex-app-server-v1': 'Codex, ChatGPT 구독',
+  'fixture-sse-v1': '로컬 fixture (검사용)',
+  'vertex-gemini-v1': 'Google Agent Platform',
+  'google-gemini-v1': 'Google AI Studio Gemini',
+  'openai-responses-v1': 'OpenAI Responses',
+  'anthropic-messages-v1': 'Anthropic Messages',
+  'vercel-chat-v1': 'Vercel AI Gateway',
+  'deepseek-chat-v1': 'DeepSeek, OpenAI 호환',
+  'openai-chat-v1': 'OpenAI 호환, 별도 프로바이더',
 };
 const providerLimitationTexts: Record<ProviderProtocol, readonly string[]> = {
   'codex-app-server-v1': [
@@ -56,27 +56,27 @@ const providerLimitationTexts: Record<ProviderProtocol, readonly string[]> = {
   ],
   'openai-chat-v1': ['서버에서 허용한 HTTPS 주소나 이 컴퓨터의 로컬 HTTP 주소를 사용할 수 있어요.'],
 };
-export const providerLabel = (protocol: ProviderProtocol): string => providerLabels[protocol]();
+export const providerLabel = (protocol: ProviderProtocol): string => providerLabels[protocol];
 export const providerLimitations = (protocol: ProviderProtocol): string[] => [
   ...providerLimitationTexts[protocol],
 ];
 
-const tokenizerLabels: Record<TokenizerProfileId, () => string> = {
-  'openai-o200k': () => 'OpenAI o200k_base',
-  'openai-cl100k': () => 'OpenAI cl100k_base',
-  'gemini-gemma3': () => 'Gemini, Gemma 3 토크나이저',
-  'gemini-gemma4': () => 'Gemini, Gemma 4 토크나이저',
-  'deepseek-v3': () => 'DeepSeek V3.2',
-  'deepseek-v4': () => 'DeepSeek V4 Pro',
-  'deepseek-v4.1': () => 'DeepSeek V4.1 Flash',
-  'glm-4.7': () => 'GLM 4.5 / 4.6 / 4.7',
-  'glm-5': () => 'GLM 5 / 5.1 / 5.2',
-  'kimi-k2': () => 'Kimi K2 / K2.5',
-  'claude-legacy': () => 'Claude (근사)',
-  'grok-estimate': () => 'Grok (근사)',
-  generic: () => '일반 (근사)',
+const tokenizerLabels: Record<TokenizerProfileId, string> = {
+  'openai-o200k': 'OpenAI o200k_base',
+  'openai-cl100k': 'OpenAI cl100k_base',
+  'gemini-gemma3': 'Gemini, Gemma 3 토크나이저',
+  'gemini-gemma4': 'Gemini, Gemma 4 토크나이저',
+  'deepseek-v3': 'DeepSeek V3.2',
+  'deepseek-v4': 'DeepSeek V4 Pro',
+  'deepseek-v4.1': 'DeepSeek V4.1 Flash',
+  'glm-4.7': 'GLM 4.5 / 4.6 / 4.7',
+  'glm-5': 'GLM 5 / 5.1 / 5.2',
+  'kimi-k2': 'Kimi K2 / K2.5',
+  'claude-legacy': 'Claude (근사)',
+  'grok-estimate': 'Grok (근사)',
+  generic: '일반 (근사)',
 };
-export const tokenizerLabel = (id: TokenizerProfileId): string => tokenizerLabels[id]();
+export const tokenizerLabel = (id: TokenizerProfileId): string => tokenizerLabels[id];
 
 const usageKindLabels: Record<UsageKind, string> = {
   writing: '본문 작성',
@@ -93,7 +93,7 @@ const usageKindLabels: Record<UsageKind, string> = {
   judgment: '판정',
   image: '삽화와 이미지',
   status: '상태 작업',
-  script: '카드 스크립트',
+  script: '확장 호출',
   title: '제목',
   'connection-test': '연결 테스트',
   unclassified: '용도 미분류',

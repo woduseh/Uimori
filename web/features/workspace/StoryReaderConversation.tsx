@@ -22,7 +22,7 @@ import { RegionErrorBoundary } from '../../ui/DeferredPanel.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import type { StoryState } from '../story/useStory.js';
 import { usePresentation } from './PresentationContext.js';
-import { useFocusReading } from './SceneNavContext.js';
+import { useFocusReading } from './FocusReadingContext.js';
 import { presentationRefreshKey, type useReaderSceneIndex } from './useReaderSceneIndex.js';
 import { useStoryContext } from './StoryContext.js';
 import { useWorkspaceActions } from './WorkspaceNavContext.js';

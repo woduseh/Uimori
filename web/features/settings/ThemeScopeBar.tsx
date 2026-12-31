@@ -1,7 +1,7 @@
 import { Moon, Sun } from 'lucide-react';
 import type { Theme, ThemePreferences } from '../../../core/themes.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
-import { themeText } from '../library/builtin-labels.js';
+import { themeText } from '../../lib/builtin-labels.js';
 
 export type ThemeBotOption = { id: string; title: string; isWork?: boolean; folder?: string };
 

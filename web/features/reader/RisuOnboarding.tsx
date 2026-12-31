@@ -164,7 +164,7 @@ export function RisuOnboardingFloatingButton({
   onOpen: () => void;
 }) {
   const customQuery = useQuery({
-    queryKey: ['risu-onboarding-fab', chatId, refreshKey],
+    queryKey: queryKeys.risuOnboardingFab(chatId, refreshKey),
     queryFn: ({ signal }) =>
       callEndpoint(
         risuEndpoints.renderOnboarding,
@@ -359,7 +359,7 @@ export function RisuOnboardingModal({
   const notifyAfterChange = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.chatVariables(chatId) }),
-      queryClient.invalidateQueries({ queryKey: ['risu-onboarding-fab', chatId] }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.risuOnboardingFabPrefix(chatId) }),
     ]);
     await onRefresh();
   };

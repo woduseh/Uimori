@@ -31,10 +31,11 @@ import {
   elapsedLabel,
   type ActivityNoticeItem,
 } from './activity-notices.js';
-import { ApiError, callEndpoint, labels } from '../../lib/api.js';
+import { ApiError, callEndpoint } from '../../lib/api.js';
+import { runStatusLabels } from '../../lib/run-status-labels.js';
 import { useAction } from '../../lib/useAction.js';
 import { TranslationCandidateAction } from '../reader/SceneJobWidgets.js';
-import { illustrationPresetTitle } from '../library/builtin-labels.js';
+import { illustrationPresetTitle } from '../../lib/builtin-labels.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { formatDate, formatNumber } from '../../lib/format.js';
 import {
@@ -958,7 +959,7 @@ function NotificationDetail({
 
       {!diagnostic && (
         <p className="activity-detail-action-hint">
-          {`현재 상태는 ${labels[status] ?? activityStatusBadgeLabel(status)}이에요.`}
+          {`현재 상태는 ${runStatusLabels[status] ?? activityStatusBadgeLabel(status)}이에요.`}
         </p>
       )}
 
@@ -1126,7 +1127,7 @@ function NotificationDetail({
             text={() =>
               formatActivityDiagnosticCopy({
                 title: activityTaskTitle(kind, item.summary),
-                statusLabel: labels[status] ?? activityStatusBadgeLabel(status),
+                statusLabel: runStatusLabels[status] ?? activityStatusBadgeLabel(status),
                 sceneLabel: fullScene,
                 startedAt: startedLabel,
                 duration: durationLabel,

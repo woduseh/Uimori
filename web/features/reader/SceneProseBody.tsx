@@ -27,7 +27,7 @@ import {
 } from '../../../core/reading-markdown.js';
 import type { Asset } from '../../../core/product.js';
 import type { Job, Source } from '../../../core/types.js';
-import { labels } from '../../lib/api.js';
+import { runStatusLabels } from '../../lib/run-status-labels.js';
 import { CustomViewSurface } from './CustomViewSurface.js';
 import { LazyReaderSelectionTools } from './LazyReaderSelectionTools.js';
 import { LegacyStoryUi, LazyStoryUi } from './LazyStoryUi.js';
@@ -50,7 +50,7 @@ import type { ReaderMode } from './scene-text-draft.js';
 import { useSourceReaderEnv, useSourceReaderVolatile } from './SourceReaderEnvContext.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import { translationPlaceholderMessages } from './source-reader-dom.js';
-import type { createNativeRisuAction } from './useNativeRisuAction.js';
+import type { createNativeRisuAction } from './native-risu-action.js';
 import { useOptionalPresentation } from '../workspace/PresentationContext.js';
 import { InlineBeatCut } from './visuals/InlineBeatCut.js';
 import { NativeFigure } from './visuals/NativeFigure.js';
@@ -855,7 +855,7 @@ export const SceneProseBody = memo(function SceneProseBody({
                 >
                   <span className="ui-meta-row">
                     <span>{jobTitle(job)}</span>
-                    <span>{labels[job.status]}</span>
+                    <span>{runStatusLabels[job.status]}</span>
                   </span>
                   {job.error && <AuxiliaryError error={job.error} />}
                   <JobActions job={job} refresh={onRefresh} onError={onReportActionError} compact />
@@ -866,7 +866,7 @@ export const SceneProseBody = memo(function SceneProseBody({
                 <p className="muted ui-meta-row">
                   {derivedSummaryJobs.map((job) => (
                     <span key={job.id}>
-                      {jobTitle(job)} {labels[job.status]}
+                      {jobTitle(job)} {runStatusLabels[job.status]}
                     </span>
                   ))}
                 </p>

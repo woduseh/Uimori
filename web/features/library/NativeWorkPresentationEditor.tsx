@@ -45,7 +45,7 @@ import { Switch } from '../../ui/BooleanControls.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { AddIcon, MoonIcon, SunIcon } from '../../ui/ui-icons.js';
 import '../reader/visuals/reader-visuals.css';
-import { themeColorLabel, themeText } from './builtin-labels.js';
+import { themeColorLabel, themeText } from '../../lib/builtin-labels.js';
 import { ColorTokenInput } from './ColorTokenInput.js';
 import { NativeVisualPresetEditor } from './NativeVisualPresetEditor.js';
 import { NativeExpressionAliases, NativeVisualVariants } from './NativeVisualRules.js';

@@ -4,7 +4,7 @@ import { HelperIcon } from '../../ui/ui-icons.js';
 import { useEditorHelperAsk } from '../library/resource-editor.js';
 import { useStudioSectionId } from '../library/EditorStudio.js';
 
-export function EditorHelperItemAction({
+export function EditorHelperAction({
   index,
   label,
   id,

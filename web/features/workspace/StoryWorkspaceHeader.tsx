@@ -45,7 +45,8 @@ import {
   TasksPanel,
 } from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
-import { useFocusReading, useScenePosition } from './SceneNavContext.js';
+import { useFocusReading } from './FocusReadingContext.js';
+import { useScenePosition } from './ScenePositionContext.js';
 import { useDirectingStatusLabel } from './StoryBoardContext.js';
 import { useStoryContext } from './StoryContext.js';
 import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';

@@ -42,7 +42,7 @@ import {
   isTokenizerProfileId,
   resolveTokenizerProfile,
 } from '../../../core/tokenizer-profiles.js';
-import { tokenizerLabel } from '../library/builtin-labels.js';
+import { tokenizerLabel } from '../../lib/builtin-labels.js';
 import {
   hasAnyRate,
   modelDraftError,

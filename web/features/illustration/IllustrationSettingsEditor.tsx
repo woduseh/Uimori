@@ -49,7 +49,7 @@ import { Switch } from '../../ui/BooleanControls.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { useModelSelection } from '../providers/model-selection.js';
-import { modelOptionLabel } from '../story/storyLabels.js';
+import { modelOptionLabel } from '../../lib/model-labels.js';
 import { useTestMode } from '../../lib/useTestMode.js';
 import { illustrationErrorMessage } from './illustration-labels.js';
 import {
