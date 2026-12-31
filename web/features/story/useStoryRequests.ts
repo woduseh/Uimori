@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { readerEndpoints, type InputSuggestionSettings } from '#contracts';
 import {
   canReuseRun as isRunReusable,
@@ -104,6 +104,12 @@ export function useStoryRequests(
     revision: number;
     draftRevision: number;
   } | null>(null);
+  useEffect(() => {
+    // A judgment candidate can also be accepted from notifications or another tab.
+    const target = suggestionTarget.current;
+    if (target && detail?.runs.some((run) => run.id === target.runId && run.canRejudge))
+      suggestionTarget.current = null;
+  }, [detail?.runs]);
   const takeSuggestionTarget = useStableHandler((runId: string, revision: number) => {
     const target = suggestionTarget.current;
     if (!target || target.runId !== runId) return false;

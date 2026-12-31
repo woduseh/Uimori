@@ -458,20 +458,7 @@ export class RunStore {
   complete(id: string, text: string, usage: Usage, controls?: Controls): Source {
     return this.store.transaction(() => this.completeInTransaction(id, text, usage, controls));
   }
-  private validateCompletionInTransaction(
-    run: Run,
-    options: { allowPartialAccept?: boolean } = {}
-  ): Chat {
-    if (options.allowPartialAccept) {
-      if (
-        !['refused', 'partial', 'cancelled'].includes(run.status) ||
-        run.sourceRevision ||
-        (run.status === 'cancelled' && run.error?.includes('PROVIDER_UNCERTAIN'))
-      )
-        throw new AppError(409, 'RUN_ACCEPT_PARTIAL_UNAVAILABLE');
-    } else if (run.status !== 'running') {
-      throw new HttpError(409, 'Run no longer owns completion');
-    }
+  private validateCompletionInTransaction(run: Run): Chat {
     const chat = this.store.chat(run.chatId);
     const replacement = run.snapshot.replacement;
     if (
@@ -557,6 +544,7 @@ export class RunStore {
   ): Source {
     this.store.assertInTransaction();
     const run = this.get(id);
+    if (run.status !== 'running') throw new HttpError(409, 'Run no longer owns completion');
     return this.commitCompletionInTransaction(run, text, usage, controls, options);
   }
   importCompletedInTransaction(
@@ -654,7 +642,10 @@ export class RunStore {
         .get(stored.chatId)
     )
       throw new HttpError(409, 'A run already owns this head');
-    const restored = restorePartialAcceptSnapshot(this.store, stored.snapshot);
+    const judgment = canRecoverMainJudgment(stored);
+    const restored = judgment
+      ? stored.snapshot
+      : restorePartialAcceptSnapshot(this.store, stored.snapshot);
     const snapshot: RunSnapshot = options.nativeRisuExecution
       ? { ...restored, nativeRisuExecution: options.nativeRisuExecution }
       : restored;
@@ -663,7 +654,9 @@ export class RunStore {
       text,
       stored.usage,
       undefined,
-      { allowPartialAccept: true }
+      judgment
+        ? { allowModelCalls: false, writerWriteback: stored.snapshot.pendingWriterWriteback }
+        : {}
     );
   }
   private commitCompletionInTransaction(
@@ -672,13 +665,13 @@ export class RunStore {
     usage: Usage,
     controls?: Controls,
     options: {
-      allowPartialAccept?: boolean;
+      allowModelCalls?: boolean;
       writerWriteback?: WriterWritebackSubmission;
       deferCheckpoints?: boolean;
     } = {}
   ): Source {
     const id = run.id;
-    const chat = this.validateCompletionInTransaction(run, options);
+    const chat = this.validateCompletionInTransaction(run);
     const replacement = run.snapshot.replacement;
     const source: Source = {
       id: randomUUID(),
@@ -748,6 +741,7 @@ export class RunStore {
       this.cancelReplacedJobsInTransaction(source.chatId, replacement.sourceRevision);
     }
     if (
+      options.allowModelCalls !== false &&
       !run.snapshot.packageStart &&
       !run.snapshot.transcriptImport &&
       !run.snapshot.nativeRisuAuthored
@@ -790,7 +784,7 @@ export class RunStore {
         reportUnexpectedFailure('writer-writeback.apply', error);
       }
     }
-    this.scheduleAutoTranslationInTransaction(run, source);
+    if (options.allowModelCalls !== false) this.scheduleAutoTranslationInTransaction(run, source);
     this.store.event(source.chatId, 'source.ready', source.id);
     this.store.event(source.chatId, 'run.completed', id);
     const visualReceipt = captureRunVisualReceipt(this.store, run.snapshot, source);

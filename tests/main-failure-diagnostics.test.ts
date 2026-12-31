@@ -297,7 +297,9 @@ describe('RetryFailure', () => {
     );
     expect(firstParagraphText(rejudgeHtml)).toContain('거절 판정을 마치지 못했어요');
     expect(rejudgeHtml).toContain('판정만 다시 시도');
-    expect(rejudgeHtml).toContain('본문으로 살리기');
+    expect(rejudgeHtml).toContain('그대로 본문에 반영');
+    expect(rejudgeHtml).toContain('모델을 다시 호출하지 않고');
+    expect(rejudgeHtml).not.toContain('불완전한 꼬리');
     expect(rejudgeHtml).toContain('이어서 하기');
     expect(rejudgeHtml).toContain('다시 시도');
     expect(rejudgeHtml).toContain('역할별 모델');

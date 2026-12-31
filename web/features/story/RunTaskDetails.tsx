@@ -5,6 +5,7 @@ import type { Job, ReaderRun, Run } from '../../../core/types.js';
 import { callEndpoint, labels } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { ContextSummaryStatus } from './ContextSummaryStatus.js';
+import { AcceptPartialRunButton } from './AcceptPartialRunButton.js';
 import { LazyDiagnostics } from './LazyDiagnostics.js';
 import { endpointRecord, queryKeys, type RecordSource } from '../../lib/query-client.js';
 import { LoreContextDiagnostics } from './LoreContextDiagnostics.js';
@@ -106,19 +107,12 @@ export function RunTaskDetails({
             partial && (
               <>
                 {canAcceptPartial && onAcceptPartial && (
-                  <button
-                    type="button"
-                    className={isJudgeRefusalRun(run) ? 'secondary' : 'primary'}
+                  <AcceptPartialRunButton
+                    judgeRefusal={isJudgeRefusalRun(run)}
+                    judgmentPending={run.canRejudge}
                     disabled={acceptPartialDisabled}
-                    title={
-                      isJudgeRefusalRun(run)
-                        ? '거절 판정 오탐인 경우 이 응답을 정식 장면으로 반영해요.'
-                        : '여기까지 받아온 본문의 불완전한 꼬리를 정리해 정식 장면으로 반영해요.'
-                    }
                     onClick={onAcceptPartial}
-                  >
-                    {isJudgeRefusalRun(run) ? '그대로 본문에 반영' : '본문으로 살리기'}
-                  </button>
+                  />
                 )}
                 <CopyTextButton
                   text={() => run.partialText!}

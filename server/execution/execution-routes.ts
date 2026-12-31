@@ -34,6 +34,7 @@ import { dismissReaderRun } from './run-reader-state.js';
 import { updateSceneContext } from '../chat/scene-context.js';
 import { setSceneTitle, suggestSceneTitle } from '../chat/scene-titles.js';
 import {
+  acceptTranslationCandidate,
   continueTranslation,
   rejudgeTranslation,
   sourceVersions,
@@ -49,7 +50,12 @@ export type ExecutionRoutesOptions = {
   };
   titles: Pick<ChatTitleService, 'enroll' | 'cancel'>;
   publish: (chatId: string) => void;
-  afterSource: (runId: string, sourceId: string, replacedSourceId?: string) => void;
+  afterSource: (
+    runId: string,
+    sourceId: string,
+    replacedSourceId?: string,
+    options?: { allowModelCalls: boolean }
+  ) => void;
   requireRequestModel: (snapshot: RunSnapshot) => void;
   requireJobModel: (id: string) => void;
   resolveCredential: ProviderExecutionOptions['resolveCredential'];
@@ -327,8 +333,20 @@ export function executionRoutes(
           id,
           AbortSignal.any([disconnected.signal, AbortSignal.timeout(30_000)])
         );
+        if (accepted.acceptedJudgmentCandidate) {
+          await runPostCommitWorkScript(store, {
+            chatId: accepted.run.chatId,
+            sourceId: accepted.source.id,
+            runId: accepted.run.id,
+            trigger: 'commit',
+            allowAux: false,
+            publish,
+          });
+        }
         publish(accepted.run.chatId);
-        afterSource(accepted.run.id, accepted.source.id, accepted.replacedSourceId);
+        afterSource(accepted.run.id, accepted.source.id, accepted.replacedSourceId, {
+          allowModelCalls: !accepted.acceptedJudgmentCandidate,
+        });
         return runResponse(request.headers.prefer, accepted.run);
       } finally {
         reply.raw.off('close', onClose);
@@ -364,6 +382,16 @@ export function executionRoutes(
       publish(job.chatId);
       queue.pumpJobs();
       return job;
+    }
+  );
+  registerEndpoint(
+    app,
+    readerEndpoints.acceptTranslationCandidate,
+    readerOperations.acceptTranslationCandidate,
+    ({ jobId }) => {
+      const accepted = acceptTranslationCandidate(store, jobId);
+      publish(accepted.chatId);
+      return accepted;
     }
   );
   registerEndpoint(

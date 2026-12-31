@@ -3,6 +3,8 @@ import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-quer
 import { CheckCheck } from 'lucide-react';
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { activityRepresentation } from '../../../core/activity-feed.js';
+import { canRecoverMainJudgment } from '../../../core/main-judgment-recovery.js';
+import { AcceptPartialRunButton } from '../story/AcceptPartialRunButton.js';
 import type { IllustrationDetail } from '../../../core/illustration.js';
 import {
   canAcceptPartialRunAtHead,
@@ -31,6 +33,7 @@ import {
 } from './activity-notices.js';
 import { ApiError, callEndpoint, labels } from '../../lib/api.js';
 import { useAction } from '../../lib/useAction.js';
+import { TranslationCandidateAction } from '../reader/SceneJobWidgets.js';
 import { illustrationPresetTitle } from '../library/builtin-labels.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { formatDate, formatNumber } from '../../lib/format.js';
@@ -511,7 +514,7 @@ export function ActivityNotifications({
                         onRead={() => {
                           if (canAcknowledge(item)) onAcknowledge([item]);
                         }}
-                        onAcceptedPartial={onClose}
+                        onAccepted={onClose}
                         onJumpToScene={onJumpToScene}
                         onInspectRun={onInspectRun}
                         onOpenSettings={onOpenSettings}
@@ -604,7 +607,7 @@ function NotificationDetail({
   headSourceHash,
   hasActiveRun,
   onRead,
-  onAcceptedPartial,
+  onAccepted,
   onJumpToScene,
   onInspectRun,
   onOpenSettings,
@@ -617,7 +620,7 @@ function NotificationDetail({
   headSourceHash: string | null;
   hasActiveRun: boolean;
   onRead: () => void;
-  onAcceptedPartial: () => void;
+  onAccepted: () => void;
   onJumpToScene?: (sourceId: string, representation?: 'original' | 'translation') => void;
   onInspectRun?: (runId: string) => void;
   onOpenSettings?: (target: ActivitySettingsTarget) => void;
@@ -897,9 +900,12 @@ function NotificationDetail({
         ? () => callEndpoint(readerEndpoints.cancelRun, { runId })
         : () => callEndpoint(readerEndpoints.cancelJob, { jobId: runId });
 
+  const mainJudgmentPending = result.kind === 'main' && canRecoverMainJudgment(result.data);
   const mainPartialPreview =
     result.kind === 'main' && result.data.partialText
-      ? sanitizePartialStoryText(result.data.partialText)
+      ? mainJudgmentPending
+        ? result.data.partialText
+        : sanitizePartialStoryText(result.data.partialText)
       : '';
   const mainJudgeRefusal = result.kind === 'main' && isJudgeRefusalRun(result.data);
   const canAcceptPartialMain =
@@ -984,24 +990,17 @@ function NotificationDetail({
 
       <div className="activity-detail-actions">
         {canAcceptPartialMain && (
-          <button
-            type="button"
-            className={mainJudgeRefusal ? 'secondary' : 'primary'}
+          <AcceptPartialRunButton
+            judgeRefusal={mainJudgeRefusal}
+            judgmentPending={mainJudgmentPending}
             disabled={actionBusy}
-            title={
-              mainJudgeRefusal
-                ? '거절 판정 오탐인 경우 이 응답을 정식 장면으로 반영해요.'
-                : '여기까지 받아온 본문의 불완전한 꼬리를 정리해 정식 장면으로 반영해요.'
-            }
             onClick={() =>
               void runOperation(
                 () => callEndpoint(readerEndpoints.acceptPartialRun, { runId }),
-                onAcceptedPartial
+                onAccepted
               )
             }
-          >
-            {mainJudgeRefusal ? '그대로 본문에 반영' : '본문으로 살리기'}
-          </button>
+          />
         )}
         {canCancel && (
           <button
@@ -1057,6 +1056,18 @@ function NotificationDetail({
           >
             {'이어서 번역'}
           </button>
+        )}
+        {result.kind === 'job' && (
+          <TranslationCandidateAction
+            job={result.data}
+            disabled={actionBusy}
+            onAccept={() =>
+              void runOperation(
+                () => callEndpoint(readerEndpoints.acceptTranslationCandidate, { jobId: runId }),
+                onAccepted
+              )
+            }
+          />
         )}
         {canRejudgeJob && (
           <button

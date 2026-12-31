@@ -222,6 +222,15 @@
     padding: 0;
     min-height: 0;
   }
+  .translation-candidate-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: var(--leading-relaxed);
+    max-height: 55dvh;
+    overflow: auto;
+    margin-block: 12px;
+    text-align: start;
+  }
   .translation-placeholder {
     padding: 20px;
     border: var(--hairline) solid var(--line);

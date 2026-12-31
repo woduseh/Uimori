@@ -160,6 +160,11 @@ export const readerEndpoints = {
     method: 'POST',
     path: '/jobs/:jobId/rejudge',
   }),
+  acceptTranslationCandidate: defineEndpoint<typeof operations.acceptTranslationCandidate>()({
+    operation: 'reader.acceptTranslationCandidate',
+    method: 'POST',
+    path: '/jobs/:jobId/accept-translation',
+  }),
   continueJob: defineEndpoint<typeof operations.continueJob>()({
     operation: 'reader.continueJob',
     method: 'POST',

@@ -570,6 +570,11 @@ export const readerOperations = {
     z.strictObject({ jobId: id }),
     z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() })
   ),
+  acceptTranslationCandidate: defineOperation(
+    'reader.acceptTranslationCandidate',
+    z.strictObject({ jobId: id }),
+    z.looseObject({ id: z.string(), chatId: z.string(), status: z.literal('completed') })
+  ),
   continueJob: defineOperation(
     'reader.continueJob',
     z.strictObject({ jobId: id }),

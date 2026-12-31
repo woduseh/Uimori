@@ -265,11 +265,18 @@ export async function createApp(options: AppOptions): Promise<App> {
     track: (work) => runtime.track(work),
   });
 
-  const afterSource = (id: string, sourceId: string, replacedSourceId?: string) => {
+  const afterSource = (
+    id: string,
+    sourceId: string,
+    replacedSourceId?: string,
+    { allowModelCalls = true } = {}
+  ) => {
     if (replacedSourceId) runtime.abortStaleSceneJobs(replacedSourceId);
-    runtime.pumpJobs();
-    runtime.pumpIllustrations();
-    titles.afterSource(id, !runtime.admitted());
+    if (allowModelCalls) {
+      runtime.pumpJobs();
+      runtime.pumpIllustrations();
+      titles.afterSource(id, !runtime.admitted());
+    }
     presentationRuntime.precompute(sourceId);
   };
 

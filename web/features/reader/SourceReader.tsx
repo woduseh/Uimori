@@ -36,6 +36,7 @@ import type {
   SceneRewriteDialog as SceneRewriteDialogPanel,
 } from './SceneDialogs.js';
 import { SceneHeader, type SceneHeaderSlots } from './SceneHeader.js';
+import { jobActionEndpoints, TranslationCandidateAction } from './SceneJobWidgets.js';
 import type {
   SceneIllustrationDialogProps,
   SceneIllustrationDraft,
@@ -369,7 +370,9 @@ const SourceReaderContent = memo(function SourceReaderContent({
       setPending('');
     }
   };
-  const requestTranslation = (operation: 'request' | 'retranslate' | 'continue' | 'rejudge') => {
+  const requestTranslation = (
+    operation: 'request' | 'retranslate' | 'continue' | 'rejudge' | 'accept'
+  ) => {
     void action('translation', async () => {
       if (!mounted.current) return;
       if (operation === 'request' || operation === 'retranslate') {
@@ -381,10 +384,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
         );
       } else {
         if (!translation) return;
-        await callEndpoint(
-          operation === 'rejudge' ? readerEndpoints.rejudgeJob : readerEndpoints.continueJob,
-          { jobId: translation.id }
-        );
+        await callEndpoint(jobActionEndpoints[operation], { jobId: translation.id });
       }
       switchMode('translation');
       await refresh();
@@ -463,6 +463,13 @@ const SourceReaderContent = memo(function SourceReaderContent({
       {!sceneEnabled && <Badge className="scene-badge">{'컨텍스트에서 제외됨'}</Badge>}
       {validTranslation?.manual && mode === 'translation' && (
         <Badge className="scene-badge">{'직접 수정한 번역'}</Badge>
+      )}
+      {translation && activity && (validTranslation || mode === 'original') && (
+        <TranslationCandidateAction
+          job={translation}
+          disabled={!!pending || !!editor}
+          onAccept={() => requestTranslation('accept')}
+        />
       )}
       {validTranslation && representation.canRejudge && (
         <button
