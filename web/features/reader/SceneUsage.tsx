@@ -182,7 +182,7 @@ function summaryText(summary: NonNullable<NonNullable<SceneUsageReceipt['receipt
 }
 
 function useSceneUsageDetail(attemptId: string | undefined) {
-  const source = endpointRecord(readerEndpoints.readSceneDetail, {
+  const source = endpointRecord(readerEndpoints.readAttemptSceneUsage, {
     attemptId: attemptId ?? '',
   }) as RecordSource<SceneUsageDetail>;
   const query = useQuery<SceneUsageDetail>({

@@ -5,7 +5,7 @@ import { providerEndpoints } from '#contracts';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Activity as TestIcon, Globe as LocationIcon } from 'lucide-react';
 import type { ModelPreset } from '../../../core/product.js';
-import type { ProviderConnectionTest } from '#contracts';
+import type { ProviderTestStatus } from '#contracts';
 import { callEndpoint, definiteRejection } from '../../lib/api.js';
 import { ProviderRejectionNotice, rejectionMessage } from './provider-rejection.js';
 import { providerFailureKey } from './provider-failure.js';
@@ -21,7 +21,7 @@ import './ProviderModelTest.css';
 type TestDisplay = {
   pending: boolean;
   idempotencyKey: string;
-  result?: ProviderConnectionTest;
+  result?: ProviderTestStatus;
   error?: string;
   rejected?: boolean;
   cancelled?: boolean;
@@ -84,7 +84,7 @@ export function useProviderModelTests() {
     try {
       result = result
         ? await callEndpoint(
-            providerEndpoints.readConnectionTest,
+            providerEndpoints.readProviderTest,
             { id: result.id },
             controller.signal
           )
@@ -109,7 +109,7 @@ export function useProviderModelTests() {
         await pause(controller.signal);
         if (!active()) return;
         result = await callEndpoint(
-          providerEndpoints.readConnectionTest,
+          providerEndpoints.readProviderTest,
           { id: result.id },
           controller.signal
         );
@@ -149,7 +149,7 @@ export function useProviderModelTests() {
   return { records, start, cancel, dismiss };
 }
 
-const statusLabel: Record<ProviderConnectionTest['status'], string> = {
+const statusLabel: Record<ProviderTestStatus['status'], string> = {
   get running() {
     return '응답 확인 중…';
   },
@@ -173,7 +173,7 @@ const statusLabel: Record<ProviderConnectionTest['status'], string> = {
   },
 };
 function responded(record: TestDisplay | undefined): record is TestDisplay & {
-  result: ProviderConnectionTest & { latencyMs: number };
+  result: ProviderTestStatus & { latencyMs: number };
 } {
   return (
     !!record &&

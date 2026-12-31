@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { forkChat } from '../server/chat/chat-fork.js';
 import { exportChatTranscript } from '../server/chat/chat-transcript.js';
 import { rewindChatBranch, selectChatBranch } from '../server/chat/scene-tree.js';
-import { readHelperChatContext } from '../server/helper/helper-context.js';
+import { readHelperUserNotes } from '../server/helper/helper-user-notes-tools.js';
 import { executeMcpTool } from '../server/helper/mcp-tools.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { createTestStore } from './fixtures/story.js';
@@ -35,7 +35,7 @@ function branches() {
     return JSON.parse(block.text).note.id as string;
   };
   const preview = (atSourceId: string | null) =>
-    readHelperChatContext(store, chatId, { atSourceId }).notes.map((note) => note.text);
+    readHelperUserNotes(store, chatId, { atSourceId }).notes.map((note) => note.text);
   const current = () => store.userNotes.detail(chatId).notes.map((note) => note.text);
   const select = (targetHeadRevision: string) =>
     selectChatBranch(store, chatId, { targetHeadRevision });

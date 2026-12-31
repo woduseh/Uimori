@@ -1,15 +1,12 @@
 import type { FastifyInstance } from 'fastify';
-import { readerEndpoints, storyEndpoints } from '#contracts';
-import { readerOperations, storyOperations } from '#contracts/operations';
+import { storyEndpoints } from '#contracts';
+import { storyOperations } from '#contracts/operations';
 import { registerEndpoint } from '../endpoint.js';
 import type { Store } from '../store.js';
 
 export function userNotesRoutes(app: FastifyInstance, store: Store) {
-  registerEndpoint(
-    app,
-    readerEndpoints.readChatStory,
-    readerOperations.readChatStory,
-    ({ chatId }) => store.userNotes.detail(chatId)
+  registerEndpoint(app, storyEndpoints.readUserNotes, storyOperations.readUserNotes, ({ chatId }) =>
+    store.userNotes.detail(chatId)
   );
   registerEndpoint(
     app,

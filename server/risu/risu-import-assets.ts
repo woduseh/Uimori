@@ -4,7 +4,7 @@ import type { PreparedNativeTransferFile } from '../../core/native-transfer-vali
 import { RISU_IMPORT_MAX_ASSETS, type RisuImportKind } from '../../core/risu-import.js';
 import { decodeImage } from '../illustration/package-images.js';
 import { HttpError } from '../request-validation.js';
-import { object, string, type RisuCard, type RisuCardAsset } from './risu-import-card.js';
+import { asRecord, asString, type RisuCard, type RisuCardAsset } from './risu-import-types.js';
 import type { RisuImportFindings } from './risu-import-findings.js';
 import { AppError } from '../app-errors.js';
 
@@ -59,9 +59,9 @@ export function importRisuAssets({
   const assets = Array.isArray(card.assets) ? card.assets : [];
   if (assets.length > RISU_IMPORT_MAX_ASSETS) throw new AppError(400, 'RISU_IMPORT_INVALID_FILE');
   for (const [index, raw] of assets.entries()) {
-    const asset = object(raw) as RisuCardAsset,
-      uri = string(asset.uri),
-      name = string(asset.name) || `이미지 ${index + 1}`;
+    const asset = asRecord(raw) as RisuCardAsset,
+      uri = asString(asset.uri),
+      name = asString(asset.name) || `이미지 ${index + 1}`;
     const path = uri.replace(/^(?:embeded|embedded):\/\//iu, '');
     const read = /^(?:embeded|embedded):\/\//iu.test(uri) ? members.get(path) : undefined;
     if (!read) {

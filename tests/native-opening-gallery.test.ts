@@ -37,10 +37,8 @@ import {
 } from '../core/opening-gallery.js';
 import type { Content } from '../core/product.js';
 import { createHelperChat } from '../server/helper/helper-chat-lifecycle-tools.js';
-import {
-  patchHelperResource,
-  readHelperResource,
-} from '../server/helper/helper-resource-editing.js';
+import { patchHelperResource } from '../server/helper/helper-resource-editing.js';
+import { readHelperResource } from '../server/helper/helper-resource-reading.js';
 import { processImage } from '../server/illustration/image-processing.js';
 import { putImageBlob } from '../server/illustration/package-images.js';
 import { createEntity } from '../server/library/narrative-graph-store.js';

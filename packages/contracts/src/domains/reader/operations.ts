@@ -400,8 +400,8 @@ export const editSourceTranslationInput = z.strictObject({
 });
 
 export const readerOperations = {
-  readSceneDetail: defineOperation(
-    'reader.readSceneDetail',
+  readAttemptSceneUsage: defineOperation(
+    'reader.readAttemptSceneUsage',
     z.strictObject({ attemptId: id }),
     sceneUsageDetail
   ),
@@ -579,14 +579,6 @@ export const readerOperations = {
     'reader.continueJob',
     z.strictObject({ jobId: id }),
     z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() })
-  ),
-  readChatStory: defineOperation(
-    'reader.readChatStory',
-    z.strictObject({ chatId: id }),
-    z.looseObject({
-      notes: z.array(z.looseObject({ id: z.string(), text: z.string() })),
-      notesRevision: z.int().nonnegative(),
-    })
   ),
   applyRisuAction: defineOperation(
     'reader.applyRisuAction',

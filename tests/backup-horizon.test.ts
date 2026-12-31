@@ -25,7 +25,7 @@ import { retryRun } from '../server/execution/run-retry.js';
 import {
   validateModelSnapshot,
   validateProviderSettingVersion,
-} from '../server/providers/provider-archive.js';
+} from '../server/providers/provider-validation.js';
 import { DATABASE_SCHEMA_VERSION } from '../server/db/database-schema.js';
 import type { Connection, Content, PromptPreset } from '../core/product.js';
 

@@ -5,7 +5,7 @@ import { inspectSceneBranchTree } from '../server/chat/scene-branch-ops.js';
 import { updateSceneContext } from '../server/chat/scene-context.js';
 import { measureSql } from '../server/db/sql-metrics.js';
 import { invokeHelperSceneSearch } from '../server/helper/helper-scene-tools.js';
-import { readHelperChatIndex } from '../server/helper/helper-store-operations.js';
+import { readHelperChatIndex } from '../server/helper/helper-chat-read-tools.js';
 import { usageReport } from '../server/providers/usage-report.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { completedSource, createTestStore } from './fixtures/story.js';

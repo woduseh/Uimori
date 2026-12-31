@@ -29,7 +29,7 @@ import { DATABASE_SCHEMA_VERSION } from '../server/db/database-schema.js';
 import { restoreBackup } from '../server/db/restore-backup.js';
 import { readStoredRunSnapshot } from '../server/execution/run-projections.js';
 import { DEFAULT_READ_FIT } from '../server/helper/helper-read-fit.js';
-import { readHelperResource } from '../server/helper/helper-resource-editing.js';
+import { readHelperResource } from '../server/helper/helper-resource-reading.js';
 import { readImage } from '../server/illustration/image-storage.js';
 import { readNarrativeGraph } from '../server/library/narrative-graph-store.js';
 import {

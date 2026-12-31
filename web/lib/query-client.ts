@@ -104,7 +104,7 @@ export const queryKeys = {
   codexRuntime: ['codex-runtime'] as const,
   agentCliUpdates: ['agent-cli-updates'] as const,
   jev: ['jev'] as const,
-  connectionTest: (id: string) => ['connection-test', id] as const,
+  providerTest: (id: string) => ['provider-test', id] as const,
   connectionCatalog: (id: string, revision: number, updatedAt: string) =>
     ['connection-catalog', id, revision, updatedAt] as const,
   usagePrefix: ['usage'] as const,

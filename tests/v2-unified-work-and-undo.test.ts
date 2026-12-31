@@ -20,10 +20,8 @@ import {
 } from '../server/library/narrative-graph-store.js';
 import { saveResource, undoResource } from '../server/library/resource-service.js';
 import { saveHelperResource } from '../server/helper/helper-resource-tools.js';
-import {
-  patchHelperResource,
-  readHelperResource,
-} from '../server/helper/helper-resource-editing.js';
+import { patchHelperResource } from '../server/helper/helper-resource-editing.js';
+import { readHelperResource } from '../server/helper/helper-resource-reading.js';
 import { entityManageTool } from '../server/helper/actions/entity-actions.js';
 import type { AgentActionContext } from '../server/helper/agent-action-types.js';
 import { inspectNextRequest } from '../server/execution/request-preview.js';

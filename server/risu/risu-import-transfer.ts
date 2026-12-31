@@ -14,7 +14,7 @@ import {
   validatePreparedNativeTransfer,
   type PreparedNativeTransferFile,
 } from '../../core/native-transfer-validation.js';
-import { string, type RisuCard, type RisuCardInput } from './risu-import-card.js';
+import { asString, type RisuCard, type RisuCardInput } from './risu-import-types.js';
 import type { RisuImportFindings } from './risu-import-findings.js';
 
 type TransferInput = {
@@ -113,7 +113,7 @@ export function buildRisuTransfer({
     ...(convertedPersona ? { nativePersona: true } : {}),
     digest,
     title,
-    description: string(card.creator_notes),
+    description: asString(card.creator_notes),
     format: input.format,
     summary: { lore: pkg.lore.length, starts: pkg.starts!.length, images: pkg.images!.length },
     lore,

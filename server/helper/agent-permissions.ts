@@ -1,9 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
-import { promptEndpoints } from '#contracts';
+import { acpEndpoints } from '#contracts';
 import {
   type AgentPermissions,
-  promptOperations,
+  acpOperations,
   type UpdateAgentPermissions,
 } from '#contracts/operations';
 import { registerEndpoint } from '../endpoint.js';
@@ -54,19 +54,16 @@ export function updateAgentPermissions(
 }
 
 export function agentPermissionRoutes(app: FastifyInstance, store: Store, mcpEnabled = false) {
-  registerEndpoint(
-    app,
-    promptEndpoints.readAgentPermissions,
-    promptOperations.readAgentPermissions,
-    () => agentPermissions(store.db)
+  registerEndpoint(app, acpEndpoints.readAgentPermissions, acpOperations.readAgentPermissions, () =>
+    agentPermissions(store.db)
   );
   registerEndpoint(
     app,
-    promptEndpoints.updateAgentPermissions,
-    promptOperations.updateAgentPermissions,
+    acpEndpoints.updateAgentPermissions,
+    acpOperations.updateAgentPermissions,
     (input) => updateAgentPermissions(store, input)
   );
-  registerEndpoint(app, promptEndpoints.readMcpStatus, promptOperations.readMcpStatus, () => ({
+  registerEndpoint(app, acpEndpoints.readMcpStatus, acpOperations.readMcpStatus, () => ({
     enabled: mcpEnabled,
     endpoint: MCP_ROUTE,
     recentCalls: readMcpAuditLog(30),

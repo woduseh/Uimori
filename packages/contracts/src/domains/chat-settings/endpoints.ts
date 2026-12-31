@@ -7,8 +7,8 @@ export const chatSettingsEndpoints = {
     method: 'GET',
     path: '/chats/:chatId/options',
   }),
-  fixOptions: defineEndpoint<typeof operations.fixOptions>()({
-    operation: 'chat-settings.fixOptions',
+  saveFixedOptions: defineEndpoint<typeof operations.saveFixedOptions>()({
+    operation: 'chat-settings.saveFixedOptions',
     method: 'POST',
     path: '/chats/:chatId/options/fixed',
   }),

@@ -144,6 +144,14 @@ const validateWorkScriptsOutput = z.strictObject({
 });
 
 export const storyOperations = {
+  readUserNotes: defineOperation(
+    'story.readUserNotes',
+    z.strictObject(chatTarget),
+    z.looseObject({
+      notes: z.array(z.looseObject({ id: z.string(), text: z.string() })),
+      notesRevision: z.int().nonnegative(),
+    })
+  ),
   writeNote: defineOperation('story.writeNote', writeNoteInput, writeNoteOutput),
   readStoryUiPins: defineOperation(
     'story.readStoryUiPins',

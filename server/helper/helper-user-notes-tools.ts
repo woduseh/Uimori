@@ -2,7 +2,7 @@ import { HelperToolError } from '../app-errors.js';
 import { fields, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
 
-export function readHelperChatContext(store: Store, chatId: string, value: unknown = {}) {
+export function readHelperUserNotes(store: Store, chatId: string, value: unknown = {}) {
   const args = record(value);
   fields(args, ['atSourceId']);
   const chat = store.chat(chatId);

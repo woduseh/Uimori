@@ -1,4 +1,4 @@
-import { risuPresetEndpoints } from './domains/risuPreset/endpoints.js';
+import { risuPresetEndpoints } from './domains/risu-preset/endpoints.js';
 import { risuEndpoints } from './domains/risu/endpoints.js';
 import { appearanceEndpoints } from './domains/appearance/endpoints.js';
 import { chatEndpoints } from './domains/chat/endpoints.js';

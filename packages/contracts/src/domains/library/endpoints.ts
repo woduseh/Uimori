@@ -76,14 +76,14 @@ export const libraryEndpoints = {
     method: 'GET',
     path: '/revisions/:kind/:id/:revision',
   }),
-  previewContent: defineEndpoint<typeof operations.previewContent>()({
-    operation: 'library.previewContent',
+  previewRisuContent: defineEndpoint<typeof operations.previewRisuContent>()({
+    operation: 'library.previewRisuContent',
     method: 'GET',
     path: '/content/:id/risu-preview',
     cache: 'no-store',
   }),
-  previewContentDraft: defineEndpoint<typeof operations.previewContentDraft>()({
-    operation: 'library.previewContentDraft',
+  previewRisuContentDraft: defineEndpoint<typeof operations.previewRisuContentDraft>()({
+    operation: 'library.previewRisuContentDraft',
     method: 'POST',
     path: '/content/:id/risu-preview',
     bodyLimit: CONTENT_HTTP_BODY_MAX_BYTES,

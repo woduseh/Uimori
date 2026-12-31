@@ -1,5 +1,5 @@
 import type { ResourceKind } from '../../core/resource-editing.js';
-import { readHelperResource } from './helper-resource-editing.js';
+import { readHelperResource } from './helper-resource-reading.js';
 import { DEFAULT_READ_FIT, type HelperReadFit } from './helper-read-fit.js';
 import { HelperToolError } from '../app-errors.js';
 import { fields, HttpError, record, text } from '../request-validation.js';

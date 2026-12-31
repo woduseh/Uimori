@@ -3,6 +3,24 @@ import { ACP_MESSAGE_BODY_LIMIT } from './limits.js';
 import type { acpOperations as operations } from './operations.js';
 
 export const acpEndpoints = {
+  readAgentPermissions: defineEndpoint<typeof operations.readAgentPermissions>()({
+    operation: 'acp.readAgentPermissions',
+    method: 'GET',
+    path: '/agent-permissions',
+    cache: 'no-store',
+  }),
+  updateAgentPermissions: defineEndpoint<typeof operations.updateAgentPermissions>()({
+    operation: 'acp.updateAgentPermissions',
+    method: 'PUT',
+    path: '/agent-permissions',
+    cache: 'no-store',
+  }),
+  readMcpStatus: defineEndpoint<typeof operations.readMcpStatus>()({
+    operation: 'acp.readMcpStatus',
+    method: 'GET',
+    path: '/mcp-status',
+    cache: 'no-store',
+  }),
   readStatus: defineEndpoint<typeof operations.readStatus>()({
     operation: 'acp.readStatus',
     method: 'GET',

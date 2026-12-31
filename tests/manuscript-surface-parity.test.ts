@@ -6,7 +6,7 @@ import { readerDetail } from '../server/chat/reader.js';
 import { compareSceneTakes, inspectSceneBranchTree } from '../server/chat/scene-branch-ops.js';
 import { updateSceneContext } from '../server/chat/scene-context.js';
 import { appendManyHelperScenes, splitHelperScene } from '../server/chat/scene-manuscript-ops.js';
-import { readHelperChatIndex } from '../server/helper/helper-store-operations.js';
+import { readHelperChatIndex } from '../server/helper/helper-chat-read-tools.js';
 import { captureLogicalHistory } from '../server/library/prompt-snapshot.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { chatWithSource, createTestStore } from './fixtures/story.js';

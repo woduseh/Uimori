@@ -110,7 +110,7 @@ export function RisuDraftStartPreview({
     queryKey: queryKeys.risuDraftStartPreview(debounced.key),
     queryFn: async ({ signal }) => {
       const value = await callEndpoint(
-        libraryEndpoints.previewContentDraft,
+        libraryEndpoints.previewRisuContentDraft,
         {
           id: debounced.payload.contentId,
           revision: debounced.payload.revision,

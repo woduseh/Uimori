@@ -51,7 +51,7 @@ import {
   SAVED_MODEL_INPUT_KEYS,
   modelPricing,
   validateModelGeneration,
-} from '../providers/provider-archive.js';
+} from '../providers/provider-validation.js';
 
 import { validateMainWritingProgram } from '../../core/creative-preset.js';
 import {

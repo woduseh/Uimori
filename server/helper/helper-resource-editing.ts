@@ -71,13 +71,6 @@ import {
   targetPath,
 } from './helper-resource-paths.js';
 
-export {
-  readHelperResource,
-  readHelperEditor,
-  readHelperTextPage,
-  readResourceDocumentSlice,
-} from './helper-resource-reading.js';
-
 function patchFailure(
   changeIndex: number,
   change: unknown,

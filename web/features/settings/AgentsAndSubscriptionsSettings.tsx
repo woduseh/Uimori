@@ -6,7 +6,6 @@ import {
   acpEndpoints,
   type AgentCliUpdateStatus,
   type EndpointOutput,
-  promptEndpoints,
   providerEndpoints,
 } from '#contracts';
 import type { AcpConnectionState, AcpQuotaBucket, AcpStatus } from '../../../core/acp.js';
@@ -30,8 +29,8 @@ import { CodexSubscriptionSettings } from '../providers/CodexSubscriptionSetting
 import { type SettingsSaveRegistration, useSettingsSaveHandler } from './useSettingsSaveHandler.js';
 import './agents-and-subscriptions.css';
 
-type Permissions = EndpointOutput<typeof promptEndpoints.readAgentPermissions>;
-type McpAuditRow = EndpointOutput<typeof promptEndpoints.readMcpStatus>['recentCalls'][number];
+type Permissions = EndpointOutput<typeof acpEndpoints.readAgentPermissions>;
+type McpAuditRow = EndpointOutput<typeof acpEndpoints.readMcpStatus>['recentCalls'][number];
 type Name = keyof Permissions;
 type Pending = { value: boolean; request: number };
 
@@ -157,12 +156,12 @@ export function AgentsAndSubscriptionsSettings({
   });
   const query = useQuery({
     queryKey: queryKeys.agentPermissions,
-    queryFn: ({ signal }) => callEndpoint(promptEndpoints.readAgentPermissions, {}, signal),
+    queryFn: ({ signal }) => callEndpoint(acpEndpoints.readAgentPermissions, {}, signal),
     enabled: active,
   });
   const mcpStatusQuery = useQuery({
     queryKey: queryKeys.mcpStatus,
-    queryFn: ({ signal }) => callEndpoint(promptEndpoints.readMcpStatus, {}, signal),
+    queryFn: ({ signal }) => callEndpoint(acpEndpoints.readMcpStatus, {}, signal),
     enabled: active,
   });
 
@@ -292,7 +291,7 @@ export function AgentsAndSubscriptionsSettings({
   function change(name: Name, value: boolean) {
     const request = ++requests.current;
     setPending((current) => ({ ...current, [name]: { value, request } }));
-    void callEndpoint(promptEndpoints.updateAgentPermissions, { [name]: value })
+    void callEndpoint(acpEndpoints.updateAgentPermissions, { [name]: value })
       .then((answer) => {
         if (request <= (freshest.current[name] ?? 0)) return;
         freshest.current[name] = request;

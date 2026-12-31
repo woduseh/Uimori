@@ -20,7 +20,7 @@ import type { TranslationJobBridge } from './translation-executor.js';
 import type { Controls } from '../controls.js';
 import { captureTranslationReferences } from './translation-context.js';
 import { autoTranslationDefaults } from './auto-translation-defaults.js';
-import { validateModelSnapshot } from '../providers/provider-archive.js';
+import { validateModelSnapshot } from '../providers/provider-validation.js';
 import { recoverableBatchJob } from '../providers/provider-batch.js';
 import type { ToolEvent } from '../../core/types.js';
 import type { TranslationExecutionInput } from '../../core/translation-execution.js';

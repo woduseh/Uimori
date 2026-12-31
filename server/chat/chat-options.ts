@@ -8,7 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import { chatSettingsEndpoints } from '#contracts';
 import {
   chatSettingsOperations,
-  fixOptionsInput,
+  saveFixedOptionsInput,
   stageOptionsInput,
   type ChatOptionsCancel,
   type ChatOptionsCommand,
@@ -287,16 +287,16 @@ export class ChatOptionsStore {
 export function helperOptionState({ program, controls, ...state }: ChatOptionState) {
   return { ...state, definitions: controls ?? promptControls(program) };
 }
-const optionValues = fixOptionsInput.shape.values;
+const optionValues = saveFixedOptionsInput.shape.values;
 const helperOptionInputs = {
   read: z.strictObject({}),
   stage: stageOptionsInput.omit({ chatId: true, operationId: true }),
-  fix: fixOptionsInput.omit({ chatId: true, operationId: true, values: true }).extend({
+  fix: saveFixedOptionsInput.omit({ chatId: true, operationId: true, values: true }).extend({
     values: optionValues.optional(),
     set: optionValues.optional(),
     unset: z.array(z.string()).optional(),
   }),
-  command: fixOptionsInput.omit({ chatId: true }),
+  command: saveFixedOptionsInput.omit({ chatId: true }),
 };
 
 export function readHelperOptions(store: Store, chatId: string, args: unknown) {
@@ -374,8 +374,11 @@ export function chatOptionRoutes(app: FastifyInstance, store: Store): void {
   registerEndpoint(app, endpoints.readOptions, operations.readOptions, ({ chatId }) =>
     service.get(chatId)
   );
-  registerEndpoint(app, endpoints.fixOptions, operations.fixOptions, ({ chatId, ...command }) =>
-    service.fixed(chatId, command, requestId(command.operationId))
+  registerEndpoint(
+    app,
+    endpoints.saveFixedOptions,
+    operations.saveFixedOptions,
+    ({ chatId, ...command }) => service.fixed(chatId, command, requestId(command.operationId))
   );
   registerEndpoint(app, endpoints.stageOptions, operations.stageOptions, ({ chatId, ...command }) =>
     service.stage(chatId, command, requestId(command.operationId))

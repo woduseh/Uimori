@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { readCharacterCardPath } from './character-card-file.js';
 import { analyzeNativeRisuImport } from './risu-native-import.js';
 import { IMAGE_PROCESSING_SLOTS, processImage } from '../illustration/image-processing.js';
-import { object, string } from './risu-import-card.js';
+import { asRecord, asString } from './risu-import-types.js';
 import type { PreparedRisuAsset } from './risu-import-assets.js';
 import {
   RISU_IMPORT_MAX_ASSETS,
@@ -74,7 +74,7 @@ async function prepareRisuInWorker(input: {
   const entries: { uri: string; read: () => Buffer }[] = [];
   const uris = new Set<string>();
   for (const raw of card.card.assets ?? []) {
-    const uri = string(object(raw).uri);
+    const uri = asString(asRecord(raw).uri);
     if (uris.has(uri)) continue;
     const path = uri.replace(/^(?:embeded|embedded):\/\//iu, '');
     const read = /^(?:embeded|embedded):\/\//iu.test(uri) ? card.members.get(path) : undefined;

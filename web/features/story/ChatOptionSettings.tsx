@@ -72,12 +72,12 @@ type Props = {
   onBusyChange: (busy: boolean) => void;
 };
 type Operation =
-  | { kind: 'fixed'; input: EndpointInput<typeof endpoints.fixOptions> }
+  | { kind: 'fixed'; input: EndpointInput<typeof endpoints.saveFixedOptions> }
   | { kind: 'oneoff'; input: EndpointInput<typeof endpoints.stageOptions> }
   | { kind: 'cancel'; input: EndpointInput<typeof endpoints.cancelStagedOptions> };
 const send = (operation: Operation) =>
   operation.kind === 'fixed'
-    ? callEndpoint(endpoints.fixOptions, operation.input)
+    ? callEndpoint(endpoints.saveFixedOptions, operation.input)
     : operation.kind === 'oneoff'
       ? callEndpoint(endpoints.stageOptions, operation.input)
       : callEndpoint(endpoints.cancelStagedOptions, operation.input);

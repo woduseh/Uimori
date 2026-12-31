@@ -9,9 +9,9 @@ import type {
 } from '../agent-action-types.js';
 import { diagnoseCode, previewCode } from '../helper-code-tools.js';
 import { listHelperImages, readHelperImage } from '../helper-image-tools.js';
-import { patchHelperResources } from '../helper-resource-batch.js';
-import { readHelperEditor, readHelperTextPage } from '../helper-resource-editing.js';
-import { readHelperResources } from '../helper-resource-inspection.js';
+import { patchHelperResources } from '../helper-resource-batch-patch.js';
+import { readHelperEditor, readHelperTextPage } from '../helper-resource-reading.js';
+import { readHelperResources } from '../helper-resource-batch-read.js';
 import {
   HELPER_ASSET_KINDS,
   prepareHelperAssetUpload,
@@ -35,7 +35,7 @@ import {
   undoHelperResource,
   updateImageMetadata,
 } from '../helper-resource-tools.js';
-import { organizeHelperLibrary } from '../helper-store-operations.js';
+import { organizeHelperLibrary } from '../helper-library-organization-tools.js';
 import {
   itemId,
   libraryOrganizeBodySchema,

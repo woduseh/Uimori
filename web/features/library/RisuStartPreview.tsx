@@ -33,7 +33,7 @@ export function RisuStartPreview({
     queryKey: queryKeys.risuStartPreview(identity, viewportKey),
     queryFn: ({ signal }) =>
       callEndpoint(
-        libraryEndpoints.previewContent,
+        libraryEndpoints.previewRisuContent,
         {
           id: content.id,
           revision: content.revision,

@@ -18,6 +18,7 @@
 ## 2. 도메인별 핵심 진입 파일
 
 - **서버 진입·라우트·오류**: `server/index.ts`, `server/app.ts`, `server/app-errors.ts`
+- HTTP 계약은 `packages/contracts/src/domains/`에서 찾는다. 에이전트 권한과 MCP 상태는 `acp/`, 사용자 메모 조회·저장은 `story/`, Risu 프리셋 가져오기는 `risu-preset/`에 있다. `tests/architecture-invariants.test.ts`가 계약과 실제 라우트의 일치를 검사한다.
 - **SQLite 스키마·마이그레이션·백업**: `server/db/schema-ddl.ts`(정본 DDL), `server/db/database-schema.ts`(`DATABASE_SCHEMA_VERSION`·마이그레이션), `server/store.ts`, `server/db/backup-service.ts`, `server/db/restore-backup.ts`, `server/db/blob-store.ts` (호환 검증: `tests/schema-migration-equivalence.test.ts`)
 - **인증·세션·MCP 접근 검사**: `server/auth-routes.ts`
 - **사용자 메모와 정정**은 `core/user-notes.ts`에 정의한다. 저장과 조회는 `server/story/user-notes-routes.ts`, `server/story/user-notes-store.ts`에서, 편집은 `web/features/story/UserNotesPanel.tsx`, `web/features/story/UserNotesEditor.tsx`에서 처리한다. 채팅의 **작가 노트**(`ChatProfile.authorNote`)는 `web/features/story/DirectingPanel.tsx`에서 따로 편집한다.
@@ -47,13 +48,27 @@
 
 - **채팅·실행·스트림·재시도**: `server/execution/run-executor.ts`, `server/execution/main-request.ts`, `server/execution/tool-diagnostics-format.ts`, `server/chat/`
 - `web/features/story/`의 `useStory.ts`에서 채팅 전환을 조율한다. 요청과 복구는 `useStoryRequests.ts`, 갈림길은 `useStoryBranches.ts`, 빠른 설정은 `useStorySettings.ts`에 있다. 중복 조회는 `useReaderLoader.ts`의 진행 중인 요청과 `web/lib/query-client.ts`의 무효화 큐를 구분해 확인한다.
+- 리더 본문 조회(`readReader`)는 `server/execution/execution-routes.ts`에 등록한다. 모델 호출별 장면 사용량과 로어, 작업 추적은 `server/chat/reader-diagnostics-routes.ts`를 본다.
 - **리더**: `web/features/workspace/StoryReaderStage.tsx`에서 화면을 조립한다. 인접 장면 갱신과 재시도 표시는 `StoryReaderConversation.tsx`와 `useReaderSceneIndex.ts`, 작품 상태와 스크립트는 `useStoryReaderRuntime.tsx`, 페이지 응답 병합은 `web/features/story/reader-page-cache.ts`에서 확인한다.
 - 번역 전환과 편집은 `web/features/reader/useSceneReading.ts`, `web/features/reader/useSceneTextEditing.ts`를 본다. 삽화가 도착할 때 원고가 밀리면 `tests/illustration-browser.spec.ts`에서 진행 중인 작업과 완료 상태를 둘 다 확인한다. 기존 요소가 `position: absolute`로 바뀌면 Chromium의 스크롤 보정이 풀릴 수 있다.
 - 원고 문단과 검색 위치는 `core/source-blocks.ts`에서 정한다. `server/chat/manuscript-search-worker.ts`는 소스에서도 직접 실행하므로 상대 경로로 가져오는 런타임 모듈은 `.ts`로 적는다. 배포 빌드에서 `tsconfig.server.json`이 `.js`로 바꾼다. 색인 전후 위치는 `tests/reader-batching.test.ts`에서 검사한다.
 - **프로바이더·배치·Deferred·Codex**: `core/web-search.ts`, `core/provider-sse.ts`, `core/vertex-protocol.ts`, `core/vertex-decoder.ts`, `core/anthropic-protocol.ts`, `core/openai-batch-protocol.ts`, `server/providers/openai-batch-adapter.ts`, `server/providers/provider-runtime.ts`, `server/providers/provider-batch.ts`, `server/providers/codex-runtime.ts`, `server/providers/agent-runtime-routes.ts`, `web/features/providers/ProviderManagement.tsx`, `web/features/providers/CodexSubscriptionSettings.tsx`(구독 연결)
+- 연결·모델·스냅샷 검증은 `server/providers/provider-validation.ts`, 모델 테스트 실행과 결과 조회는 `server/providers/provider-model-test.ts`에서 처리한다. 테스트 기록은 `provider_connection_tests`에 저장한다.
 - **Risu 네이티브·내보내기/가져오기**: `server/risu/risu-native-runtime.ts`, `server/risu/risu-native-lua-session.ts`, `server/risu/risu-export.ts`, `server/risu/risu-import.ts`, `web/features/reader/StoryUiSurface.tsx`
+- 가져오는 카드의 입력 타입과 값 변환 함수(`asString`, `asRecord`)는 `server/risu/risu-import-types.ts`에 있다.
 - **삽화·도우미(ACP)·MCP·CLI**: `core/illustration.ts`, `core/illustration-prompts.ts`(프롬프트 계약·요청·파싱), `core/illustration-partial-json.ts`(중단된 응답 복구·이어 쓰기), `core/acp.ts`, `web/features/helper/acp-status.ts`, `web/features/helper/AcpModelPicker.tsx`, `server/illustration/illustrations.ts`(예약·재생성·진입), `illustration-queries.ts`(조회·배치), `illustration-lifecycle.ts`(실행·재시도·삭제), `server/illustration/illustration-runner.ts`, `server/acp/acp-runtime.ts`(프로세스·턴), `acp-session-lifecycle.ts`(세션·이력), `acp-turn-handler.ts`(스트림·권한), `acp-probes.ts`(프로브), `acp-runtime-helpers.ts`(공통·컨텍스트), `server/acp/internal-mcp.ts`, `server/agent-cli-updater.ts`, `server/helper/helper-resource-editing.ts`(수정), `helper-resource-reading.ts`(조회), `helper-resource-paths.ts`(경로 검증), `server/helper/mcp-tools.ts`
 - **스타일·테마·토큰**: `web/style.css`, `web/styles/`, `tests/web-style-tokens.test.ts`
+
+### 도우미 도구 구현 (`server/helper/`)
+
+| 작업 | 진입 파일 |
+| --- | --- |
+| 채팅 목록과 장면 색인 조회, 사용자 메모 조회 | `helper-chat-read-tools.ts`, `helper-user-notes-tools.ts` |
+| 저장된 장면 편집, 유료 집필·번역 요청 | `helper-scene-tools.ts`, `helper-scene-generation-tools.ts` |
+| 서재 폴더와 항목 정리 | `helper-library-organization-tools.ts` |
+| 자료 일괄 조회, 일괄 수정 | `helper-resource-batch-read.ts`, `helper-resource-batch-patch.ts` |
+| 설정 변경, 모델 삭제 전 참조 확인 | `helper-settings-tools.ts`, `helper-model-in-use.ts` |
+| 글꼴·팔레트·테마 관리, 삽화 프리셋 선택과 미리보기 | `helper-appearance-tools.ts`, `helper-illustration-preset-tools.ts` |
 
 ## 3. 빠른 검증 & UI 시각 점검
 

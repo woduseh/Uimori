@@ -99,7 +99,7 @@ export function useStorySettings(session: StorySession, promptWorkspace: PromptW
           const state = (await callEndpoint(chatSettingsEndpoints.readOptions, {
             chatId,
           })) as ChatOptionState;
-          await callEndpoint(chatSettingsEndpoints.fixOptions, {
+          await callEndpoint(chatSettingsEndpoints.saveFixedOptions, {
             chatId,
             operationId: crypto.randomUUID(),
             binding: state.binding,
@@ -135,7 +135,7 @@ export function useStorySettings(session: StorySession, promptWorkspace: PromptW
             throw new UiError(
               '채팅의 창작 프롬프트가 바뀌었어요. 옵션 프리셋을 다시 확인해 주세요.'
             );
-          await callEndpoint(chatSettingsEndpoints.fixOptions, {
+          await callEndpoint(chatSettingsEndpoints.saveFixedOptions, {
             chatId,
             operationId: crypto.randomUUID(),
             binding: state.binding,

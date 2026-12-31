@@ -1,4 +1,4 @@
-import { readerEndpoints, storyEndpoints } from '#contracts';
+import { storyEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toUiMessage } from '../../lib/api-errors.js';
 
@@ -61,7 +61,7 @@ function UserNotesPanelEditor({
   const query = useQuery<UserNotesDetail>({
     queryKey: queryKeys.storyDetail(chatId, scopeKey),
     queryFn: ({ signal }) =>
-      callEndpoint(readerEndpoints.readChatStory, { chatId }, signal) as Promise<UserNotesDetail>,
+      callEndpoint(storyEndpoints.readUserNotes, { chatId }, signal) as Promise<UserNotesDetail>,
     enabled: active,
   });
   const detail = query.data ?? null;
@@ -85,7 +85,7 @@ function UserNotesPanelEditor({
     await queryClient.fetchQuery({
       queryKey: queryKeys.storyDetail(chatId, scopeKey),
       queryFn: ({ signal }) =>
-        callEndpoint(readerEndpoints.readChatStory, { chatId }, signal) as Promise<UserNotesDetail>,
+        callEndpoint(storyEndpoints.readUserNotes, { chatId }, signal) as Promise<UserNotesDetail>,
       staleTime: 0,
     });
   }

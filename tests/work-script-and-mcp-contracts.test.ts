@@ -26,7 +26,7 @@ import { createChatAsync } from '../server/chat/chat-creation.js';
 import { DATABASE_SCHEMA_VERSION } from '../server/db/database-schema.js';
 import { diagnoseCode } from '../server/helper/helper-code-tools.js';
 import { DEFAULT_READ_FIT } from '../server/helper/helper-read-fit.js';
-import { readHelperResource } from '../server/helper/helper-resource-editing.js';
+import { readHelperResource } from '../server/helper/helper-resource-reading.js';
 import {
   listMcpResources,
   MCP_CAPABILITIES_URI,

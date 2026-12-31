@@ -62,10 +62,8 @@ import { releaseEndedSnapshot } from '../server/execution/execution-snapshot.js'
 import { requestInput } from '../server/execution/main-host-context.js';
 import { inspectNextRequest } from '../server/execution/request-preview.js';
 import { freezeReservationSnapshot } from '../server/execution/reservation-snapshot.js';
-import {
-  patchHelperResource,
-  readHelperResource,
-} from '../server/helper/helper-resource-editing.js';
+import { patchHelperResource } from '../server/helper/helper-resource-editing.js';
+import { readHelperResource } from '../server/helper/helper-resource-reading.js';
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
 import { compileNativePresetToSemanticIr } from '../server/library/native-pheme-preset.js';
 import {

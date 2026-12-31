@@ -70,14 +70,11 @@ import { revalidatePrivateJson } from './private-etag.js';
 import { registerAuthRoutes } from './auth-routes.js';
 import { workspaceRoutes } from './library/workspace-routes.js';
 import { promptWorkspaceRoutes } from './library/prompt-workspace.js';
-import {
-  connectionTestRoutes,
-  createConnectionTestRunner,
-} from './providers/provider-connection-test.js';
+import { modelTestRoutes, createModelTestRunner } from './providers/provider-model-test.js';
 import { createProviderRuntime } from './providers/provider-runtime.js';
 import { PushService, pushRoutes } from './push-service.js';
 import type { PushSender } from './push-transport.js';
-import { readerRoutes } from './chat/reader-routes.js';
+import { readerDiagnosticsRoutes } from './chat/reader-diagnostics-routes.js';
 import { readingStateRoutes } from './chat/reading-state.js';
 import { requestMetricsRoutes } from './request-metrics.js';
 import { HttpError } from './request-validation.js';
@@ -236,7 +233,7 @@ export async function createApp(options: AppOptions): Promise<App> {
 
   let acp!: AcpRuntime;
   let titles!: ChatTitleService;
-  let connectionTests!: ReturnType<typeof createConnectionTestRunner>;
+  let connectionTests!: ReturnType<typeof createModelTestRunner>;
   let pushService: PushService | undefined;
   let backups!: BackupService;
   let manuscriptSearch!: ManuscriptSearch;
@@ -348,7 +345,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     },
   });
 
-  connectionTests = createConnectionTestRunner(store, {
+  connectionTests = createModelTestRunner(store, {
     resolveCredential,
     executeCodex,
     signal: runtime.signal,
@@ -478,7 +475,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   manuscriptSearchRoutes(app, manuscriptSearch);
   readingStateRoutes(app, store);
   usageRoutes(app, store);
-  readerRoutes(app, store);
+  readerDiagnosticsRoutes(app, store);
   acpRoutes(app, acp, session.authenticated);
   internalMcpRoutes(app, {
     store,
@@ -593,7 +590,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     track: (work) => runtime.track(work),
   });
   responseStreamRoutes(app, streams);
-  connectionTestRoutes(app, connectionTests, session.authenticated);
+  modelTestRoutes(app, connectionTests, session.authenticated);
   agentRuntimeRoutes(app, codex, cliUpdater);
   jevProviderRoutes(app, store, jevCredentials, {
     signal: runtime.signal,

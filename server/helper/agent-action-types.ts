@@ -5,12 +5,12 @@ import type { Job, Run } from '../../core/types.js';
 import type { Json, ProviderTool } from '../../core/transport.js';
 import { HelperToolError } from '../app-errors.js';
 import type { SynchronousResult } from '../db/synchronous-transaction.js';
-import type { ConnectionTestRunner } from '../providers/provider-connection-test.js';
+import type { ModelTestRunner } from '../providers/provider-model-test.js';
 import type { Store } from '../store.js';
 import type { SaveAcpImageInput, StageUimoriImageInput } from '../acp/acp-image-airlock.js';
 import type { AcpScriptRunInput, AcpScriptRunResult } from '../acp/acp-script-runner.js';
 import type { HelperReadFit } from './helper-read-fit.js';
-import type { HelperStoryEffects } from './helper-story-tools.js';
+import type { HelperStoryEffects } from './helper-scene-generation-tools.js';
 
 export type JsonSchema = {
   properties?: Record<string, Json>;
@@ -25,7 +25,7 @@ export type HelperImageRead = {
 };
 
 export type AcpToolServices = {
-  connectionTests?: ConnectionTestRunner;
+  connectionTests?: ModelTestRunner;
   testMode?: boolean;
   story?: HelperStoryEffects & {
     started: (work: { run: Run } | { job: Job }) => void;

@@ -31,10 +31,8 @@ import { createChat } from '../server/chat/chat-creation.js';
 import { readerDetail } from '../server/chat/reader.js';
 import { inspectNextRequest } from '../server/execution/request-preview.js';
 import { freezeReservationSnapshot } from '../server/execution/reservation-snapshot.js';
-import {
-  patchHelperResource,
-  readHelperResource,
-} from '../server/helper/helper-resource-editing.js';
+import { patchHelperResource } from '../server/helper/helper-resource-editing.js';
+import { readHelperResource } from '../server/helper/helper-resource-reading.js';
 import {
   exportNativeArchive,
   prepareNativeArchive,

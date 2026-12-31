@@ -2,7 +2,7 @@ import type { RisuContent } from '../../core/risu-content.js';
 import type { RisuContentSource } from '../../core/risu-native.js';
 import { nativeRisuTriggers } from '../../core/risu-native.js';
 import { importRisuAssets, type PreparedRisuAsset } from './risu-import-assets.js';
-import { object, string, type RisuCard, type RisuCardInput } from './risu-import-card.js';
+import { asRecord, asString, type RisuCard, type RisuCardInput } from './risu-import-types.js';
 import { createRisuImportFindings } from './risu-import-findings.js';
 import { projectNativeRisuPackage } from './risu-native-projection.js';
 import { buildRisuTransfer } from './risu-import-transfer.js';
@@ -27,7 +27,7 @@ export function analyzeNativeRisuImport(
   const card = input.card as RisuCard;
   const title = text(card.name, 'card name', 200);
   const findings = createRisuImportFindings();
-  const notes = string(card.creator_notes);
+  const notes = asString(card.creator_notes);
   const description =
     notes ||
     (input.kind !== 'module' ? `Risu 캐릭터 카드에서 가져온 자료: ${input.source.name}` : '');
@@ -49,10 +49,10 @@ export function analyzeNativeRisuImport(
     sourceHash: input.hash,
     assets: assets.packageImages.map((image) => {
       const index = Number(image.id.slice('image-'.length));
-      const source = object(card.assets?.[index]);
+      const source = asRecord(card.assets?.[index]);
       return {
-        name: string(source.name) || image.title,
-        uri: string(source.uri),
+        name: asString(source.name) || image.title,
+        uri: asString(source.uri),
         imageId: image.id,
       };
     }),
@@ -78,11 +78,11 @@ export function analyzeNativeRisuImport(
       (trigger) =>
         Array.isArray(trigger.effect) &&
         trigger.effect.some((raw) => {
-          const effect = object(raw);
+          const effect = asRecord(raw);
           return (
-            /LLM/iu.test(string(effect.type)) ||
+            /LLM/iu.test(asString(effect.type)) ||
             (effect.type === 'triggerlua' &&
-              /\b(?:LLM|axLLM|simpleLLM)\s*\(/u.test(string(effect.code)))
+              /\b(?:LLM|axLLM|simpleLLM)\s*\(/u.test(asString(effect.code)))
           );
         })
     )
