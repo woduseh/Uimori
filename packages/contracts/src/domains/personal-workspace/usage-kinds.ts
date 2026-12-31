@@ -7,6 +7,7 @@ export const USAGE_KINDS = [
   'story-guide',
   'summary',
   'advisor',
+  'selection-revision',
   'helper',
   'helper-artifact',
   'judgment',

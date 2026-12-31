@@ -73,7 +73,7 @@ import { parseVertexEndpoint } from '../../core/vertex-location.js';
 const modelRoles = [
   'main',
   'translation',
-  'helper',
+  'selectionRevision',
   'illustrationPrompt',
   'context',
   'script',
@@ -163,7 +163,9 @@ function settingGroup(setting: string) {
 
 function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId?: string) {
   fields(args, ['setting', 'expectedRevision', 'value']);
-  const setting = text(args.setting, 'setting', 100);
+  const requestedSetting = text(args.setting, 'setting', 100);
+  const setting =
+    requestedSetting === 'global.helperModel' ? 'global.selectionRevisionModel' : requestedSetting;
   if (!(settings as readonly string[]).includes(setting))
     throw new HelperToolError(
       400,

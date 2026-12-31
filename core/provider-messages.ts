@@ -207,7 +207,7 @@ export function requestDataBlocks(
   }
   const { history, catalog, source, controls, task, ...rest } = input;
   if (
-    !['main', 'helper'].includes(role) ||
+    !['main', 'selectionRevision'].includes(role) ||
     history === undefined ||
     (Array.isArray(history) && !history.length && (!Array.isArray(catalog) || !catalog.length))
   )

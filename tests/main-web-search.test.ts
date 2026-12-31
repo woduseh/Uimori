@@ -133,7 +133,7 @@ async function makeSemanticSnapshot(
 }
 
 describe('main web.search capability, settings, and prefix cache invariance', () => {
-  test('defaults to enabled, supports Gemini 2/3/4 + Responses + Anthropic + Codex, and falls back to helperModel or contextModel for unsupported main protocols', async () => {
+  test('defaults to enabled, supports Gemini 2/3/4 + Responses + Anthropic + Codex, and falls back to selectionRevisionModel or contextModel for unsupported main protocols', async () => {
     expect(DEFAULT_CHAT_GENERATION_DEFAULTS.webSearch).toBe(true);
     expect(webSearchEnabled(undefined)).toBe(true);
     expect(webSearchEnabled({})).toBe(true);
@@ -163,7 +163,7 @@ describe('main web.search capability, settings, and prefix cache invariance', ()
       'deepseek-v4-pro',
       'https://api.deepseek.com/v1'
     );
-    const geminiHelper = makeModelSnapshot(
+    const geminiRevision = makeModelSnapshot(
       'google-gemini-v1',
       'gemini-3.8-flash',
       'https://generativelanguage.googleapis.com/v1beta'
@@ -180,21 +180,31 @@ describe('main web.search capability, settings, and prefix cache invariance', ()
       buildMainProviderRequest(noFallbackSnap).request.stable.tools.map((t) => t.name)
     ).not.toContain(WEB_SEARCH_TOOL_NAME);
 
-    const helperFallbackSnap = await makeSemanticSnapshot(deepseekMain, {
-      helperModel: geminiHelper,
+    const revisionFallbackSnap = await makeSemanticSnapshot(deepseekMain, {
+      selectionRevisionModel: geminiRevision,
       contextModel: responsesContext,
     });
-    expect(resolveMainWebSearchTarget(helperFallbackSnap.profile)?.id).toBe(geminiHelper.id);
+    expect(resolveMainWebSearchTarget(revisionFallbackSnap.profile)?.id).toBe(geminiRevision.id);
     expect(
-      buildMainProviderRequest(helperFallbackSnap).request.stable.tools.map((t) => t.name)
+      buildMainProviderRequest(revisionFallbackSnap).request.stable.tools.map((t) => t.name)
     ).toContain(WEB_SEARCH_TOOL_NAME);
+
+    const legacyProfile = {
+      ...noFallbackSnap.profile!,
+      helperModel: geminiRevision,
+      contextModel: responsesContext,
+    };
+    expect(resolveMainWebSearchTarget(legacyProfile)).toBe(geminiRevision);
+    expect(
+      resolveMainWebSearchTarget({ ...legacyProfile, selectionRevisionModel: responsesContext })
+    ).toBe(responsesContext);
 
     const contextFallbackSnap = await makeSemanticSnapshot(deepseekMain, {
       contextModel: responsesContext,
     });
     expect(resolveMainWebSearchTarget(contextFallbackSnap.profile)?.id).toBe(responsesContext.id);
 
-    const disabledSnap = structuredClone(helperFallbackSnap);
+    const disabledSnap = structuredClone(revisionFallbackSnap);
     disabledSnap.settings.webSearch = false;
     expect(
       buildMainProviderRequest(disabledSnap).request.stable.tools.map((t) => t.name)
@@ -534,13 +544,19 @@ describe('main web.search runtime subcall execution, parallel dedup, accounting,
     expect(readerRun?.sceneUsage?.inputTokens).toBe(380);
   });
 
-  test('routes subcall to fallback helperModel when main is DeepSeek, handles subcall errors without retrying paid calls, and aborts cleanly on cancellation', async () => {
+  test('routes subcall to fallback selectionRevisionModel when main is DeepSeek, handles subcall errors without retrying paid calls, and aborts cleanly on cancellation', async () => {
     const deepseekEndpoint = 'https://api.deepseek.com/v1';
     const geminiEndpoint = 'https://generativelanguage.googleapis.com/v1beta';
     const deepseekMain = makeModelSnapshot('deepseek-chat-v1', 'deepseek-v4-pro', deepseekEndpoint);
-    const geminiHelper = makeModelSnapshot('google-gemini-v1', 'gemini-3.8-flash', geminiEndpoint);
+    const geminiRevision = makeModelSnapshot(
+      'google-gemini-v1',
+      'gemini-3.8-flash',
+      geminiEndpoint
+    );
 
-    const snap = await makeSemanticSnapshot(deepseekMain, { helperModel: geminiHelper });
+    const snap = await makeSemanticSnapshot(deepseekMain, {
+      selectionRevisionModel: geminiRevision,
+    });
 
     const writeChatSse = (response: Parameters<typeof writeSse>[0], events: Json[]) => {
       response.writeHead(200, { 'content-type': 'text/event-stream' });

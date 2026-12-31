@@ -181,10 +181,10 @@ test('encodeVertex supports Vertex Deferred mode with service_tier deferred, bac
   );
 });
 
-test('google-gemini-v1 enables native google_search for helper Gemini 4 models and allows combining with function tools', () => {
+test('google-gemini-v1 enables native google_search for Gemini 4 search requests and allows combining with function tools', () => {
   const protocol = 'google-gemini-v1' as const;
   const input = request();
-  input.role = 'helper';
+  input.input.controls.purpose = 'web-search';
   input.modelId = 'gemini-4-neon';
   input.webSearch = true;
   const combined = encodeVertex(input, protocol);
@@ -204,9 +204,12 @@ test('google-gemini-v1 enables native google_search for helper Gemini 4 models a
   expect(bodyObject(searchOnly.body).tools).toEqual([{ type: 'google_search' }]);
   expect(bodyObject(searchOnly.body).generation_config).not.toHaveProperty('tool_choice');
 
-  input.role = 'main';
+  input.role = 'selectionRevision';
   expect(() => encodeVertex(input, protocol)).toThrow('INVALID_WEB_SEARCH');
-  input.role = 'helper';
+  input.role = 'main';
+  delete input.input.controls.purpose;
+  expect(() => encodeVertex(input, protocol)).toThrow('INVALID_WEB_SEARCH');
+  input.input.controls.purpose = 'web-search';
   input.modelId = 'gemini-unverified';
   expect(() => encodeVertex(input, protocol)).toThrow('INVALID_WEB_SEARCH');
   input.modelId = 'gemini-4-neon';
@@ -217,7 +220,7 @@ test('google-gemini-v1 enables native google_search for helper Gemini 4 models a
 test('google-gemini-v1 accumulates url_citation sources with UTF-8 byte offsets without changing raw steps', () => {
   const protocol = 'google-gemini-v1' as const;
   const input = request();
-  input.role = 'helper';
+  input.input.controls.purpose = 'web-search';
   input.modelId = 'gemini-4-neon';
   input.webSearch = true;
   input.stable.tools = [];
@@ -310,7 +313,7 @@ test('google-gemini-v1 accumulates url_citation sources with UTF-8 byte offsets 
 
 test('an enabled Gemini search that returns no grounding is reported as unperformed', () => {
   const input = request();
-  input.role = 'helper';
+  input.input.controls.purpose = 'web-search';
   input.modelId = 'gemini-4-neon';
   input.webSearch = true;
   input.stable.tools = [];
@@ -327,7 +330,7 @@ test('an enabled Gemini search that returns no grounding is reported as unperfor
 test('google-gemini-v1 omits inline redirect links when inlineCitations is false while keeping webSearch sources', () => {
   const protocol = 'google-gemini-v1' as const;
   const input = request();
-  input.role = 'helper';
+  input.input.controls.purpose = 'web-search';
   input.modelId = 'gemini-4-neon';
   input.webSearch = true;
   input.input.controls.inlineCitations = false;
@@ -1542,11 +1545,11 @@ describe('Gemini Interactions decoder reconciliation and model hints', () => {
   test('collects inline annotations on text deltas and backfills terminal annotations and thought signature', () => {
     const searchReq: ProviderRequest = {
       ...request(),
-      role: 'helper',
+      role: 'main',
       modelId: 'gemini-4-neon',
       webSearch: true,
       stable: { contract: 'Answer with citations.', tools: [] },
-      input: { task: 'Check lighthouse history.', controls: {} },
+      input: { task: 'Check lighthouse history.', controls: { purpose: 'web-search' } },
     };
     const encodedInline = encodeVertex(searchReq, 'vertex-gemini-v1');
     const inlineDecoder = new VertexDecoder(encodedInline.context);

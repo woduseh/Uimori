@@ -31,7 +31,7 @@ import {
   CODEX_ARTIFACT_DIR_MAX_BYTES,
   CODEX_ARTIFACT_MAX_AGE_MS,
   CODEX_CACHE_MAX_BYTES,
-  CODEX_HELPER_CONFIG,
+  CODEX_LIVE_WEB_SEARCH_CONFIG,
   CODEX_ILLUSTRATION_CONFIG,
   CODEX_TEXT_ONLY_CONFIG,
   CODEX_LOG_SQLITE_MAX_BYTES,
@@ -67,7 +67,7 @@ import {
 import { type CodexTurnHost, executeCodexTurn } from './codex-turn.js';
 
 export {
-  CODEX_HELPER_CONFIG,
+  CODEX_LIVE_WEB_SEARCH_CONFIG,
   CODEX_ILLUSTRATION_CONFIG,
   CODEX_TEXT_ONLY_CONFIG,
   CODEX_RUNTIME_CONFIG,
@@ -560,7 +560,7 @@ export class CodexRuntime implements CodexRuntimeService {
           textOnly
             ? CODEX_TEXT_ONLY_CONFIG
             : descriptor.builtinTools.webSearch === 'live'
-              ? CODEX_HELPER_CONFIG
+              ? CODEX_LIVE_WEB_SEARCH_CONFIG
               : CODEX_RUNTIME_CONFIG,
           request.generation?.verbosity
         ),
@@ -624,7 +624,7 @@ export class CodexRuntime implements CodexRuntimeService {
       const { descriptor, dynamicTools, toolNames } = prepareCodexNative(request);
       assertContextBudget(descriptor, request.contextBudget);
       plan = {
-        role: request.role ?? 'helper',
+        role: request.role ?? 'main',
         contextBudget: request.contextBudget,
         modelId: request.modelId,
         effort: request.reasoningEffort,
@@ -643,10 +643,7 @@ export class CodexRuntime implements CodexRuntimeService {
           request.developerInstructions,
           dynamicTools,
         ]),
-        config: withCodexVerbosity(
-          (request.role ?? 'helper') === 'helper' ? CODEX_HELPER_CONFIG : CODEX_RUNTIME_CONFIG,
-          request.verbosity
-        ),
+        config: withCodexVerbosity(CODEX_RUNTIME_CONFIG, request.verbosity),
         allowedItems: [...TEXT_ITEMS, 'dynamicToolCall'],
         dynamicTools,
         toolNames,

@@ -355,9 +355,9 @@ describe('Anthropic Messages request and opaque continuation', () => {
       expect(() => encodeAnthropic(next)).toThrow('ANTHROPIC_CONTINUATION_MISMATCH');
     }
   );
-  test('helper automatic caching marks the stable system prefix and preserves it on continuation', () => {
+  test('selection revision automatic caching marks the stable system prefix and preserves it on continuation', () => {
     const input = request();
-    input.role = 'helper';
+    input.role = 'selectionRevision';
     input.generation!.cacheMode = 'automatic';
     input.generation!.cacheTtl = '1h';
     const first = native(encodeAnthropic(input).body);

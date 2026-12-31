@@ -206,7 +206,7 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
         ...fields('핵심 작업', 'main', 'translation'),
         ...fields(
           '보조 작업',
-          'helper',
+          'selectionRevisionModel',
           'illustrationPrompt',
           'context',
           'title',

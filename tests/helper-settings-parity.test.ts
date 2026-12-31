@@ -1,6 +1,7 @@
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { expect, test, vi } from 'vitest';
 import { executeMcpTool } from '../server/helper/mcp-tools.js';
+import { managementImpact } from '../server/providers/provider-management.js';
 import { usageReport } from '../server/providers/usage-report.js';
 import type { Store } from '../server/store.js';
 import { queryKeys } from '../web/lib/query-client.js';
@@ -20,6 +21,52 @@ async function settings(store: Store, args: Record<string, unknown>) {
   if (first?.type !== 'text') throw new Error('Missing MCP response');
   return JSON.parse(first.text);
 }
+
+test('settings_manage accepts both revision model keys and exposes only the canonical role', async () => {
+  const store = createTestStore();
+  const chatId = createFixtureChat(store, '문장 수정').id;
+  const connection = store.product.connection({
+    title: 'Synthetic',
+    protocol: 'openai-chat-v1',
+    endpoint: 'http://127.0.0.1:1/v1',
+    enabled: true,
+  });
+  const { modelId } = await settings(store, {
+    action: 'model_register',
+    connectionId: connection.id,
+    title: 'Revision',
+    providerModelId: 'revision',
+  });
+  const setting = 'global.selectionRevisionModel';
+  const read = () => settings(store, { action: 'read', chatId });
+  expect(await settings(store, { action: 'update', setting, value: modelId })).toMatchObject({
+    setting,
+    value: { id: modelId },
+  });
+  expect(
+    await settings(store, { action: 'update', setting: 'global.helperModel', value: null })
+  ).toMatchObject({
+    setting,
+    value: null,
+  });
+  expect((await read()).global.models.selectionRevision).toBeNull();
+  await settings(store, {
+    action: 'update',
+    updates: [
+      { setting: 'global.helperModel', value: modelId },
+      { setting: 'global.scriptModel', value: modelId },
+    ],
+  });
+  const result = await read();
+  for (const models of [result.global.models, result.chat.effective.models]) {
+    expect(models.selectionRevision).toMatchObject({ id: modelId });
+    expect(models).not.toHaveProperty('helper');
+  }
+  expect(managementImpact(store.product, 'model', modelId).globalRoles.sort()).toEqual([
+    'script',
+    'selectionRevision',
+  ]);
+});
 
 test('chat.botAssets distinguishes inherited and explicit values and supports reset in batches', async () => {
   const store = createTestStore();

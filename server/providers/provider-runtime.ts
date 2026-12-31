@@ -107,7 +107,7 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
   ) => {
     authorizeCodex(connection);
     const faults = createProviderCallFaults({
-      role: request.role ?? 'helper',
+      role: request.role ?? 'main',
       protocol: connection.protocol,
     });
     const hosted = { ...execution, ...faults.host(execution) };

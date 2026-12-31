@@ -1419,7 +1419,7 @@ describe('agent tool wire encoding across all 4 HTTP provider protocols', () => 
   test('every registered agent tool schema and toolChoice "none" encode cleanly across all 4 protocols', () => {
     const tools = AGENT_TOOL_SPECS.map((spec) => spec.definition);
     const base: ProviderRequest = {
-      role: 'helper',
+      role: 'main',
       modelId: 'gpt-5.4',
       stable: { contract: 'Help the user.', tools },
       generation: { maxOutputTokens: 1024, temperature: null },
@@ -1435,7 +1435,7 @@ describe('agent tool wire encoding across all 4 HTTP provider protocols', () => 
     ).not.toThrow();
 
     const noneRequest: ProviderRequest = {
-      role: 'helper',
+      role: 'main',
       modelId: 'gpt-5.4',
       toolChoice: 'none',
       stable: {

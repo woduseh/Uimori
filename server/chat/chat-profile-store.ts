@@ -336,10 +336,10 @@ export class ChatProfileStore {
     }
     const frozen = freezeCurrentPrompts(workspace);
     const contextRef = workspaceModelRef(workspace, 'context');
-    const helperRef = workspaceModelRef(workspace, 'helper');
+    const selectionRevisionRef = workspaceModelRef(workspace, 'selectionRevision');
     const scriptRef = workspaceModelRef(workspace, 'script');
     const contextModel = this.optionalModel(contextRef);
-    const helperModel = this.optionalModel(helperRef);
+    const selectionRevisionModel = this.optionalModel(selectionRevisionRef);
     const scriptModel = this.optionalModel(scriptRef);
     const profile: ProfileSnapshot = {
       ...p,
@@ -351,8 +351,10 @@ export class ChatProfileStore {
       ...frozen,
       ...(contextModel ? { contextModel } : {}),
       ...(contextRef && !contextModel ? { contextModelUnavailable: true as const } : {}),
-      ...(helperModel ? { helperModel } : {}),
-      ...(helperRef && !helperModel ? { helperModelUnavailable: true as const } : {}),
+      ...(selectionRevisionModel ? { selectionRevisionModel } : {}),
+      ...(selectionRevisionRef && !selectionRevisionModel
+        ? { selectionRevisionModelUnavailable: true as const }
+        : {}),
       ...(scriptModel ? { scriptModel } : {}),
       ...(scriptRef && !scriptModel ? { scriptModelUnavailable: true as const } : {}),
     };

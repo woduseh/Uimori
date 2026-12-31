@@ -87,7 +87,7 @@ test('all provider-facing and MCP tool inputSchemas have plain object roots with
 
 test('validateRequest rejects tool schemas with root oneOf/anyOf/allOf or non-object root', () => {
   const baseRequest = (inputSchema: ProviderTool['inputSchema']): ProviderRequest => ({
-    role: 'helper',
+    role: 'main',
     modelId: 'test-model',
     generation: { maxOutputTokens: 1024, temperature: null },
     stable: {

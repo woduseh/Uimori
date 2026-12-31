@@ -726,7 +726,7 @@ describe('native Responses pure protocol (no live calls)', () => {
   );
 
   test.each(
-    (['helper', 'main'] as const).flatMap((role) =>
+    (['selectionRevision', 'main'] as const).flatMap((role) =>
       ([undefined, 'automatic'] as const).map((cacheMode) => ({
         role,
         cacheMode,
@@ -777,9 +777,9 @@ describe('native Responses pure protocol (no live calls)', () => {
     }
   );
 
-  test('helper automatic caching does not assume explicit support for an unknown model', () => {
+  test('selection revision automatic caching does not assume explicit support for an unknown model', () => {
     const input = request();
-    input.role = 'helper';
+    input.role = 'selectionRevision';
     input.modelId = 'custom-responses-model';
     input.generation!.cacheMode = 'automatic';
     const wire = record(encodeResponses(input).body);

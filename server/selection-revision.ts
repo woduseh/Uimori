@@ -73,11 +73,11 @@ export function selectionRevisionRoutes(app: FastifyInstance, store: Store, opti
       if (!validRevisionRange(draft, start, end))
         throw new AppError(400, 'SELECTION_REVISION_RANGE_INVALID');
       const context = body.context ?? 'scene';
-      const selected = workspaceModelRef(promptWorkspace(store), 'helper');
-      if (!selected) throw new AppError(409, 'MODEL_REQUIRED', { role: 'helper' });
-      const model = store.product.modelSnapshot(selected.id, 'helper');
+      const selected = workspaceModelRef(promptWorkspace(store), 'selectionRevision');
+      if (!selected) throw new AppError(409, 'MODEL_REQUIRED', { role: 'selectionRevision' });
+      const model = store.product.modelSnapshot(selected.id, 'selectionRevision');
       const input: ProviderRequest = {
-        role: 'helper',
+        role: 'selectionRevision',
         ...modelRequestFields(model),
         generation: helperGenerationFromModel(model, model.connection.protocol),
         contextBudget: contextBudgetForModel(model),
@@ -118,7 +118,7 @@ export function selectionRevisionRoutes(app: FastifyInstance, store: Store, opti
             onWire: (wire) => {
               authorize();
               attemptId = store.attempts.start(source.chatId, null, null, wire, {
-                kind: 'helper',
+                kind: 'selection-revision',
                 retainContent: false,
               });
             },

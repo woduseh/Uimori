@@ -18,6 +18,7 @@ export const TRACE_CALL_KINDS = [
   'input-translation',
   'input-suggestion',
   'judgment',
+  'selection-revision',
   'helper',
   'helper-artifact',
   'legacy-status',
@@ -113,6 +114,7 @@ const usageKinds: Record<string, TraceCallKind> = {
   'input-translation': 'input-translation',
   'input-suggestion': 'input-suggestion',
   helper: 'helper',
+  'selection-revision': 'selection-revision',
   'helper-artifact': 'helper-artifact',
   status: 'legacy-status',
   'connection-test': 'connection-test',
@@ -126,6 +128,7 @@ const modelRoles: Record<string, TraceCallKind> = {
   title: 'chat-title',
   illustration: 'illustration',
   script: 'script',
+  selectionRevision: 'selection-revision',
   helper: 'helper',
   status: 'legacy-status',
 };

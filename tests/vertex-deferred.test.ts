@@ -1234,9 +1234,9 @@ describe('End-to-end Vertex Deferred for main runs, translation jobs, pricing, a
     ).toBeCloseTo(0.007, 6);
 
     // Non-batch roles resolve to realtime standard snapshot
-    expect(app.store.product.modelSnapshot(model.id, 'helper').pricingSnapshot?.serviceTier).toBe(
-      'standard'
-    );
+    expect(
+      app.store.product.modelSnapshot(model.id, 'selectionRevision').pricingSnapshot?.serviceTier
+    ).toBe('standard');
 
     // rejudgeTranslation strips stale batch inputs
     const ws = modelWorkspace(app.store);

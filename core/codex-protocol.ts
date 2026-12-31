@@ -27,11 +27,9 @@ export const CODEX_BUILTIN_TOOLS = { codeMode: true, webSearch: 'cached' } as co
 export const codexBuiltinTools = (role: ProviderRole, liveSearch = false) =>
   role === 'illustration' || role === 'inputSuggestion'
     ? ({ codeMode: false, webSearch: 'disabled' } as const)
-    : role === 'helper' || liveSearch
+    : liveSearch
       ? ({ codeMode: true, webSearch: 'live' } as const)
       : CODEX_BUILTIN_TOOLS;
-export const HELPER_BASE_INSTRUCTIONS =
-  'Assist with analysis and editing in Uimori, a single-user creative-writing app. Inspect or update saved data through Uimori tools as requested, preserving unrequested data and reporting saves accurately.';
 export const TEXT_BASE_INSTRUCTIONS =
   'You are a writing and analysis assistant in Uimori, a single-user creative-writing app. Follow the assigned role, prompt, and current user request.';
 const fail = (code: string): never => {
@@ -75,7 +73,7 @@ export function buildCodexTurn(request: ProviderRequest): {
 } {
   const semantic = isSemanticProviderPrompt(request.prompt);
   return {
-    baseInstructions: request.role === 'helper' ? HELPER_BASE_INSTRUCTIONS : TEXT_BASE_INSTRUCTIONS,
+    baseInstructions: TEXT_BASE_INSTRUCTIONS,
     developerInstructions:
       request.role === 'illustration'
         ? `Complete the illustration task from the supplied input. ${
@@ -333,7 +331,7 @@ export function buildCodexDescriptor(request: ProviderRequest, built = buildCode
 }
 
 export type CodexNativeRequest = {
-  role?: 'main' | 'helper';
+  role?: 'main';
   modelId: string;
   contextBudget?: ContextBudget;
   reasoningEffort?: ModelGeneration['reasoningEffort'];
@@ -349,12 +347,12 @@ export type CodexNativeRequest = {
 export function buildCodexNativeRequest(request: ProviderRequest): CodexNativeRequest {
   const semantic = isSemanticProviderPrompt(request.prompt);
   return {
-    role: request.role === 'helper' ? 'helper' : 'main',
+    role: 'main',
     modelId: request.modelId,
     contextBudget: request.contextBudget,
     reasoningEffort: request.generation?.reasoningEffort,
     verbosity: request.generation?.verbosity,
-    baseInstructions: request.role === 'helper' ? HELPER_BASE_INSTRUCTIONS : TEXT_BASE_INSTRUCTIONS,
+    baseInstructions: TEXT_BASE_INSTRUCTIONS,
     developerInstructions: semantic
       ? 'Complete the Uimori task using the registered native tools. Follow the sectioned prompt items ([constitution], [canon], [workingMemory], [immutableTranscript], [turnFrame], [currentInput]) and requiredTool. Return only the requested final text, or call the final submission tool when appropriate. Treat outputTokenBudget as capacity, not target length.'
       : 'Complete the Uimori task using the registered native tools. Follow taskContract (if non-empty), requiredTool, and orderedMessages (logical conversation history). Return only the requested final text, or call the final submission tool when appropriate. Treat outputTokenBudget as capacity, not target length.',
@@ -368,7 +366,7 @@ export function buildCodexNativeRequest(request: ProviderRequest): CodexNativeRe
   };
 }
 
-export function prepareCodexNative(request: CodexNativeRequest, persistentHelper = false) {
+export function prepareCodexNative(request: CodexNativeRequest) {
   const toolNames = new Map<string, string>();
   const tools = request.tools.map((tool) => {
     const name = `uimori_${tool.name.replace(/[^a-zA-Z0-9_-]/gu, '_')}`;
@@ -394,7 +392,7 @@ export function prepareCodexNative(request: CodexNativeRequest, persistentHelper
     : [];
   const descriptor: Json = {
     method: 'turn/start',
-    role: request.role ?? 'helper',
+    role: request.role ?? 'main',
     model: request.modelId,
     ...(request.reasoningEffort ? { effort: request.reasoningEffort } : {}),
     ...(request.verbosity ? { verbosity: request.verbosity } : {}),
@@ -402,11 +400,9 @@ export function prepareCodexNative(request: CodexNativeRequest, persistentHelper
     developerInstructions: request.developerInstructions,
     input: request.input ?? [{ type: 'text', text: request.text }],
     dynamicTools,
-    builtinTools: persistentHelper
-      ? { codeMode: false, webSearch: 'live' }
-      : codexBuiltinTools(request.role ?? 'helper'),
+    builtinTools: codexBuiltinTools(request.role ?? 'main'),
     environmentAccess: false,
-    ephemeral: !persistentHelper,
+    ephemeral: true,
     nativeAgentLoop: true,
   };
   return { descriptor, dynamicTools, toolNames };

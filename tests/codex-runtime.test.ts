@@ -12,7 +12,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
-  CODEX_HELPER_CONFIG,
+  CODEX_LIVE_WEB_SEARCH_CONFIG,
   CODEX_ILLUSTRATION_CONFIG,
   CODEX_TEXT_ONLY_CONFIG,
   CODEX_RUNTIME_CONFIG,
@@ -98,10 +98,10 @@ afterEach(async () => {
 });
 
 describe('official Codex runtime boundary using a synthetic stdio executable', () => {
-  it('enables live helper search and records only native search receipts as sources', async () => {
+  it('enables explicit live main search and records only native search receipts as sources', async () => {
     const { runtime, records } = setup('story-guide-search');
     const guide = request();
-    guide.role = 'helper';
+    guide.input.controls.purpose = 'web-search';
     guide.webSearch = true;
     const wires: WireRecord[] = [];
     const result = await runtime.execute(connection, guide, {
@@ -119,8 +119,8 @@ describe('official Codex runtime boundary using a synthetic stdio executable', (
       },
     });
     expect(wires[0].body).toMatchObject({ builtinTools: { webSearch: 'live' } });
-    expect(records().find((row) => row.method === 'thread/start').params.config.web_search).toBe(
-      'live'
+    expect(records().find((row) => row.method === 'thread/start').params.config).toMatchObject(
+      CODEX_LIVE_WEB_SEARCH_CONFIG
     );
   });
   it('keeps host tool results and plain assistant final output inside one native turn', async () => {
@@ -160,8 +160,8 @@ describe('official Codex runtime boundary using a synthetic stdio executable', (
     expect(onCommentary).toHaveBeenCalledExactlyOnceWith('Checking the draft.');
     expect(result.usage.raw).not.toHaveProperty('nativeActivity');
     expect(records().filter((row) => row.method === 'thread/start')).toHaveLength(1);
-    expect(records().find((row) => row.method === 'thread/start').params.config.web_search).toBe(
-      'live'
+    expect(records().find((row) => row.method === 'thread/start').params.config).toMatchObject(
+      CODEX_RUNTIME_CONFIG
     );
     expect(records().filter((row) => row.method === 'turn/start')).toHaveLength(1);
     expect(records().find((row) => row.method === 'turn/start').params).not.toHaveProperty(
@@ -548,12 +548,13 @@ describe('official Codex runtime boundary using a synthetic stdio executable', (
     expect(records().filter((row) => row.method === 'turn/start')).toHaveLength(1);
     expect(JSON.stringify(wire)).not.toMatch(/fixture-thread|auth\.json|synthetic@example/);
   });
-  it('sends helper base instructions in the thread request and records the same prefix', async () => {
+  it('uses the text prefix and cached search for selection revision', async () => {
     const { runtime, records } = setup();
-    const helper = { ...request(), role: 'helper' as const };
-    const built = buildCodexTurn(helper);
+    const revision = { ...request(), role: 'selectionRevision' as const };
+    const built = buildCodexTurn(revision);
+    expect(built.baseInstructions).toBe(TEXT_BASE_INSTRUCTIONS);
     let wire: WireRecord | undefined;
-    const result = await runtime.execute(connection, helper, {
+    const result = await runtime.execute(connection, revision, {
       signal: new AbortController().signal,
       onWire: (value) => {
         wire = value;
@@ -562,11 +563,12 @@ describe('official Codex runtime boundary using a synthetic stdio executable', (
     expect(result.status).toBe('completed');
     const start = records().find((row) => row.method === 'thread/start').params;
     expect(start.baseInstructions).toBe(built.baseInstructions);
-    expect(start.config.web_search).toBe('live');
+    expect(start.config).toMatchObject(CODEX_RUNTIME_CONFIG);
+    expect(start.config.web_search).toBe('cached');
     expect(start.developerInstructions).toBe(built.developerInstructions);
     expect(wire?.body).toMatchObject({
       baseInstructions: built.baseInstructions,
-      builtinTools: { webSearch: 'live' },
+      builtinTools: { webSearch: 'cached' },
     });
     expect(wire?.stablePrefixSha256).toBe(
       createHash('sha256')
@@ -1126,7 +1128,7 @@ describe('explicit reusable sessions', () => {
     ];
     for (const cfg of [
       CODEX_RUNTIME_CONFIG,
-      CODEX_HELPER_CONFIG,
+      CODEX_LIVE_WEB_SEARCH_CONFIG,
       CODEX_TEXT_ONLY_CONFIG,
       CODEX_ILLUSTRATION_CONFIG,
     ]) {

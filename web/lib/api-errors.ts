@@ -6,6 +6,24 @@ import { UiError } from './ui-error.js';
 
 type ErrorMessageEntry = string | ((params: Record<string, unknown>) => string);
 
+function requiredModelLabel(role: unknown) {
+  switch (role) {
+    case 'main':
+      return '본문';
+    case 'translation':
+      return '번역';
+    case 'context':
+      return '도구 결과 정리';
+    case 'inputSuggestion':
+      return '제안';
+    case 'selectionRevision':
+    case 'helper':
+      return '선택 문장 수정';
+    default:
+      return '필요한';
+  }
+}
+
 export const appErrorMessages = {
   MAINTENANCE_CLOSED:
     '업데이트 유지보수 중이라 새 저장과 생성을 잠시 받지 않아요. 작성한 내용은 그대로 두고 유지보수가 끝난 뒤 다시 보내 주세요.',
@@ -16,7 +34,7 @@ export const appErrorMessages = {
   INPUT_SUGGESTION_STALE: '장면이나 설정이 바뀌었거나 이미 제안을 요청했어요.',
   INPUT_SUGGESTION_TIMEOUT: '제안을 기다리는 시간이 지나 요청을 중단했어요.',
   INPUT_SUGGESTION_FAILED:
-    '다음 입력을 제안하지 못했어요. 생성 기본값에서 제안 모델과 연결을 확인해 주세요.',
+    '다음 입력을 제안하지 못했어요. 설정 → 역할별 모델에서 제안 모델과 연결을 확인해 주세요.',
   INPUT_TRANSLATION_TIMEOUT: '입력 번역이 제한 시간 안에 끝나지 않았어요.',
   INPUT_TRANSLATION_REFUSED: '번역 모델이 이 입력의 번역을 거절했어요.',
   INPUT_TRANSLATION_FAILED: '입력 번역을 완료하지 못했어요. 번역 모델 설정과 연결을 확인해 주세요.',
@@ -132,13 +150,21 @@ export const appErrorMessages = {
   THEME_STORY_UI_MISSING:
     '이 테마에는 이제 이야기 UI가 없어요. 목록을 다시 불러와 이야기 UI가 있는 테마를 골라 주세요.',
   MODEL_REQUIRED: (p) =>
-    p.role === 'inputSuggestion'
-      ? '설정 > 생성 기본값에서 제안 모델을 선택해 주세요.'
-      : `설정 > 역할별 모델에서 ${String(p.role ?? '') === 'main' ? '본문' : String(p.role ?? '') === 'translation' ? '번역' : String(p.role ?? '') === 'context' ? '도구 결과 정리' : String(p.role ?? '') === 'helper' ? '선택 문장 수정' : '필요한'} 모델을 선택해 주세요.`,
-  MODEL_UNAVAILABLE: (p) =>
-    p.role === 'inputSuggestion'
-      ? '제안 모델을 사용할 수 없어요. 생성 기본값에서 모델과 연결을 확인해 주세요.'
-      : `${String(p.role ?? '') === 'main' ? '본문 모델이나 프로바이더를 사용할 수 없어요. 채팅 설정의 고정 모델, 설정 > 역할별 모델, 프로바이더의 활성 상태와 인증을 확인해 주세요.' : String(p.role ?? '') === 'illustration' ? '삽화 모델이나 연결을 사용할 수 없어요. 설정 > 삽화의 모델과 프로바이더의 활성 상태와 인증을 확인해 주세요.' : '선택한 모델이나 프로바이더를 사용할 수 없어요. 설정 > 역할별 모델과 프로바이더의 활성 상태와 인증을 확인해 주세요.'}`,
+    `설정 → 역할별 모델에서 ${requiredModelLabel(p.role)} 모델을 선택해 주세요.`,
+  MODEL_UNAVAILABLE: (p) => {
+    switch (p.role) {
+      case 'inputSuggestion':
+      case 'selectionRevision':
+      case 'helper':
+        return `${requiredModelLabel(p.role)} 모델을 사용할 수 없어요. 설정 → 역할별 모델에서 모델과 연결을 확인해 주세요.`;
+      case 'main':
+        return '본문 모델이나 프로바이더를 사용할 수 없어요. 채팅 설정의 고정 모델, 설정 > 역할별 모델, 프로바이더의 활성 상태와 인증을 확인해 주세요.';
+      case 'illustration':
+        return '삽화 모델이나 연결을 사용할 수 없어요. 설정 > 삽화의 모델과 프로바이더의 활성 상태와 인증을 확인해 주세요.';
+      default:
+        return '선택한 모델이나 프로바이더를 사용할 수 없어요. 설정 > 역할별 모델과 프로바이더의 활성 상태와 인증을 확인해 주세요.';
+    }
+  },
   MANUSCRIPT_TRANSLATION_MISSING: (p) =>
     `저장된 유효 번역이 없는 장면이 ${formatNumber(Number(p.total ?? ''))}개 있어요: ${p.scenes ?? ''}. 번역을 완료하거나 범위를 바꿔 주세요.`,
   ILLUSTRATION_NOT_FOUND: '삽화를 찾을 수 없어요. 다른 창이나 도우미가 삭제했을 수 있어요.',

@@ -10,10 +10,7 @@ export type ProviderWebSearch = {
 };
 
 export function webSearchAllowed(request: Pick<ProviderRequest, 'role' | 'input'>): boolean {
-  return (
-    request.role === 'helper' ||
-    (request.role === 'main' && request.input?.controls?.purpose === 'web-search')
-  );
+  return request.role === 'main' && request.input?.controls?.purpose === 'web-search';
 }
 
 export function webSearchSources(citations: Json[]): ProviderWebSearch['sources'] {
@@ -62,9 +59,15 @@ export function helperWebSearchCapability(protocol: ProviderProtocol, modelId = 
 }
 
 export function resolveMainWebSearchTarget(
-  profile?: Pick<ProfileSnapshot, 'models' | 'helperModel' | 'contextModel'>
+  profile?: Pick<ProfileSnapshot, 'models' | 'selectionRevisionModel' | 'contextModel'> & {
+    helperModel?: ModelSnapshot;
+  }
 ): ModelSnapshot | undefined {
-  for (const candidate of [profile?.models?.main, profile?.helperModel, profile?.contextModel]) {
+  for (const candidate of [
+    profile?.models?.main,
+    profile?.selectionRevisionModel ?? profile?.helperModel,
+    profile?.contextModel,
+  ]) {
     if (!candidate || candidate.enabled === false || !candidate.connection.enabled) continue;
     if (helperWebSearchCapability(candidate.connection.protocol, candidate.modelId).supported) {
       return candidate;

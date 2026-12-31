@@ -84,10 +84,10 @@ async function localProvider(handler: Parameters<typeof loopbackProvider>[0]) {
 }
 const options = () => ({ signal: new AbortController().signal, resolveCredential: () => key });
 
-test('google-gemini-v1 publishes grounded helper prose once with source evidence through the native transport', async () => {
+test('google-gemini-v1 publishes grounded search results once with source evidence through the native transport', async () => {
   const protocol = 'google-gemini-v1' as const;
   const input = request();
-  input.role = 'helper';
+  input.input.controls.purpose = 'web-search';
   input.webSearch = true;
   input.stable.tools = [];
   const selected: ProviderConnection = { ...connection, protocol };

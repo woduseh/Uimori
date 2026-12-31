@@ -408,7 +408,10 @@ export const CODEX_RUNTIME_CONFIG = {
   'features.image_generation': false,
 } as const;
 
-export const CODEX_HELPER_CONFIG = { ...CODEX_RUNTIME_CONFIG, web_search: 'live' } as const;
+export const CODEX_LIVE_WEB_SEARCH_CONFIG = {
+  ...CODEX_RUNTIME_CONFIG,
+  web_search: 'live',
+} as const;
 
 export const CODEX_TEXT_ONLY_CONFIG = {
   ...CODEX_RUNTIME_CONFIG,

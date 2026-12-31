@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { traceCallKind } from '../core/task-trace.js';
 import type { Store } from '../server/store.js';
 import { usageReport, usageCsv, usageReportDate } from '../server/providers/usage-report.js';
 import { readHelperUsage } from '../server/helper/helper-settings-tools.js';
@@ -86,6 +87,28 @@ function add(
   store.db.prepare('UPDATE attempts SET started_at=? WHERE id=?').run(at, id);
   return id;
 }
+
+test('selection revision and historical helper attempts retain distinct usage and trace kinds', () => {
+  const store = createTestStore();
+  expect(inferUsageKind({ role: 'helper', webSearch: true })).toBe('helper');
+  expect(inferUsageKind({ role: 'selectionRevision' })).toBe('selection-revision');
+  add(store, null, wire({ role: 'selectionRevision' }));
+  for (const kind of ['helper', 'helper-artifact']) {
+    const id = add(store, null);
+    store.db.prepare("UPDATE attempts SET role='helper', usage_kind=? WHERE id=?").run(kind, id);
+  }
+  const report = usageReport(store, query);
+  expect(report.kinds.map((row) => row.kind).sort()).toEqual([
+    'helper',
+    'helper-artifact',
+    'selection-revision',
+  ]);
+  const trace = (role: string, usageKind: string | null) =>
+    traceCallKind({ role, usageKind, judgmentKind: null, diagnosticPurpose: null });
+  expect(trace('selectionRevision', null)).toBe('selection-revision');
+  expect(trace('helper', null)).toBe('helper');
+  expect(trace('helper', 'helper-artifact')).toBe('helper-artifact');
+});
 
 test('reported values win over frozen estimates; partial, unknown, zero, failed calls, synthetic and undated records stay distinct', () => {
   const store = createTestStore();
