@@ -105,7 +105,7 @@ curl -sS -X POST https://story.example.com/api/maintenance \
 
 앱 서버는 이름에 해시가 붙은 `/assets/*` 파일을 1년 `immutable` 캐시로 보내고, 빌드할 때 만든 Brotli·gzip 사본을 브라우저가 지원하는 경우 그대로 보내요. `index.html`, 서비스 워커, 매니페스트는 압축 사본 없이 `Cache-Control: no-cache`로 보내 배포 직후 열려 있던 탭이 새로고침할 때 최신 화면을 바로 받도록 해요. 1 KiB 이상인 JSON·텍스트 API 응답은 앱 서버가 Brotli(품질 4)나 gzip으로 압축하고, SSE와 이미지·글꼴·압축 파일은 압축하지 않아요. 서재, 채팅 목록, 활동, 프롬프트 설정, 글꼴 목록, Reader 응답과 연결의 모델 목록은 로그인이 확인된 요청에만 `ETag`와 `Cache-Control: private, no-cache`를 붙여 바뀌지 않았으면 `304`로 답해요.
 
-기본 [Nginx 설정](../deploy/nginx.conf)의 프록시 요청 본문 한도는 **513 MiB**예요. 앱 서버 자체는 staged 업로드(`/api/uploads`)를 **1 GiB**, 이미지 포함 `.uimori` 아카이브를 **2 GiB**(메타데이터 **128 MiB**), native transfer JSON과 채팅 백업 JSON을 **256 MiB**까지 받아요. 또한 base64 방식 Risu 파일의 **64 MiB** 제한, 원문·번역 직접 저장의 HTTP 본문 **8 MiB** 제한 등 route별 검사를 계속 적용해요. 프록시 한도를 높여도 이 route별 제한은 바뀌지 않아요. [Nginx 본문 크기 제한](https://nginx.org/en/docs/http/ngx_http_core_module.html#client_max_body_size)
+기본 [Nginx 설정](../deploy/nginx.conf)의 프록시 요청 본문 한도는 **2,049 MiB**예요. 앱 서버는 일반 업로드(`/api/uploads`)를 **1 GiB**, `.uimori`와 `.chat.uimori` 백업 아카이브(`/api/uploads?purpose=backup`)를 **2 GiB**(메타데이터 **128 MiB**), native transfer JSON과 채팅 백업 JSON을 **256 MiB**까지 받아요. 또한 base64 방식 Risu 파일의 **64 MiB** 제한, 원문·번역 직접 저장의 HTTP 본문 **8 MiB** 제한 등 route별 검사를 계속 적용해요. 프록시 한도를 높여도 이 route별 제한은 바뀌지 않아요. [Nginx 본문 크기 제한](https://nginx.org/en/docs/http/ngx_http_core_module.html#client_max_body_size)
 
 다른 리버스 프록시를 사용한다면 동일한 조건을 유지해요. 호스트에서 앱을 직접 실행할 때는 Node `>=26.13.0 <27`, 빌드 산출물, 영구 `UIMORI_DB` 경로를 준비하고 `UIMORI_HOST=127.0.0.1`로 프록시만 접근하게 할 수 있어요. `/uimori` 같은 하위 경로 배포는 지원하지 않아요.
 
@@ -125,7 +125,7 @@ docker compose --env-file .env.self-host -f compose.proxy.yaml up -d
 
 - `compose.proxy.yaml`은 호스트의 루프백 주소에만 바인딩해요. 기본값은 `127.0.0.1:4310`이고 `UIMORI_LISTEN_PORT`를 바꾸면 프록시의 전달 포트도 맞춰 주세요.
 - 프록시에서는 반드시 **원본 `Host`와 `Origin` 헤더를 그대로 전달**하고, SSE 스트리밍이 끊기지 않도록 **응답 버퍼링 해제**와 장시간 읽기 타임아웃(3600초 권장)을 설정해요.
-- 대용량 `.uimori` 아카이브(기본 Nginx 기준 513 MiB)를 업로드하려면 프록시 본문 한도도 맞춰 주세요. 특히 Cloudflare Tunnel 무료 구간처럼 외부 프록시 자체에 100 MiB 요청 제한이 있는 환경에서는 대용량 아카이브 업로드가 제한될 수 있어요.
+- 대용량 `.uimori` 아카이브(최대 2 GiB)를 업로드하려면 프록시 본문 한도도 맞춰 주세요. 특히 Cloudflare Tunnel 무료 구간처럼 외부 프록시 자체에 100 MiB 요청 제한이 있는 환경에서는 대용량 아카이브 업로드가 제한될 수 있어요.
 
 Caddy 예시:
 

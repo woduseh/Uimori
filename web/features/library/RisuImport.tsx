@@ -1,6 +1,7 @@
 import { risuEndpoints, risuPresetEndpoints } from '#contracts';
 import { type DragEvent, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { RISU_IMPORT_MAX_UPLOAD_BYTES } from '../../../core/risu-import.js';
+import { NATIVE_ARCHIVE_MAX_BYTES } from '../../../core/native-archive.js';
 import type {
   RisuImportApply,
   RisuImportKind,
@@ -592,7 +593,7 @@ export function RisuImport({
                     ? presetSource?.name
                     : uimoriSelection
                       ? uimoriSelection.name
-                      : `CHARX, PNG, JPEG, .risum, .risup, JSON, ZIP, .uimori (여러 파일 동시 드롭 가능, 최대 ${formatNumber(Number(Math.round(RISU_IMPORT_MAX_UPLOAD_BYTES / 1024 / 1024)))} MiB)`}
+                      : `CHARX, PNG, JPEG, .risum, .risup, JSON, ZIP, .uimori (여러 파일 동시 드롭 가능, Risu 최대 ${formatNumber(RISU_IMPORT_MAX_UPLOAD_BYTES / 1024 ** 2)} MiB, .uimori 백업 최대 ${NATIVE_ARCHIVE_MAX_BYTES / 1024 ** 3} GiB)`}
             </span>
             <input
               type="file"
