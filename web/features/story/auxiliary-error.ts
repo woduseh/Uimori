@@ -208,6 +208,12 @@ define(
   '자동 번역을 준비하지 못했어요. 번역 모델 설정을 확인하고 직접 다시 요청해 주세요.'
 );
 define(
+  ['OPENAI_BATCH_INPUT_TOO_LARGE', 'AUXILIARY_PROVIDER_OPENAI_BATCH_INPUT_TOO_LARGE'],
+  'OpenAI Batch 입력 파일이 200MB를 넘었어요.',
+  '문맥에 포함할 원고나 참고 이미지를 줄여 주세요.',
+  'OpenAI Batch 입력 파일이 200MB를 넘었어요. 문맥에 포함할 원고나 참고 이미지를 줄여 주세요.'
+);
+define(
   ['GEMINI_BATCH_INLINE_TOO_LARGE', 'AUXILIARY_PROVIDER_GEMINI_BATCH_INLINE_TOO_LARGE'],
   '요청 크기가 Gemini Batch 인라인 한도(20MB)를 넘었어요.',
   '참고 이미지나 컨텍스트 크기를 줄이거나 실시간 실행 모델로 전환해 주세요.',
@@ -237,28 +243,25 @@ define(
   '프로바이더 설정에서 Vertex 연결 위치를 global, us, eu 중 하나로 변경해 주세요.',
   '현재 Vertex 연결 위치는 Interactions API를 지원하지 않아요. 프로바이더 설정에서 Vertex 연결 위치를 global, us, eu 중 하나로 변경해 주세요.'
 );
+function asyncProviderCodes(...suffixes: string[]) {
+  return ['GEMINI_BATCH', 'ANTHROPIC_BATCH', 'OPENAI_BATCH', 'VERTEX_DEFERRED'].flatMap((prefix) =>
+    suffixes.flatMap((suffix) => [
+      prefix + '_' + suffix,
+      'AUXILIARY_PROVIDER_' + prefix + '_' + suffix,
+    ])
+  );
+}
+
 define(
-  [
-    'GEMINI_BATCH_EXPIRED',
-    'ANTHROPIC_BATCH_EXPIRED',
-    'VERTEX_DEFERRED_EXPIRED',
-    'AUXILIARY_PROVIDER_GEMINI_BATCH_EXPIRED',
-    'AUXILIARY_PROVIDER_ANTHROPIC_BATCH_EXPIRED',
-    'AUXILIARY_PROVIDER_VERTEX_DEFERRED_EXPIRED',
-  ],
+  asyncProviderCodes('EXPIRED'),
   '프로바이더 비동기 처리 기한(24시간)이 지나 작업이 만료됐어요.',
   '다시 시도하거나 실시간 실행 모델로 전환해 주세요.',
   '프로바이더 비동기 처리 기한(24시간)이 지나 작업이 만료됐어요. 다시 시도하거나 실시간 실행 모델로 전환해 주세요.'
 );
 define(
   [
-    'GEMINI_BATCH_ERRORED',
-    'ANTHROPIC_BATCH_ERRORED',
-    'VERTEX_DEFERRED_ERRORED',
+    ...asyncProviderCodes('ERRORED'),
     'VERTEX_DEFERRED_FAILED',
-    'AUXILIARY_PROVIDER_GEMINI_BATCH_ERRORED',
-    'AUXILIARY_PROVIDER_ANTHROPIC_BATCH_ERRORED',
-    'AUXILIARY_PROVIDER_VERTEX_DEFERRED_ERRORED',
     'AUXILIARY_PROVIDER_VERTEX_DEFERRED_FAILED',
   ],
   '프로바이더 비동기 처리 중 오류가 발생했어요.',
@@ -266,53 +269,19 @@ define(
   '프로바이더 비동기 처리 중 오류가 발생했어요. 오류 상세와 모델 설정, 프로바이더 할당량을 확인한 뒤 다시 시도해 주세요.'
 );
 define(
-  [
-    'GEMINI_BATCH_CREATE_UNCERTAIN',
-    'ANTHROPIC_BATCH_CREATE_UNCERTAIN',
-    'VERTEX_DEFERRED_CREATE_UNCERTAIN',
-    'AUXILIARY_PROVIDER_GEMINI_BATCH_CREATE_UNCERTAIN',
-    'AUXILIARY_PROVIDER_ANTHROPIC_BATCH_CREATE_UNCERTAIN',
-    'AUXILIARY_PROVIDER_VERTEX_DEFERRED_CREATE_UNCERTAIN',
-  ],
+  asyncProviderCodes('CREATE_UNCERTAIN'),
   '비동기 요청 접수 중 연결이 끊겨 중복 과금을 막기 위해 자동으로 다시 보내지 않았어요.',
   '프로바이더 콘솔과 호출 기록을 확인한 뒤 필요하면 직접 다시 시도해 주세요.',
   '비동기 요청 접수 중 연결이 끊겨 중복 과금을 막기 위해 자동으로 다시 보내지 않았어요. 프로바이더 콘솔과 호출 기록을 확인한 뒤 필요하면 직접 다시 시도해 주세요.'
 );
 define(
-  [
-    'GEMINI_BATCH_RECOVERY_MISMATCH',
-    'ANTHROPIC_BATCH_RECOVERY_MISMATCH',
-    'VERTEX_DEFERRED_RECOVERY_MISMATCH',
-    'BATCH_RECOVERY_TOOL_MISMATCH',
-    'AUXILIARY_PROVIDER_GEMINI_BATCH_RECOVERY_MISMATCH',
-    'AUXILIARY_PROVIDER_ANTHROPIC_BATCH_RECOVERY_MISMATCH',
-    'AUXILIARY_PROVIDER_VERTEX_DEFERRED_RECOVERY_MISMATCH',
-  ],
+  [...asyncProviderCodes('RECOVERY_MISMATCH'), 'BATCH_RECOVERY_TOOL_MISMATCH'],
   '재시작 전후 요청 내용이 달라 기존 비동기 작업을 이어받지 못했어요.',
   '중복 호출을 막기 위해 멈췄어요. 필요하면 새 작업으로 다시 시도해 주세요.',
   '재시작 전후 요청 내용이 달라 기존 비동기 작업을 이어받지 못했어요. 중복 호출을 막기 위해 멈췄어요. 필요하면 새 작업으로 다시 시도해 주세요.'
 );
 define(
-  [
-    'GEMINI_BATCH_INVALID_RESPONSE',
-    'ANTHROPIC_BATCH_INVALID_RESPONSE',
-    'VERTEX_DEFERRED_INVALID_RESPONSE',
-    'GEMINI_BATCH_INVALID_RESULT',
-    'ANTHROPIC_BATCH_INVALID_RESULT',
-    'VERTEX_DEFERRED_INVALID_RESULT',
-    'GEMINI_BATCH_RESULT_MISMATCH',
-    'ANTHROPIC_BATCH_RESULT_MISMATCH',
-    'VERTEX_DEFERRED_RESULT_MISMATCH',
-    'AUXILIARY_PROVIDER_GEMINI_BATCH_INVALID_RESPONSE',
-    'AUXILIARY_PROVIDER_ANTHROPIC_BATCH_INVALID_RESPONSE',
-    'AUXILIARY_PROVIDER_VERTEX_DEFERRED_INVALID_RESPONSE',
-    'AUXILIARY_PROVIDER_GEMINI_BATCH_INVALID_RESULT',
-    'AUXILIARY_PROVIDER_ANTHROPIC_BATCH_INVALID_RESULT',
-    'AUXILIARY_PROVIDER_VERTEX_DEFERRED_INVALID_RESULT',
-    'AUXILIARY_PROVIDER_GEMINI_BATCH_RESULT_MISMATCH',
-    'AUXILIARY_PROVIDER_ANTHROPIC_BATCH_RESULT_MISMATCH',
-    'AUXILIARY_PROVIDER_VERTEX_DEFERRED_RESULT_MISMATCH',
-  ],
+  asyncProviderCodes('INVALID_RESPONSE', 'INVALID_RESULT', 'RESULT_MISMATCH'),
   '프로바이더 비동기 응답 형식이 예상과 달랐어요.',
   '작업 상세와 호출 기록을 확인한 뒤 다시 시도해 주세요.',
   '프로바이더 비동기 응답 형식이 예상과 달랐어요. 작업 상세와 호출 기록을 확인한 뒤 다시 시도해 주세요.'

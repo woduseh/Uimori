@@ -1,4 +1,5 @@
 import { providerCacheUsage } from './provider-cache-usage.js';
+import { isOpenAIProtocol } from './product.js';
 import { JUDGMENT_PROTOCOLS, type JudgmentProtocol } from './judgment-settings.js';
 import type { CostEstimate, PricingLine, PricingSnapshot, TokenRates } from './pricing-types.js';
 
@@ -61,7 +62,18 @@ export function estimateCost(
             } as Record<string, string>
           )[traffic] ?? 'unknown')
         : undefined);
-  if (reportedTier !== undefined && tier(reportedTier) !== tier(pricing.serviceTier))
+  // OpenAI's inner completion can report "default". The surrounding Batch API
+  // determines its price, both at completion and when backfilling saved usage.
+  const openAIBatchDefault =
+    pricing.serviceTier === 'batch' &&
+    isOpenAIProtocol(pricing.protocol) &&
+    reportedTier !== undefined &&
+    tier(reportedTier) === 'standard';
+  if (
+    reportedTier !== undefined &&
+    !openAIBatchDefault &&
+    tier(reportedTier) !== tier(pricing.serviceTier)
+  )
     return unavailable('SERVICE_TIER_MISMATCH');
   const notes: string[] = [];
   const cache = providerCacheUsage(pricing.protocol, raw)!;

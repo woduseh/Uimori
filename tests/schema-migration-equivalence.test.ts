@@ -612,3 +612,68 @@ test('schema 34 -> current migration adds chat_input_suggestions and matches fre
   expect(migrated.db.prepare('PRAGMA integrity_check').get()!.integrity_check).toBe('ok');
   expect(normalizedSchema(migrated.db)).toEqual(normalizedSchema(open(databasePath()).db));
 });
+
+test('schema 35 keeps batch identities, results and constraints when enabling OpenAI', () => {
+  const path = databasePath();
+  const seed = new Store(path);
+  let before: Record<string, unknown>[];
+  try {
+    const chat = createFixtureChat(seed, '배치 복구');
+    const { runId } = completedSource(seed, chat.id);
+    const ddl = String(
+      seed.db.prepare("SELECT sql FROM sqlite_schema WHERE name='provider_batches'").get()!.sql
+    );
+    seed.db.exec('DROP TABLE provider_batches');
+    seed.db.exec(ddl.replace(",'openai-responses-v1','openai-chat-v1'", ''));
+    const insert = seed.db.prepare(`
+      INSERT INTO provider_batches VALUES(?, 'run', ?, NULL, ?, ?, ?, ?, 'sha', ?, ?, ?, ?)
+    `);
+    for (const [ordinal, protocol] of [
+      'google-gemini-v1',
+      'anthropic-messages-v1',
+      'vertex-gemini-v1',
+    ].entries()) {
+      const attempt = 'old-' + ordinal;
+      seed.db
+        .prepare(`INSERT INTO attempts(id,chat_id,run_id,role,connection_id,model_id,status,request)
+        VALUES(?,?,?,'main','fixture','fixture','completed','{}')`)
+        .run(attempt, chat.id, runId);
+      insert.run(
+        attempt,
+        runId,
+        protocol,
+        ordinal,
+        'remote-' + ordinal,
+        attempt,
+        ordinal === 2 ? 'in_progress' : 'ended',
+        ordinal === 2 ? null : '{"text":"저장된 원고"}',
+        AT,
+        AT
+      );
+    }
+    expect(() => seed.db.exec("UPDATE provider_batches SET protocol='openai-chat-v1'")).toThrow(
+      /CHECK constraint/
+    );
+    before = seed.db.prepare('SELECT * FROM provider_batches ORDER BY ordinal').all();
+    seed.db.exec('PRAGMA user_version=35');
+  } finally {
+    seed.close();
+  }
+  const migrated = open(path);
+  expect(databaseSchemaVersion(migrated.db)).toBe(DATABASE_SCHEMA_VERSION);
+  expect(preMigrationBackups(path, 35)).toHaveLength(1);
+  expect(migrated.db.prepare('SELECT * FROM provider_batches ORDER BY ordinal').all()).toEqual(
+    before
+  );
+  expect(migrated.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  expect(migrated.db.prepare('PRAGMA integrity_check').get()!.integrity_check).toBe('ok');
+  expect(normalizedSchema(migrated.db)).toEqual(normalizedSchema(open(databasePath()).db));
+  migrated.db.exec("UPDATE provider_batches SET protocol='openai-responses-v1' WHERE ordinal=0");
+  migrated.db.exec("UPDATE provider_batches SET protocol='openai-chat-v1' WHERE ordinal=1");
+  expect(() => migrated.db.exec("UPDATE provider_batches SET protocol='other'")).toThrow(
+    /CHECK constraint/
+  );
+  expect(() => migrated.db.exec('UPDATE provider_batches SET ordinal=0')).toThrow(
+    /UNIQUE constraint/
+  );
+});

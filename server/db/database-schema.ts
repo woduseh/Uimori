@@ -9,11 +9,15 @@ import { pruneThemeAssets } from '../library/theme-assets.js';
 import { databaseBlobDirs, hydrateDatabaseBlobs } from './blob-store.js';
 import { initDatabaseReadIndexes } from './database-performance.js';
 import { migrateNarrativeFrames } from './narrative-frame-compat.js';
-import { createCanonicalSchema, initWorkspaceAuxiliarySchema } from './schema-ddl.js';
+import {
+  createCanonicalSchema,
+  initProviderBatchesSchema,
+  initWorkspaceAuxiliarySchema,
+} from './schema-ddl.js';
 import { migrateWorkHistory } from './undo-history.js';
 import { markWorkspaceBackupFile } from './workspace-backup.js';
 
-export const DATABASE_SCHEMA_VERSION = 35;
+export const DATABASE_SCHEMA_VERSION = 36;
 export const MIN_SUPPORTED_SCHEMA_VERSION = 30;
 const FORMAT = 'uimori-personal-v1';
 
@@ -215,6 +219,27 @@ function migrateV32ToV33(db: DatabaseSync): void {
   }
 }
 
+function migrateV35ToV36(db: DatabaseSync): void {
+  // SQLite cannot extend a CHECK in place. Keep the original attempt and remote
+  // IDs, including historical Google batches, so recovery never resubmits them.
+  db.exec(`
+    DROP INDEX IF EXISTS provider_batches_run_ordinal;
+    DROP INDEX IF EXISTS provider_batches_job_ordinal;
+    ALTER TABLE provider_batches RENAME TO provider_batches_v35;
+  `);
+  initProviderBatchesSchema(db);
+  db.exec(`
+    INSERT INTO provider_batches (
+      attempt_id,owner_kind,run_id,job_id,protocol,ordinal,batch_id,custom_id,
+      request_sha256,status,result,created_at,updated_at
+    ) SELECT
+      attempt_id,owner_kind,run_id,job_id,protocol,ordinal,batch_id,custom_id,
+      request_sha256,status,result,created_at,updated_at
+    FROM provider_batches_v35;
+    DROP TABLE provider_batches_v35;
+  `);
+}
+
 export class DatabaseSchemaError extends Error {
   readonly code: string;
   readonly version: number;
@@ -267,6 +292,7 @@ export function initializeDatabaseSchema(
       if (previous <= 32) migrateV32ToV33(db);
       if (previous <= 33) migrateNarrativeFrames(db);
       if (previous <= 34) initWorkspaceAuxiliarySchema(db);
+      if (previous <= 35) migrateV35ToV36(db);
       initDatabaseReadIndexes(db);
       pruneThemeAssets(db, 'abandoned');
       const fkViolations = db.prepare('PRAGMA foreign_key_check').all();

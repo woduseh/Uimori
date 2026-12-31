@@ -15,9 +15,13 @@ export const PROVIDER_PROTOCOLS = [
   'codex-app-server-v1',
 ] as const;
 export type ProviderProtocol = (typeof PROVIDER_PROTOCOLS)[number];
+export type OpenAIProtocol = Extract<ProviderProtocol, 'openai-responses-v1' | 'openai-chat-v1'>;
+export function isOpenAIProtocol(protocol: string | undefined): protocol is OpenAIProtocol {
+  return protocol === 'openai-responses-v1' || protocol === 'openai-chat-v1';
+}
 export type BatchProviderProtocol = Extract<
   ProviderProtocol,
-  'anthropic-messages-v1' | 'vertex-gemini-v1'
+  'anthropic-messages-v1' | 'vertex-gemini-v1' | OpenAIProtocol
 >;
 export function isGeminiProtocol(
   protocol: string | undefined
@@ -27,7 +31,11 @@ export function isGeminiProtocol(
 export function supportsBatchExecution(
   protocol: string | undefined
 ): protocol is BatchProviderProtocol {
-  return protocol === 'anthropic-messages-v1' || protocol === 'vertex-gemini-v1';
+  return (
+    protocol === 'anthropic-messages-v1' ||
+    protocol === 'vertex-gemini-v1' ||
+    isOpenAIProtocol(protocol)
+  );
 }
 export const MODEL_FAMILIES = ['openai', 'anthropic', 'google', 'deepseek', 'xai'] as const;
 export type ModelFamily = (typeof MODEL_FAMILIES)[number];

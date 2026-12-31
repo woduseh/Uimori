@@ -9,7 +9,7 @@
 - 원문·번역을 직접 편집하고, 회상 시점·장면 갈림길·독립 채팅 사본으로 분기를 자유롭게 오가요.
 - 이야기 기억, 작가 노트, 장면 삽화, 독립/전체 백업 기능을 제공해요.
 
-> **현재 버전 `v1.8.0` · DB 스키마 35**
+> **현재 버전 `v1.8.0` · DB 스키마 36**
 >
 > Risu 고정 HUD 회피 탐색 캐싱, `.reader-stage`의 `size` 컨테이너 쿼리 완전 제거, `SceneProgress` 변경 필터링, `<ruby>` 문단 단위 재측정, 대형 로어북 편집기 O(N) 트리·행 메모이제이션, 패시브 스크롤·갤러리 지연 렌더링·초기 스크롤 복원 경쟁 조건까지 잠재 렌더링 병목을 추가로 해소했어요. **Windows 포터블 v1.5.6·v1.6.0은 업데이트 전에 작업실 전체 백업을 내려받아 주세요.** [업데이트와 복구](docs/UPDATES.md) · [변경 이력](CHANGELOG.md) · [호환성 정책](docs/COMPATIBILITY.md)
 
@@ -116,7 +116,7 @@ RisuAI 카드·모듈·프리셋을 평문 폴더로 편집할 때는 [우이후
 | 문서 | 내용 |
 | --- | --- |
 | [역할별 모델](docs/GLOBAL-MODELS.md) · [생성 설정](docs/MODEL-PARAMETERS.md) · [단가](docs/MODEL-PRICING.md) | 본문·번역·보조 모델 선택, 프롬프트 캐시, 응답 테스트와 비용 추정 |
-| [프로바이더](docs/PROVIDERS.md) | Vertex(Interactions·Deferred)·Google AI Studio Gemini, Responses·Chat 호환, Anthropic 실시간·Batch, Vercel, DeepSeek, Codex 프로바이더와 합성 시험 |
+| [프로바이더](docs/PROVIDERS.md) | Vertex(Interactions·Deferred)·Google AI Studio Gemini, OpenAI Responses·Chat 호환 및 Anthropic Messages 실시간·Batch, Vercel, DeepSeek, Codex 프로바이더와 합성 시험 |
 | [개인 서버 배포](docs/SELF-HOST.md) · [Tailscale 배포](docs/TAILSCALE-DEPLOY.md) | Docker Compose, Nginx HTTPS·Tailscale Serve/Funnel, 로그인, 영구 데이터, 에이전트 CLI와 업데이트 |
 | [자동 백업](docs/AUTOMATIC-BACKUPS.md) · [데이터 형식](docs/DATA-MIGRATIONS.md) · [호환성 정책](docs/COMPATIBILITY.md) · [업데이트 안내](docs/UPDATES.md) | 한국 시간 일일 스냅샷, 검증된 `backup:restore`, 1.x 호환 원칙, 스키마 업그레이드, 수동 업데이트와 롤백 |
 | [보안 정책](SECURITY.md) · [변경 이력](CHANGELOG.md) | 인증·API 키·샌드박스 보안 경계, 취약점 제보 절차, 주요 마일스톤 요약 |
@@ -133,7 +133,7 @@ RisuAI 카드·모듈·프리셋을 평문 폴더로 편집할 때는 [우이후
 **DB와 백업**
 
 - 기본 DB는 Windows 포터블에서 `data/uimori.sqlite`, 소스 실행 시 `.local/uimori.sqlite`, Compose 컨테이너 안에서 `/data/uimori.sqlite`예요. `UIMORI_DB`를 지정했다면 그 경로를 확인하세요.
-- 빈 DB와 [현재 데이터 형식](docs/DATA-MIGRATIONS.md#현재-버전)(스키마 35) DB는 바로 열고, 기존 스키마 30~34 DB는 처음 열 때 `VACUUM INTO` 자동 사전 백업을 남긴 뒤 스키마 35로 업그레이드해요. 스키마 29 이하의 작업실은 [시작 스키마에 맞는 중간 버전](docs/UPDATES.md#구형-db-이관-경로)을 거쳐야 해요. 전체 작업실 복원은 스키마 30~35 백업을 지원하고, 개별 `.uimori`·`.chat.uimori` 가져오기는 v0.18.0 이후 앱이 만든 파일과 계속 호환돼요. 구형 DB 백업은 당시 앱 버전과 함께 보관해요.
+- 빈 DB와 [현재 데이터 형식](docs/DATA-MIGRATIONS.md#현재-버전)(스키마 36) DB는 바로 열고, 기존 스키마 30~35 DB는 처음 열 때 `VACUUM INTO` 자동 사전 백업을 남긴 뒤 스키마 36으로 업그레이드해요. 스키마 29 이하의 작업실은 [시작 스키마에 맞는 중간 버전](docs/UPDATES.md#구형-db-이관-경로)을 거쳐야 해요. 전체 작업실 복원은 스키마 30~36 백업을 지원하고, 개별 `.uimori`·`.chat.uimori` 가져오기는 v0.18.0 이후 앱이 만든 파일과 계속 호환돼요. 구형 DB 백업은 당시 앱 버전과 함께 보관해요.
 - **설정 → 백업과 복원**에서 내려받은 SQLite 백업은 [새 폴더에 복원](docs/AUTOMATIC-BACKUPS.md#새-폴더에-전체-작업실-복원하기)해요. 포터블은 내장 Node로, 소스 설치는 `npm run backup:restore`로 사본을 검증해요. 개별 자료와 채팅은 앱에서 새 사본으로 가져올 수 있어요. [백업·격리 DB 사용법](docs/USAGE.md)
 - 테스트용 개발 DB를 초기화하려면 서버를 종료한 뒤 `npm run reset:dev`를 실행해요.
 

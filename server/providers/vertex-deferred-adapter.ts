@@ -122,7 +122,6 @@ function decodeStoredResult(
 }
 
 export const vertexDeferredAdapter: BatchProtocolAdapter = {
-  protocol: 'vertex-gemini-v1',
   errorPrefix: 'VERTEX_DEFERRED',
 
   async prepare(

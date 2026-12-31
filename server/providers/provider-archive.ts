@@ -122,7 +122,7 @@ export function validateModelGeneration(
     )
       throw new HttpError(
         400,
-        'Batch execution requires an Anthropic Messages or Google Agent Platform (Vertex AI) connection'
+        'Batch execution requires an OpenAI Responses, OpenAI Chat, Anthropic Messages or Google Agent Platform (Vertex AI) connection'
       );
     if (
       value.executionMode === 'batch' &&

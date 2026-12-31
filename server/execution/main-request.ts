@@ -16,7 +16,13 @@ import { nativeRisuPending } from '../risu/risu-native-run.js';
 import { attachMainHostContext, requestInput } from './main-host-context.js';
 import { buildMainInput, type MainInput } from '../../core/provider.js';
 import type { RunSnapshot, ToolEvent } from '../../core/types.js';
-import { isGeminiProtocol, type Connection, type ModelPreset } from '../../core/product.js';
+import {
+  isGeminiProtocol,
+  isOpenAIProtocol,
+  type Connection,
+  type ModelPreset,
+} from '../../core/product.js';
+import { encodeOpenAIBatch } from '../../core/openai-batch-protocol.js';
 import {
   nativeMessageMetadata,
   planNativeMessages,
@@ -203,7 +209,9 @@ export function encodeMainPreview(
   const checked = validateRequest(request),
     protocol = target.connection.protocol;
   let encoded: { body: Json; messageMetadata?: NativeMessageMetadata };
-  if (protocol === 'openai-responses-v1') encoded = encodeResponses(checked);
+  if (isOpenAIProtocol(protocol) && target.executionMode === 'batch')
+    encoded = encodeOpenAIBatch(checked, protocol);
+  else if (protocol === 'openai-responses-v1') encoded = encodeResponses(checked);
   else if (protocol === 'anthropic-messages-v1') encoded = encodeAnthropic(checked);
   else if (isGeminiProtocol(protocol))
     encoded = encodeVertex(checked, protocol, {

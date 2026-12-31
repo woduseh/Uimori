@@ -46,7 +46,21 @@ import {
   buildWorkScriptCatalogSnapshots,
 } from '../work-scripts/work-script-runtime.js';
 
-export function attemptRejection(store: Store, column: 'run_id' | 'job_id', id: string) {
+export function attemptRejection(
+  store: Store,
+  column: 'run_id' | 'job_id',
+  id: string,
+  error: unknown
+) {
+  if (typeof error !== 'string') return undefined;
+  const code = column === 'job_id' ? error.split('AUXILIARY_PROVIDER_')[1] : error;
+  if (
+    !code ||
+    !/^(?:HTTP_4\d\d|(?:GEMINI|ANTHROPIC|OPENAI)_BATCH_ERRORED|VERTEX_DEFERRED_(?:FAILED|ERRORED))$/u.test(
+      code
+    )
+  )
+    return undefined;
   const row = store.db
     .prepare(
       `SELECT json_extract(response,'$.error.diagnostic') AS diagnostic FROM attempts WHERE ${column}=? AND json_extract(response,'$.error.diagnostic') IS NOT NULL ORDER BY rowid DESC LIMIT 1`
@@ -711,11 +725,7 @@ export function readerRuns(
               outputTokens: null,
               costUsd: null,
             },
-        ...(/^(?:HTTP_4\d\d|GEMINI_BATCH_ERRORED|ANTHROPIC_BATCH_ERRORED|VERTEX_DEFERRED_FAILED|VERTEX_DEFERRED_ERRORED)$/u.test(
-          String(row.error ?? '')
-        )
-          ? { rejection: attemptRejection(store, 'run_id', row.id) }
-          : {}),
+        rejection: attemptRejection(store, 'run_id', row.id, row.error),
       };
     }
   );
@@ -851,12 +861,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
         return true;
       })
       .map(({ input: _input, ...job }) => {
-        const rejection =
-          /AUXILIARY_PROVIDER_(?:HTTP_4\d\d|GEMINI_BATCH_ERRORED|ANTHROPIC_BATCH_ERRORED|VERTEX_DEFERRED_FAILED|VERTEX_DEFERRED_ERRORED)$/u.test(
-            job.error ?? ''
-          )
-            ? attemptRejection(store, 'job_id', job.id)
-            : undefined;
+        const rejection = attemptRejection(store, 'job_id', job.id, job.error);
         return rejection ? { ...job, rejection } : job;
       });
   });

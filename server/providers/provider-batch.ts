@@ -1,8 +1,14 @@
 import { AnthropicProtocolError } from '../../core/anthropic-protocol.js';
-import { supportsBatchExecution, type BatchProviderProtocol } from '../../core/product.js';
+import { OpenAIProtocolError } from '../../core/openai-protocol.js';
+import {
+  isOpenAIProtocol,
+  supportsBatchExecution,
+  type BatchProviderProtocol,
+} from '../../core/product.js';
 import { ProviderContractError } from '../../core/provider-errors.js';
 import {
   fetchProviderOnce,
+  overNetwork,
   waitForProviderCooldown,
   parseRetryAfterMs,
   providerFetch,
@@ -25,6 +31,8 @@ import type {
 import { normalizeGeminiRefusalCode, VertexProtocolError } from '../../core/vertex-protocol.js';
 import type { Store } from '../store.js';
 import { anthropicBatchAdapter } from './anthropic-batch-adapter.js';
+import { fetchBatchResult } from './batch-results.js';
+import { openAIBatchAdapter } from './openai-batch-adapter.js';
 import { vertexDeferredAdapter } from './vertex-deferred-adapter.js';
 import {
   BatchHttpTimeoutError,
@@ -60,6 +68,8 @@ const MAX_BATCH_POLL_BACKOFF_MS = 60_000;
 const MAX_BATCH_RESULT_BACKOFF_MS = 30_000;
 
 const ADAPTERS: Record<BatchProviderProtocol, BatchProtocolAdapter> = {
+  'openai-responses-v1': openAIBatchAdapter,
+  'openai-chat-v1': openAIBatchAdapter,
   'anthropic-messages-v1': anthropicBatchAdapter,
   'vertex-gemini-v1': vertexDeferredAdapter,
 };
@@ -123,6 +133,7 @@ export function recoverableBatchJob(store: Store, jobId: string): boolean {
 }
 
 export function batchRecoveryMismatchCode(protocol: string): string {
+  if (isOpenAIProtocol(protocol)) return 'OPENAI_BATCH_RECOVERY_MISMATCH';
   if (protocol === 'anthropic-messages-v1') return 'ANTHROPIC_BATCH_RECOVERY_MISMATCH';
   if (protocol === 'vertex-gemini-v1') return 'VERTEX_DEFERRED_RECOVERY_MISMATCH';
   if (protocol === 'google-gemini-v1') return 'GEMINI_BATCH_RECOVERY_MISMATCH';
@@ -229,11 +240,9 @@ export class ProviderBatchRun {
         response,
         diagnostic: await readProviderHttpDiagnostic(response, init.signal, secret),
       };
+    const bytes = await overNetwork(readProviderBody(response, init.signal));
     try {
-      return {
-        response,
-        value: JSON.parse(new TextDecoder().decode(await readProviderBody(response, init.signal))),
-      };
+      return { response, value: JSON.parse(new TextDecoder().decode(bytes)) };
     } catch (error) {
       if (init.signal.aborted) throw error;
       return { response };
@@ -279,6 +288,7 @@ export class ProviderBatchRun {
     let adapter: BatchProtocolAdapter | undefined;
     let prepared: PreparedBatchCall | undefined;
     let remoteCancelled = false;
+    let awaitingCreate = false;
     try {
       const connection = validateConnection(connectionValue);
       if (!supportsBatchExecution(connection.protocol))
@@ -345,13 +355,50 @@ export class ProviderBatchRun {
           ? options.timeoutMs
           : DEFAULT_BATCH_HTTP_TIMEOUT_MS;
       let done = false;
-      let needsResultFetch = false;
+      let resultPaths: string[] | undefined;
       let inlineStoredResult: unknown | undefined;
 
       if (!state.batchId) {
-        const body = prepared.createBody(state.customId);
-        this.updateStatus(attemptId, 'creating');
-        state = this.row(ordinal)!;
+        // Uploading an input file cannot start inference. Keep the reservation
+        // recoverable until just before dispatching the one paid create request.
+        const file = prepared.inputFile;
+        let fileId: string | undefined;
+        if (file) {
+          const upload = await withBatchHttpTimeout(options.signal, requestTimeoutMs, (signal) =>
+            this.json(
+              file.url,
+              {
+                method: 'POST',
+                headers: file.headers,
+                body: file.form(state.customId),
+                signal,
+                redirect: 'error',
+              },
+              prepared!.secret,
+              bucketKey
+            )
+          );
+          if (!upload.response.ok) {
+            const failure = batchFailure(
+              `HTTP_${upload.response.status}`,
+              'error',
+              upload.diagnostic
+            );
+            failure.usage = rateLimitedCallUsage(failure);
+            return failure;
+          }
+          fileId = file.parseId(upload.value);
+          if (!fileId) return batchFailure(`${prefix}_INVALID_RESPONSE`);
+        }
+        const body = prepared.createBody(state.customId, fileId);
+        options.signal.throwIfAborted();
+        const claimed = this.store.db
+          .prepare(
+            "UPDATE provider_batches SET status='creating',updated_at=? WHERE attempt_id=? AND status='reserved' AND batch_id IS NULL"
+          )
+          .run(now(), attemptId);
+        if (!claimed.changes) return batchFailure(`${prefix}_CREATE_UNCERTAIN`);
+        awaitingCreate = true;
         const created = await withBatchHttpTimeout(
           options.signal,
           requestTimeoutMs,
@@ -373,6 +420,7 @@ export class ProviderBatchRun {
             );
           }
         );
+        awaitingCreate = false;
         if (!created.response.ok) {
           if (connection.protocol === 'vertex-gemini-v1' && created.response.status === 400) {
             const refusal = normalizeGeminiRefusalCode(created.diagnostic?.providerCode);
@@ -406,13 +454,15 @@ export class ProviderBatchRun {
         }
         const parsed = adapter.parseCreateResponse(created.value, state.customId);
         if (parsed.kind !== 'ok') {
+          if (isOpenAIProtocol(connection.protocol))
+            return batchFailure(`${prefix}_CREATE_UNCERTAIN`);
           this.updateStatus(attemptId, 'failed');
           return batchFailure(`${prefix}_INVALID_RESPONSE`);
         }
         this.bindBatch(attemptId, parsed.batchId, parsed.status);
         state = this.row(ordinal)!;
         done = parsed.done;
-        needsResultFetch = parsed.needsResultFetch === true;
+        resultPaths = parsed.resultPaths;
         inlineStoredResult = parsed.storedResult;
       }
 
@@ -498,7 +548,7 @@ export class ProviderBatchRun {
         this.updateStatus(attemptId, processing);
         if (parsed.kind === 'done') {
           done = true;
-          needsResultFetch = parsed.needsResultFetch === true;
+          resultPaths = parsed.resultPaths;
           inlineStoredResult = parsed.storedResult;
         } else {
           await wait(this.pollIntervalMs, options.signal);
@@ -506,8 +556,8 @@ export class ProviderBatchRun {
       }
 
       let storedResult: unknown;
-      if (needsResultFetch && adapter.fetchResult) {
-        const fetched = await adapter.fetchResult(prepared, state.batchId!, state.customId, {
+      if (resultPaths) {
+        const fetched = await fetchBatchResult(prepared, resultPaths, state.customId, prefix, {
           signal: options.signal,
           requestTimeoutMs,
           bucketKey,
@@ -526,6 +576,8 @@ export class ProviderBatchRun {
         return batchFailure(`${prefix}_INVALID_RESULT`);
       }
 
+      options.signal.throwIfAborted();
+      if (prepared.prepareStoredResult) storedResult = prepared.prepareStoredResult(storedResult);
       this.saveResult(attemptId, storedResult, processing || 'ended');
       return prepared.decode(storedResult, state.customId);
     } catch (error) {
@@ -542,6 +594,12 @@ export class ProviderBatchRun {
         }
         return batchFailure('CANCELLED', 'cancelled');
       }
+      if (
+        awaitingCreate &&
+        adapter?.errorPrefix === 'OPENAI_BATCH' &&
+        (error instanceof ProviderTransportError || error instanceof BatchHttpTimeoutError)
+      )
+        return batchFailure('OPENAI_BATCH_CREATE_UNCERTAIN');
       if (error instanceof BatchHttpTimeoutError) {
         return batchFailure('TIMEOUT');
       }
@@ -554,6 +612,7 @@ export class ProviderBatchRun {
       }
       if (
         error instanceof ProviderContractError ||
+        error instanceof OpenAIProtocolError ||
         error instanceof AnthropicProtocolError ||
         error instanceof VertexProtocolError
       )
