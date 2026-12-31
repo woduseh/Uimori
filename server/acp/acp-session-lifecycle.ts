@@ -50,6 +50,7 @@ export type AcpSessionLifecycleHost = {
   unregisterBridge(bridgeId: string): void;
   ensureProcess(): Promise<AcpProcess>;
   markSessionActive(proc: AcpProcess, id: string, memory: SessionMemory): void;
+  touchActiveSession(id: string): void;
   forgetSession(id: string): void;
   emit(sessionId: string, event: AcpStreamEvent): void;
   notifySessionsChanged(): void;
@@ -271,7 +272,7 @@ export async function createAcpSession(
   const memory = host.getMemory(sessionId, chatId);
   memory.configOptions = mergedConfig.length ? mergedConfig : [...host.getConfigOptions()];
   memory.historyState = 'loaded';
-  host.activeSessionIds.add(sessionId);
+  host.touchActiveSession(sessionId);
   host.registerBridgeForSession(bridgeId, sessionId);
 
   try {

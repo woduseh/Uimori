@@ -627,6 +627,32 @@
   word-break: keep-all;
 }
 
+.acp-plan-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.5;
+}
+
+.acp-plan-row.is-pending .acp-tool-row-icon,
+.acp-plan-row.is-cancelled .acp-tool-row-icon {
+  color: var(--faint);
+}
+
+.acp-plan-row-title {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  word-break: keep-all;
+}
+
+.acp-plan-row.is-cancelled .acp-plan-row-title {
+  color: var(--faint);
+  text-decoration: line-through;
+}
+
 .acp-tool-row-error {
   margin: 0;
   padding-inline-start: 20px;

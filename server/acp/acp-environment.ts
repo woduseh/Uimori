@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 export const ACP_APP_DATA_DIR = 'antigravity-cli';
 export const DEFAULT_ACP_IDLE_SHUTDOWN_MS = 15 * 60 * 1000;
 const UIMORI_MCP_DIR_RE = /^uimori(?:_[0-9a-f]{6,16})?$/u;
+const SAFE_SESSION_ID = /^[A-Za-z0-9_-]{1,120}$/u;
 
 export type AcpPaths = {
   homeDir: string;
@@ -59,6 +60,15 @@ export function cleanupStaleAcpMcpDirs(paths: AcpPaths): void {
     }
   } catch {
     // Non-fatal: stale MCP schema caches should not block ACP startup.
+  }
+}
+
+export function cleanupSessionBrainDir(paths: AcpPaths, sessionId: string): void {
+  if (!SAFE_SESSION_ID.test(sessionId)) return;
+  try {
+    rmSync(join(paths.brainDir, sessionId), { recursive: true, force: true });
+  } catch {
+    // Non-fatal: brain scratch cleanup should not block session deletion.
   }
 }
 
@@ -134,9 +144,13 @@ export function buildAcpEnvironment(
   return env;
 }
 
-export function buildAcpSpawnArgs(paths: AcpPaths): string[] {
+export function buildAcpSpawnArgs(
+  paths: AcpPaths,
+  options?: { processPerSession?: boolean }
+): string[] {
   return [
     'acp',
+    ...(options?.processPerSession ? ['--process-per-session'] : []),
     '--gemini-dir',
     paths.geminiDir,
     '--app-data-dir',

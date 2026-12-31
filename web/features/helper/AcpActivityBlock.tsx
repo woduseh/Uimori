@@ -1,11 +1,12 @@
 import { memo, useMemo, useState, type ReactNode } from 'react';
-import type { AcpToolCallState } from '../../../core/acp.js';
+import type { AcpPlanEntry, AcpToolCallState } from '../../../core/acp.js';
 import { DoneIcon, DropdownIcon, IssueIcon, RunningIcon, ThoughtIcon } from '../../ui/ui-icons.js';
 import { Prose } from '../reader/Prose.js';
 import { DEFAULT_READABILITY } from '../reader/reading-preferences.js';
 import {
   extractThoughtPreview,
   groupToolCalls,
+  summarizePlanActivity,
   summarizeToolActivity,
   type ToolActivitySummary,
 } from './acp-activity.js';
@@ -214,21 +215,100 @@ const AcpToolDisclosure = memo(function AcpToolDisclosure({
   );
 });
 
+function PlanRowStatusIcon({
+  status,
+  isStreaming,
+}: {
+  status: AcpPlanEntry['status'];
+  isStreaming: boolean;
+}) {
+  if (status === 'completed') return <DoneIcon size={14} aria-hidden="true" />;
+  if (status === 'in_progress') {
+    return (
+      <RunningIcon size={14} className={isStreaming ? 'acp-spin' : undefined} aria-hidden="true" />
+    );
+  }
+  if (status === 'cancelled') return <IssueIcon size={14} aria-hidden="true" />;
+  return <span className="acp-plan-dot" aria-hidden="true" />;
+}
+
+function planRowStateText(status: AcpPlanEntry['status'], isStreaming: boolean): string | null {
+  if (status === 'in_progress') return isStreaming ? '진행 중' : '중단됨';
+  if (status === 'cancelled') return '건너뜀';
+  return null;
+}
+
+const AcpPlanDisclosure = memo(function AcpPlanDisclosure({
+  entries,
+  isStreaming,
+}: {
+  entries: readonly AcpPlanEntry[];
+  isStreaming: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const summary = useMemo(
+    () => summarizePlanActivity(entries, isStreaming),
+    [entries, isStreaming]
+  );
+
+  return (
+    <ControlledDisclosure
+      open={open}
+      onToggleOpen={setOpen}
+      className={`acp-plan-disclosure is-${summary.tone}`}
+      summary={
+        <span className="acp-disclosure-lead">
+          <span className={`acp-disclosure-icon is-${summary.tone}`}>
+            <ToolToneIcon tone={summary.tone} animate={isStreaming} />
+          </span>
+          <span className="acp-disclosure-title">{summary.headline}</span>
+          <span className="acp-disclosure-meta">{summary.progressLabel}</span>
+        </span>
+      }
+    >
+      <ol className="acp-tool-timeline acp-plan-list" aria-label={'진행 단계 목록'}>
+        {entries.map((entry, index) => {
+          const stateText = planRowStateText(entry.status, isStreaming);
+          const toneClass =
+            entry.status === 'in_progress' && !isStreaming ? 'is-stopped' : `is-${entry.status}`;
+          return (
+            <li
+              key={`${index}-${entry.content}`}
+              className={`acp-tool-row acp-plan-row ${toneClass}`}
+            >
+              <div className="acp-tool-row-main">
+                <span className="acp-tool-row-icon">
+                  <PlanRowStatusIcon status={entry.status} isStreaming={isStreaming} />
+                </span>
+                <span className="acp-tool-row-title acp-plan-row-title">{entry.content}</span>
+                {stateText && <span className="acp-tool-row-state">{stateText}</span>}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </ControlledDisclosure>
+  );
+});
+
 export const AcpActivityBlock = memo(function AcpActivityBlock({
   thought,
+  plan,
   calls,
   isStreaming,
   hasAnswer,
 }: {
   thought?: string;
+  plan?: readonly AcpPlanEntry[];
   calls: readonly AcpToolCallState[];
   isStreaming: boolean;
   hasAnswer: boolean;
 }) {
   const trimmedThought = thought?.trim() ?? '';
   const hasThought = trimmedThought.length > 0;
+  const hasPlan = Boolean(plan && plan.length > 0);
   const hasTools = calls.length > 0;
-  if (!hasThought && !hasTools) return null;
+  if (!hasThought && !hasPlan && !hasTools) return null;
 
   const hasActiveTool =
     isStreaming && calls.some((item) => item.status === 'in_progress' || item.status === 'pending');
@@ -239,6 +319,7 @@ export const AcpActivityBlock = memo(function AcpActivityBlock({
       {hasThought && (
         <AcpThoughtDisclosure thought={trimmedThought} isThinkingLive={isThinkingLive} />
       )}
+      {hasPlan && plan && <AcpPlanDisclosure entries={plan} isStreaming={isStreaming} />}
       {hasTools && <AcpToolDisclosure calls={calls} isStreaming={isStreaming} />}
     </div>
   );

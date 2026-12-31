@@ -160,6 +160,14 @@ export type AcpTurnContext = {
 
 export type AcpToolCallStatus = 'pending' | 'in_progress' | 'completed' | 'failed' | 'rejected';
 
+export type AcpPlanEntryStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled';
+
+export type AcpPlanEntry = {
+  content: string;
+  status: AcpPlanEntryStatus;
+  priority?: string;
+};
+
 export type AcpPermissionRisk = 'delete' | 'paid';
 
 export type AcpToolCallState = {
@@ -197,6 +205,7 @@ export type AcpMessage = {
   images?: AcpImageAttachment[];
   generatedImages?: AcpGeneratedImage[];
   toolCalls?: AcpToolCallState[];
+  plan?: AcpPlanEntry[];
   stopReason?: string | null;
   error?: string | null;
   createdAt: string;
@@ -218,6 +227,7 @@ export type AcpStreamEvent =
   | { type: 'message.delta'; text: string }
   | { type: 'thought.delta'; text: string }
   | { type: 'tool.update'; toolCall: AcpToolCallState }
+  | { type: 'plan.updated'; entries: AcpPlanEntry[] }
   | { type: 'image.added'; image: AcpGeneratedImage }
   | { type: 'permission.requested'; permission: AcpPermissionRequest }
   | { type: 'permission.resolved'; requestId: string; decision: 'allow' | 'deny' }

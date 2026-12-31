@@ -115,6 +115,15 @@ export function applyStreamEvent(
           toolCalls: upsertToolCall(msg.toolCalls, event.toolCall),
         })),
       };
+    case 'plan.updated':
+      return {
+        ...current,
+        running: true,
+        messages: updateStreamingAssistant(current.messages, (msg) => ({
+          ...msg,
+          plan: event.entries,
+        })),
+      };
     case 'image.added':
       return {
         ...current,

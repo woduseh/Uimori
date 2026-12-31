@@ -1,11 +1,33 @@
-import type { AcpToolCallState } from '../../../core/acp.js';
+import type { AcpPlanEntry, AcpToolCallState } from '../../../core/acp.js';
 
 const BUILTIN_TOOL_LABELS: Record<string, string> = {
   update_steps: '진행 단계 정리',
   update_focus: '작업 상태 갱신',
+  ask_question: '질문하기',
   search_web: '웹 검색',
+  read_url: '웹 페이지 읽기',
+  read_url_content: '웹 페이지 읽기',
   generate_image: '나노바나나 이미지 생성',
-  read_file: '이미지 확인',
+  read_file: '세션 파일 읽기',
+  write_file: '세션 파일 작성',
+  edit_file: '세션 파일 수정',
+  find_by_name: '세션 파일 검색',
+  grep_search: '세션 파일 검색',
+  list_dir: '세션 파일 검색',
+  list_resources: '리소스 목록 확인',
+  read_resource: '리소스 읽기',
+  invoke_subagent: '서브에이전트 호출',
+  define_subagent: '서브에이전트 정의',
+  manage_subagents: '서브에이전트 관리',
+  manage_task: '작업 관리',
+  send_message: '서브에이전트 메시지',
+  script_run: '스크립트 실행',
+};
+
+export type PlanActivitySummary = {
+  tone: 'running' | 'completed' | 'stopped';
+  headline: string;
+  progressLabel: string;
 };
 
 export type FormattedToolTitle = {
@@ -34,8 +56,13 @@ export type ToolActivitySummary = {
 export function displayToolTitle(
   call: Pick<AcpToolCallState, 'name' | 'title'>
 ): FormattedToolTitle {
-  const raw = (call.title || call.name || '도구').trim();
-  const normalized = BUILTIN_TOOL_LABELS[raw] ?? BUILTIN_TOOL_LABELS[call.name] ?? raw;
+  const title = (call.title || '').trim();
+  const name = (call.name || '').trim();
+  const raw = title || name || '도구';
+  const normalized =
+    BUILTIN_TOOL_LABELS[raw] ??
+    (!title || title === name ? BUILTIN_TOOL_LABELS[name] : undefined) ??
+    raw;
   const match = /^(.+?)\s+\(([^()]+)\)$/u.exec(normalized);
   if (match && match[1].trim() && match[2].trim()) {
     return {
@@ -45,6 +72,35 @@ export function displayToolTitle(
     };
   }
   return { label: normalized, base: normalized };
+}
+
+export function summarizePlanActivity(
+  entries: readonly AcpPlanEntry[],
+  isStreaming: boolean
+): PlanActivitySummary {
+  const total = entries.length;
+  const completed = entries.filter((item) => item.status === 'completed').length;
+  const active = entries.find((item) => item.status === 'in_progress');
+  const allDone =
+    total > 0 &&
+    entries.every((item) => item.status === 'completed' || item.status === 'cancelled');
+  const progressLabel = `${completed}/${total}`;
+
+  if (allDone) {
+    return { tone: 'completed', headline: '진행 단계 완료', progressLabel };
+  }
+  if (isStreaming) {
+    return {
+      tone: 'running',
+      headline: active?.content || '진행 단계',
+      progressLabel,
+    };
+  }
+  return {
+    tone: 'stopped',
+    headline: active ? `${active.content} 중단됨` : '진행 단계 중단됨',
+    progressLabel,
+  };
 }
 
 function canMergeCompletedCall(call: AcpToolCallState): boolean {

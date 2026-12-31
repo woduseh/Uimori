@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'vitest';
-import type { AcpToolCallState } from '../core/acp.js';
+import type { AcpSessionDetail, AcpToolCallState } from '../core/acp.js';
 import {
   displayToolTitle,
   extractThoughtPreview,
   groupToolCalls,
+  summarizePlanActivity,
   summarizeToolActivity,
 } from '../web/features/helper/acp-activity.js';
+import { applyStreamEvent } from '../web/features/helper/useAcpSessionStream.js';
 import { followAfterScroll, isAwayFromBottom } from '../web/ui/useBottomFollow.js';
 
 function toolCall(
@@ -40,6 +42,98 @@ describe('helper activity formatting and grouping', () => {
       base: '채팅 관리',
       detail: 'organize',
     });
+    // Server-formatted read_file titles must not be clobbered by raw tool name fallback.
+    expect(displayToolTitle({ name: 'read_file', title: '세션 파일 읽기' })).toEqual({
+      label: '세션 파일 읽기',
+      base: '세션 파일 읽기',
+    });
+    expect(displayToolTitle({ name: 'read_file', title: '이미지 확인' })).toEqual({
+      label: '이미지 확인',
+      base: '이미지 확인',
+    });
+    expect(displayToolTitle({ name: 'read_file', title: 'read_file' })).toEqual({
+      label: '세션 파일 읽기',
+      base: '세션 파일 읽기',
+    });
+    expect(displayToolTitle({ name: 'script_run', title: 'script_run' })).toEqual({
+      label: '스크립트 실행',
+      base: '스크립트 실행',
+    });
+  });
+
+  test('summarizes plan progress across streaming, completion, and interruption states', () => {
+    const running = summarizePlanActivity(
+      [
+        { content: '장면 수집', status: 'completed' },
+        { content: '번역 대조', status: 'in_progress' },
+        { content: '결과 요약', status: 'pending' },
+      ],
+      true
+    );
+    expect(running).toEqual({
+      tone: 'running',
+      headline: '번역 대조',
+      progressLabel: '1/3',
+    });
+
+    const completed = summarizePlanActivity(
+      [
+        { content: '장면 수집', status: 'completed' },
+        { content: '불필요 작업', status: 'cancelled' },
+      ],
+      false
+    );
+    expect(completed).toEqual({
+      tone: 'completed',
+      headline: '진행 단계 완료',
+      progressLabel: '1/2',
+    });
+
+    const stopped = summarizePlanActivity(
+      [
+        { content: '장면 수집', status: 'completed' },
+        { content: '번역 대조', status: 'in_progress' },
+      ],
+      false
+    );
+    expect(stopped).toEqual({
+      tone: 'stopped',
+      headline: '번역 대조 중단됨',
+      progressLabel: '1/2',
+    });
+  });
+
+  test('applies plan.updated stream events to the active assistant message', () => {
+    const base: AcpSessionDetail = {
+      session: {
+        id: 'sess-1',
+        scopeKey: 'library:bot',
+        chatId: null,
+        scope: { kind: 'library', workId: 'bot' },
+        title: '도우미',
+        modelId: null,
+        thoughtLevel: null,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+      messages: [],
+      running: true,
+      pendingPermissions: [],
+      configOptions: [],
+      usage: null,
+      loadedFromAcp: true,
+    };
+    const next = applyStreamEvent(base, {
+      type: 'plan.updated',
+      entries: [
+        { content: '원고 읽기', status: 'completed' },
+        { content: '패치 적용', status: 'in_progress' },
+      ],
+    });
+    expect(next?.messages.at(-1)?.plan).toEqual([
+      { content: '원고 읽기', status: 'completed' },
+      { content: '패치 적용', status: 'in_progress' },
+    ]);
   });
 
   test('groups consecutive silent completed tool calls without merging active, failed, or detailed ones', () => {

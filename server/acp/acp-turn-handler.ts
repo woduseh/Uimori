@@ -12,6 +12,7 @@ import {
   extractTextChunk,
   mapToolStatus,
   normalizeConfigOptions,
+  normalizePlanEntries,
   readAcpSessionRow,
   rowToSession,
   type SessionMemory,
@@ -168,6 +169,13 @@ export function handleAcpSessionUpdate(
     return;
   }
 
+  if (kind === 'plan' || kind === 'plan_update') {
+    const entries = normalizePlanEntries(update.entries ?? update.steps);
+    live.assistantMessage.plan = entries;
+    host.emit(sessionId, { type: 'plan.updated', entries });
+    return;
+  }
+
   if (kind === 'tool_call' || kind === 'tool_call_update') {
     const toolCallId = typeof update.toolCallId === 'string' ? update.toolCallId : randomUUID();
     const rawName =
@@ -188,9 +196,16 @@ export function handleAcpSessionUpdate(
       };
       calls.push(existing);
     } else {
-      if (rawName && existing.name === 'tool') {
+      const resolvedFromPlaceholder = Boolean(rawName && existing.name === 'tool');
+      if (resolvedFromPlaceholder) {
         existing.name = rawName;
-        existing.title = formatToolCallLabel(rawName, update.rawInput);
+      }
+      if (
+        existing.status !== 'rejected' &&
+        !existing.risk &&
+        (resolvedFromPlaceholder || update.rawInput !== undefined)
+      ) {
+        existing.title = formatToolCallLabel(existing.name, update.rawInput);
       }
       if (existing.status !== 'rejected') {
         existing.status = nextStatus;
