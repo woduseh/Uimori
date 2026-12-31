@@ -22,27 +22,13 @@ import { CheckIcon, CopyIcon, RefreshIcon } from '../../ui/ui-icons.js';
 import './codex-subscription-settings.css';
 
 const runtimeErrors: Record<string, string> = {
-  get CODEX_DISABLED() {
-    return '서버에서 Codex 연결 기능을 활성화해 주세요.';
-  },
-  get CODEX_NOT_INSTALLED() {
-    return '서버에 공식 Codex 실행기를 설치하고 실행 위치를 설정해 주세요.';
-  },
-  get CODEX_EXECUTABLE_INVALID() {
-    return '서버의 Codex 실행기 경로를 확인해 주세요.';
-  },
-  get CODEX_VERSION_UNSUPPORTED() {
-    return '서버의 공식 Codex 실행기를 지원하는 버전으로 업데이트해 주세요.';
-  },
-  get CODEX_LOGIN_FAILED() {
-    return 'Codex 로그인을 완료하지 못했어요. ChatGPT 로그인을 다시 시작해 주세요.';
-  },
-  get CODEX_SUBSCRIPTION_REQUIRED() {
-    return 'API 키 연결을 해제한 뒤 ChatGPT 구독으로 로그인해 주세요.';
-  },
-  get CODEX_LOGIN_REQUIRED() {
-    return 'ChatGPT 구독으로 Codex에 로그인해 주세요.';
-  },
+  CODEX_DISABLED: '서버에서 Codex 연결 기능을 활성화해 주세요.',
+  CODEX_NOT_INSTALLED: '서버에 공식 Codex 실행기를 설치하고 실행 위치를 설정해 주세요.',
+  CODEX_EXECUTABLE_INVALID: '서버의 Codex 실행기 경로를 확인해 주세요.',
+  CODEX_VERSION_UNSUPPORTED: '서버의 공식 Codex 실행기를 지원하는 버전으로 업데이트해 주세요.',
+  CODEX_LOGIN_FAILED: 'Codex 로그인을 완료하지 못했어요. ChatGPT 로그인을 다시 시작해 주세요.',
+  CODEX_SUBSCRIPTION_REQUIRED: 'API 키 연결을 해제한 뒤 ChatGPT 구독으로 로그인해 주세요.',
+  CODEX_LOGIN_REQUIRED: 'ChatGPT 구독으로 Codex에 로그인해 주세요.',
 };
 
 type CodexLimit = CodexRuntimeStatus['limits'][number];

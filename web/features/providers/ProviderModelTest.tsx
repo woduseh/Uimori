@@ -150,27 +150,13 @@ export function useProviderModelTests() {
 }
 
 const statusLabel: Record<ProviderTestStatus['status'], string> = {
-  get running() {
-    return '응답 확인 중…';
-  },
-  get completed() {
-    return '응답에 성공했어요.';
-  },
-  get refused() {
-    return '모델이 응답을 거절했어요.';
-  },
-  get partial() {
-    return '응답이 끝까지 도착하지 않았어요.';
-  },
-  get error() {
-    return '응답에 실패했어요.';
-  },
-  get cancelled() {
-    return '테스트가 취소됐어요.';
-  },
-  get interrupted() {
-    return '실행 결과를 확인하지 못했어요.';
-  },
+  running: '응답 확인 중…',
+  completed: '응답에 성공했어요.',
+  refused: '모델이 응답을 거절했어요.',
+  partial: '응답이 끝까지 도착하지 않았어요.',
+  error: '응답에 실패했어요.',
+  cancelled: '테스트가 취소됐어요.',
+  interrupted: '실행 결과를 확인하지 못했어요.',
 };
 function responded(record: TestDisplay | undefined): record is TestDisplay & {
   result: ProviderTestStatus & { latencyMs: number };

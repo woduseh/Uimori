@@ -59,6 +59,13 @@
 - **삽화·도우미(ACP)·MCP·CLI**: `core/illustration.ts`, `core/illustration-prompts.ts`(프롬프트 계약·요청·파싱), `core/illustration-partial-json.ts`(중단된 응답 복구·이어 쓰기), `core/acp.ts`, `web/features/helper/acp-status.ts`, `web/features/helper/AcpModelPicker.tsx`, `server/illustration/illustrations.ts`(예약·재생성·진입), `illustration-queries.ts`(조회·배치), `illustration-lifecycle.ts`(실행·재시도·삭제), `server/illustration/illustration-runner.ts`, `server/acp/acp-runtime.ts`(프로세스·턴), `acp-session-lifecycle.ts`(세션·이력), `acp-turn-handler.ts`(스트림·권한), `acp-probes.ts`(프로브), `acp-runtime-helpers.ts`(공통·컨텍스트), `server/acp/internal-mcp.ts`, `server/agent-cli-updater.ts`, `server/helper/helper-resource-editing.ts`(수정), `helper-resource-reading.ts`(조회), `helper-resource-paths.ts`(경로 검증), `server/helper/mcp-tools.ts`
 - **스타일·테마·토큰**: `web/style.css`, `web/styles/`, `tests/web-style-tokens.test.ts`
 
+### 웹 패널과 설정 편집기
+
+- **작업 알림**은 `web/features/workspace/ActivityNotifications.tsx`에서 목록과 필터를, `web/features/workspace/ActivityNotificationDetail.tsx`에서 상세 조회와 작업 복구를 처리한다.
+- **삽화 환경**은 `web/features/illustration/IllustrationSettingsEditor.tsx`에서 초안과 저장을 관리한다. 엔진별 입력 항목은 `web/features/illustration/ComfyUiEnvironmentSection.tsx`와 `web/features/illustration/NovelAIEnvironmentSection.tsx`에 있다.
+- **모델 설정**은 `web/features/providers/ProviderModelFields.tsx`에서 기본 항목과 유효성 검사를, `web/features/providers/ProviderModelAdvancedSection.tsx`에서 고급 옵션과 요금을 다룬다. 공용 입력 요소와 표시 문구는 `web/features/providers/ProviderModelFieldControls.tsx`에 있다.
+- **도우미**는 `web/features/helper/HelperPanel.tsx`에서 세션과 메시지 전송을 조율한다. 초안과 첨부는 `web/features/helper/HelperComposer.tsx`, 모델 선택과 확인 창은 `web/features/helper/HelperSessionDialogs.tsx`, 이미지 읽기와 편집기 스냅샷 구성은 `web/features/helper/helper-panel-utils.ts`에서 확인한다.
+
 ### 도우미 도구 구현 (`server/helper/`)
 
 | 작업 | 진입 파일 |
