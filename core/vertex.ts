@@ -201,6 +201,7 @@ export async function executeGeminiProvider(
           result.status = 'refused';
           result.refusal = refusal;
           result.error = null;
+          result.usage = { ...result.usage, inputTokens: 0, outputTokens: 0 };
           return result;
         }
       }

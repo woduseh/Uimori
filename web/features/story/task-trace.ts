@@ -1,7 +1,12 @@
 import { formatNumber } from '../../lib/format.js';
 import { formatUsdSubtotal, formatUsdSummary } from '../providers/pricing-display.js';
 import type { PrefixDiff, PrefixDiffReason } from '../../../core/prefix-fingerprint.js';
-import type { TraceCallKind, TraceCostGroup, TraceCostTotal } from '../../../core/task-trace.js';
+import type {
+  TraceCall,
+  TraceCallKind,
+  TraceCostGroup,
+  TraceCostTotal,
+} from '../../../core/task-trace.js';
 const TRACE_KIND_LABELS: Record<string, string> = {
   writing: '본문',
   'web-search': '웹 검색',
@@ -55,6 +60,53 @@ export function traceCostSummary(total: TraceCostTotal) {
   return total.usd !== null
     ? formatUsdSummary(total.usd)
     : `${formatUsdSubtotal(total.subtotalUsd)}+`;
+}
+
+const isUnreportedNonCompleted = (
+  call: Pick<TraceCall, 'status' | 'inputTokens' | 'outputTokens'>
+) =>
+  call.inputTokens === null &&
+  call.outputTokens === null &&
+  (call.status === 'refused' ||
+    call.status === 'cancelled' ||
+    call.status === 'error' ||
+    call.status === 'partial');
+
+export function traceUnknownReasonSummary(
+  calls: readonly Pick<TraceCall, 'status' | 'inputTokens' | 'outputTokens'>[]
+): string | null {
+  if (!calls.length) return null;
+  let refused = 0;
+  let cancelled = 0;
+  let errored = 0;
+  let other = 0;
+  for (const call of calls) {
+    if (isUnreportedNonCompleted(call)) {
+      if (call.status === 'refused') refused++;
+      else if (call.status === 'cancelled') cancelled++;
+      else errored++;
+    } else {
+      other++;
+    }
+  }
+  const excluded: string[] = [];
+  if (refused) excluded.push(`거절 ${formatNumber(refused)}회`);
+  if (cancelled) excluded.push(`중단 ${formatNumber(cancelled)}회`);
+  if (errored) excluded.push(`오류 ${formatNumber(errored)}회`);
+  const parts: string[] = [];
+  if (excluded.length) parts.push(`${excluded.join(', ')} 미포함`);
+  if (other) parts.push(`미확인 ${formatNumber(other)}회`);
+  return parts.join(', ');
+}
+
+export function traceGroupFallbackLabel(
+  calls: readonly Pick<TraceCall, 'status' | 'inputTokens' | 'outputTokens'>[]
+): string {
+  if (!calls.length || !calls.every(isUnreportedNonCompleted)) return '미확인';
+  if (calls.every((call) => call.status === 'refused')) return '거절됨';
+  if (calls.every((call) => call.status === 'cancelled')) return '중단됨';
+  if (calls.every((call) => call.status === 'error' || call.status === 'partial')) return '오류';
+  return '미포함';
 }
 
 export const formatShare = (part: number, whole: number) =>

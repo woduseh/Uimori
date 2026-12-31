@@ -32,6 +32,10 @@ const sceneCache = z.strictObject({
   writeTokens: z.number().nullable(),
   write5mTokens: z.number().nullable().optional(),
   write1hTokens: z.number().nullable().optional(),
+  inputTokens: z.number().nullable().optional(),
+  writingCalls: z.int().positive().optional(),
+  firstReadTokens: z.number().nullable().optional(),
+  firstInputTokens: z.number().nullable().optional(),
 });
 
 const sceneUsageDetail = z.strictObject({

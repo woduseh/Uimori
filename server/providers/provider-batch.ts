@@ -344,8 +344,8 @@ export class ProviderBatchRun {
           refusal,
           error: null,
           usage: {
-            inputTokens: null,
-            outputTokens: null,
+            inputTokens: 0,
+            outputTokens: 0,
             costUsd: null,
             raw: null,
             priceRevision: null,
@@ -483,8 +483,8 @@ export class ProviderBatchRun {
                 refusal,
                 error: null,
                 usage: {
-                  inputTokens: null,
-                  outputTokens: null,
+                  inputTokens: 0,
+                  outputTokens: 0,
                   costUsd: null,
                   raw: null,
                   priceRevision: null,

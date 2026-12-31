@@ -58,6 +58,13 @@ const REFUSAL_CODES = new Set([
   'JAILBREAK',
 ]);
 
+const INPUT_BLOCK_REFUSAL_CODES = new Set([
+  'PROHIBITED_CONTENT',
+  'BLOCKLIST',
+  'JAILBREAK',
+  'IMAGE_PROHIBITED_CONTENT',
+]);
+
 export type PendingCall = { hostId: string; name: string; stepIndex: number; providerId?: string };
 
 export type VertexTurn = {
@@ -972,13 +979,24 @@ export class VertexDecoder {
       usedIds: [...this.ids],
     });
     const sources = this.searchSources();
+    const usage: ProviderUsage =
+      status === 'refused' &&
+      refusal !== null &&
+      INPUT_BLOCK_REFUSAL_CODES.has(refusal) &&
+      emittedSteps.length === 0 &&
+      !this.text &&
+      this.observedUsage.inputTokens === null &&
+      this.observedUsage.outputTokens === null &&
+      this.observedUsage.raw === null
+        ? { ...this.observedUsage, inputTokens: 0, outputTokens: 0 }
+        : this.observedUsage;
     return structuredClone({
       status,
       text: this.groundedText(),
       toolCalls: status === 'tool_calls' ? this.calls : [],
       refusal,
       error,
-      usage: this.observedUsage,
+      usage,
       opaqueState,
       ...(this.context.webSearch
         ? {

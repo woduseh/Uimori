@@ -1375,6 +1375,59 @@ describe('Vertex Interactions streamed and non-streamed decoder', () => {
     ).toThrow('VERTEX_DUPLICATE_TERMINAL');
   });
 
+  test.each(['PROHIBITED_CONTENT', 'BLOCKLIST', 'JAILBREAK', 'IMAGE_PROHIBITED_CONTENT'])(
+    'records zero tokens when %s blocks input before any step or reported usage',
+    (code) => {
+      const { decoder } = start();
+      decoder.accept({
+        event_type: 'interaction.created',
+        interaction: { id: 'int-input-block', status: 'in_progress' },
+      });
+      decoder.accept({
+        event_type: 'error',
+        error: { code: code.toLowerCase(), message: 'Input blocked: policy' },
+      });
+      expect(decoder.finish()).toMatchObject({
+        status: 'refused',
+        refusal: code,
+        text: '',
+        error: null,
+        usage: { inputTokens: 0, outputTokens: 0, costUsd: null, raw: null, priceRevision: null },
+      });
+    }
+  );
+
+  test('keeps usage unknown when PROHIBITED_CONTENT arrives after streamed output or when SAFETY omits usage', () => {
+    const midstream = start().decoder;
+    midstream.accept({ event_type: 'step.start', index: 0, step: { type: 'model_output' } });
+    midstream.accept({
+      event_type: 'step.delta',
+      index: 0,
+      delta: { type: 'text', text: 'Partial before cutoff.' },
+    });
+    midstream.accept({
+      event_type: 'error',
+      error: { code: 'prohibited_content', message: 'Blocked midstream' },
+    });
+    expect(midstream.finish()).toMatchObject({
+      status: 'refused',
+      refusal: 'PROHIBITED_CONTENT',
+      usage: { inputTokens: null, outputTokens: null, raw: null },
+    });
+
+    const safetyDeferred = start().decoder;
+    safetyDeferred.acceptInteraction({
+      id: 'int-safety-no-usage',
+      status: 'failed',
+      errors: [{ code: 'safety', message: 'Blocked by safety filter' }],
+    });
+    expect(safetyDeferred.finish()).toMatchObject({
+      status: 'refused',
+      refusal: 'SAFETY',
+      usage: { inputTokens: null, outputTokens: null, raw: null },
+    });
+  });
+
   test('incomplete status remains partial with MAX_TOKENS even with a complete-looking tool call', () => {
     const { decoder } = start();
     acceptSteps(
