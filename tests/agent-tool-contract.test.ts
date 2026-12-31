@@ -1425,6 +1425,13 @@ describe('recovery hints name callable tools with valid arguments', () => {
       limit: 2,
       maxCellChars: 100,
     });
+    expect(smallerHelperRead('db_query', { limit: 1 }, undefined)?.arguments).toEqual({
+      limit: 1,
+      maxCellChars: 500,
+    });
+    expect(
+      smallerHelperRead('db_query', { limit: 1, maxCellChars: 500 }, undefined)
+    ).toBeUndefined();
   });
 
   const possibleReads = CASES.filter(([, tool, action]) => {

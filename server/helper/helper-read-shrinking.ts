@@ -80,10 +80,13 @@ export function smallerHelperRead(
   const smaller: Record<string, unknown> = {
     ...args,
     ...(chatId && isChatScoped(name, args) ? { chatId } : {}),
-    ...(name === 'db_query'
-      ? { maxCellChars: Math.min(Number(args.maxCellChars ?? 500), 500) }
-      : {}),
   };
+  if (name === 'db_query') {
+    const requestedCellChars = args.maxCellChars === undefined ? 16_000 : Number(args.maxCellChars);
+    const nextCellChars = Math.min(requestedCellChars, 500);
+    if (nextCellChars < requestedCellChars) reduced = true;
+    smaller.maxCellChars = nextCellChars;
+  }
   for (const { key, current, cap } of pages) {
     const requested = Number(args[key] ?? current);
     const next = Math.max(1, Math.min(cap, Math.floor(requested / 2)));
