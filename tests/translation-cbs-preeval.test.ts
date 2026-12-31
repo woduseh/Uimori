@@ -419,7 +419,7 @@ describe('translation CBS pre-evaluation', () => {
           signal: new AbortController().signal,
           authorize: (c) => c,
           resolveCredential: () => 'test-token',
-          jev: {
+          judgment: {
             credential: () => 'test-jev-key',
             fetch: async () =>
               new Response(

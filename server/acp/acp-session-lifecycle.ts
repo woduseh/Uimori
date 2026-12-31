@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   acpScopeKey,
+  acpScopeToWire,
   acpThoughtOption,
   type AcpConfigOption,
   type AcpConnectionState,
@@ -180,6 +181,7 @@ function insertAcpSession(
   if (chatId) host.store.chat(chatId);
   const now = new Date().toISOString();
   const scopeKey = acpScopeKey(input.scope);
+  const scope = acpScopeToWire(input.scope);
   const title = input.title?.trim() || '새 도우미 대화';
 
   host.store.db
@@ -191,7 +193,7 @@ function insertAcpSession(
       sessionId,
       scopeKey,
       chatId,
-      JSON.stringify(input.scope),
+      JSON.stringify(scope),
       title,
       effectiveModel,
       effectiveThought,
@@ -206,7 +208,7 @@ function insertAcpSession(
     id: sessionId,
     scopeKey,
     chatId,
-    scope: input.scope,
+    scope,
     title,
     modelId: effectiveModel,
     thoughtLevel: effectiveThought,

@@ -1,4 +1,22 @@
-export type AcpScope = { kind: 'chat'; chatId: string } | { kind: 'library'; workId: string };
+type AcpChatScope = { kind: 'chat'; chatId: string };
+export type AcpScope = AcpChatScope | { kind: 'library'; libraryTab: string };
+
+// HTTP and acp_sessions JSON retain the historical workId key for the library tab.
+export type AcpScopeWire = AcpChatScope | { kind: 'library'; workId: string };
+
+export function acpScopeFromWire(scope: AcpScopeWire): AcpScope {
+  return scope.kind === 'chat'
+    ? scope
+    : { kind: 'library', libraryTab: scope.workId.replace(/^library:/u, '') };
+}
+
+export function acpScopeToWire(scope: AcpScope): AcpScopeWire {
+  return scope.kind === 'chat' ? scope : { kind: 'library', workId: scope.libraryTab };
+}
+
+export function acpScopeKey(scope: AcpScope): string {
+  return scope.kind === 'chat' ? `chat:${scope.chatId}` : `library:${scope.libraryTab}`;
+}
 
 export type AcpConnectionState = 'idle' | 'running' | 'login_required' | 'missing' | 'error';
 
@@ -98,7 +116,7 @@ export type AcpSession = {
   id: string;
   scopeKey: string;
   chatId: string | null;
-  scope: AcpScope;
+  scope: AcpScopeWire;
   title: string;
   modelId: string | null;
   thoughtLevel: string | null;
@@ -236,9 +254,3 @@ export type AcpStreamEvent =
   | { type: 'session.updated'; session: AcpSession }
   | { type: 'turn.finished'; message: AcpMessage; stopReason: string | null }
   | { type: 'turn.failed'; error: string };
-
-export function acpScopeKey(scope: AcpScope): string {
-  return scope.kind === 'chat'
-    ? `chat:${scope.chatId}`
-    : `library:${scope.workId.replace(/^library:/u, '')}`;
-}

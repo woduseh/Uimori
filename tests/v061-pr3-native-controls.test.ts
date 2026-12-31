@@ -54,7 +54,7 @@ import { buildMainProviderRequest } from '../server/execution/main-request.js';
 import { inspectNextRequest, previewNextRequest } from '../server/execution/request-preview.js';
 import { freezeReservationSnapshot } from '../server/execution/reservation-snapshot.js';
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
-import { compileNativePresetToSemanticIr } from '../server/library/native-pheme-preset.js';
+import { compileNativePresetToSemanticIr } from '../server/library/native-preset-compiler.js';
 import {
   applyWorkspacePromptPreset,
   modelWorkspace,

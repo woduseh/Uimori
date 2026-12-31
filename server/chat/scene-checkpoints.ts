@@ -695,7 +695,7 @@ export function restoreSceneCheckpointInTransaction(
   targetSourceId: string | null,
   options: {
     /** Leave the current User Notes in chat_author_notes untouched. */
-    preserveAuthorNotes?: boolean;
+    preserveUserNotes?: boolean;
   } = {}
 ): void {
   const varStateRow = store.db
@@ -724,7 +724,7 @@ export function restoreSceneCheckpointInTransaction(
         .run(currentVarRev + 1, '{}', chatId);
     }
     store.db.prepare('DELETE FROM chat_lore_state WHERE chat_id=?').run(chatId);
-    if (!options.preserveAuthorNotes) {
+    if (!options.preserveUserNotes) {
       const currentNotesRow = store.db
         .prepare('SELECT revision, notes FROM chat_author_notes WHERE chat_id=?')
         .get(chatId) as { revision: number; notes: string } | undefined;
@@ -732,7 +732,7 @@ export function restoreSceneCheckpointInTransaction(
         ? parseStoredJson(String(currentNotesRow.notes), 'scene-tree.author-notes-parse')
         : undefined;
       if (currentNotesRow && !Array.isArray(parsedCurrent)) {
-        // Leave unreadable author-notes JSON untouched so restore fails safely without clobbering user data.
+        // Leave unreadable user notes untouched so restore cannot overwrite them.
       } else if (rootCheckpoint?.authorNotes !== undefined) {
         if (rootCheckpoint.authorNotes) {
           if (
@@ -846,7 +846,7 @@ export function restoreSceneCheckpointInTransaction(
     store.db.prepare('DELETE FROM illustration_continuity WHERE chat_id=?').run(chatId);
   }
 
-  if (!options.preserveAuthorNotes) {
+  if (!options.preserveUserNotes) {
     const currentNotes = store.db
       .prepare('SELECT revision, notes FROM chat_author_notes WHERE chat_id=?')
       .get(chatId) as { revision: number; notes: string } | undefined;

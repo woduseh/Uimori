@@ -55,7 +55,7 @@ import {
   readNarrativeGraph,
   upsertEpistemicHolder,
 } from '../server/library/narrative-graph-store.js';
-import { compileNativePresetToSemanticIr } from '../server/library/native-pheme-preset.js';
+import { compileNativePresetToSemanticIr } from '../server/library/native-preset-compiler.js';
 import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
 import { applyWorkspacePromptPreset, promptWorkspace } from '../server/library/prompt-workspace.js';
 import { nativeRisuPresetPending } from '../server/risu/risu-native-preset.js';

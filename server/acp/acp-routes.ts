@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { acpEndpoints } from '#contracts';
 import { acpOperations, nonBlank } from '#contracts/operations';
 import { z } from 'zod/v4';
+import { acpScopeFromWire } from '../../core/acp.js';
 import { AppError } from '../app-errors.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import { HttpError } from '../request-validation.js';
@@ -41,7 +42,7 @@ export function acpRoutes(
     runtime.listSessions(input)
   );
   registerEndpoint(app, acpEndpoints.createSession, acpOperations.createSession, (input) =>
-    runtime.createSession(input)
+    runtime.createSession({ ...input, scope: acpScopeFromWire(input.scope) })
   );
   registerEndpoint(app, acpEndpoints.readSession, acpOperations.readSession, ({ id }) =>
     runtime.readSession(id)

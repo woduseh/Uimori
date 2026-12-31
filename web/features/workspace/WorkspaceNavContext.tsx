@@ -430,7 +430,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       state.helper.scope ??
       (helperChatScope
         ? { kind: 'chat', chatId: story.selected }
-        : { kind: 'library', workId: state.library.tab }),
+        : { kind: 'library', libraryTab: state.library.tab }),
     [state.helper.scope, helperChatScope, story.selected, state.library.tab]
   );
 

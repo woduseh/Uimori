@@ -65,7 +65,7 @@ import { freezeReservationSnapshot } from '../server/execution/reservation-snaps
 import { patchHelperResource } from '../server/helper/helper-resource-editing.js';
 import { readHelperResource } from '../server/helper/helper-resource-reading.js';
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
-import { compileNativePresetToSemanticIr } from '../server/library/native-pheme-preset.js';
+import { compileNativePresetToSemanticIr } from '../server/library/native-preset-compiler.js';
 import {
   prepareNativeArchive,
   readPreparedArchive,

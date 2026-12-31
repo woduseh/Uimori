@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
+  acpScopeFromWire,
   acpScopeKey,
+  acpScopeToWire,
   type AcpSessionDetail,
   type AcpStatus,
   type AcpStreamEvent,
@@ -839,12 +841,15 @@ function pauseFirstResume() {
 }
 
 describe('ACP library session compatibility', () => {
-  const scope = { kind: 'library', workId: 'bot' } as const;
+  const scope = { kind: 'library', libraryTab: 'bot' } as const;
+  const wire = { kind: 'library', workId: 'bot' } as const;
   const legacy = { kind: 'library', workId: 'library:bot' } as const;
 
   test('old and new scopes match the same session without rewriting the stored row', () => {
     expect(acpScopeKey(scope)).toBe('library:bot');
-    expect(acpScopeKey(legacy)).toBe(acpScopeKey(scope));
+    expect(acpScopeToWire(scope)).toEqual(wire);
+    expect(acpScopeFromWire(wire)).toEqual(scope);
+    expect(acpScopeFromWire(legacy)).toEqual(scope);
     const session = rowToSession({
       id: 'old',
       scope_key: 'library:library:bot',
@@ -856,7 +861,7 @@ describe('ACP library session compatibility', () => {
       created_at: '2026-01-01T00:00:00Z',
       updated_at: '2026-01-01T00:00:00Z',
     });
-    expect(session).toMatchObject({ scope, scopeKey: acpScopeKey(scope) });
+    expect(session).toMatchObject({ scope: wire, scopeKey: acpScopeKey(scope) });
   });
 
   test('uses the legacy selection only until a canonical selection is stored or cleared', () => {
@@ -870,10 +875,10 @@ describe('ACP library session compatibility', () => {
       expect(selectedAcpSession(scope)).toBe('old');
       expect(selectedAcpSession({ kind: 'chat', chatId: 'bot' })).toBeNull();
       entries.set(storageKeys.helperSession('library:bot'), 'new');
-      expect(selectedAcpSession(legacy)).toBe('new');
+      expect(selectedAcpSession(acpScopeFromWire(legacy))).toBe('new');
       rememberAcpSession(scope, null);
       expect(selectedAcpSession(scope)).toBeNull();
-      rememberAcpSession(legacy, 'next');
+      rememberAcpSession(acpScopeFromWire(legacy), 'next');
       expect(entries.get(storageKeys.helperSession('library:bot'))).toBe('next');
     } finally {
       vi.unstubAllGlobals();
@@ -1452,6 +1457,9 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
       expect(
         formatToolCallLabel('mcp_uimori_6a2cad1d_settings_manage', { action: 'models_list' })
       ).toBe('설정 관리 (models_list)');
+      expect(formatToolCallLabel('mcp_uimori_context_notes', { action: 'notes_write' })).toBe(
+        '컨텍스트와 사용자 메모 (notes_write)'
+      );
       expect(
         evaluateAcpPermission(store, {
           toolCall: {

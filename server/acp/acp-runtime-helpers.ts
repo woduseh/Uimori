@@ -1,12 +1,14 @@
 import {
   ACP_SELECTION_PAGE_CHARS,
+  acpScopeFromWire,
+  acpScopeKey,
+  acpScopeToWire,
   type AcpConfigOption,
   type AcpEditorPayload,
   type AcpMessage,
   type AcpPermissionRequest,
   type AcpPlanEntry,
   type AcpPlanEntryStatus,
-  type AcpScope,
   type AcpSelectionPayload,
   type AcpSession,
   type AcpSessionDetail,
@@ -92,13 +94,12 @@ export type SessionRow = {
 };
 
 export function rowToSession(row: SessionRow): AcpSession {
-  const scope = JSON.parse(row.scope) as AcpScope;
-  if (scope.kind === 'library') scope.workId = scope.workId.replace(/^library:/u, '');
+  const scope = acpScopeFromWire(JSON.parse(row.scope));
   return {
     id: row.id,
-    scopeKey: row.scope_key.replace(/^library:library:/u, 'library:'),
+    scopeKey: acpScopeKey(scope),
     chatId: row.chat_id,
-    scope,
+    scope: acpScopeToWire(scope),
     title: row.title,
     modelId: row.model_id,
     thoughtLevel: row.thought_level,

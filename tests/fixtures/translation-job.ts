@@ -148,7 +148,7 @@ export function hooks(_origin = 'http://127.0.0.1:1') {
   const wire: WireRecord[] = [];
   const finishes: { id: string; result: ProviderResult }[] = [];
   const options: TranslationJobHooks = {
-    jev: {
+    judgment: {
       credential: () => 'fixture-jev-key',
       fetch: async () =>
         new Response(

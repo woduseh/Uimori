@@ -1309,6 +1309,23 @@ describe('every tool action has a minimal valid example call', () => {
   });
 });
 
+test('chat-wide author guidance and branch user notes have distinct tools and storage', async () => {
+  const fx = createFixture();
+  const { chatId, store } = fx;
+  expect(findAgentToolSpec('context_notes')?.definition.description).toContain('user notes');
+  expect(findAgentToolSpec('chat_manage')?.definition.description).toContain('authorNote');
+  const authorNote = 'Write in the past tense.';
+  const text = 'The lighthouse is abandoned.';
+  expect(
+    (await runOverMcp(fx, 'chat_manage', { action: 'profile_update', chatId, authorNote })).code
+  ).toBeNull();
+  expect(
+    (await runInApp(fx, 'context_notes', { action: 'notes_write', chatId, text })).code
+  ).toBeNull();
+  expect(store.profiles.get(chatId).authorNote).toBe(authorNote);
+  expect(store.userNotes.detail(chatId).notes).toMatchObject([{ kind: 'author-note', text }]);
+});
+
 describe('confirmation gates agree with declared effects', () => {
   test.each(CASES)(
     '%s deletes and paid actions match ACP permission-gate risk',

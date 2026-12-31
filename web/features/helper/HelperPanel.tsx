@@ -19,7 +19,9 @@ import {
   type AcpSessionSummary,
   type AcpStatus,
   type AcpUsageState,
+  acpScopeFromWire,
   acpScopeKey,
+  acpScopeToWire,
   acpThoughtOption,
 } from '../../../core/acp.js';
 import { callEndpoint } from '../../lib/api.js';
@@ -367,7 +369,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     }
     setNewSession(next.id === null ? next : null);
     setSelectedSessionId(next.id);
-    rememberAcpSession(next.id === null ? panelScope : next.scope, next.id);
+    rememberAcpSession(next.id === null ? panelScope : acpScopeFromWire(next.scope), next.id);
     if (expanded) actions.closeNavigationDrawer();
     setActionError(null);
   });
@@ -396,7 +398,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     setActionError(null);
     try {
       const created = (await callEndpoint(acpEndpoints.createSession, {
-        scope: panelScope,
+        scope: acpScopeToWire(panelScope),
         ...(session.modelId ? { modelId: session.modelId } : {}),
         ...(session.thoughtLevel ? { thoughtLevel: session.thoughtLevel } : {}),
       })) as AcpSession;

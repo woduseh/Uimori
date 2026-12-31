@@ -846,7 +846,7 @@ describe('12-03 expired execution retention preserves translation recovery', () 
     );
     const outcome = await runTranslationJob(bridge, rejudged.id, 'rejudge-worker', {
       signal: new AbortController().signal,
-      jev: { credential: () => 'synthetic-jev-secret', fetch: jevFetch },
+      judgment: { credential: () => 'synthetic-jev-secret', fetch: jevFetch },
       authorize: () => {
         throw new Error('Translation connection must not be authorized during rejudge');
       },

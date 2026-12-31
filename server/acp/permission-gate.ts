@@ -275,7 +275,7 @@ const UIMORI_TOOL_LABELS: Record<string, string> = {
   code_check: '스크립트 검사',
   chat_manage: '채팅 관리',
   story_edit: '장면 편집',
-  context_notes: '컨텍스트와 작가 노트',
+  context_notes: '컨텍스트와 사용자 메모',
   illustration_manage: '삽화 관리',
   image_studio: '이미지 작업실',
   script_run: '스크립트 실행',

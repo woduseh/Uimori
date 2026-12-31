@@ -289,7 +289,11 @@ describe('Lore judgment and batch supplemental reads', () => {
       const select = async (value: RunSnapshot, credential = h.credential) => {
         const result = await prepareLoreSelection(value, mainHooks, {
           reserveCalls: 1,
-          jev: { target, credential, fetch: async () => response({ entry_0: 0.9, entry_1: 0.1 }) },
+          judgment: {
+            target,
+            credential,
+            fetch: async () => response({ entry_0: 0.9, entry_1: 0.1 }),
+          },
         });
         return result.snapshot.loreSelection?.entries[0].error;
       };
@@ -336,7 +340,7 @@ describe('Lore judgment and batch supplemental reads', () => {
         onInput: () => {},
         onToolEvent: () => {},
       } as MainHooks,
-      { reserveCalls: 1, jev: { fetch: send, credential: h.credential } }
+      { reserveCalls: 1, judgment: { fetch: send, credential: h.credential } }
     );
     expect(send).toHaveBeenCalledTimes(1);
     expect(result.usage.modelCalls).toBe(1);
@@ -369,7 +373,7 @@ describe('Lore judgment and batch supplemental reads', () => {
     } as MainHooks;
     const result = await prepareLoreSelection(snapshot(), mainHooks, {
       reserveCalls: 1,
-      jev: { fetch: send, credential: h.credential },
+      judgment: { fetch: send, credential: h.credential },
     });
     expect(result.usage.modelCalls).toBe(1);
     expect(result.snapshot.loreSelection?.entries[0]).toMatchObject({
@@ -384,7 +388,7 @@ describe('Lore judgment and batch supplemental reads', () => {
     });
     const replay = await prepareLoreSelection(result.snapshot, mainHooks, {
       reserveCalls: 1,
-      jev: { fetch: send, credential: h.credential },
+      judgment: { fetch: send, credential: h.credential },
     });
     expect(send).toHaveBeenCalledTimes(1);
     expect(replay.usage.modelCalls).toBe(0);
@@ -407,7 +411,7 @@ describe('Lore judgment and batch supplemental reads', () => {
       } as MainHooks;
     const result = await prepareLoreSelection(value, mainHooks, {
       reserveCalls: 1,
-      jev: {
+      judgment: {
         credential: h.credential,
         fetch: async () => response({ entry_0: 0.9, entry_1: 0.8 }),
       },
@@ -443,7 +447,7 @@ describe('Lore judgment and batch supplemental reads', () => {
         } as MainHooks,
         {
           reserveCalls: 1,
-          jev: {
+          judgment: {
             credential: h.credential,
             fetch: async (_url, init) => {
               conversations.push(JSON.parse(String(init?.body)).state.conversation);
@@ -494,7 +498,7 @@ describe('Lore judgment and batch supplemental reads', () => {
       } as MainHooks;
     const result = await prepareLoreSelection(value, mainHooks, {
       reserveCalls: 1,
-      jev: {
+      judgment: {
         credential: h.credential,
         fetch: async (_url, init) => {
           const body = JSON.parse(String(init?.body));
@@ -787,7 +791,7 @@ describe('documented JEV choice option admission', () => {
       let first = await queueRun();
       const selected = await prepareLoreSelection(first.snapshot, mainHooks, {
         reserveCalls: 1,
-        jev: { credential: () => 'synthetic', fetch: send },
+        judgment: { credential: () => 'synthetic', fetch: send },
       });
       expect(selected.snapshot.loreSelection!.entries[0].selected).toEqual(['lore-0']);
       const initial = compileSnapshotPrompt(selected.snapshot);
@@ -814,7 +818,7 @@ describe('documented JEV choice option admission', () => {
       ]);
       const next = await prepareLoreSelection(second.snapshot, mainHooks, {
         reserveCalls: 1,
-        jev: { credential: () => 'synthetic', fetch: send },
+        judgment: { credential: () => 'synthetic', fetch: send },
       });
       expect(next.usage.modelCalls).toBe(0);
       expect(next.snapshot.loreSelection!.entries[0].selected).toEqual([]);

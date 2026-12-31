@@ -738,7 +738,7 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
       action: 'notes_write',
       chatId,
       atRevision: null,
-      text: '채팅 루트 공통 작가 노트',
+      text: '채팅 루트 공통 사용자 메모',
     });
     expect(rootNote.isError, JSON.stringify(rootNote.value)).toBe(false);
 
@@ -755,7 +755,7 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
       chatId,
     });
     expect(readActive.value.notes.map((n: { text: string }) => n.text)).toEqual([
-      '채팅 루트 공통 작가 노트',
+      '채팅 루트 공통 사용자 메모',
     ]);
 
     const readBranchB = await callMcp(store, 'context_notes', {
@@ -764,7 +764,7 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
       atSourceId: s2b.id,
     });
     expect(readBranchB.value.notes.map((n: { text: string }) => n.text)).toEqual([
-      '채팅 루트 공통 작가 노트',
+      '채팅 루트 공통 사용자 메모',
       'B 분기 전용 비밀 폭로 노트',
     ]);
 

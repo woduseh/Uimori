@@ -92,7 +92,13 @@ const chatManageSchema = z.strictObject({
     .nullable()
     .optional()
     .describe('Lore context retention policy for profile_update (null resets to defaults).'),
-  authorNote: z.string().max(32_000).optional(),
+  authorNote: z
+    .string()
+    .max(32_000)
+    .optional()
+    .describe(
+      'Chat-wide writing guidance for profile_update. Use context_notes for branch-scoped user notes and corrections.'
+    ),
   request: z.string().optional(),
   contains: z.string().optional(),
   expectedPromptHash: z.string().max(128).optional(),
@@ -108,7 +114,7 @@ export const chatManageTool: MultiActionToolDef<
   kind: 'multi',
   name: 'chat_manage',
   description:
-    'Manage chats: list, read scene index, create/rename/fork/delete, manage bookmarks (bookmarkAction) or bot folders/pins/default persona (organizeAction), read/update chat profile, or preview assembled prompt.',
+    'Manage chats: list, read scene index, create/rename/fork/delete, manage bookmarks (bookmarkAction) or bot folders/pins/default persona (organizeAction), read/update the chat profile including authorNote (profile_read, profile_update), or preview the assembled prompt.',
   schema: chatManageSchema,
   actionNames: CHAT_MANAGE_ACTIONS,
   mcpExposed: true,

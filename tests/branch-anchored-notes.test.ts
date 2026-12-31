@@ -9,7 +9,7 @@ import { createTestStore } from './fixtures/story.js';
 
 function branches() {
   const store = createTestStore();
-  const { id: chatId } = createFixtureChat(store, '갈래별 작가 노트');
+  const { id: chatId } = createFixtureChat(store, '갈래별 사용자 메모');
   const append = (text: string, parentRevision: string | null, advanceHead = true) =>
     store.transaction(() =>
       store.sources.createStandaloneInTransaction(chatId, { text, parentRevision, advanceHead })

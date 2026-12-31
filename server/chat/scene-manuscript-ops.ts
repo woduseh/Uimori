@@ -830,7 +830,7 @@ export function mergeHelperScenes(
       .run(nextHead, chatId);
     if (headWasAbsorbed || nextHead === survivorId) {
       restoreSceneCheckpointInTransaction(store, chatId, survivorId, {
-        preserveAuthorNotes: true,
+        preserveUserNotes: true,
       });
       captureSceneCheckpointInTransaction(store, chatId, survivorId);
     } else if (nextHead && mergedTouchesActivePath) {

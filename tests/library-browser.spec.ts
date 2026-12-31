@@ -2,7 +2,7 @@ import { DESKTOP_WIDTH, MOBILE_WIDTH } from './fixtures/browser-viewports.js';
 import { captureThemes, visualReview } from './fixtures/visual-review.js';
 import { test, expect, type APIRequestContext, type Page, type Locator } from '@playwright/test';
 import type { ChatOptionState } from '../core/chat-options.js';
-import { acpScopeKey, type AcpScope, type AcpSession, type AcpStatus } from '../core/acp.js';
+import { acpScopeFromWire, acpScopeKey, type AcpSession, type AcpStatus } from '../core/acp.js';
 import type { Content, Library, PromptPreset } from '../core/product.js';
 import { createEmptyNativeCreativeProgram } from '../core/native-creative-program.js';
 import { createEmptyNativeModule } from '../core/native-module.js';
@@ -970,7 +970,7 @@ test('PROMPTCOMBO_BOT_TOGGLES native Risu bot with customModuleToggle opens clea
   expect(optionsAfter.fixedValues).toEqual({ tone: '2', mk_stage_ui: '1' });
 });
 
-async function mockHelperSession(page: Page, scope: AcpScope, accept?: Promise<void>) {
+async function mockHelperSession(page: Page, scope: AcpSession['scope'], accept?: Promise<void>) {
   const sentPayloads: Record<string, unknown>[] = [];
   const fakeSessionId = 'acp-browser-test-session';
 
@@ -992,7 +992,7 @@ async function mockHelperSession(page: Page, scope: AcpScope, accept?: Promise<v
   );
   const session = () => ({
     id: fakeSessionId,
-    scopeKey: acpScopeKey(scope),
+    scopeKey: acpScopeKey(acpScopeFromWire(scope)),
     chatId: scope.kind === 'chat' ? scope.chatId : null,
     scope,
     title: '서재 테스트 대화',
