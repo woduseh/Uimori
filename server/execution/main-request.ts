@@ -1,7 +1,7 @@
 import { modelRequestFields } from '../../core/model-request-fields.js';
 import { botAssetsEnabled } from '../../core/chat-settings.js';
 import { storyUiPrompt } from '../story/story-ui.js';
-import { mainGenerationFromModel } from '../../core/model-capabilities.js';
+import { generationWithDefaultAutomaticCache } from '../../core/model-capabilities.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { contextBudgetForModel, estimateContextInput } from '../../core/context-budget.js';
 import {
@@ -192,7 +192,7 @@ export function buildMainProviderRequest(
           : []),
       ],
     },
-    generation: mainGenerationFromModel(target, target.connection.protocol),
+    generation: generationWithDefaultAutomaticCache(target, target.connection.protocol),
     contextBudget: contextBudgetForModel(target),
     input: providerInput,
     ...(resolvedPrompt ? { prompt: resolvedPrompt } : {}),

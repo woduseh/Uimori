@@ -5,12 +5,12 @@ import { EmptyState } from '../../ui/EmptyState.js';
 import { movePickerChoiceFocus } from '../../ui/picker-keyboard.js';
 import { CheckIcon, SearchIcon, SettingsIcon } from '../../ui/ui-icons.js';
 import {
-  HELPER_DESCRIPTION,
-  HELPER_LABEL,
-  helperModelOption,
-  helperStateLabel,
-  isHelperReady,
-} from './harness.js';
+  ACP_HELPER_DESCRIPTION,
+  ACP_HELPER_LABEL,
+  acpModelOption,
+  acpConnectionStateLabel,
+  isAcpHelperReady,
+} from './acp-status.js';
 
 type Props = {
   open: boolean;
@@ -24,7 +24,7 @@ type Props = {
   onClose: () => void;
 };
 
-export function HelperModelPicker({
+export function AcpModelPicker({
   open,
   scopeKey,
   status,
@@ -45,12 +45,12 @@ export function HelperModelPicker({
   }, [open, scopeKey]);
 
   const needle = query.trim().toLocaleLowerCase();
-  const ready = isHelperReady(status);
+  const ready = isAcpHelperReady(status);
 
   const { primary, secondary, totalCount } = useMemo(() => {
     const configOptions =
       currentConfigOptions.length > 0 ? currentConfigOptions : status.configOptions;
-    const allChoices = helperModelOption(configOptions)?.options ?? [];
+    const allChoices = acpModelOption(configOptions)?.options ?? [];
     const filtered = allChoices.filter((choice) => {
       if (!needle) return true;
       const note = choice.description ?? '';
@@ -136,19 +136,19 @@ export function HelperModelPicker({
             }
           />
         ) : (
-          <section className="helper-picker-group" aria-label={HELPER_LABEL}>
+          <section className="helper-picker-group" aria-label={ACP_HELPER_LABEL}>
             <header className="helper-picker-group-head">
               <div className="helper-picker-group-title">
-                <h3>{HELPER_LABEL}</h3>
+                <h3>{ACP_HELPER_LABEL}</h3>
                 {status.accountTier && (
                   <span className="helper-picker-tier">{status.accountTier}</span>
                 )}
               </div>
               {ready ? (
-                <span className="helper-picker-group-hint">{HELPER_DESCRIPTION}</span>
+                <span className="helper-picker-group-hint">{ACP_HELPER_DESCRIPTION}</span>
               ) : (
                 <span className="helper-picker-state-pill is-warning">
-                  {helperStateLabel(status.state)}
+                  {acpConnectionStateLabel(status.state)}
                 </span>
               )}
             </header>
@@ -157,10 +157,10 @@ export function HelperModelPicker({
               <div className="helper-picker-unavailable">
                 <p className="muted">
                   {status.state === 'login_required'
-                    ? `${HELPER_LABEL} 로그인이 필요해요.`
+                    ? `${ACP_HELPER_LABEL} 로그인이 필요해요.`
                     : status.state === 'missing'
-                      ? `${HELPER_LABEL} 실행기가 설치되어 있지 않아요.`
-                      : status.error || `${HELPER_LABEL} 연결을 확인해 주세요.`}
+                      ? `${ACP_HELPER_LABEL} 실행기가 설치되어 있지 않아요.`
+                      : status.error || `${ACP_HELPER_LABEL} 연결을 확인해 주세요.`}
                 </p>
                 <div className="helper-picker-unavailable-actions">
                   <button

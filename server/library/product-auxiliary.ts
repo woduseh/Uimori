@@ -19,7 +19,7 @@ import {
   fallbackTranslationCbsContext,
 } from '../risu/risu-native-translation.js';
 import { sourceHash } from '../../core/source-history.js';
-import { helperGenerationFromModel } from '../../core/model-capabilities.js';
+import { generationWithDefaultAutomaticCache } from '../../core/model-capabilities.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import { textTokenExcerpt } from '../../core/text-tokens.js';
 import { withNativeHostContext } from '../../core/provider-messages.js';
@@ -744,7 +744,7 @@ export async function runAuxiliaryJob(
           }
         : undefined;
     const providerRequest = (next: AuxiliaryInput, model: ModelSnapshot) => {
-      const generation = helperGenerationFromModel(model, model.connection.protocol);
+      const generation = generationWithDefaultAutomaticCache(model, model.connection.protocol);
       return {
         ...providerInput(
           next,

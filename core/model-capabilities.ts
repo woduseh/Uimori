@@ -444,18 +444,6 @@ export function generationWithDefaultAutomaticCache(
     ? { ...generation, cacheMode: 'automatic' }
     : generation;
 }
-export function mainGenerationFromModel(
-  model: ModelGeneration & { modelId: string },
-  protocol: ProviderProtocol
-): ModelGeneration {
-  return generationWithDefaultAutomaticCache(model, protocol);
-}
-export function helperGenerationFromModel(
-  model: ModelGeneration & { modelId: string },
-  protocol: ProviderProtocol
-): ModelGeneration {
-  return generationWithDefaultAutomaticCache(model, protocol);
-}
 export function lowEffortGenerationFromModel(
   model: ModelGeneration & { modelId: string },
   protocol: ProviderProtocol

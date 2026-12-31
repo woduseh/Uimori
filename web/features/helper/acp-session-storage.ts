@@ -7,7 +7,7 @@ import {
 } from '../../lib/optional-storage.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 
-export type HelperModelPreference = {
+export type AcpModelPreference = {
   modelId?: string;
   thoughtLevel?: string;
 };
@@ -22,7 +22,7 @@ export function rememberAcpSession(scope: AcpScope, sessionId: string | null): v
   else removeOptionalStorage('local', key);
 }
 
-function readPreferenceEntry(raw: unknown): HelperModelPreference | null {
+function readPreferenceEntry(raw: unknown): AcpModelPreference | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const entry = raw as Record<string, unknown>;
   const modelId =
@@ -38,17 +38,17 @@ function readPreferenceEntry(raw: unknown): HelperModelPreference | null {
   };
 }
 
-export function readHelperPreference(): HelperModelPreference | null {
+export function readAcpModelPreference(): AcpModelPreference | null {
   const raw = readOptionalJson('local', storageKeys.helperPreference, null) as unknown;
   return readPreferenceEntry(raw);
 }
 
-export function rememberHelperPreference(config?: {
+export function rememberAcpModelPreference(config?: {
   modelId?: string | null;
   thoughtLevel?: string | null;
 }): void {
-  const previous = readHelperPreference();
-  const next: HelperModelPreference = {
+  const previous = readAcpModelPreference();
+  const next: AcpModelPreference = {
     ...(config?.modelId !== undefined
       ? config.modelId
         ? { modelId: config.modelId }

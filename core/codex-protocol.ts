@@ -19,7 +19,7 @@ import {
   type WireBlockMapEntry,
   type WireSpan,
 } from './semantic-prompt-ir.js';
-import { webSearchAllowed } from './helper-web-search.js';
+import { webSearchAllowed } from './web-search.js';
 import { providerToolDescription } from './provider-tool-names.js';
 
 export const CODEX_ENDPOINT = 'codex://local';

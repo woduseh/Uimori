@@ -41,7 +41,7 @@ export function webSearchSources(citations: Json[]): ProviderWebSearch['sources'
 
 const GEMINI_SEARCH_MODEL_RE = /^gemini-[234](?:\.[0-9]+)?-[a-z0-9.-]+$/iu;
 
-export function helperWebSearchCapability(protocol: ProviderProtocol, modelId = '') {
+export function webSearchCapability(protocol: ProviderProtocol, modelId = '') {
   const normalizedGeminiId = modelId.replace(/^models\//u, '');
   if (
     (protocol === 'google-gemini-v1' || protocol === 'vertex-gemini-v1') &&
@@ -69,7 +69,7 @@ export function resolveMainWebSearchTarget(
     profile?.contextModel,
   ]) {
     if (!candidate || candidate.enabled === false || !candidate.connection.enabled) continue;
-    if (helperWebSearchCapability(candidate.connection.protocol, candidate.modelId).supported) {
+    if (webSearchCapability(candidate.connection.protocol, candidate.modelId).supported) {
       return candidate;
     }
   }

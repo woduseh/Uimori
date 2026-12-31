@@ -241,7 +241,6 @@ export function SceneTextEditor({
   const conflict = draft.expectedSourceHash !== source.hash || draft.expectedRevision !== revision;
   const dirty = draft.text !== savedText || conflict;
   const revisionTool = useSelectionRevision({
-    chatId: source.chatId,
     sourceId: source.id,
     identity:
       saving || conflict

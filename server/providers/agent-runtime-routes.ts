@@ -5,9 +5,9 @@ import type { AgentCliUpdateService } from '../agent-cli-updater.js';
 import { HttpError } from '../request-validation.js';
 import { AppError } from '../app-errors.js';
 import { registerEndpoint } from '../endpoint.js';
-import type { CodexRuntimeService } from '../providers/codex-runtime.js';
+import type { CodexRuntimeService } from './codex-runtime.js';
 import { ProviderContractError } from '../../core/transport.js';
-import { CodexProcessError } from '../providers/codex-process.js';
+import { CodexProcessError } from './codex-process.js';
 
 export function agentRuntimeRoutes(
   app: FastifyInstance,

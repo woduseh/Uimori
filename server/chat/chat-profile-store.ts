@@ -33,7 +33,7 @@ import type { Store } from '../store.js';
 
 type StoredProfile = Omit<ChatProfile, 'routes'>;
 type ProfileChange = Omit<UpdateChatProfile, 'chatId'>;
-type SnapshotRole = 'main' | 'translation' | 'image' | 'inspect';
+type SnapshotRole = 'main' | 'translation' | 'inspect';
 const SNAPSHOT_CACHE_LIMIT = 32;
 const NATIVE_RISU_CACHE_LIMIT = 128;
 

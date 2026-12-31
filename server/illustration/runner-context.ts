@@ -26,7 +26,7 @@ import {
 } from '../../core/illustration-profiles.js';
 import { illustrationTargetText } from '../../core/illustration-storyboard.js';
 import {
-  helperGenerationFromModel,
+  generationWithDefaultAutomaticCache,
   lowEffortGenerationFromModel,
 } from '../../core/model-capabilities.js';
 import { visibleStoryHistory } from '../../core/narrative-visibility.js';
@@ -647,18 +647,18 @@ export function createIllustrationRunnerContext(
       ? codexIllustrationPromptRequest(
           model,
           context,
-          helperGenerationFromModel(model, model.connection.protocol)
+          generationWithDefaultAutomaticCache(model, model.connection.protocol)
         )
       : input.generator === 'novelai'
         ? novelAIIllustrationPromptRequest(
             model,
             context,
-            helperGenerationFromModel(model, model.connection.protocol)
+            generationWithDefaultAutomaticCache(model, model.connection.protocol)
           )
         : illustrationPromptRequest(
             model,
             context,
-            helperGenerationFromModel(model, model.connection.protocol)
+            generationWithDefaultAutomaticCache(model, model.connection.protocol)
           );
     const requestHash = createHash('sha256').update(JSON.stringify(request)).digest('hex');
     if (diagnostic.prompt && diagnostic.promptRequestHash === requestHash)

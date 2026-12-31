@@ -5,7 +5,7 @@ import {
   promptCacheOptimizePromptEnabled,
   webSearchEnabled,
 } from './chat-settings.js';
-import { resolveMainWebSearchTarget } from './helper-web-search.js';
+import { resolveMainWebSearchTarget } from './web-search.js';
 import { BOT_ASSETS_DISABLED_CONTRACT } from './bot-assets.js';
 import {
   collectInlineBotAssets,

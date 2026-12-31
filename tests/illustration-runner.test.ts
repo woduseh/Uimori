@@ -45,6 +45,7 @@ import {
   captureIllustrationReferences,
   restoreIllustrationReferences,
 } from '../server/illustration/illustration-reference-copy.js';
+import { illustrationResearch } from '../server/illustration/illustration-research.js';
 import { illustrationPresentation } from '../server/illustration/illustration-presentation.js';
 import { assertChatIdleForDeletion } from '../server/chat/chat-deletion.js';
 import { chatTraceCalls } from '../server/execution/task-trace.js';
@@ -1113,6 +1114,31 @@ describe('skip decisions and reconcile of accepted remote prompts', () => {
     await expect(reconcileIllustrationJob(store, job.id, 'worker', reconcileHooks)).rejects.toThrow(
       'ILLUSTRATION_NOT_RECONCILABLE'
     );
+  });
+});
+
+test('illustration research reads a prior illustration as a frozen document', () => {
+  const store = createTestStore();
+  const { source } = chatWithSource(store);
+  const job = reserveIllustration(store, source, 'manual', {
+    settings: fixtureSettings(),
+    testMode: true,
+  });
+  const prior = { id: 'first', sourceHash: 'hash', caption: 'Lantern', prompt: 'A silver lantern' };
+  const research = illustrationResearch(store.run(source.runId).snapshot, {
+    ...job.input,
+    research: { prior: [prior] },
+  });
+  const id = 'illustration:first';
+  expect(research.execute('illustration.sources.read', { id })).toMatchObject({
+    kind: 'document',
+    title: prior.caption,
+    readyPaths: expect.arrayContaining(['/prompt']),
+  });
+  expect(research.execute('illustration.sources.read', { id, path: '/prompt' })).toMatchObject({
+    kind: 'document',
+    inputOrigin: 'frozen-illustration-source',
+    text: prior.prompt,
   });
 });
 

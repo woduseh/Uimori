@@ -1,9 +1,6 @@
 import { webSearchEnabled } from '../../core/chat-settings.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
-import {
-  resolveMainWebSearchTarget,
-  type ProviderWebSearch,
-} from '../../core/helper-web-search.js';
+import { resolveMainWebSearchTarget, type ProviderWebSearch } from '../../core/web-search.js';
 import { resolveModelPricing } from '../../core/model-pricing.js';
 import { lowEffortGenerationFromModel } from '../../core/model-capabilities.js';
 import { isGeminiProtocol, type Connection, type ModelSnapshot } from '../../core/product.js';

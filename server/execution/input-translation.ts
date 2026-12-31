@@ -6,7 +6,7 @@ import { readerOperations } from '#contracts/operations';
 import type { FastifyInstance } from 'fastify';
 import { REQUEST_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { modelTimeoutMs, workspaceModelRef } from '../../core/product.js';
-import { helperGenerationFromModel } from '../../core/model-capabilities.js';
+import { generationWithDefaultAutomaticCache } from '../../core/model-capabilities.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import {
   inputTranslationContract,
@@ -59,7 +59,7 @@ export function inputTranslationRoutes(app: FastifyInstance, store: Store, optio
       const input: ProviderRequest = {
         role: 'translation',
         ...modelRequestFields(model),
-        generation: helperGenerationFromModel(model, model.connection.protocol),
+        generation: generationWithDefaultAutomaticCache(model, model.connection.protocol),
         contextBudget: contextBudgetForModel(model),
         stable: { contract: inputTranslationContract(language.code), tools: [] },
         input: {

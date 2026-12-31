@@ -321,7 +321,7 @@ function updateSettingWithTarget(store: Store, args: Record<string, unknown>, ch
   return { result: updateSingleSetting(store, args, chatId) };
 }
 
-export function listHelperModels(store: Store, value: unknown) {
+export function listWorkspaceModels(store: Store, value: unknown) {
   const args = record(value);
   fields(args, ['includeCatalog', 'catalogQuery']);
   if (args.includeCatalog !== undefined && typeof args.includeCatalog !== 'boolean')
@@ -389,7 +389,7 @@ export function listHelperModels(store: Store, value: unknown) {
   };
 }
 
-export function registerHelperModel(store: Store, value: unknown) {
+export function registerWorkspaceModel(store: Store, value: unknown) {
   const args = record(value);
   fields(args, ['connectionId', 'providerModelId', 'title', 'maxOutputTokens']);
   const connectionId = text(args.connectionId, 'connection ID', 100);
@@ -414,7 +414,7 @@ export function registerHelperModel(store: Store, value: unknown) {
   };
 }
 
-export function deleteHelperModel(store: Store, value: unknown) {
+export function deleteWorkspaceModel(store: Store, value: unknown) {
   const args = record(value);
   fields(args, ['modelId', 'expectedRevision']);
   const modelId = text(args.modelId, 'saved model ID', 100);
@@ -617,7 +617,7 @@ export function applyHelperSettingsUpdate(
   return updateSettingWithTarget(store, args, chatId).result;
 }
 
-export function applyHelperModelPricingMutation(
+export function applyWorkspaceModelPricingMutation(
   store: Store,
   action: 'update' | 'backfill',
   args: Record<string, unknown>
@@ -631,16 +631,18 @@ export function applyHelperModelPricingMutation(
   return action === 'update' ? updateModelPricing(store, args) : backfillModelPricing(store, args);
 }
 
-export function applyHelperModelParametersUpdate(store: Store, args: Record<string, unknown>) {
+export function applyWorkspaceModelParametersUpdate(store: Store, args: Record<string, unknown>) {
   return updateModelParameters(store, args);
 }
 
-export function applyHelperModelLifecycle(
+export function applyWorkspaceModelLifecycle(
   store: Store,
   action: 'register' | 'delete',
   args: Record<string, unknown>
 ) {
-  return action === 'register' ? registerHelperModel(store, args) : deleteHelperModel(store, args);
+  return action === 'register'
+    ? registerWorkspaceModel(store, args)
+    : deleteWorkspaceModel(store, args);
 }
 
 export function applyHelperIllustrationPresetSelect(store: Store, args: Record<string, unknown>) {

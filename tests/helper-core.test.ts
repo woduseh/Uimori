@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
-import { helperGenerationFromModel, mainGenerationFromModel } from '../core/model-capabilities.js';
+import { generationWithDefaultAutomaticCache } from '../core/model-capabilities.js';
 import { validateModelPricing } from '../core/model-pricing.js';
 import { sha256Hex } from '../core/sha256.js';
 import { emptyTheme } from '../core/themes.js';
@@ -318,44 +318,42 @@ test('sha256Hex matches Web Crypto across ASCII, multi-block, Korean UTF-8, and 
   }
 });
 
-test('helperGenerationFromModel and mainGenerationFromModel enable automatic prompt cache on OpenAI Responses and Anthropic when unset', () => {
-  for (const resolve of [helperGenerationFromModel, mainGenerationFromModel]) {
-    expect(
-      resolve(
-        { modelId: 'gpt-5.6-sol', maxOutputTokens: 4096, temperature: null },
-        'openai-responses-v1'
-      ).cacheMode
-    ).toBe('automatic');
-    expect(
-      resolve(
-        { modelId: 'gpt-5.6-sol', maxOutputTokens: 4096, temperature: null, cacheMode: 'disabled' },
-        'openai-responses-v1'
-      ).cacheMode
-    ).toBe('disabled');
-    expect(
-      resolve(
-        { modelId: 'claude-fable-5-2', maxOutputTokens: 4096, temperature: null },
-        'anthropic-messages-v1'
-      ).cacheMode
-    ).toBe('automatic');
-    expect(
-      resolve(
-        {
-          modelId: 'claude-fable-5-2',
-          maxOutputTokens: 4096,
-          temperature: null,
-          cacheMode: 'explicit',
-        },
-        'anthropic-messages-v1'
-      ).cacheMode
-    ).toBe('explicit');
-    expect(
-      resolve(
-        { modelId: 'custom-unverified-claude', maxOutputTokens: 4096, temperature: null },
-        'anthropic-messages-v1'
-      ).cacheMode
-    ).toBeUndefined();
-  }
+test('generationWithDefaultAutomaticCache enables automatic prompt cache on OpenAI Responses and Anthropic when unset', () => {
+  expect(
+    generationWithDefaultAutomaticCache(
+      { modelId: 'gpt-5.6-sol', maxOutputTokens: 4096, temperature: null },
+      'openai-responses-v1'
+    ).cacheMode
+  ).toBe('automatic');
+  expect(
+    generationWithDefaultAutomaticCache(
+      { modelId: 'gpt-5.6-sol', maxOutputTokens: 4096, temperature: null, cacheMode: 'disabled' },
+      'openai-responses-v1'
+    ).cacheMode
+  ).toBe('disabled');
+  expect(
+    generationWithDefaultAutomaticCache(
+      { modelId: 'claude-fable-5-2', maxOutputTokens: 4096, temperature: null },
+      'anthropic-messages-v1'
+    ).cacheMode
+  ).toBe('automatic');
+  expect(
+    generationWithDefaultAutomaticCache(
+      {
+        modelId: 'claude-fable-5-2',
+        maxOutputTokens: 4096,
+        temperature: null,
+        cacheMode: 'explicit',
+      },
+      'anthropic-messages-v1'
+    ).cacheMode
+  ).toBe('explicit');
+  expect(
+    generationWithDefaultAutomaticCache(
+      { modelId: 'custom-unverified-claude', maxOutputTokens: 4096, temperature: null },
+      'anthropic-messages-v1'
+    ).cacheMode
+  ).toBeUndefined();
 });
 
 test('model_parameters_read and model_parameters_update support cacheMode and cacheTtl on Anthropic models', () => {

@@ -13,7 +13,7 @@ import {
   prepareCodexNative,
 } from '../../core/codex-protocol.js';
 import { assertContextBudget } from '../../core/context-budget.js';
-import { type ProviderWebSearch, webSearchSources } from '../../core/helper-web-search.js';
+import { type ProviderWebSearch, webSearchSources } from '../../core/web-search.js';
 import type { Connection, ModelGeneration } from '../../core/product.js';
 import { PROVIDER_REQUEST_MAX_BYTES, requestImages } from '../../core/provider-images.js';
 import {

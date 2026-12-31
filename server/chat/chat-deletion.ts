@@ -102,7 +102,6 @@ export function deleteChat(store: Store, chatId: string) {
     return { deleted: true as const };
   });
   store.invalidated('activity');
-  store.invalidated('helper-list');
   store.invalidated('chats');
   return result;
 }

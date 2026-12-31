@@ -33,12 +33,7 @@ export function helperToolError(thrown: unknown, readOnly: boolean, toolName: st
               : status === 400
                 ? 'INVALID_ARGUMENTS'
                 : 'HELPER_TOOL_FAILED'));
-  const stopped =
-    status === 401 ||
-    status === 403 ||
-    /^(CURRENT_HELPER_TASK|HELPER_EFFECTS_ALREADY_COMMITTED|TASK_NOT_|MODEL_CALL_BUDGET)/u.test(
-      code
-    );
+  const stopped = status === 401 || status === 403 || /^(TASK_NOT_|MODEL_CALL_BUDGET)/u.test(code);
   const invalidArguments =
     !['DATA_RESULT_INVALID', 'DATA_INPUT_INVALID'].includes(code) &&
     /^(DATA_[A-Z_]+_(INVALID|REQUIRED)|DATA_UNKNOWN_ARGUMENT|DATA_EMPTY_PATTERN|DATA_USE_CHATS_SCOPE|SCENE_REGEX_INVALID_[A-Z_]+|SCENE_SEARCH_GUARDS_REQUIRED)$/u.test(

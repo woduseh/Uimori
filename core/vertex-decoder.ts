@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { canonicalJson as canonical } from './canonical-json.js';
-import { webCitationLinks, webSearchSources, type ProviderWebSearch } from './helper-web-search.js';
+import { webCitationLinks, webSearchSources, type ProviderWebSearch } from './web-search.js';
 import type { ProviderTextUpdate } from './provider-progress.js';
 import type { Json, ProviderResult, ProviderToolCall, ProviderUsage } from './transport.js';
 

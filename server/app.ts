@@ -13,7 +13,7 @@ import { basename, relative, sep } from 'node:path';
 import { z } from 'zod/v4';
 import { PROVIDER_PROTOCOLS } from '../core/product.js';
 import { agentPermissionRoutes } from './helper/agent-permissions.js';
-import { agentRuntimeRoutes } from './helper/agent-runtime-routes.js';
+import { agentRuntimeRoutes } from './providers/agent-runtime-routes.js';
 import { asAppError, errorWire } from './app-errors.js';
 import { APP_VERSION } from './app-version.js';
 import { autoTranslationDefaultRoutes } from './execution/auto-translation-defaults.js';

@@ -64,7 +64,6 @@ export type Job = BaseJob & {
 };
 export type ChatEvent = { seq: number; chatId: string; kind: string; entityId: string; at: string };
 export type VolatileChange =
-  | 'helper-list'
   | 'activity'
   | 'themes'
   | 'fonts'

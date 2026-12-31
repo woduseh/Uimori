@@ -19,6 +19,7 @@ import {
   indexCollectionKeys,
   keyedCollectionSpecForSegments,
   pathTouchesUnifiedGraph,
+  type ResourceDocumentKind,
 } from './unified-work-document.js';
 import { splitsSurrogatePair, textPageEnd } from '../../core/text-pages.js';
 import type { AcpEditorPayload } from '../../core/acp.js';
@@ -242,7 +243,7 @@ export function readHelperResource(
       ? graphSummary(store, id)
       : undefined;
   const read = (selection: JsonObject, limit = fits) =>
-    readHelperModel(
+    readResourceDocumentSlice(
       kind,
       id,
       previous ? null : saved.revision,
@@ -285,7 +286,7 @@ export function readHelperEditor(
   fits: HelperReadFit = DEFAULT_READ_FIT
 ) {
   if (!editor?.model) return null;
-  return readHelperModel(
+  return readResourceDocumentSlice(
     editor.kind,
     editor.targetId ?? 'unsaved',
     editor.revision,
@@ -324,12 +325,12 @@ export function readHelperTextPage(
   return bounded(page(best), fits);
 }
 
-export function readHelperModel(
-  kind: ResourceKind,
+export function readResourceDocumentSlice(
+  kind: ResourceDocumentKind,
   id: string,
   revision: number | null,
   title: string,
-  model: ResourceModel,
+  model: ResourceModel | JsonObject,
   args: JsonObject,
   inputOrigin?: string,
   fits: HelperReadFit = DEFAULT_READ_FIT,

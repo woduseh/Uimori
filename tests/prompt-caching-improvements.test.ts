@@ -23,9 +23,8 @@ import { ILLUSTRATION_PROMPT_PROFILE_THRESHOLD } from '../core/illustration-prof
 import { storyboardRequest } from '../core/illustration-storyboard.js';
 import { DEFAULT_LORE_CONTEXT } from '../core/lore-context.js';
 import {
-  helperGenerationFromModel,
+  generationWithDefaultAutomaticCache,
   lowEffortGenerationFromModel,
-  mainGenerationFromModel,
   modelCapability,
   promptCapabilities,
   validateModelOptions,
@@ -173,7 +172,7 @@ function buildTranslationWireRequest(options: {
       message.content.some((part) => part.type === 'text' && part.text.includes(value))
     );
   const generation = {
-    ...helperGenerationFromModel(options.model, options.model.connection.protocol),
+    ...generationWithDefaultAutomaticCache(options.model, options.model.connection.protocol),
     ...(options.structuredOutput ? { structuredOutput: true } : {}),
   };
   const notes = mode !== 'source-only' ? modelAuthorNotes(options.snapshot.story?.notes ?? []) : [];
@@ -329,17 +328,15 @@ describe('GPT-6.3 Astra registration and default automatic cache propagation', (
       contextBudgetForModel({ ...astraModel, inputTokenLimit: 1_000_000 }).inputTokenLimit
     ).toBe(1_000_000);
 
-    const mainGen = mainGenerationFromModel(astraModel, 'openai-responses-v1');
-    const helperGen = helperGenerationFromModel(astraModel, 'openai-responses-v1');
+    const generation = generationWithDefaultAutomaticCache(astraModel, 'openai-responses-v1');
     const lowGen = lowEffortGenerationFromModel(astraModel, 'openai-responses-v1');
-    expect(() => validateModelOptions(mainGen, 'openai-responses-v1')).not.toThrow();
-    expect(mainGen).toMatchObject({
+    expect(() => validateModelOptions(generation, 'openai-responses-v1')).not.toThrow();
+    expect(generation).toMatchObject({
       maxOutputTokens: 50_000,
       reasoningEffort: 'xhigh',
       verbosity: 'high',
       cacheMode: 'automatic',
     });
-    expect(helperGen.cacheMode).toBe('automatic');
     expect(lowGen).toMatchObject({
       reasoningEffort: 'low',
       verbosity: 'high',
@@ -574,7 +571,7 @@ describe('Illustration shared director prefix and work-reference boundary', () =
     '%s (%s) shares identical system + Reference data (JSON) cache boundary across Scene A storyboard, Scene B storyboard, single-cut render, redraw, and continuation',
     (protocol, modelId) => {
       const model = makeHttpModel(protocol, modelId);
-      const generation = helperGenerationFromModel(model, protocol);
+      const generation = generationWithDefaultAutomaticCache(model, protocol);
       const encode = (req: ProviderRequest) =>
         protocol === 'anthropic-messages-v1'
           ? encodeAnthropic(req).body

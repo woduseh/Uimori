@@ -12,7 +12,7 @@ import {
   type PlannedIllustration,
 } from '../../core/illustration-storyboard.js';
 import {
-  helperGenerationFromModel,
+  generationWithDefaultAutomaticCache,
   lowEffortGenerationFromModel,
 } from '../../core/model-capabilities.js';
 import { novelAIEffectiveModel } from '../../core/novelai-settings.js';
@@ -87,7 +87,7 @@ export async function runStoryboardPlanTask(
       context,
       source,
       { ...input.plan, generator: input.generator, promptMode },
-      helperGenerationFromModel(model, model.connection.protocol)
+      generationWithDefaultAutomaticCache(model, model.connection.protocol)
     );
     const outcome = await ctx.executeIllustrationText(model, request);
     if (outcome.kind === 'completed') {
@@ -379,7 +379,7 @@ export async function runPlacementTask(
           source,
           translation,
           input.placement,
-          helperGenerationFromModel(model, model.connection.protocol)
+          generationWithDefaultAutomaticCache(model, model.connection.protocol)
         );
         try {
           afterByTarget = parseIllustrationPlacement(

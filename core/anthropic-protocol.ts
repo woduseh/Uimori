@@ -34,7 +34,7 @@ import {
 } from './provider-options.js';
 import { MODEL_ROLES } from './product.js';
 import { planProviderCache } from './provider-cache.js';
-import { webCitationLinks, webSearchAllowed, webSearchSources } from './helper-web-search.js';
+import { webCitationLinks, webSearchAllowed, webSearchSources } from './web-search.js';
 
 export class AnthropicProtocolError extends Error {
   readonly code: string;

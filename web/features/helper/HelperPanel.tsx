@@ -79,14 +79,14 @@ import { AcpMessageList } from './AcpMessageList.js';
 import { AcpSidebarList } from './AcpSidebarList.js';
 import {
   forgetAcpSessionById,
-  readHelperPreference,
+  readAcpModelPreference,
   rememberAcpSession,
-  rememberHelperPreference,
+  rememberAcpModelPreference,
   selectedAcpSession,
 } from './acp-session-storage.js';
 import { editorHelperSubject, editorHelperSuggestions } from './editor-helper.js';
-import { helperConnectionProblem, helperModelOption } from './harness.js';
-import { HelperModelPicker } from './HelperModelPicker.js';
+import { acpConnectionProblem, acpModelOption } from './acp-status.js';
+import { AcpModelPicker } from './AcpModelPicker.js';
 import { useAcpSessionStream } from './useAcpSessionStream.js';
 import './helper.css';
 
@@ -218,7 +218,7 @@ type DraftHandoff = Extract<HelperHandoff, { kind: 'draft' }>;
 
 function normalizeDraftSession(draft: NewSession, status: AcpStatus | null): NewSession {
   const options = status?.configOptions ?? [];
-  const models = helperModelOption(options);
+  const models = acpModelOption(options);
   const modelId =
     draft.modelId && (!models || models.options.some((item) => item.value === draft.modelId))
       ? draft.modelId
@@ -241,7 +241,7 @@ function buildDraftSession(
   status: AcpStatus | null,
   override?: { modelId?: string; thoughtLevel?: string }
 ): NewSession {
-  const saved = readHelperPreference();
+  const saved = readAcpModelPreference();
   const rawModel = override?.modelId ?? saved?.modelId;
   const rawThought =
     override?.thoughtLevel ??
@@ -528,7 +528,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   const stream = useAcpSessionStream(selectedSessionId, open);
   const detail = stream.detail?.session.id === selectedSessionId ? stream.detail : null;
   const session = detail?.session ?? activeSession ?? newSession;
-  const problem = acpStatus && helperConnectionProblem(acpStatus);
+  const problem = acpStatus && acpConnectionProblem(acpStatus);
   const acpBlocked = !acpStatus || Boolean(problem) || Boolean(selectedSessionId && !detail);
   const switchingDisabled = sending || creating || configuring;
   const messages = detail?.messages ?? EMPTY_MESSAGES;
@@ -543,7 +543,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         : (acpStatus?.configOptions ?? []),
     [detail?.configOptions, acpStatus?.configOptions]
   );
-  const modelOption = helperModelOption(configOptions);
+  const modelOption = acpModelOption(configOptions);
   const selectedModelValue = session?.modelId ?? modelOption?.currentValue ?? '';
   const selectedModelChoice = modelOption?.options.find(
     (choice) => choice.value === selectedModelValue
@@ -605,7 +605,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   const handleSelectSession = useStableHandler((next: NewSession | AcpSessionSummary) => {
     if (switchingDisabled) return;
     if (next.id === null) {
-      rememberHelperPreference({
+      rememberAcpModelPreference({
         modelId: next.modelId,
         thoughtLevel: next.thoughtLevel,
       });
@@ -621,7 +621,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     (modelId?: string) => {
       if (switchingDisabled) return;
       const draftSession = buildDraftSession(acpStatus, modelId ? { modelId } : undefined);
-      rememberHelperPreference({
+      rememberAcpModelPreference({
         modelId: draftSession.modelId,
         thoughtLevel: draftSession.thoughtLevel,
       });
@@ -645,7 +645,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         ...(session.modelId ? { modelId: session.modelId } : {}),
         ...(session.thoughtLevel ? { thoughtLevel: session.thoughtLevel } : {}),
       })) as AcpSession;
-      rememberHelperPreference({
+      rememberAcpModelPreference({
         modelId: created.modelId,
         thoughtLevel: created.thoughtLevel,
       });
@@ -693,7 +693,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       } else {
         nextDraft = { ...newSession, ...change };
       }
-      rememberHelperPreference({
+      rememberAcpModelPreference({
         modelId: nextDraft.modelId ?? null,
         thoughtLevel: nextDraft.thoughtLevel ?? null,
       });
@@ -708,7 +708,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         id: selectedSessionId,
         ...change,
       });
-      rememberHelperPreference({
+      rememberAcpModelPreference({
         modelId: updated.modelId,
         thoughtLevel: updated.thoughtLevel,
       });
@@ -1454,7 +1454,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       </div>
 
       {session && acpStatus && (
-        <HelperModelPicker
+        <AcpModelPicker
           open={modelPickerOpen}
           scopeKey={`${scopeKey}:${selectedSessionId ?? 'new'}`}
           status={acpStatus}

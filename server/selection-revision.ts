@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { SOURCE_TEXT_MAX_CHARS, TRANSLATION_TEXT_MAX_CHARS } from '../core/content-limits.js';
 import { modelTimeoutMs, workspaceModelRef } from '../core/product.js';
 import { modelRequestFields } from '../core/model-request-fields.js';
-import { helperGenerationFromModel } from '../core/model-capabilities.js';
+import { generationWithDefaultAutomaticCache } from '../core/model-capabilities.js';
 import { contextBudgetForModel } from '../core/context-budget.js';
 import {
   SELECTION_REVISION_CONTRACT,
@@ -79,7 +79,7 @@ export function selectionRevisionRoutes(app: FastifyInstance, store: Store, opti
       const input: ProviderRequest = {
         role: 'selectionRevision',
         ...modelRequestFields(model),
-        generation: helperGenerationFromModel(model, model.connection.protocol),
+        generation: generationWithDefaultAutomaticCache(model, model.connection.protocol),
         contextBudget: contextBudgetForModel(model),
         stable: { contract: SELECTION_REVISION_CONTRACT, tools: [] },
         input: {

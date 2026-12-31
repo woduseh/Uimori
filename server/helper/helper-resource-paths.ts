@@ -19,6 +19,7 @@ import {
   isKeyedObjectArray,
   keyedCollectionSpecForSegments,
   type KeyedCollectionSpec,
+  type ResourceDocumentKind,
   resolveArrayIndex,
 } from './unified-work-document.js';
 import { decodeJsonPointerSegment, encodeJsonPointerSegment } from '../../core/json-pointer.js';
@@ -265,7 +266,7 @@ export function member(
 }
 export function locate(
   root: unknown,
-  kind: ResourceKind,
+  kind: ResourceDocumentKind,
   segments: readonly string[]
 ): { exists: boolean; value: unknown; parent: unknown } {
   let value = root;
@@ -283,7 +284,7 @@ export function locate(
   return { exists: true, value, parent };
 }
 
-export function nativeFormat(kind: ResourceKind, value: unknown) {
+export function nativeFormat(kind: ResourceDocumentKind, value: unknown) {
   if (kind !== 'content') return null;
   return isNativeWorkContent(value) || isNativePersonaContent(value) || isNativeModuleContent(value)
     ? value.format
@@ -415,7 +416,7 @@ export function safeJsonValue(value: unknown, depth = 0): boolean {
 
 type BoundTarget = { list: string[]; item: JsonObject };
 export function listMatchesResource(
-  kind: ResourceKind,
+  kind: ResourceDocumentKind,
   listKind: ResourceListKind | null
 ): boolean {
   if (!listKind) return false;

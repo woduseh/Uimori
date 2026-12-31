@@ -12,7 +12,7 @@ import { contextBudgetForModel } from './context-budget.js';
 import {
   highEffortGenerationFromModel,
   lowEffortGenerationFromModel,
-  mainGenerationFromModel,
+  generationWithDefaultAutomaticCache,
 } from './model-capabilities.js';
 import type { ModelSnapshot } from './product.js';
 import type { LegacyRisuProviderPrompt } from './provider-prompt.js';
@@ -180,7 +180,7 @@ function generationForEffort(model: ModelSnapshot, effort: InputSuggestionEffort
       ? lowEffortGenerationFromModel(model, protocol)
       : effort === 'high'
         ? highEffortGenerationFromModel(model, protocol)
-        : mainGenerationFromModel(model, protocol);
+        : generationWithDefaultAutomaticCache(model, protocol);
   // A writer's stop strings can cut the JSON short. Use provider defaults for
   // sampling and reasoning mode, keeping the selected billing tier, safety settings,
   // and prompt-cache mode intact.

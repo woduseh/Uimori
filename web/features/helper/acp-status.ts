@@ -1,13 +1,13 @@
 import type { AcpConfigOption, AcpConnectionState, AcpStatus } from '../../../core/acp.js';
 
-export const HELPER_LABEL = 'Antigravity';
-export const HELPER_DESCRIPTION = 'Google 구독, 이미지 작업실 지원';
+export const ACP_HELPER_LABEL = 'Antigravity';
+export const ACP_HELPER_DESCRIPTION = 'Google 구독, 이미지 작업실 지원';
 
-export function isHelperReady(status?: Pick<AcpStatus, 'state'> | null): boolean {
+export function isAcpHelperReady(status?: Pick<AcpStatus, 'state'> | null): boolean {
   return status?.state === 'idle' || status?.state === 'running';
 }
 
-export function helperStateLabel(state: AcpConnectionState): string {
+export function acpConnectionStateLabel(state: AcpConnectionState): string {
   switch (state) {
     case 'running':
     case 'idle':
@@ -21,25 +21,25 @@ export function helperStateLabel(state: AcpConnectionState): string {
   }
 }
 
-export function helperModelOption(configOptions: ReadonlyArray<AcpConfigOption>) {
+export function acpModelOption(configOptions: ReadonlyArray<AcpConfigOption>) {
   return configOptions.find((item) => item.id === 'model' || item.category === 'model');
 }
 
-export function helperConnectionProblem(status: Pick<AcpStatus, 'state' | 'error'>) {
+export function acpConnectionProblem(status: Pick<AcpStatus, 'state' | 'error'>) {
   switch (status.state) {
     case 'login_required':
       return {
-        title: `${HELPER_LABEL} 로그인이 필요해요`,
+        title: `${ACP_HELPER_LABEL} 로그인이 필요해요`,
         body: 'Google 계정으로 로그인한 뒤 인증 코드(또는 완료 후 이동한 주소)를 붙여넣어 연결해 주세요.',
       };
     case 'missing':
       return {
-        title: `${HELPER_LABEL} 실행기를 찾지 못했어요`,
-        body: `아래 자동 설치 버튼으로 ${HELPER_LABEL} 실행기를 바로 내려받거나, 서버에 CLI를 직접 설치한 뒤 다시 연결해 주세요.`,
+        title: `${ACP_HELPER_LABEL} 실행기를 찾지 못했어요`,
+        body: `아래 자동 설치 버튼으로 ${ACP_HELPER_LABEL} 실행기를 바로 내려받거나, 서버에 CLI를 직접 설치한 뒤 다시 연결해 주세요.`,
       };
     case 'error':
       return {
-        title: `${HELPER_LABEL} 연결을 확인해 주세요`,
+        title: `${ACP_HELPER_LABEL} 연결을 확인해 주세요`,
         body: status.error || '도우미 연결 과정에서 오류가 발생했어요. 연결을 다시 확인해 주세요.',
       };
     default:

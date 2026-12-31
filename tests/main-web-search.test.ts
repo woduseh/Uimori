@@ -4,10 +4,7 @@ import {
   normalizeChatSettings,
   webSearchEnabled,
 } from '../core/chat-settings.js';
-import {
-  helperWebSearchCapability,
-  resolveMainWebSearchTarget,
-} from '../core/helper-web-search.js';
+import { webSearchCapability, resolveMainWebSearchTarget } from '../core/web-search.js';
 import { defaultProfile, type ModelSnapshot, type ProviderProtocol } from '../core/product.js';
 import { WEB_SEARCH_TOOL_NAME } from '../core/read-tools.js';
 import type { Json, ProviderResult, WireRecord } from '../core/transport.js';
@@ -147,16 +144,14 @@ describe('main web.search capability, settings, and prefix cache invariance', ()
       'Invalid web search setting'
     );
 
-    expect(helperWebSearchCapability('google-gemini-v1', 'gemini-3.8-flash').supported).toBe(true);
-    expect(helperWebSearchCapability('vertex-gemini-v1', 'gemini-2.5-pro').supported).toBe(true);
-    expect(helperWebSearchCapability('vertex-gemini-v1', 'gemini-4-carbon').supported).toBe(true);
-    expect(helperWebSearchCapability('openai-responses-v1', 'gpt-6.2-sol').supported).toBe(true);
-    expect(helperWebSearchCapability('anthropic-messages-v1', 'claude-fable-5-2').supported).toBe(
-      true
-    );
-    expect(helperWebSearchCapability('codex-app-server-v1', 'gpt-5.6-sol').supported).toBe(true);
-    expect(helperWebSearchCapability('deepseek-chat-v1', 'deepseek-v4-pro').supported).toBe(false);
-    expect(helperWebSearchCapability('openai-chat-v1', 'gpt-5.6-sol').supported).toBe(false);
+    expect(webSearchCapability('google-gemini-v1', 'gemini-3.8-flash').supported).toBe(true);
+    expect(webSearchCapability('vertex-gemini-v1', 'gemini-2.5-pro').supported).toBe(true);
+    expect(webSearchCapability('vertex-gemini-v1', 'gemini-4-carbon').supported).toBe(true);
+    expect(webSearchCapability('openai-responses-v1', 'gpt-6.2-sol').supported).toBe(true);
+    expect(webSearchCapability('anthropic-messages-v1', 'claude-fable-5-2').supported).toBe(true);
+    expect(webSearchCapability('codex-app-server-v1', 'gpt-5.6-sol').supported).toBe(true);
+    expect(webSearchCapability('deepseek-chat-v1', 'deepseek-v4-pro').supported).toBe(false);
+    expect(webSearchCapability('openai-chat-v1', 'gpt-5.6-sol').supported).toBe(false);
 
     const deepseekMain = makeModelSnapshot(
       'deepseek-chat-v1',

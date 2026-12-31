@@ -75,7 +75,7 @@ export {
   readHelperResource,
   readHelperEditor,
   readHelperTextPage,
-  readHelperModel,
+  readResourceDocumentSlice,
 } from './helper-resource-reading.js';
 
 function patchFailure(

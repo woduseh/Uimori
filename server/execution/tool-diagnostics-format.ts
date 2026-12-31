@@ -5,7 +5,7 @@ import type { Json } from '../../core/transport.js';
 const ARGUMENT_PREVIEW_CHARS = 1024;
 const PREVIEW_TRUNCATION = '\n... [arguments truncated] ...\n';
 
-export function helperArgumentDiagnostic(args: Json) {
+export function formatToolArgumentDiagnostic(args: Json) {
   let original: string;
   try {
     original = JSON.stringify(args);
@@ -69,7 +69,7 @@ export function helperArgumentDiagnostic(args: Json) {
   };
 }
 
-export function helperResultDiagnostic(name: string, output: unknown) {
+export function formatToolResultDiagnostic(name: string, output: unknown) {
   const value =
     output && typeof output === 'object' && !Array.isArray(output)
       ? (output as Record<string, unknown>)
