@@ -4,6 +4,8 @@
 
 ## 주요 마일스톤
 
+- **`v1.9.2`** ([v1.9.2](docs/releases/v1.9.2.md))
+  - Antigravity 도우미의 `PreToolUse` JSON 결정 계약과 세션별 워커 격리(`--process-per-session`)를 정비하고, 세션 작업공간·서브에이전트·Node.js 격리 스크립트 실행 도구(`script_run`)와 실시간 진행 단계 체크리스트 UI를 추가해 긴 분석·편집 중 도구 차단으로 턴이 중단되던 문제를 해결했어요.
 - **`v1.9.1`** ([v1.9.1](docs/releases/v1.9.1.md))
   - OpenAI Batch는 공식 주소의 **OpenAI Responses** 연결에서만 새로 접수해요. v1.9.0에서 Chat Completions나 외부 주소에 Batch를 설정했다면 모델 프리셋을 열어 실시간으로 다시 저장해 주세요. 이미 접수된 작업은 기존 배치 ID로 결과를 회수해요.
 - **`v1.9.0`** ([v1.9.0](docs/releases/v1.9.0.md))
