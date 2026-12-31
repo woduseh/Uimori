@@ -11,7 +11,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 > **Current version `v1.9.0` · DB schema 36**
 >
-> Choose [OpenAI Batch](docs/PROVIDERS.md#openai-batch) in a Responses or Chat Completions preset to run writing and translation asynchronously. Existing presets keep their current behavior. **On Windows portable v1.5.6 or v1.6.0, download a full workspace backup before updating.** [Updates and recovery](docs/UPDATES.md) · [Changelog](CHANGELOG.md) · [Compatibility](docs/COMPATIBILITY.md)
+> Choose [OpenAI Batch](docs/PROVIDERS.md#실시간-및-비동기-batch--deferred-실행-openai--anthropic--vertex-ai) in a Responses or Chat Completions preset to run writing and translation asynchronously. Existing presets keep their current behavior. **On Windows portable v1.5.6 or v1.6.0, download a full workspace backup before updating.** [Updates and recovery](docs/UPDATES.md) · [Changelog](CHANGELOG.md) · [Compatibility](docs/COMPATIBILITY.md)
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.

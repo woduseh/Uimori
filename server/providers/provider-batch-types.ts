@@ -71,6 +71,8 @@ export type PreparedBatchCall = {
   endpoint: string;
   secret: string;
   headers: Record<string, string>;
+  pollHeaders?: Record<string, string>;
+  resultHeaders?: Record<string, string>;
   resolveRequestAuth?: (
     signal: AbortSignal
   ) => Promise<{ secret: string; headers: Record<string, string> }>;

@@ -4,6 +4,7 @@ import {
   resolveMainWebSearchTarget,
   type ProviderWebSearch,
 } from '../../core/helper-web-search.js';
+import { resolveModelPricing } from '../../core/model-pricing.js';
 import { lowEffortGenerationFromModel } from '../../core/model-capabilities.js';
 import { isGeminiProtocol, type Connection, type ModelSnapshot } from '../../core/product.js';
 import { formatProviderErrorCode } from '../../core/provider-fetch.js';
@@ -98,11 +99,17 @@ export function buildMainWebSearchSubRequest(
     )
   );
   const task = parsed.context ? `Query: ${parsed.query}\nContext: ${parsed.context}` : parsed.query;
+  const pricingSnapshot =
+    target.executionMode === 'batch' && target.pricing !== undefined
+      ? resolveModelPricing({ ...target, executionMode: 'realtime' }, target.connection)
+      : target.pricingSnapshot
+        ? structuredClone(target.pricingSnapshot)
+        : undefined;
   return {
     role: 'main',
     webSearch: true,
     modelId: target.modelId,
-    ...(target.pricingSnapshot ? { pricingSnapshot: structuredClone(target.pricingSnapshot) } : {}),
+    ...(pricingSnapshot ? { pricingSnapshot } : {}),
     stable: {
       contract: WEB_SEARCH_SUB_CONTRACT,
       tools: [],

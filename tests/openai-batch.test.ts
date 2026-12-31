@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { resolveModelPricing } from '../core/model-pricing.js';
 import { encodeOpenAIBatch, decodeOpenAIBatchBody } from '../core/openai-batch-protocol.js';
+import { estimateCost } from '../core/pricing-estimate.js';
 import type { OpenAIProtocol } from '../core/product.js';
 import {
   executeProvider,
@@ -9,12 +11,13 @@ import {
   type ProviderRequest,
 } from '../core/transport.js';
 import { encodeMainPreview } from '../server/execution/main-request.js';
+import { buildMainWebSearchSubRequest } from '../server/execution/main-web-search.js';
 import {
   ProviderBatchRun,
   batchRecoveryMismatchCode,
   recoverableBatchRun,
 } from '../server/providers/provider-batch.js';
-import { attemptRejection } from '../server/chat/reader.js';
+import { attemptRejection, readerActivities } from '../server/chat/reader.js';
 import { auxiliaryErrorDiagnostic } from '../web/features/story/auxiliary-error.js';
 import { resolveMainRunDiagnostic } from '../web/features/story/main-run-diagnostics.js';
 import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
@@ -240,8 +243,8 @@ test.each(protocols)(
       headers: { 'content-type': upload.headers['content-type']! },
     }).formData();
     expect(form.get('purpose')).toBe('batch');
-    expect(form.get('expires_after[anchor]')).toBe('created_at');
-    expect(form.get('expires_after[seconds]')).toBe('172800');
+    expect(form.get('expires_after[anchor]')).toBeNull();
+    expect(form.get('expires_after[seconds]')).toBeNull();
     const file = form.get('file') as File;
     expect(file.name).toMatch(/\.jsonl$/);
     const jsonl = await file.text();
@@ -277,7 +280,6 @@ test.each(protocols)(
       input_file_id: 'file-input',
       endpoint: path,
       completion_window: '24h',
-      output_expires_after: { anchor: 'created_at', seconds: 604800 },
     });
     expect(input).toEqual(original);
     const before = server.requests.length;
@@ -295,6 +297,12 @@ test.each(protocols)(
     });
     expect(downloads).toBe(2);
     expect(server.requests.every((r) => r.headers.authorization === 'Bearer ' + key)).toBe(true);
+    const pollReq = server.requests.find((r) => r.url.endsWith('/batches/batch_test'))!;
+    expect(pollReq.headers['content-type']).toBeUndefined();
+    expect(pollReq.headers.accept).toBe('application/json');
+    const resultReq = server.requests.find((r) => r.url.endsWith('/files/file-output/content'))!;
+    expect(resultReq.headers['content-type']).toBeUndefined();
+    expect(resultReq.headers.accept).toBe('*/*');
     expect(server.requests.filter((r) => r.url.endsWith('/batches'))).toHaveLength(1);
     expect(server.requests.filter((r) => r.url.endsWith('/files'))).toHaveLength(1);
     expect(String(ctx.row()?.result)).not.toContain('unrelated');
@@ -656,10 +664,11 @@ test('a rejected or malformed file id cannot start model processing', async () =
   const ctx = fixture();
   const calls = mockBatch(() => Response.json({ id: 'file-bad', status: 'error' }));
   expect((await ctx.execute()).error?.code).toBe('OPENAI_BATCH_INVALID_RESPONSE');
+  expect(ctx.row()?.status).toBe('failed');
   expect(calls).toEqual(['/v1/files']);
 });
 
-test('upload failure is redacted and does not submit a batch', async () => {
+test('upload failure is redacted, marks the reservation failed, and does not submit a batch', async () => {
   const ctx = fixture();
   const calls = mockBatch(() =>
     Response.json({ error: { message: 'No access for ' + key } }, { status: 403 })
@@ -668,7 +677,336 @@ test('upload failure is redacted and does not submit a batch', async () => {
     code: 'HTTP_403',
     diagnostic: { message: 'No access for [REDACTED]' },
   });
+  expect(ctx.row()?.status).toBe('failed');
   expect(calls).toEqual(['/v1/files']);
+});
+
+test('official OpenAI endpoint sets input/output expiration and retries transient upload errors', async () => {
+  const ctx = fixture('openai-responses-v1', 'https://api.openai.com/v1');
+  let uploadCalls = 0;
+  let seenUploadForm: FormData | undefined;
+  let seenCreateBody: Record<string, unknown> | undefined;
+  let seenPollHeaders: HeadersInit | undefined;
+  let seenResultHeaders: HeadersInit | undefined;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/v1/files') {
+      uploadCalls++;
+      if (uploadCalls === 1) return new Response('try again', { status: 503 });
+      seenUploadForm = init?.body as FormData;
+      return Response.json({ id: 'file_official' });
+    }
+    if (url.pathname === '/v1/batches') {
+      seenCreateBody = JSON.parse(String(init?.body));
+      return Response.json({ id: 'batch_official', status: 'in_progress' });
+    }
+    if (url.pathname === '/v1/batches/batch_official') {
+      seenPollHeaders = init?.headers;
+      return Response.json({
+        id: 'batch_official',
+        status: 'completed',
+        output_file_id: 'file_out',
+      });
+    }
+    seenResultHeaders = init?.headers;
+    return new Response(resultLine(ctx.id));
+  });
+  const result = await ctx.execute();
+  expect(result).toMatchObject({ status: 'completed', text: '안개 속의 등불.' });
+  expect(uploadCalls).toBe(2);
+  expect(seenUploadForm?.get('purpose')).toBe('batch');
+  expect(seenUploadForm?.get('expires_after[anchor]')).toBe('created_at');
+  expect(seenUploadForm?.get('expires_after[seconds]')).toBe('172800');
+  expect(seenCreateBody).toEqual({
+    input_file_id: 'file_official',
+    endpoint: '/v1/responses',
+    completion_window: '24h',
+    output_expires_after: { anchor: 'created_at', seconds: 604800 },
+  });
+  expect(seenPollHeaders).toEqual({
+    authorization: 'Bearer ' + key,
+    accept: 'application/json',
+  });
+  expect(seenResultHeaders).toEqual({ authorization: 'Bearer ' + key });
+});
+
+test('chat batch tool continuation strips response-only annotations/audio and tolerates missing choice index', () => {
+  const r = request();
+  r.stable.tools = [
+    {
+      name: 'knowledge.search',
+      description: 'Find notes',
+      inputSchema: { type: 'object', properties: { query: { type: 'string' } } },
+    },
+  ];
+  const { context } = encodeOpenAIBatch(r, 'openai-chat-v1');
+  const first = decodeOpenAIBatchBody(
+    {
+      choices: [
+        {
+          finish_reason: 'tool_calls',
+          message: {
+            role: 'assistant',
+            content: null,
+            refusal: null,
+            function_call: null,
+            audio: null,
+            annotations: [
+              { type: 'url_citation', url_citation: { url: 'https://example.com', title: 'Ref' } },
+            ],
+            reasoning_content: 'keep-reasoning',
+            tool_calls: [
+              {
+                id: 'call_1',
+                type: 'function',
+                function: { name: 'knowledge_search', arguments: '{"query":"harbor"}' },
+              },
+            ],
+          },
+        },
+      ],
+    },
+    context
+  );
+  expect(first.status).toBe('tool_calls');
+  const next = encodeOpenAIBatch(
+    {
+      ...r,
+      opaqueState: first.opaqueState,
+      input: {
+        ...r.input,
+        results: [{ callId: 'call_1', name: 'knowledge.search', result: { title: '등불 항구' } }],
+      },
+    },
+    'openai-chat-v1'
+  );
+  const messages = (next.body as { messages: Record<string, unknown>[] }).messages;
+  const assistant = messages.find((item) => item.role === 'assistant');
+  expect(assistant).toBeDefined();
+  expect(assistant).not.toHaveProperty('annotations');
+  expect(assistant).not.toHaveProperty('audio');
+  expect(assistant).not.toHaveProperty('function_call');
+  expect(assistant).toHaveProperty('reasoning_content', 'keep-reasoning');
+});
+
+test.each([
+  ['expired', 'OPENAI_BATCH_EXPIRED', 'error'],
+  ['cancelled', 'CANCELLED', 'cancelled'],
+] as const)(
+  'terminal %s batch falls back cleanly when file ids are empty strings or result files are empty',
+  async (status, code, resultStatus) => {
+    const ctx = fixture();
+    const calls = mockBatch((path) => {
+      if (path === '/v1/files') return Response.json({ id: 'file_input' });
+      if (path === '/v1/batches')
+        return Response.json({
+          id: 'batch_fallback',
+          status,
+          output_file_id: '',
+          error_file_id: 'file_empty',
+        });
+      return new Response('');
+    });
+    const result = await ctx.execute();
+    expect(result).toMatchObject({ status: resultStatus, error: { code } });
+    expect(calls).toEqual(['/v1/files', '/v1/batches', '/v1/files/file_empty/content']);
+  }
+);
+
+test('batch + flex model prices realtime web search subcalls using flexRates without SERVICE_TIER_MISMATCH', async () => {
+  const store = createTestStore();
+  const connection = store.product.connection({
+    title: 'OpenAI Flex Batch',
+    protocol: 'openai-responses-v1',
+    endpoint: 'https://api.openai.com/v1',
+    credentialRef: 'OPENAI_TEST',
+    enabled: true,
+  });
+  const saved = store.product.model({
+    title: 'Flex + Batch',
+    connectionId: connection.id,
+    modelId,
+    maxOutputTokens: 2048,
+    temperature: null,
+    executionMode: 'batch',
+    serviceTier: 'flex',
+    pricing: {
+      mode: 'manual',
+      rates: { input: 4, cacheRead: 1, cacheWrite: 4, output: 20 },
+      flexRates: { input: 2, cacheRead: 0.5, cacheWrite: 2, output: 10 },
+      batchRates: { input: 2, cacheRead: 0.5, cacheWrite: 2, output: 10 },
+    },
+  });
+  const snapshot = store.product.modelSnapshot(saved.id, 'main');
+  expect(snapshot.pricingSnapshot?.serviceTier).toBe('batch');
+  expect(snapshot.pricingSnapshot?.flexRates).toEqual({
+    input: 2,
+    cacheRead: 0.5,
+    cacheWrite: 2,
+    output: 10,
+  });
+  const sub = buildMainWebSearchSubRequest(snapshot, { query: 'harbor weather' });
+  expect(sub.pricingSnapshot?.serviceTier).toBe('flex');
+  expect(
+    estimateCost(sub.pricingSnapshot, {
+      inputTokens: 100,
+      outputTokens: 12,
+      raw: {
+        service_tier: 'flex',
+        input_tokens_details: { cached_tokens: 20, cache_write_tokens: 0 },
+      },
+    })
+  ).toMatchObject({ status: 'estimated', usd: expect.closeTo(0.00029, 8) });
+
+  // Also verify transport-level downshift when a batch snapshot is executed in realtime mode.
+  let seenWireTier: string | undefined;
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    Response.json({
+      ...completion('Sunny harbor.'),
+      service_tier: 'flex',
+    })
+  );
+  const direct = await executeProvider(
+    {
+      id: connection.id,
+      protocol: 'openai-responses-v1',
+      endpoint: connection.endpoint,
+      credentialRef: 'OPENAI_TEST',
+    },
+    {
+      ...request(),
+      pricingSnapshot: resolveModelPricing(saved, connection),
+    },
+    {
+      signal: new AbortController().signal,
+      resolveCredential: () => key,
+      executionMode: 'realtime',
+      onWire: (wire) => {
+        seenWireTier = wire.pricingSnapshot?.serviceTier;
+      },
+    }
+  );
+  expect(direct.status).toBe('completed');
+  expect(seenWireTier).toBe('flex');
+
+  // If flexRates are omitted on a batch+flex preset, realtime downshift clears pricingSnapshot instead of causing SERVICE_TIER_MISMATCH.
+  const withoutFlex = store.product.model({
+    title: 'Batch No Flex Price',
+    connectionId: connection.id,
+    modelId,
+    maxOutputTokens: 2048,
+    temperature: null,
+    executionMode: 'batch',
+    serviceTier: 'flex',
+    pricing: {
+      mode: 'manual',
+      rates: { input: 4, cacheRead: 1, cacheWrite: 4, output: 20 },
+      batchRates: { input: 2, cacheRead: 0.5, cacheWrite: 2, output: 10 },
+    },
+  });
+  let seenWithoutFlex: unknown = 'unset';
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    Response.json({
+      ...completion('Sunny harbor.'),
+      service_tier: 'flex',
+    })
+  );
+  await executeProvider(
+    {
+      id: connection.id,
+      protocol: 'openai-responses-v1',
+      endpoint: connection.endpoint,
+      credentialRef: 'OPENAI_TEST',
+    },
+    {
+      ...request(),
+      pricingSnapshot: resolveModelPricing(withoutFlex, connection),
+    },
+    {
+      signal: new AbortController().signal,
+      resolveCredential: () => key,
+      executionMode: 'realtime',
+      onWire: (wire) => {
+        seenWithoutFlex = wire.pricingSnapshot;
+      },
+    }
+  );
+  expect(seenWithoutFlex).toBeUndefined();
+});
+
+test('main run records OPENAI_BATCH_CREATE_UNCERTAIN as interrupted with executionUncertain', async () => {
+  const server = await loopbackProvider((req, res) => {
+    if (req.url === '/v1/files') return void res.end('{"id":"file-1"}');
+    if (req.url === '/v1/batches') {
+      res.socket?.destroy();
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  onTestFinished(server.close);
+  const temp = createTestDirectory('uimori-openai-batch-uncertain-');
+  onTestFinished(temp.remove);
+  const app = await createApp({
+    dbPath: join(temp.directory, 'app.sqlite'),
+    buildId: 'openai-uncertain-test',
+    testMode: true,
+  });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  onTestFinished(async () => {
+    await app.close();
+  });
+  const conn = app.store.product.connection({
+    title: 'OpenAI',
+    protocol: 'openai-responses-v1',
+    endpoint: server.origin + '/v1',
+    apiKey: key,
+    enabled: true,
+  });
+  const main = app.store.product.model({
+    title: 'batch-main',
+    modelId,
+    connectionId: conn.id,
+    temperature: null,
+    maxOutputTokens: 2048,
+    executionMode: 'batch',
+  });
+  const ws = modelWorkspace(app.store);
+  updateModelWorkspace(app.store, {
+    expectedRevision: ws.revision,
+    routes: { main: { id: main.id } },
+    mainJudgmentEnabled: false,
+  });
+  const savedBot = app.store.product.content(fixtureBotInput('Uncertain Batch Bot'));
+  const chat = (
+    await app.inject({
+      method: 'POST',
+      url: '/api/chats',
+      payload: { title: 'Uncertain', botId: savedBot.id },
+    })
+  ).json();
+  const start = await app.inject({
+    method: 'POST',
+    url: '/api/chats/' + chat.id + '/runs',
+    payload: {
+      request: 'Write a harbor scene.',
+      idempotencyKey: 'uncertain-scene-1',
+      expectedRevision: chat.headRevision,
+      expectedSettingsRevision: chat.settingsRevision,
+    },
+  });
+  const runId = start.json().id as string;
+  const finished = await until(
+    async () => app.store.run(runId),
+    (r) => !['running', 'queued'].includes(r.status)
+  );
+  expect(finished.status).toBe('interrupted');
+  expect(finished.error).toBe('OPENAI_BATCH_CREATE_UNCERTAIN');
+  const activities = readerActivities(app.store, chat.id, {});
+  expect(activities.items.find((item) => item.id === runId)).toMatchObject({
+    status: 'interrupted',
+    executionUncertain: true,
+  });
 });
 
 test('terminal batches can still return completed work, including after expiration', async () => {

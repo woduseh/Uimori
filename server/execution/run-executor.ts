@@ -522,9 +522,17 @@ export function createRunExecutor({
             publish(run.chatId);
             return;
           } else {
+            const isBatchRecoveryStatus =
+              result.status === 'error' &&
+              typeof result.error === 'string' &&
+              /(?:_RECOVERY_MISMATCH|_CREATE_UNCERTAIN)$/u.test(result.error);
             store.finishRun(
               id,
-              result.status === 'error' ? 'failed' : result.status,
+              isBatchRecoveryStatus
+                ? 'interrupted'
+                : result.status === 'error'
+                  ? 'failed'
+                  : result.status,
               result.error ?? 'Provider execution ended',
               result.status === 'partial' ? result.text : '',
               result.usage

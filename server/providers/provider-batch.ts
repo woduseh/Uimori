@@ -62,8 +62,10 @@ type BatchRow = {
 
 const now = () => new Date().toISOString();
 const TRANSIENT_BATCH_HTTP_STATUSES = new Set([408, 429, 500, 502, 503, 504, 529]);
+const MAX_BATCH_UPLOAD_TRANSIENT_FAILURES = 3;
 const MAX_BATCH_POLL_TRANSIENT_FAILURES = 8;
 const MAX_BATCH_RESULT_TRANSIENT_FAILURES = 6;
+const MAX_BATCH_UPLOAD_BACKOFF_MS = 15_000;
 const MAX_BATCH_POLL_BACKOFF_MS = 60_000;
 const MAX_BATCH_RESULT_BACKOFF_MS = 30_000;
 
@@ -364,31 +366,72 @@ export class ProviderBatchRun {
         const file = prepared.inputFile;
         let fileId: string | undefined;
         if (file) {
-          const upload = await withBatchHttpTimeout(options.signal, requestTimeoutMs, (signal) =>
-            this.json(
-              file.url,
-              {
-                method: 'POST',
-                headers: file.headers,
-                body: file.form(state.customId),
-                signal,
-                redirect: 'error',
-              },
-              prepared!.secret,
-              bucketKey
-            )
-          );
-          if (!upload.response.ok) {
-            const failure = batchFailure(
-              `HTTP_${upload.response.status}`,
-              'error',
-              upload.diagnostic
-            );
-            failure.usage = rateLimitedCallUsage(failure);
-            return failure;
+          for (let uploadAttempt = 0; ; uploadAttempt++) {
+            options.signal.throwIfAborted();
+            let upload: Awaited<ReturnType<ProviderBatchRun['json']>>;
+            try {
+              if (uploadAttempt > 0) await waitForProviderCooldown(bucketKey, options.signal);
+              upload = await withBatchHttpTimeout(options.signal, requestTimeoutMs, (signal) =>
+                this.json(
+                  file.url,
+                  {
+                    method: 'POST',
+                    headers: file.headers,
+                    body: file.form(state.customId),
+                    signal,
+                    redirect: 'error',
+                  },
+                  prepared!.secret,
+                  bucketKey
+                )
+              );
+            } catch (error) {
+              if (options.signal.aborted) throw error;
+              if (
+                (error instanceof ProviderTransportError ||
+                  error instanceof BatchHttpTimeoutError) &&
+                uploadAttempt < MAX_BATCH_UPLOAD_TRANSIENT_FAILURES
+              ) {
+                await wait(
+                  this.transientBackoffMs(uploadAttempt + 1, null, MAX_BATCH_UPLOAD_BACKOFF_MS),
+                  options.signal
+                );
+                continue;
+              }
+              this.updateStatus(attemptId, 'failed');
+              throw error;
+            }
+            if (!upload.response.ok) {
+              if (
+                TRANSIENT_BATCH_HTTP_STATUSES.has(upload.response.status) &&
+                uploadAttempt < MAX_BATCH_UPLOAD_TRANSIENT_FAILURES
+              ) {
+                await wait(
+                  this.transientBackoffMs(
+                    uploadAttempt + 1,
+                    upload.response.headers.get('retry-after'),
+                    MAX_BATCH_UPLOAD_BACKOFF_MS
+                  ),
+                  options.signal
+                );
+                continue;
+              }
+              this.updateStatus(attemptId, 'failed');
+              const failure = batchFailure(
+                `HTTP_${upload.response.status}`,
+                'error',
+                upload.diagnostic
+              );
+              failure.usage = rateLimitedCallUsage(failure);
+              return failure;
+            }
+            fileId = file.parseId(upload.value);
+            if (!fileId) {
+              this.updateStatus(attemptId, 'failed');
+              return batchFailure(`${prefix}_INVALID_RESPONSE`);
+            }
+            break;
           }
-          fileId = file.parseId(upload.value);
-          if (!fileId) return batchFailure(`${prefix}_INVALID_RESPONSE`);
         }
         const body = prepared.createBody(state.customId, fileId);
         options.signal.throwIfAborted();
@@ -485,7 +528,7 @@ export class ProviderBatchRun {
             async (requestSignal) => {
               const pollAuth = prepared!.resolveRequestAuth
                 ? await prepared!.resolveRequestAuth(requestSignal)
-                : { secret: prepared!.secret, headers: prepared!.headers };
+                : { secret: prepared!.secret, headers: prepared!.pollHeaders ?? prepared!.headers };
               return this.json(
                 adapter!.pollUrl(prepared!.endpoint, state.batchId!),
                 {
@@ -568,8 +611,18 @@ export class ProviderBatchRun {
             this.transientBackoffMs(count, retryAfter, maxMs),
           wait,
         });
-        if (fetched.kind === 'failure') return fetched.result;
-        storedResult = fetched.storedResult;
+        if (fetched.kind === 'failure') {
+          if (
+            fetched.result.error?.code === `${prefix}_RESULT_MISMATCH` &&
+            inlineStoredResult !== undefined
+          ) {
+            storedResult = inlineStoredResult;
+          } else {
+            return fetched.result;
+          }
+        } else {
+          storedResult = fetched.storedResult;
+        }
       } else if (inlineStoredResult !== undefined) {
         storedResult = inlineStoredResult;
       } else {

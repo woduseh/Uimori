@@ -697,10 +697,9 @@ for (const [index, item] of providerOptionCases.entries()) {
     }
     for (const label of item.hidden)
       await expect(form.getByLabel(label, { exact: true })).toHaveCount(0);
-    if (item.protocol === 'openai-chat-v1')
-      await expect(form.getByText(/Files API와 Batch API/)).toBeVisible();
+    if (item.protocol.startsWith('openai-'))
+      await expect(form.getByText(/비동기 큐\(50% 할인\)/)).toBeVisible();
     if (item.protocol === 'openai-responses-v1') {
-      await expect(form.getByText(/요청당 최대 24시간/)).toBeVisible();
       await form.getByRole('button', { name: '기본', exact: true }).click();
       const verbositySelect = form.getByLabel('응답 상세도', { exact: true });
       await expect(verbositySelect.locator('option[value="low"]')).toHaveText('낮음');

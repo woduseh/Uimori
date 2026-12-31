@@ -289,7 +289,27 @@ async function dispatchProvider(
       (pricingSnapshot.serviceTier === 'batch' || pricingSnapshot.serviceTier === 'deferred') &&
       options.executionMode !== 'batch'
     ) {
-      if (pricingSnapshot.standardRates) {
+      const realtimeTier = requestValue.generation?.serviceTier;
+      if (realtimeTier === 'flex') {
+        if (pricingSnapshot.flexRates) {
+          const { longContext: _batchLongContext, ...rest } = pricingSnapshot;
+          pricingSnapshot = {
+            ...rest,
+            serviceTier: 'flex',
+            rates: pricingSnapshot.flexRates,
+            ...(pricingSnapshot.flexLongContext
+              ? { longContext: pricingSnapshot.flexLongContext }
+              : {}),
+          };
+        } else {
+          pricingSnapshot = undefined;
+        }
+      } else if (
+        realtimeTier !== undefined &&
+        !['auto', 'default', 'standard', 'standard_only'].includes(realtimeTier)
+      ) {
+        pricingSnapshot = undefined;
+      } else if (pricingSnapshot.standardRates) {
         const { longContext: _batchLongContext, ...rest } = pricingSnapshot;
         pricingSnapshot = {
           ...rest,
