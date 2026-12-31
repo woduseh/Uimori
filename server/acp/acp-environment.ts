@@ -69,9 +69,9 @@ export function ensureAcpWorkspace(paths: AcpPaths): void {
   mkdirSync(paths.workDir, { recursive: true, mode: 0o700 });
   mkdirSync(paths.stagedImagesDir, { recursive: true, mode: 0o700 });
   mkdirSync(dirname(paths.hookConfigPath), { recursive: true, mode: 0o700 });
-  const command = `"${process.execPath}" "${paths.hookScriptPath}" "${paths.stagedImagesDir}" "${paths.brainDir}"`;
+  const command = `"${process.execPath}" "${paths.hookScriptPath}" "${paths.stagedImagesDir}" "${paths.brainDir}" "${paths.mcpDir}"`;
   const config = {
-    hooks: {
+    'uimori-acp-policy': {
       PreToolUse: [
         {
           matcher: '.*',

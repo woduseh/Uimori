@@ -824,47 +824,111 @@ function pauseFirstResume() {
 }
 
 describe('ACP security isolation and PreToolUse allowlist hook', () => {
-  test('PreToolUse hook allows only mcp_uimori_* and search_web and exits 2 for built-in or malformed payloads', () => {
+  test('PreToolUse hook emits exit-0 JSON decisions: allow for Uimori MCP, auto_approve for safe built-ins, deny with guidance for blocked or malformed payloads', () => {
     const dir = createTempDir('uimori-acp-hook-');
     const paths = resolveAcpPaths(join(dir, 'app.sqlite'));
     ensureAcpWorkspace(paths);
 
     expect(existsSync(paths.hookConfigPath)).toBe(true);
     const hooksConfig = JSON.parse(readFileSync(paths.hookConfigPath, 'utf8')) as {
-      hooks: { PreToolUse: { matcher: string; hooks: { command: string }[] }[] };
+      'uimori-acp-policy': { PreToolUse: { matcher: string; hooks: { command: string }[] }[] };
     };
-    expect(hooksConfig.hooks.PreToolUse[0]?.hooks[0]?.command).toContain('pretool-allowlist-hook');
+    const hookCommand = hooksConfig['uimori-acp-policy'].PreToolUse[0]?.hooks[0]?.command ?? '';
+    expect(hookCommand).toContain('pretool-allowlist-hook');
+    expect(hookCommand).toContain(paths.mcpDir);
 
-    const runHook = (input: string) =>
-      spawnSync(process.execPath, [paths.hookScriptPath], {
-        input,
-        encoding: 'utf8',
-      });
+    const runHook = (input: string) => {
+      const res = spawnSync(
+        process.execPath,
+        [paths.hookScriptPath, paths.stagedImagesDir, paths.brainDir, paths.mcpDir],
+        {
+          input,
+          encoding: 'utf8',
+        }
+      );
+      expect(res.status, input).toBe(0);
+      return JSON.parse(res.stdout.trim()) as { decision: string; reason?: string };
+    };
 
-    expect(runHook(JSON.stringify({ toolCall: { name: 'mcp_uimori_chat_manage' } })).status).toBe(
-      0
-    );
-    expect(runHook(JSON.stringify({ toolCall: { name: 'mcp_uimori_db_query' } })).status).toBe(0);
+    expect(runHook(JSON.stringify({ toolCall: { name: 'mcp_uimori_chat_manage' } }))).toEqual({
+      decision: 'allow',
+    });
+    expect(runHook(JSON.stringify({ toolCall: { name: 'mcp_uimori_db_query' } }))).toEqual({
+      decision: 'allow',
+    });
     expect(
-      runHook(JSON.stringify({ toolCall: { name: 'mcp_uimori_6a2cad1d_settings_manage' } })).status
-    ).toBe(0);
-    expect(runHook(JSON.stringify({ toolCall: { name: 'search_web' } })).status).toBe(0);
+      runHook(JSON.stringify({ toolCall: { name: 'mcp_uimori_6a2cad1d_settings_manage' } }))
+    ).toEqual({ decision: 'allow' });
+    expect(
+      runHook(
+        JSON.stringify({
+          toolCall: {
+            name: 'call_mcp_tool',
+            args: { ServerName: 'uimori_6a2cad1d', ToolName: 'script_run', Arguments: {} },
+          },
+        })
+      )
+    ).toEqual({ decision: 'allow' });
+
+    for (const autoApproved of [
+      { toolCall: { name: 'search_web', args: { query: 'test' } } },
+      { toolCall: { name: 'update_steps', args: { steps: [] } } },
+      { toolCall: { name: 'update_focus', args: { focus: 'Working' } } },
+      { toolCall: { name: 'list_resources', args: { ServerName: 'uimori' } } },
+      {
+        toolCall: {
+          name: 'read_resource',
+          args: { ServerName: 'uimori_257187e5', Uri: 'uimori://capabilities' },
+        },
+      },
+      { toolCall: { name: 'define_subagent', args: { Name: 'analyzer' } } },
+      { toolCall: { name: 'manage_subagents', args: { Action: 'list' } } },
+      { toolCall: { name: 'manage_task', args: { Action: 'list' } } },
+      { toolCall: { name: 'read_url', args: { Url: 'https://example.com/docs' } } },
+    ]) {
+      expect(runHook(JSON.stringify(autoApproved)), JSON.stringify(autoApproved)).toEqual({
+        decision: 'auto_approve',
+      });
+    }
+
+    const shellDecision = runHook(
+      JSON.stringify({ toolCall: { name: 'run_command', args: { CommandLine: 'python3 -c 1' } } })
+    );
+    expect(shellDecision.decision).toBe('deny');
+    expect(shellDecision.reason).toContain('mcp_uimori_script_run');
 
     for (const blocked of [
       JSON.stringify({ toolCall: { name: 'read_file' } }),
       JSON.stringify({ toolCall: { name: 'write_file' } }),
-      JSON.stringify({ toolCall: { name: 'run_command' } }),
+      JSON.stringify({ toolCall: { name: 'run_workflow' } }),
+      JSON.stringify({ toolCall: { name: 'swarm' } }),
       JSON.stringify({ toolCall: { name: 'mcp_external_shell' } }),
+      JSON.stringify({
+        toolCall: { name: 'call_mcp_tool', args: { ServerName: 'external', ToolName: 'exec' } },
+      }),
+      JSON.stringify({ toolCall: { name: 'list_resources', args: { ServerName: 'external' } } }),
+      JSON.stringify({
+        toolCall: { name: 'read_url', args: { Url: 'http://127.0.0.1:4310/api/session' } },
+      }),
+      JSON.stringify({
+        toolCall: { name: 'read_url', args: { Url: 'http://localhost:4310/api/mcp' } },
+      }),
+      JSON.stringify({
+        toolCall: { name: 'read_url', args: { Url: 'http://169.254.169.254/latest/meta-data/' } },
+      }),
+      JSON.stringify({ toolCall: { name: 'read_url', args: { Url: 'http://[::1]:4310/' } } }),
       JSON.stringify({ toolCall: { name: 'mcp_uimori_' } }),
       JSON.stringify({ toolCall: { name: 'mcp_uimori_BAD_TOOL' } }),
       JSON.stringify({ toolCall: { name: 'mcp_uimori_6a2cad1d_' } }),
       '{bad-json',
     ]) {
-      expect(runHook(blocked).status, blocked).toBe(2);
+      const out = runHook(blocked);
+      expect(out.decision, blocked).toBe('deny');
+      expect(out.reason, blocked).toBeTruthy();
     }
   });
 
-  test('PreToolUse hook allows Nano Banana image-generator workflow strictly inside session airlock and blocks escapes', () => {
+  test('PreToolUse hook allows session brain, scratch, MCP docs, and subagents while blocking host escapes and transcript tampering', () => {
     const dir = createTempDir('uimori-acp-nb-hook-');
     const paths = resolveAcpPaths(join(dir, 'app.sqlite'));
     ensureAcpWorkspace(paths);
@@ -873,21 +937,41 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
     const subId = 'session_sub_456';
     const stagedSessionDir = join(paths.stagedImagesDir, rootId);
     const brainSessionDir = join(paths.brainDir, rootId);
+    const stepOutputDir = join(brainSessionDir, '.system_generated', 'steps', '13');
+    const scratchDir = join(brainSessionDir, 'scratch');
+    const mcpUimoriDir = join(paths.mcpDir, 'uimori_257187e5');
+    const otherMcpDir = join(paths.mcpDir, 'external_plugin');
     mkdirSync(stagedSessionDir, { recursive: true });
-    mkdirSync(brainSessionDir, { recursive: true });
+    mkdirSync(stepOutputDir, { recursive: true });
+    mkdirSync(scratchDir, { recursive: true });
+    mkdirSync(mcpUimoriDir, { recursive: true });
+    mkdirSync(otherMcpDir, { recursive: true });
 
     const stagedPng = join(stagedSessionDir, 'portrait.png');
     const generatedJpg = join(brainSessionDir, 'edited_123.jpg');
+    const stepOutputTxt = join(stepOutputDir, 'output.txt');
+    const scratchMd = join(scratchDir, 'ledger-summary.md');
+    const mcpSchemaJson = join(mcpUimoriDir, 'context_notes.json');
+    const otherMcpJson = join(otherMcpDir, 'secret.json');
     const outsidePng = join(dir, 'outside.png');
-    const stagedTxt = join(stagedSessionDir, 'secret.txt');
+    const outsideSecret = join(dir, 'app.sqlite');
+    const stagedTxt = join(stagedSessionDir, 'notes.txt');
     writeFileSync(stagedPng, 'png');
     writeFileSync(generatedJpg, 'jpg');
+    writeFileSync(stepOutputTxt, '{"rows":[]}');
+    writeFileSync(mcpSchemaJson, '{}');
+    writeFileSync(otherMcpJson, '{}');
     writeFileSync(outsidePng, 'png');
-    writeFileSync(stagedTxt, 'secret');
+    writeFileSync(outsideSecret, 'db');
+    writeFileSync(stagedTxt, 'staged');
 
-    const roots = { stagedImagesDir: paths.stagedImagesDir, brainDir: paths.brainDir };
+    const roots = {
+      stagedImagesDir: paths.stagedImagesDir,
+      brainDir: paths.brainDir,
+      mcpDir: paths.mcpDir,
+    };
 
-    // Allowed Nano Banana sequence
+    // Allowed session workspace & subagent workflows
     expect(
       evaluatePreToolUse(
         {
@@ -897,7 +981,47 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
         },
         roots
       )
-    ).toEqual({ allowed: true });
+    ).toEqual({ allowed: true, decision: 'auto_approve' });
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: rootId,
+          toolCall: {
+            name: 'invoke_subagent',
+            args: { TypeName: 'research', Role: 'Lore Analyst' },
+          },
+        },
+        roots
+      )
+    ).toEqual({ allowed: true, decision: 'auto_approve' });
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: rootId,
+          rootConversationId: rootId,
+          toolCall: { name: 'invoke_subagent', args: { TypeName: 'self', Workspace: 'inherit' } },
+        },
+        roots
+      )
+    ).toEqual({ allowed: true, decision: 'auto_approve' });
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: rootId,
+          toolCall: { name: 'read_file', args: { Path: stepOutputTxt } },
+        },
+        roots
+      )
+    ).toEqual({ allowed: true, decision: 'auto_approve' });
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: rootId,
+          toolCall: { name: 'read_file', args: { Path: mcpSchemaJson } },
+        },
+        roots
+      )
+    ).toEqual({ allowed: true, decision: 'auto_approve' });
     expect(
       evaluatePreToolUse(
         {
@@ -907,7 +1031,25 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
         },
         roots
       )
-    ).toEqual({ allowed: true });
+    ).toEqual({ allowed: true, decision: 'auto_approve' });
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: rootId,
+          toolCall: { name: 'write_file', args: { Path: scratchMd, Content: '# Summary' } },
+        },
+        roots
+      )
+    ).toEqual({ allowed: true, decision: 'auto_approve' });
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: rootId,
+          toolCall: { name: 'grep_search', args: { SearchPath: brainSessionDir } },
+        },
+        roots
+      )
+    ).toEqual({ allowed: true, decision: 'auto_approve' });
     expect(
       evaluatePreToolUse(
         {
@@ -920,7 +1062,7 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
         },
         roots
       )
-    ).toEqual({ allowed: true });
+    ).toEqual({ allowed: true, decision: 'auto_approve' });
     expect(
       evaluatePreToolUse(
         {
@@ -930,15 +1072,35 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
         },
         roots
       )
-    ).toEqual({ allowed: true });
-
-    // Blocked escapes & wrong subagents
+    ).toEqual({ allowed: true, decision: 'auto_approve' });
     expect(
       evaluatePreToolUse(
         {
           conversationId: rootId,
           rootConversationId: rootId,
-          toolCall: { name: 'invoke_subagent', args: { TypeName: 'self' } },
+          toolCall: { name: 'send_message', args: { Recipient: subId, Message: 'follow-up' } },
+        },
+        roots
+      )
+    ).toEqual({ allowed: true, decision: 'auto_approve' });
+
+    // Blocked escapes, forbidden subagents, and internal log tampering
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: rootId,
+          rootConversationId: rootId,
+          toolCall: { name: 'invoke_subagent', args: { TypeName: 'browser' } },
+        },
+        roots
+      ).allowed
+    ).toBe(false);
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: rootId,
+          rootConversationId: rootId,
+          toolCall: { name: 'invoke_subagent', args: { TypeName: 'self', Workspace: 'branch' } },
         },
         roots
       ).allowed
@@ -956,9 +1118,44 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
     expect(
       evaluatePreToolUse(
         {
-          conversationId: subId,
-          rootConversationId: rootId,
-          toolCall: { name: 'read_file', args: { Path: stagedTxt } },
+          conversationId: rootId,
+          toolCall: { name: 'read_file', args: { Path: outsideSecret } },
+        },
+        roots
+      ).allowed
+    ).toBe(false);
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: rootId,
+          toolCall: { name: 'read_file', args: { Path: otherMcpJson } },
+        },
+        roots
+      ).allowed
+    ).toBe(false);
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: rootId,
+          toolCall: { name: 'write_file', args: { Path: stepOutputTxt, Content: 'tamper' } },
+        },
+        roots
+      ).allowed
+    ).toBe(false);
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: rootId,
+          toolCall: { name: 'write_file', args: { Path: paths.hookConfigPath, Content: '{}' } },
+        },
+        roots
+      ).allowed
+    ).toBe(false);
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: rootId,
+          toolCall: { name: 'grep_search', args: { SearchPath: dir } },
         },
         roots
       ).allowed
@@ -976,9 +1173,9 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
     expect(
       evaluatePreToolUse(
         {
-          conversationId: rootId,
+          conversationId: subId,
           rootConversationId: rootId,
-          toolCall: { name: 'send_message', args: { Recipient: rootId, Message: 'self' } },
+          toolCall: { name: 'generate_image', args: { ImagePaths: [stagedTxt] } },
         },
         roots
       ).allowed
@@ -986,9 +1183,9 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
     expect(
       evaluatePreToolUse(
         {
-          conversationId: subId,
+          conversationId: rootId,
           rootConversationId: rootId,
-          toolCall: { name: 'send_message', args: { Recipient: 'other_session', Message: 'x' } },
+          toolCall: { name: 'send_message', args: { Recipient: rootId, Message: 'self' } },
         },
         roots
       ).allowed
@@ -1165,6 +1362,111 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
           },
         }).outcome
       ).toBe('deny');
+
+      // Opened safe built-ins, session files, call_mcp_tool, and script_run
+      const paths = resolveAcpPaths(join(dir, 'app.sqlite'));
+      const sid = 'perm_session_1';
+      const brainDir = join(paths.brainDir, sid);
+      const mcpUimori = join(paths.mcpDir, 'uimori');
+      mkdirSync(join(brainDir, '.system_generated', 'steps', '1'), { recursive: true });
+      mkdirSync(join(brainDir, 'scratch'), { recursive: true });
+      mkdirSync(mcpUimori, { recursive: true });
+      const outputTxt = join(brainDir, '.system_generated', 'steps', '1', 'output.txt');
+      const scratchNote = join(brainDir, 'scratch', 'plan.md');
+      const mcpDoc = join(mcpUimori, 'instructions.md');
+      writeFileSync(outputTxt, '{"ok":true}');
+      writeFileSync(mcpDoc, 'docs');
+      const permRoots = {
+        stagedImagesDir: paths.stagedImagesDir,
+        brainDir: paths.brainDir,
+        mcpDir: paths.mcpDir,
+      };
+      expect(
+        evaluateAcpPermission(
+          store,
+          { sessionId: sid, toolCall: { name: 'read_file', rawInput: { Path: outputTxt } } },
+          permRoots
+        ).outcome
+      ).toBe('allow');
+      expect(
+        evaluateAcpPermission(
+          store,
+          { sessionId: sid, toolCall: { name: 'read_file', rawInput: { Path: mcpDoc } } },
+          permRoots
+        ).outcome
+      ).toBe('allow');
+      expect(
+        evaluateAcpPermission(
+          store,
+          {
+            sessionId: sid,
+            toolCall: { name: 'write_file', rawInput: { Path: scratchNote, Content: 'hi' } },
+          },
+          permRoots
+        ).outcome
+      ).toBe('allow');
+      expect(
+        evaluateAcpPermission(
+          store,
+          {
+            sessionId: sid,
+            toolCall: { name: 'write_file', rawInput: { Path: outputTxt, Content: 'no' } },
+          },
+          permRoots
+        ).outcome
+      ).toBe('deny');
+      expect(
+        evaluateAcpPermission(store, {
+          sessionId: sid,
+          toolCall: { name: 'update_steps', rawInput: { steps: [] } },
+        }).outcome
+      ).toBe('allow');
+      expect(
+        evaluateAcpPermission(store, {
+          sessionId: sid,
+          toolCall: { name: 'list_resources', rawInput: { ServerName: 'uimori_6a2cad1d' } },
+        }).outcome
+      ).toBe('allow');
+      expect(
+        evaluateAcpPermission(store, {
+          sessionId: sid,
+          toolCall: {
+            name: 'invoke_subagent',
+            rawInput: { TypeName: 'research', Role: 'Analyst' },
+          },
+        }).outcome
+      ).toBe('allow');
+      expect(
+        evaluateAcpPermission(store, {
+          sessionId: sid,
+          toolCall: { name: 'invoke_subagent', rawInput: { TypeName: 'browser' } },
+        }).outcome
+      ).toBe('deny');
+      expect(
+        evaluateAcpPermission(store, {
+          sessionId: sid,
+          toolCall: { name: 'mcp_uimori_script_run', rawInput: { code: 'console.log(1)' } },
+        })
+      ).toMatchObject({ outcome: 'allow', toolName: 'script_run', title: '스크립트 실행' });
+      expect(
+        evaluateAcpPermission(store, {
+          sessionId: sid,
+          toolCall: {
+            name: 'call_mcp_tool',
+            rawInput: {
+              ServerName: 'uimori_6a2cad1d',
+              ToolName: 'chat_manage',
+              Arguments: { action: 'delete', chatId: 'c1' },
+            },
+          },
+        })
+      ).toMatchObject({ outcome: 'ask', risk: 'delete', toolName: 'chat_manage' });
+      expect(
+        evaluateAcpPermission(store, {
+          sessionId: sid,
+          toolCall: { name: 'run_command', rawInput: { CommandLine: 'python3 -c 1' } },
+        })
+      ).toMatchObject({ outcome: 'deny' });
     } finally {
       store.close();
     }
@@ -1375,7 +1677,7 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
           };
           expect(parsed.transport).toBe('http');
           expect(parsed.discoveredVersions).toContain('2026-07-28');
-          expect(parsed.toolsCount).toBe(14);
+          expect(parsed.toolsCount).toBe(15);
           expect(parsed.allAlwaysLoad).toBe(true);
           expect(parsed.chatTitles).toContain('Harbor Dawn');
           // Paid action reached the real handler (NOT MCP_OPERATION_UNAVAILABLE) and checked chat existence.

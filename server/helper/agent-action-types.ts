@@ -8,6 +8,7 @@ import type { SynchronousResult } from '../db/synchronous-transaction.js';
 import type { ConnectionTestRunner } from '../providers/provider-connection-test.js';
 import type { Store } from '../store.js';
 import type { SaveAcpImageInput, StageUimoriImageInput } from '../acp/acp-image-airlock.js';
+import type { AcpScriptRunInput, AcpScriptRunResult } from '../acp/acp-script-runner.js';
 import type { HelperReadFit } from './helper-read-fit.js';
 import type { HelperStoryEffects } from './helper-story-tools.js';
 
@@ -35,6 +36,9 @@ export type AcpToolServices = {
     stage: (input: StageUimoriImageInput) => unknown;
     preview: (input: { path: string; caption?: string }) => Promise<unknown>;
     save: (input: SaveAcpImageInput) => Promise<unknown>;
+  };
+  scriptRunner?: {
+    run: (input: AcpScriptRunInput, signal?: AbortSignal) => Promise<AcpScriptRunResult>;
   };
 };
 

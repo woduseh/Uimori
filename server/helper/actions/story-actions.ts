@@ -108,7 +108,7 @@ const storyEditSchema = z.strictObject({
   changes: z.array(storyChangeSchema).min(1).max(100).optional(),
   translation: storyTranslationPatchSchema.optional(),
   items: z.array(storyPatchItemSchema).min(1).max(64).optional(),
-  patterns: z.array(z.string().min(1).max(256)).min(1).max(8).optional(),
+  patterns: z.array(z.string().min(1).max(256)).min(1).max(32).optional(),
   regex: z.boolean().optional(),
   includeDisabled: z.boolean().optional(),
   includeBranches: z

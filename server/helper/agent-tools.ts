@@ -23,6 +23,7 @@ import { contextNotesTool } from './actions/context-actions.js';
 import { storyEditTool } from './actions/story-actions.js';
 import { illustrationManageTool } from './actions/illustration-actions.js';
 import { imageStudioTool } from './actions/image-studio-actions.js';
+import { scriptRunTool } from './actions/script-run-actions.js';
 import { settingsManageTool } from './actions/settings-actions.js';
 import { dbQueryTool, guideReadTool, taskControlTool } from './actions/workspace-actions.js';
 
@@ -45,6 +46,7 @@ export const AGENT_TOOL_REGISTRY: readonly AnyAgentToolDef[] = [
   contextNotesTool,
   illustrationManageTool,
   imageStudioTool,
+  scriptRunTool,
   settingsManageTool,
   guideReadTool,
   taskControlTool,

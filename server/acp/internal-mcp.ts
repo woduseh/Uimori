@@ -26,6 +26,7 @@ import {
   saveAcpImageToUimori,
   stageUimoriImageForAcp,
 } from './acp-image-airlock.js';
+import { runIsolatedAcpScript } from './acp-script-runner.js';
 
 export type InternalMcpOptions = {
   store: Store;
@@ -180,6 +181,19 @@ export function createAcpToolServices(
               );
             },
           },
+          scriptRunner: {
+            run: (input, signal) => {
+              const sessionId = resolveTurnContext().sessionId;
+              if (!sessionId) {
+                throw new HelperToolError(
+                  409,
+                  'ACP_SESSION_NOT_FOUND',
+                  'No active ACP session for isolated script execution.'
+                );
+              }
+              return runIsolatedAcpScript(options.acpPaths!, sessionId, input, signal);
+            },
+          },
         }
       : {}),
   };
@@ -219,7 +233,7 @@ export function internalMcpRoutes(app: FastifyInstance, options: InternalMcpOpti
     const requestServices = createAcpToolServices(options, resolveTurnContext);
     return {
       instructions:
-        "Manage Uimori's workspace, library resources, chats, scenes, illustrations, guides, settings, and Nano Banana images (image_studio).",
+        "Manage Uimori's workspace, library resources, chats, scenes, illustrations, guides, settings, Nano Banana images (image_studio), and isolated session scripts (script_run).",
       listTools: () => acpMcpToolDefinitions(),
       callTool: (name: string, args: unknown, signal: AbortSignal) => {
         const ports: AcpMcpPorts = {
