@@ -25,6 +25,7 @@ import {
   readChatVariables,
   writeChatVariablesInTransaction,
 } from '../server/chat/chat-variables.js';
+import { readSceneContext } from '../server/chat/scene-context.js';
 import { editSource } from '../server/chat/source-editing.js';
 import { buildMainProviderRequest } from '../server/execution/main-request.js';
 import { previewNextRequest } from '../server/execution/request-preview.js';
@@ -761,7 +762,8 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
     expect(readChatVariables(store, chat.id).values).toEqual({ mood_var: 'betrayed_day2' });
 
     const frameAfterCommit = store.narrativeLedger.readFrame(chat.id);
-    expect(frameAfterCommit.defaults.sceneOverrides?.[s3.id]).toEqual({ kind: 'omitted' });
+    expect(frameAfterCommit.defaults).toEqual({});
+    expect(readSceneContext(store.db, s3.id).sceneEnabled).toBe(false);
 
     // === 3. Scene 4 (Present-Day) retains Scene 2 knowledge & does NOT back-contaminate from Scene 3 ===
     const p4Profile = store.profiles.snapshot(chat.id, 'main', s3.id);

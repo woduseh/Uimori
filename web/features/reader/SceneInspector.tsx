@@ -426,15 +426,13 @@ export function SceneInspector({
     enabled: Boolean(runWorkDirection),
     staleTime: 60_000,
   });
-  const sceneOverride = source
-    ? turnFrameQuery.data?.defaults.sceneOverrides?.[source.id]
-    : undefined;
+  const isSceneExcluded = Boolean(source && source.sceneContext?.sceneEnabled === false);
   const showNarrativeSection =
     sourceEvents.length > 0 ||
     Boolean(narrativeReceipt) ||
     Boolean(runWorkDirection) ||
     runReadScope?.mode === 'flashback' ||
-    Boolean(sceneOverride) ||
+    isSceneExcluded ||
     Boolean(source && activeFlashback(turnFrameQuery.data)?.sourceId === source.id);
   const record: ApiRecord<Run> = {
     value: runQuery.data ?? null,
@@ -545,6 +543,7 @@ export function SceneInspector({
           workSession={controls.data?.workSession ?? undefined}
           frame={turnFrameQuery.data}
           frameLoaded={turnFrameQuery.isSuccess && Boolean(turnFrameQuery.data)}
+          onRefresh={refresh}
         />
       )}
       {(linked || !authored) && (

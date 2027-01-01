@@ -105,10 +105,12 @@ export type PerspectiveOverride = {
   unreliableNarrator?: boolean;
 };
 
+/** @deprecated Unified into `scene_context.scene_enabled`; kept only for 1.x compatibility adapters. */
 export type SceneVisibilityOverride = { kind: 'omitted' };
 
-/** Durable per-chat defaults in chat_turn_frame.defaults_json (survives branch switch/rewind/delete). */
+/** Durable per-chat defaults in chat_turn_frame.defaults_json (empty; `sceneOverrides` is accepted only as a 1.x compatibility adapter). */
 export type ChatNarrativeDefaults = {
+  /** @deprecated Unified into `scene_context.scene_enabled = 0`. */
   sceneOverrides?: Record<string, SceneVisibilityOverride>;
 };
 

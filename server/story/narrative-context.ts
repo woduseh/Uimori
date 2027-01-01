@@ -18,7 +18,6 @@ import {
 import {
   evaluateNarrativeVisibility,
   isVisibilityRuleAllowed,
-  type SceneVisibilityOverride,
   type VisibilityAudience,
   type VisibilityScope,
 } from '../../core/narrative-visibility.js';
@@ -69,7 +68,6 @@ export function resolveNarrativeContext(
     consumeDirection: boolean;
     inlineDirection?: TurnDirection;
     audience?: VisibilityAudience;
-    sceneOverrides?: Readonly<Record<string, SceneVisibilityOverride>>;
   }
 ): { narrative: FrozenNarrativeInput; narrativeReceipt: NarrativeReceipt } | undefined {
   const { snapshot, readScope, isFlashback, readThroughRevision, activeTimeAnchor } =
@@ -165,19 +163,11 @@ export function resolveNarrativeContext(
     branchHead: readThroughRevision,
     ...(activeTimeAnchor ? { timeAnchor: activeTimeAnchor } : {}),
   };
-  const effectiveSceneOverrides: Record<string, SceneVisibilityOverride> | undefined =
-    frameResult.defaults.sceneOverrides || options.sceneOverrides
-      ? {
-          ...(frameResult.defaults.sceneOverrides ?? {}),
-          ...(options.sceneOverrides ?? {}),
-        }
-      : undefined;
   const visible = evaluateNarrativeVisibility(
     graph,
     replayed,
     scope,
     snapshot.history,
-    effectiveSceneOverrides,
     isNative ? bot.work.defaultLocationId : undefined
   );
 
@@ -374,7 +364,6 @@ export function resolveNarrativeContext(
               ...(activeTimeAnchor ? { timeAnchor: activeTimeAnchor } : {}),
             },
             snapshot.history,
-            effectiveSceneOverrides,
             isNative ? bot.work.defaultLocationId : undefined
           );
           const projected = projectVisibleEntityResources(

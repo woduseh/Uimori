@@ -15,10 +15,7 @@ import {
 import type { EpistemicMode } from '../core/creative-policy.js';
 import { isNativeCreativeProgram } from '../core/creative-preset.js';
 import { replayNarrativeLedger } from '../core/narrative-ledger.js';
-import {
-  evaluateNarrativeVisibility,
-  type SceneVisibilityOverride,
-} from '../core/narrative-visibility.js';
+import { evaluateNarrativeVisibility } from '../core/narrative-visibility.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { encodeChat } from '../core/openai-chat-protocol.js';
 import { encodeResponses } from '../core/openai-protocol.js';
@@ -66,10 +63,7 @@ import { nativeRisuPending, prepareNativeRisuRun } from '../server/risu/risu-nat
 import { Store } from '../server/store.js';
 import { contextDependencyKey } from '../server/story/context-dependency.js';
 import { loreSelectionInputHash, loreSelectionTargets } from '../server/story/lore-selection.js';
-import {
-  resolveNarrativeContext,
-  resolveVisibleContextForChat,
-} from '../server/story/narrative-context.js';
+import { resolveVisibleContextForChat } from '../server/story/narrative-context.js';
 import { storyUiAssetResolver } from '../server/story/story-ui-assets.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { updateTestProfile } from './fixtures/model-workspace.js';
@@ -533,11 +527,7 @@ function normalizeIds(value: unknown, world: SeededWorld): unknown {
   return JSON.parse(json);
 }
 
-async function prepareWorldSnapshot(
-  world: SeededWorld,
-  request: string,
-  sceneOverrides?: Record<string, SceneVisibilityOverride>
-): Promise<RunSnapshot> {
+async function prepareWorldSnapshot(world: SeededWorld, request: string): Promise<RunSnapshot> {
   const chat = world.store.chat(world.chatId);
   const profile = world.store.profiles.snapshot(world.chatId, 'inspect', chat.headRevision);
   const base: RunSnapshot = {
@@ -554,20 +544,6 @@ async function prepareWorldSnapshot(
     purpose: 'preview-main',
     executionClock: FIXED_CLOCK,
   });
-  if (sceneOverrides) {
-    const reResolved = resolveNarrativeContext(world.store, frozen, {
-      consumeDirection: false,
-      audience: 'writer',
-      sceneOverrides,
-    });
-    if (reResolved) {
-      frozen = {
-        ...frozen,
-        narrative: reResolved.narrative,
-        narrativeReceipt: reResolved.narrativeReceipt,
-      };
-    }
-  }
   if (nativeRisuPending(frozen) || nativeRisuPresetPending(frozen)) {
     frozen = await prepareNativeRisuRun(frozen);
   }
@@ -624,12 +600,14 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
         const worldA = seedWorld(VARIANT_ALPHA, { hybridRisu: mode.hybridRisu });
         const worldB = seedWorld(VARIANT_BETA, { hybridRisu: mode.hybridRisu });
 
-        const overridesA: Record<string, SceneVisibilityOverride> = {
-          [worldA.scene2Id]: { kind: 'omitted' },
-        };
-        const overridesB: Record<string, SceneVisibilityOverride> = {
-          [worldB.scene2Id]: { kind: 'omitted' },
-        };
+        updateSceneContext(worldA.store, worldA.scene2Id, {
+          expectedRevision: 0,
+          sceneEnabled: false,
+        });
+        updateSceneContext(worldB.store, worldB.scene2Id, {
+          expectedRevision: 0,
+          sceneEnabled: false,
+        });
 
         // 1. Direct VisibleNarrativeContext equality (including visibilityKey & policyKey)
         const graphA = readNarrativeGraph(worldA.store.db, worldA.workId);
@@ -664,7 +642,6 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
             branchHead: worldA.scene3Id,
           },
           histA,
-          overridesA,
           worldA.bookshopId
         );
         const visB = evaluateNarrativeVisibility(
@@ -679,7 +656,6 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
             branchHead: worldB.scene3Id,
           },
           histB,
-          overridesB,
           worldB.bookshopId
         );
         const { visibilityKey: _kA, policyKey: _pA, ...visRestA } = visA;
@@ -705,7 +681,6 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
             branchHead: worldA.scene3Id,
           },
           histA,
-          overridesA,
           worldA.bookshopId
         );
         expect(visA.visibilityKey).toBe(visMutated.visibilityKey);
@@ -714,8 +689,8 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
 
         // Prepare frozen snapshots for both worlds
         const requestText = '유진은 서하에게 차가 맛있다고 말하며 창밖을 보았다.';
-        const snapA = await prepareWorldSnapshot(worldA, requestText, overridesA);
-        const snapB = await prepareWorldSnapshot(worldB, requestText, overridesB);
+        const snapA = await prepareWorldSnapshot(worldA, requestText);
+        const snapB = await prepareWorldSnapshot(worldB, requestText);
         for (const [snapshot, world] of [
           [snapA, worldA],
           [snapB, worldB],
@@ -1140,12 +1115,17 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
           },
         });
 
-        const snapBase = await prepareWorldSnapshot(worldBase, '서하가 웃었다.', {
-          [worldBase.scene2Id]: { kind: 'omitted' },
+        updateSceneContext(worldBase.store, worldBase.scene2Id, {
+          expectedRevision: 0,
+          sceneEnabled: false,
         });
-        const snapPrivate = await prepareWorldSnapshot(worldPrivate, '서하가 웃었다.', {
-          [worldPrivate.scene2Id]: { kind: 'omitted' },
+        updateSceneContext(worldPrivate.store, worldPrivate.scene2Id, {
+          expectedRevision: 0,
+          sceneEnabled: false,
         });
+
+        const snapBase = await prepareWorldSnapshot(worldBase, '서하가 웃었다.');
+        const snapPrivate = await prepareWorldSnapshot(worldPrivate, '서하가 웃었다.');
 
         // Must stay at 'station' (NOT drop back to default 'bookshop', and NEVER leak 'beach'!)
         expect(snapBase.narrative?.activeLocationId, visibilityCase.label).toBe(
@@ -1564,7 +1544,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
         },
       });
 
-      // 1. forkChat remaps sceneOverrides to new forked sourceIds!
+      // 1. forkChat preserves scene_context exclusions on new forked sourceIds!
       const forked = forkChat(store, chat.id, {
         fromRevision: s3.id,
         idempotencyKey: 'fork-scene-overrides',
@@ -1572,11 +1552,11 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       const forkedHistory = store.history(forked.headRevision);
       expect(forkedHistory).toHaveLength(3);
       expect(forkedHistory[1]!.revision).not.toBe(s2.id);
+      expect(forkedHistory[0]!.sceneContext?.sceneEnabled).not.toBe(false);
+      expect(forkedHistory[1]!.sceneContext?.sceneEnabled).toBe(false);
+      expect(forkedHistory[2]!.sceneContext?.sceneEnabled).toBe(false);
       const forkedFrame = store.narrativeLedger.readFrame(forked.id);
-      expect(forkedFrame.defaults.sceneOverrides).toEqual({
-        [forkedHistory[1]!.revision]: { kind: 'omitted' },
-        [forkedHistory[2]!.revision]: { kind: 'omitted' },
-      });
+      expect(forkedFrame.defaults).toEqual({});
 
       // Confirm forked chat strictly hides verbatim secret prose through resolveNarrativeContext!
       const forkedProfile = store.profiles.snapshot(forked.id, 'inspect', forked.headRevision);
@@ -1603,13 +1583,12 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       expect(forkedPromptJson).not.toContain('SECRET_RESTRICTED_PROSE_7711');
       expect(forkedPromptJson).not.toContain('SECRET_OMITTED_PROSE_8822');
 
-      // 2. Chat archive export + import into fresh Store preserves & remaps sceneOverrides cleanly!
+      // 2. Chat archive export stores exclusions in transcript.entries[].sceneContext (no duplicate state.narrativeSceneOverrides)!
       const copy = captureChatCopy(store, chat.id, undefined, true);
       expect(copy.state).not.toHaveProperty('narrativeDefaults');
-      expect(copy.state.narrativeSceneOverrides).toEqual([
-        { atSceneIndex: 1, override: { kind: 'omitted' } },
-        { atSceneIndex: 2, override: { kind: 'omitted' } },
-      ]);
+      expect(copy.state.narrativeSceneOverrides).toBeUndefined();
+      expect(copy.transcript.entries[1]!.sceneContext?.sceneEnabled).toBe(false);
+      expect(copy.transcript.entries[2]!.sceneContext?.sceneEnabled).toBe(false);
       const resources = captureResourceBundle(
         store,
         [{ kind: 'content', id: work.id }],
@@ -1629,15 +1608,15 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
         'restore-scene-overrides'
       );
       const restoredHistory = targetStore.history(restored.chat.headRevision);
-      const restoredFrame = targetStore.narrativeLedger.readFrame(restored.chat.id);
-      expect(restoredFrame.defaults.sceneOverrides).toEqual({
-        [restoredHistory[1]!.revision]: { kind: 'omitted' },
-        [restoredHistory[2]!.revision]: { kind: 'omitted' },
-      });
+      expect(restoredHistory[1]!.sceneContext?.sceneEnabled).toBe(false);
+      expect(restoredHistory[2]!.sceneContext?.sceneEnabled).toBe(false);
+      expect(targetStore.narrativeLedger.readFrame(restored.chat.id).defaults).toEqual({});
 
-      // Invalid out-of-range atSceneIndex in backup is rejected with 400 CHAT_BACKUP_INVALID
+      // Invalid out-of-range atSceneIndex in legacy narrativeSceneOverrides backup is rejected with 400 CHAT_BACKUP_INVALID
       const badBackup = structuredClone(archiveBackup);
-      badBackup.chats[0]!.state.narrativeSceneOverrides![0]!.atSceneIndex = 99;
+      badBackup.chats[0]!.state.narrativeSceneOverrides = [
+        { atSceneIndex: 99, override: { kind: 'omitted' } },
+      ];
       await expect(
         importCraftedChatArchive(
           targetStore,

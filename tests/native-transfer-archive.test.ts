@@ -49,6 +49,7 @@ import { prepareStoredRisuImport } from '../server/risu/risu-import-prepared.js'
 import { saveImportReceipt } from '../server/library/import-operations.js';
 import { startImportStagingCleanup } from '../server/library/import-staging-cleanup.js';
 import { captureChatCopy, restoreChatCopy } from '../server/chat/chat-copy.js';
+import { readSceneContext } from '../server/chat/scene-context.js';
 import { resolveVisibleContextForChat } from '../server/story/narrative-context.js';
 import {
   frozenIllustrationReferences,
@@ -466,17 +467,17 @@ test('old chat backups and copies omit restricted scenes without exposing their 
     expect(hidden.revision).not.toBe(first.id);
     expect(hidden.text).toBe(first.text);
     expect(publicScene.text).toBe(second.text);
-    expect(store.narrativeLedger.readFrame(result.id).defaults).toEqual({
-      sceneOverrides: { [hidden.revision]: { kind: 'omitted' } },
-    });
+    expect(store.narrativeLedger.readFrame(result.id).defaults).toEqual({});
+    expect(readSceneContext(store.db, hidden.revision).sceneEnabled).toBe(false);
+    expect(readSceneContext(store.db, publicScene.revision).sceneEnabled).toBe(true);
     const visible = resolveVisibleContextForChat(store, result.id, 'reader')!.visible.history;
     expect(visible[0]).toEqual({ kind: 'omitted', sourceId: hidden.revision });
     expect(JSON.stringify(visible)).toContain(second.text);
     const exported = captureChatCopy(store, result.id);
     expect(exported.state).not.toHaveProperty('narrativeDefaults');
-    expect(exported.state.narrativeSceneOverrides).toEqual([
-      { atSceneIndex: 0, override: { kind: 'omitted' } },
-    ]);
+    expect(exported.state.narrativeSceneOverrides).toBeUndefined();
+    expect(exported.transcript.entries[0]!.sceneContext?.sceneEnabled).toBe(false);
+    expect(exported.transcript.entries[1]!.sceneContext).toBeUndefined();
   }
 });
 

@@ -10,7 +10,6 @@ import { projectVisibleStoryUiAssets } from '../../core/entity-projection.js';
 import type { NarrativeGraph } from '../../core/narrative-entities.js';
 import {
   replayNarrativeLedger,
-  type ChatNarrativeDefaults,
   type ChatTurnFrameState,
   type NarrativeLedgerEvent,
   type PerspectiveOverride,
@@ -52,7 +51,6 @@ export type ReaderPresentationNarrativeCache = {
   hasGraph(): boolean;
   hasNarrativeActivity(): boolean;
   getGraphAndDigest(): { graph: NarrativeGraph; graphDigest: string };
-  getSceneOverrides(): ChatNarrativeDefaults['sceneOverrides'];
   getHistoryMeta(headRevision: string | null): SourceHistoryMeta[];
   getAncestryEvents(ancestryIds: readonly string[]): NarrativeLedgerEvent[];
 };
@@ -69,8 +67,6 @@ export function createReaderPresentationNarrativeCache(
   let hasGraphValue: boolean | undefined;
   let graphAndDigest: { graph: NarrativeGraph; graphDigest: string } | undefined;
   let hasActivity: boolean | undefined;
-  let overridesLoaded = false;
-  let sceneOverrides: ChatNarrativeDefaults['sceneOverrides'];
   const getHistoryMeta = store.sources.chatHistoryMetaLookup(chat.id);
   let ledgerBuckets:
     | { baseline: NarrativeLedgerEvent[]; bySource: Map<string, NarrativeLedgerEvent[]> }
@@ -97,13 +93,6 @@ export function createReaderPresentationNarrativeCache(
         hasGraphValue = true;
       }
       return graphAndDigest;
-    },
-    getSceneOverrides() {
-      if (!overridesLoaded) {
-        overridesLoaded = true;
-        sceneOverrides = store.narrativeLedger.peekTurnFrame(chat.id, null).defaults.sceneOverrides;
-      }
-      return sceneOverrides;
     },
     getHistoryMeta,
     getAncestryEvents(ancestryIds) {
@@ -349,7 +338,21 @@ export function resolveSceneRead(
         : (batchCache
             ? batchCache.getHistoryMeta(input.parentRevision)
             : store.historyMeta(input.parentRevision)
-          ).map(({ revision, contentHash }) => ({ revision, contentHash, text: '' }));
+          ).map(({ revision, contentHash, sceneEnabled }) => ({
+            revision,
+            contentHash,
+            text: '',
+            ...(!sceneEnabled
+              ? {
+                  sceneContext: {
+                    revision: 1,
+                    requestText: null,
+                    requestEnabled: true,
+                    sceneEnabled: false,
+                  },
+                }
+              : {}),
+          }));
   }
   const isFlashback = readScope?.mode === 'flashback';
   const snapshot =

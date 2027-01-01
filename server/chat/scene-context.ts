@@ -97,3 +97,35 @@ export function updateSceneContext(store: Store, sourceId: string, value: unknow
     return next;
   });
 }
+
+export function setSceneEnabledInTransaction(
+  store: Store,
+  chatId: string,
+  sourceId: string,
+  sceneEnabled: boolean
+): SceneContext {
+  store.assertInTransaction();
+  const current = readSceneContext(store.db, sourceId);
+  if (current.sceneEnabled === sceneEnabled) return current;
+  const next: SceneContext = {
+    revision: current.revision + 1,
+    requestText: current.requestText,
+    requestEnabled: current.requestEnabled,
+    sceneEnabled,
+  };
+  store.db
+    .prepare(
+      `INSERT INTO scene_context(source_id,revision,request_text,request_enabled,scene_enabled)
+      VALUES(?,?,?,?,?) ON CONFLICT(source_id) DO UPDATE SET revision=excluded.revision,
+      request_text=excluded.request_text,request_enabled=excluded.request_enabled,scene_enabled=excluded.scene_enabled`
+    )
+    .run(
+      sourceId,
+      next.revision,
+      next.requestText,
+      Number(next.requestEnabled),
+      Number(next.sceneEnabled)
+    );
+  store.event(chatId, 'source.context', sourceId);
+  return next;
+}

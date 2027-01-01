@@ -21,10 +21,8 @@ import type {
   ChatCopy,
   ScriptReplay,
   PortableNarrativeLedgerEvent,
-  PortableNarrativeSceneOverride,
 } from '../../core/chat-backup.js';
 import {
-  type ChatNarrativeDefaults,
   mapLedgerPayloadTexts,
   validateChatNarrativeDefaults,
   validateClaimId,
@@ -35,6 +33,7 @@ import {
   validateLedgerStatus,
 } from '../../core/narrative-ledger.js';
 import { normalizeStoredSceneOverride } from '../db/narrative-frame-compat.js';
+import { setSceneEnabledInTransaction } from './scene-context.js';
 import { sha256Hex } from '../../core/sha256.js';
 import { mapJsonStrings } from '../../core/portable-media-refs.js';
 import { assertValidWorkState } from '../../core/work-state-actions.js';
@@ -161,16 +160,6 @@ export function captureChatCopy(
       originalEventId: event.id,
     };
   });
-  const frame = store.narrativeLedger.readFrame(chatId);
-  const portableSceneOverrides: PortableNarrativeSceneOverride[] = Object.entries(
-    frame.defaults.sceneOverrides ?? {}
-  )
-    .flatMap<PortableNarrativeSceneOverride>(([sourceId, override]) => {
-      const atSceneIndex = indexBySourceId.get(sourceId);
-      if (atSceneIndex === undefined) return [];
-      return [{ atSceneIndex, override }];
-    })
-    .sort((a, b) => a.atSceneIndex - b.atSceneIndex);
   const rootCp = getCheckpoint(ROOT_SCENE_CHECKPOINT_ID);
   const promoteText = (text: string) => independentTextMedia(store, text);
   const rootWorkControls =
@@ -204,7 +193,6 @@ export function captureChatCopy(
       messages,
       authoring: captureChatAuthoring(store, chatId),
       ...(portableLedger.length ? { narrativeLedger: portableLedger } : {}),
-      ...(portableSceneOverrides.length ? { narrativeSceneOverrides: portableSceneOverrides } : {}),
       illustrationReferences: captureIllustrationReferences(store, chatId, binary),
       settings: chat.settings,
       profile: {
@@ -335,12 +323,13 @@ const PORTABLE_LEDGER_FIELDS = [
 
 const PORTABLE_SCENE_OVERRIDE_FIELDS = ['atSceneIndex', 'override'];
 
-// Only scene indexes are portable. Validate the entire set against the new
-// source IDs rather than trusting IDs from a different workspace.
-function restoreSceneOverrides(
+// Legacy 1.x backups stored scene omissions in state.narrativeSceneOverrides.
+// Validate indexes and override kinds strictly, then return omitted source IDs
+// to apply onto scene_context.scene_enabled = 0.
+function restoreLegacyOmittedSceneIds(
   value: unknown,
   history: readonly { revision: string }[]
-): ChatNarrativeDefaults {
+): string[] {
   if (!Array.isArray(value) || value.length > 500) {
     throw new AppError(400, 'CHAT_BACKUP_INVALID');
   }
@@ -372,7 +361,10 @@ function restoreSceneOverrides(
     sceneOverrides[id] = normalizeStoredSceneOverride(raw.override);
   }
   try {
-    return validateChatNarrativeDefaults({ sceneOverrides });
+    const validated = validateChatNarrativeDefaults({ sceneOverrides });
+    return Object.entries(validated.sceneOverrides ?? {})
+      .filter(([, rule]) => rule.kind === 'omitted')
+      .map(([id]) => id);
   } catch {
     throw new AppError(400, 'CHAT_BACKUP_INVALID');
   }
@@ -667,11 +659,11 @@ function restoreCopiedState(
     .run(chatId, variables.revision, JSON.stringify(variables.values));
   if (copy.state.authoring) restoreChatAuthoring(store, chatId, copy.state.authoring);
   if (copy.state.narrativeSceneOverrides !== undefined) {
-    const defaults = restoreSceneOverrides(copy.state.narrativeSceneOverrides, history);
-    if (defaults.sceneOverrides) {
-      store.db
-        .prepare(`INSERT INTO chat_turn_frame(chat_id, defaults_json, updated_at) VALUES(?, ?, ?)`)
-        .run(chatId, JSON.stringify(defaults), new Date().toISOString());
+    for (const sourceId of restoreLegacyOmittedSceneIds(
+      copy.state.narrativeSceneOverrides,
+      history
+    )) {
+      setSceneEnabledInTransaction(store, chatId, sourceId, false);
     }
   }
   if (copy.state.narrativeLedger?.length) {

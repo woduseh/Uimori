@@ -879,8 +879,8 @@ test('unified tasks panel absorbs acknowledgements, activity focus, sidebar sync
   // Switch to another chat, then click Chat A's actionable alert from sidebar "활동" tab.
   const chatB = await newChat(page, '통합 작업 현황 B');
   expect(chatB.id).not.toBe(chatA.id);
-  const activityTab = page.getByRole('tab', { name: /^활동,/ });
-  await expect(activityTab).toContainText('1');
+  const activityTab = page.getByRole('tab', { name: /^활동, 미확인 채팅 \d+개$/ });
+  await expect(activityTab).toBeVisible();
   await activityTab.click();
   const actionableLink = page
     .locator('.activity-nav-entry.is-actionable .activity-nav-link')
@@ -896,13 +896,13 @@ test('unified tasks panel absorbs acknowledgements, activity focus, sidebar sync
   await expect(focusedRow).toHaveAttribute('data-focused', 'true');
   await expect(focusedRow).toHaveAttribute('data-unacknowledged', 'true');
 
-  // Acknowledging clears unread markers, ActivityBar, and sidebar unread badge while preserving history.
+  // Acknowledging clears unread markers, ActivityBar, and sidebar actionable entry while preserving history.
   await focusedRow.getByRole('button', { name: '확인', exact: true }).click();
   await expect(focusedRow).not.toHaveAttribute('data-unacknowledged', 'true');
   await expect(focusedRow).toContainText('확인됨');
   await expect(panel.getByRole('button', { name: /^모두 확인/ })).toHaveCount(0);
   await expect(page.getByTestId('activity-status')).toHaveCount(0);
-  await expect(activityTab).not.toContainText('1');
+  await expect(actionableLink).toHaveCount(0);
   await expect(focusedRow).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();

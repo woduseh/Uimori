@@ -22,7 +22,7 @@ import { ApiError, callEndpoint } from '../../lib/api.js';
 import { formatNumber } from '../../lib/format.js';
 import { removeOptionalStorage } from '../../lib/optional-storage.js';
 import { queryKeys } from '../../lib/query-client.js';
-import { activeFlashback, changeFlashback, clearSceneOmission } from '../story/flashback.js';
+import { activeFlashback, changeFlashback } from '../story/flashback.js';
 import { usePackagePresentation } from '../library/PackagePresentation.js';
 import type { PackageStartSelection } from '../library/PackageStartPicker.js';
 import { RequestMessage } from '../story/RequestMessage.js';
@@ -264,9 +264,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
   });
   const context = source.sceneContext;
   const sceneEnabled = context?.sceneEnabled !== false;
-  const isSceneOmitted =
-    narrativeFrameQuery.data?.defaults.sceneOverrides?.[source.id]?.kind === 'omitted';
-  const sceneExcluded = !sceneEnabled || isSceneOmitted;
+  const sceneExcluded = !sceneEnabled;
   const isFlashbackAnchoredHere = activeFlashback(narrativeFrameQuery.data)?.sourceId === source.id;
   const effectiveRequest = context?.requestText ?? request ?? '';
   const saveSceneContext = async (
@@ -279,6 +277,8 @@ const SourceReaderContent = memo(function SourceReaderContent({
       ...change,
     });
     const current = onSceneContextSaved(source, saved);
+    void queryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.narrativeEyesPrefix(source.chatId) });
     try {
       await refresh();
     } catch {
@@ -287,16 +287,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
     return current;
   };
   const toggleSceneContext = async () => {
-    if (sceneExcluded) {
-      if (!sceneEnabled) {
-        await saveSceneContext({ sceneEnabled: true });
-      }
-      if (isSceneOmitted) {
-        await clearSceneOmission(queryClient, source.chatId, source.id);
-      }
-      return;
-    }
-    await saveSceneContext({ sceneEnabled: false });
+    await saveSceneContext({ sceneEnabled: !sceneEnabled });
   };
   const toggleFlashbackAnchor = async () => {
     const frame =

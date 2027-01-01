@@ -23,6 +23,7 @@ import { AppError, validationAppError } from '../app-errors.js';
 import { isAuthoredOpening } from '../chat/authored-opening.js';
 import { writeChatVariablesInTransaction } from '../chat/chat-variables.js';
 import { captureNativeMessageChanges } from '../chat/native-message-changes.js';
+import { setSceneEnabledInTransaction } from '../chat/scene-context.js';
 import {
   captureSceneCheckpointInTransaction,
   ensureSceneCheckpointInTransaction,
@@ -755,10 +756,8 @@ export class RunStore {
         source,
         verifiedRunLoreReads(this.store, { ...run, status: 'completed', sourceRevision: source.id })
       );
-    } else if (this.store.narrativeLedger) {
-      this.store.narrativeLedger.recordSceneOverrideInTransaction(source.chatId, source.id, {
-        kind: 'omitted',
-      });
+    } else {
+      setSceneEnabledInTransaction(this.store, source.chatId, source.id, false);
     }
     if (!options.deferCheckpoints) {
       captureSceneCheckpointInTransaction(this.store, source.chatId, source.id, {

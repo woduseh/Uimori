@@ -867,7 +867,7 @@ test('NARRUI03 turn frame API, semantic request preview, one-shot reveal consump
   );
   await expect(sceneNarrative).toContainText('이번 장면 공개 허용 1건');
 
-  // Auto-omitted or frame-omitted scenes show an inline omitted status with 1-click restore in the inspector
+  // Auto-omitted or excluded scenes show an inline excluded status with 1-click restore in the inspector
   const detailAfterScene = await apiJson<ChatDetail>(request, 'GET', `/api/chats/${chat.id}`);
   const firstScene = detailAfterScene.sources[0]!;
   await apiJson(request, 'PUT', `/api/chats/${chat.id}/narrative-frame`, {
@@ -881,10 +881,10 @@ test('NARRUI03 turn frame API, semantic request preview, one-shot reveal consump
   await page.reload();
   const reloadedInspector = await openSceneInspector();
   await expect(reloadedInspector.getByTestId('scene-visibility-omitted')).toContainText(
-    '서사 범위에서 제외됨'
+    '컨텍스트에서 제외됨'
   );
 
-  // Retired `restricted` override kind is rejected by the API; restoring clears omitted cleanly
+  // Retired `restricted` override kind is rejected by the API; restoring clears exclusion cleanly
   const retiredRes = await request.put(`/api/chats/${chat.id}/narrative-frame`, {
     data: {
       defaults: {
@@ -910,11 +910,17 @@ test('NARRUI03 turn frame API, semantic request preview, one-shot reveal consump
   await firstSceneCard
     .getByRole('button', { name: '장면을 컨텍스트에서 제외', exact: true })
     .click();
-  await expect(firstSceneCard.getByText('컨텍스트에서 제외됨', { exact: true })).toBeVisible();
+  await expect(
+    firstSceneCard.locator('.scene-badge').filter({ hasText: '컨텍스트에서 제외됨' })
+  ).toBeVisible();
+  await expect(reloadedInspector.getByTestId('scene-visibility-omitted')).toContainText(
+    '컨텍스트에서 제외됨'
+  );
   await firstSceneCard.getByLabel('장면 작업 메뉴', { exact: true }).click();
   await firstSceneCard.getByRole('button', { name: '더 보기', exact: true }).click();
   await firstSceneCard.getByRole('button', { name: '장면을 컨텍스트에 포함', exact: true }).click();
   await expect(firstSceneCard.getByText('컨텍스트에서 제외됨', { exact: true })).toHaveCount(0);
+  await expect(reloadedInspector.getByTestId('scene-visibility-omitted')).toHaveCount(0);
 });
 
 test('NARRUI04 directing panel narrative state CRUD, edit-stale detection, and branch isolation', async ({

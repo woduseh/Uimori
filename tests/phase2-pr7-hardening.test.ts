@@ -32,6 +32,7 @@ import {
 } from '../server/chat/chat-backup.js';
 import { captureChatCopy } from '../server/chat/chat-copy.js';
 import { forkChat } from '../server/chat/chat-fork.js';
+import { readSceneContext } from '../server/chat/scene-context.js';
 import { deleteScenes, sceneDeletionImpact } from '../server/chat/scene-deletion.js';
 import { buildMainProviderRequest } from '../server/execution/main-request.js';
 import { previewNextRequest } from '../server/execution/request-preview.js';
@@ -843,7 +844,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
       },
     });
 
-    // Archive export preserves sceneOverrides remapped to restored source IDs.
+    // Archive export preserves scene_context exclusions remapped to restored source IDs.
     const archiveBytes = await readStreamBytes(exportChatBackupArchive(store, chat.id));
     const target = makeStore().store;
     const uploadId = stageArchiveUpload(target, archiveBytes);
@@ -854,23 +855,21 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
       idempotencyKey: 'p15-archive-import',
     });
     const restoredHistory = target.history(restored.chat.headRevision);
-    const restoredOverrides = target.narrativeLedger.readFrame(restored.chat.id).defaults
-      .sceneOverrides;
-    const ov0 = restoredOverrides?.[restoredHistory[0]!.revision];
-    expect(ov0).toEqual({ kind: 'omitted' });
-    const ov1 = restoredOverrides?.[restoredHistory[1]!.revision];
-    expect(ov1).toEqual({ kind: 'omitted' });
+    expect(readSceneContext(target.db, restoredHistory[0]!.revision).sceneEnabled).toBe(false);
+    expect(readSceneContext(target.db, restoredHistory[1]!.revision).sceneEnabled).toBe(false);
+    expect(target.narrativeLedger.readFrame(restored.chat.id).defaults).toEqual({});
 
-    // Scene deletion prunes deleted s2 key from defaults.sceneOverrides
+    // Scene deletion cascades deleted s2 row from scene_context while keeping s1 excluded
     const impact = sceneDeletionImpact(store, chat.id, s2.id);
     await deleteScenes(store, chat.id, s2.id, {
       ...impact.request,
       scope: 'only',
       idempotencyKey: 'p15-delete-s2',
     });
-    const afterSceneDel = store.narrativeLedger.readFrame(chat.id);
-    expect(afterSceneDel.defaults.sceneOverrides?.[s2.id]).toBeUndefined();
-    expect(afterSceneDel.defaults.sceneOverrides?.[s1.id]).toBeDefined();
+    expect(
+      store.db.prepare('SELECT COUNT(*) AS n FROM scene_context WHERE source_id=?').get(s2.id)
+    ).toEqual({ n: 0 });
+    expect(readSceneContext(store.db, s1.id).sceneEnabled).toBe(false);
 
     // Re-stage direction on current head (s1) then deleteEntity(alice) and deleteEntity(harbor)
     store.narrativeLedger.updateFrame(chat.id, {
@@ -884,7 +883,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     deleteEntity(store, work.id, harbor.id);
 
     const afterEntityDel = store.narrativeLedger.readFrame(chat.id);
-    expect(afterEntityDel.defaults.sceneOverrides?.[s1.id]).toEqual({ kind: 'omitted' });
+    expect(readSceneContext(store.db, s1.id).sceneEnabled).toBe(false);
     // Sole intendedRecipient (alice) was deleted -> revealAuthorization dropped so scope NEVER widens!
     expect(afterEntityDel.direction?.revealAuthorizations).toBeUndefined();
 

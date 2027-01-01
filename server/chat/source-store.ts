@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { ChatNarrativeDefaults } from '../../core/narrative-ledger.js';
 import { splitSource, validateSourceIdentity } from '../../core/source-blocks.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { AppError } from '../app-errors.js';
@@ -21,6 +20,7 @@ export type SourceHistoryMeta = {
   revision: string;
   parentRevision: string | null;
   contentHash: string;
+  sceneEnabled: boolean;
 };
 type SourceMetaRow = {
   id: string;
@@ -28,6 +28,7 @@ type SourceMetaRow = {
   parentRevision: string | null;
   hash: string | null;
   editedHash: string | null;
+  sceneEnabled: number | null;
 };
 
 function toSourceHistoryMeta(source: SourceMetaRow): SourceHistoryMeta {
@@ -41,6 +42,7 @@ function toSourceHistoryMeta(source: SourceMetaRow): SourceHistoryMeta {
     revision: source.id,
     parentRevision: source.parentRevision,
     contentHash: source.editedHash ?? source.hash,
+    sceneEnabled: source.sceneEnabled !== 0,
   };
 }
 export type PinCandidateScene = {
@@ -150,25 +152,17 @@ export class SourceStore {
 
     return { chatId: headRow.chatId, chainFromHead };
   }
-  history(
-    head: string | null,
-    recentVisible?: { maxScenes: number; sceneOverrides?: ChatNarrativeDefaults['sceneOverrides'] }
-  ): RunSnapshot['history'] {
+  history(head: string | null, recentVisible?: { maxScenes: number }): RunSnapshot['history'] {
     if (!head) return [];
     const { chainFromHead } = this.walkAncestryChain(head);
-    // Limit after both exclusions, before fetching potentially long scene bodies.
+    // Limit after context exclusion, before fetching potentially long scene bodies.
     const orderedIds = recentVisible
       ? (
           this.store
             .stmt(`SELECT branch.value AS id FROM json_each(?) branch
             LEFT JOIN scene_context sc ON sc.source_id = branch.value
             WHERE sc.scene_enabled IS NOT 0 ORDER BY branch.key LIMIT ?`)
-            .all(
-              JSON.stringify(
-                chainFromHead.filter((id) => recentVisible.sceneOverrides?.[id]?.kind !== 'omitted')
-              ),
-              recentVisible.maxScenes
-            ) as { id: string }[]
+            .all(JSON.stringify(chainFromHead), recentVisible.maxScenes) as { id: string }[]
         )
           .map((row) => row.id)
           .reverse()
@@ -249,8 +243,10 @@ export class SourceStore {
         s.chat_id AS chatId,
         s.parent_revision AS parentRevision,
         s.hash,
-        (SELECT e.hash FROM source_edits e WHERE e.source_id = s.id ORDER BY e.revision DESC LIMIT 1) AS editedHash
+        (SELECT e.hash FROM source_edits e WHERE e.source_id = s.id ORDER BY e.revision DESC LIMIT 1) AS editedHash,
+        sc.scene_enabled AS sceneEnabled
       FROM sources s
+      LEFT JOIN scene_context sc ON sc.source_id = s.id
       WHERE s.id IN (SELECT value FROM json_each(?))`)
       .all(JSON.stringify(orderedIds)) as SourceMetaRow[];
     const rowById = new Map(rows.map((row) => [row.id, row]));
@@ -272,8 +268,10 @@ export class SourceStore {
             s.chat_id AS chatId,
             s.parent_revision AS parentRevision,
             s.hash,
-            (SELECT e.hash FROM source_edits e WHERE e.source_id = s.id ORDER BY e.revision DESC LIMIT 1) AS editedHash
+            (SELECT e.hash FROM source_edits e WHERE e.source_id = s.id ORDER BY e.revision DESC LIMIT 1) AS editedHash,
+            sc.scene_enabled AS sceneEnabled
           FROM sources s
+          LEFT JOIN scene_context sc ON sc.source_id = s.id
           WHERE s.chat_id = ?
             AND (s.run_id IS NULL OR EXISTS (SELECT 1 FROM runs r WHERE r.id = s.run_id))`)
           .all(chatId) as SourceMetaRow[];

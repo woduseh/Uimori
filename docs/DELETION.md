@@ -39,7 +39,7 @@ Uimori에서 자료를 삭제할 때의 동작 방식, 사용자 화면에서의
   - 모든 장면을 지우면 사용자 변수 값을 비워요.
 - **서사 엔진(원장·턴 프레임·회상) 정리**:
   - **이 장면만** 삭제할 때는 해당 장면에 묶여 있던 `narrative_ledger_events`를 직계 하위 장면으로 안전하게 재앵커링해요(삭제 영향 확인에 영향 원장 개수가 표시돼요).
-  - 삭제된 장면에 걸린 1회성 `chat_turn_frame` 지시(`direction`)와 `sceneOverrides`를 정리해요.
+  - 삭제된 장면에 걸린 1회성 `chat_turn_frame` 지시(`direction`)를 정리하고, 해당 장면의 `scene_context` 행은 외래 키 연쇄 삭제(`ON DELETE CASCADE`)로 함께 정리해요.
   - 살아남은 실행 기록(`runs`)의 회상 기준(`readScope`·`timeAnchor`·`consumedDirection.timeAnchor`)이 삭제된 장면을 가리키고 있으면, 미래 장면으로 넘어가지 않고 가장 가까운 생존 선행 장면(없으면 초기 기준선 `null`)으로 재앵커링해요.
 
 ### 장면을 지운 뒤 작가 메모가 적용되는 범위
