@@ -22,12 +22,12 @@ import {
   type NarrativeLedgerPayload,
   type NarrativeLedgerStatus,
   type ReplayedNarrativeState,
-  type SceneVisibilityOverride,
   type TurnDirection,
 } from '../../core/narrative-ledger.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { AppError, validationAppError } from '../app-errors.js';
 import { independentTextMedia } from '../chat/chat-media.js';
+import { setSceneEnabledInTransaction } from '../chat/scene-context.js';
 import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
 import { readNarrativeGraph } from '../library/narrative-graph-store.js';
 import type { Store } from '../store.js';
@@ -288,10 +288,19 @@ export class NarrativeLedgerStore {
         throw new AppError(409, 'REVISION_CONFLICT');
       }
 
-      const nextDefaults =
-        patch.defaults === undefined
-          ? current.defaults
-          : runValidated(() => validateChatNarrativeDefaults(patch.defaults));
+      if (patch.defaults !== undefined) {
+        const compatDefaults = runValidated(() => validateChatNarrativeDefaults(patch.defaults));
+        // 1.x compatibility adapter: persist legacy defaults.sceneOverrides into scene_context.
+        for (const [sourceId, override] of Object.entries(compatDefaults.sceneOverrides ?? {})) {
+          if (
+            override.kind === 'omitted' &&
+            this.store.stmt('SELECT 1 FROM sources WHERE id=? AND chat_id=?').get(sourceId, chatId)
+          ) {
+            setSceneEnabledInTransaction(this.store, chatId, sourceId, false);
+          }
+        }
+      }
+      const nextDefaults: ChatNarrativeDefaults = {};
       let nextDirection = current.activeDirection;
       if (patch.direction !== undefined) {
         nextDirection =
@@ -333,34 +342,6 @@ export class NarrativeLedgerStore {
       this.store.event(chatId, 'narrative.frame.updated', chatId);
       return this.loadFrame(chatId, chat.headRevision);
     });
-  }
-
-  recordSceneOverrideInTransaction(
-    chatId: string,
-    sourceId: string,
-    override: SceneVisibilityOverride
-  ): void {
-    this.store.assertInTransaction();
-    const row = this.store
-      .stmt('SELECT defaults_json FROM chat_turn_frame WHERE chat_id=?')
-      .get(chatId);
-    const current = row ? (JSON.parse(String(row.defaults_json)) as ChatNarrativeDefaults) : {};
-    const defaults = runValidated(() =>
-      validateChatNarrativeDefaults({
-        sceneOverrides: { ...current.sceneOverrides, [sourceId]: override },
-      })
-    );
-    // Completing a flashback must not consume a grant staged while it was running.
-    this.store
-      .stmt(
-        `INSERT INTO chat_turn_frame(chat_id, defaults_json, updated_at) VALUES(?, ?, ?)
-       ON CONFLICT(chat_id) DO UPDATE SET
-         defaults_json = excluded.defaults_json,
-         revision = chat_turn_frame.revision + 1,
-         updated_at = excluded.updated_at`
-      )
-      .run(chatId, JSON.stringify(defaults), new Date().toISOString());
-    this.store.event(chatId, 'narrative.frame.updated', chatId);
   }
 
   listAllChatEvents(chatId: string): NarrativeLedgerEvent[] {

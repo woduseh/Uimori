@@ -252,7 +252,6 @@ export function applyWriterWritebackInTransaction(
   if (bot) {
     const graph = readNarrativeGraph(store.db, chat.botId);
     const beforeLedger = store.narrativeLedger.readReplayedState(chatId, options.parentRevision);
-    const frameDefaults = store.narrativeLedger.readFrame(chatId).defaults;
     const policy =
       options.runSnapshot?.narrative?.effectivePolicy ??
       resolveCreativePolicy(undefined, isNativeWorkContent(bot) ? bot.work.policy : undefined);
@@ -283,7 +282,6 @@ export function applyWriterWritebackInTransaction(
       beforeLedger.state,
       scope,
       history,
-      frameDefaults.sceneOverrides,
       isNativeWorkContent(bot) ? bot.work.defaultLocationId : undefined
     );
 

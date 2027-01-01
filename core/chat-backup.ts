@@ -63,6 +63,7 @@ export type ChatCopyState = {
   bookmarks?: import('./reading-state.js').PortableBookmark[];
   authoring?: ChatCopyAuthoring;
   narrativeLedger?: PortableNarrativeLedgerEvent[];
+  /** @deprecated Unified into `transcript.entries[].sceneContext.sceneEnabled`; accepted on import for 1.x backup compatibility. */
   narrativeSceneOverrides?: PortableNarrativeSceneOverride[];
   illustrationReferences?: {
     references: import('./illustration.js').IllustrationReference[];

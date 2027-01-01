@@ -11,7 +11,6 @@ import {
 import {
   evaluateNarrativeVisibility,
   type ProjectedScene,
-  type SceneVisibilityOverride,
   type VisibilityAudience,
   type VisibilityNarration,
   type VisibilityScope,
@@ -44,7 +43,7 @@ import { resolveOutfitMapForVisibleEntities } from './outfit-state.js';
 /**
  * Lightweight reader-only narrative projection for `/presentation` rendering.
  * Runs the exact same visibility gate (`audience: 'reader'`, zero 1-shot secrets,
- * flashback/sceneOverride fidelity) while skipping writer-only work (tiktoken canon
+ * flashback/scene_context fidelity) while skipping writer-only work (tiktoken canon
  * entity index, voice selection, turn-frame markdown, visible resources) and avoiding
  * full-prose history + cast/visual selection when `visualReceipt` is already settled.
  */
@@ -80,10 +79,6 @@ export function resolveReaderPresentationNarrative(
         const g = readNarrativeGraph(store.db, bot.id);
         return { graph: g, graphDigest: readNarrativeGraphDigest(store.db, bot.id, g) };
       })();
-  const sceneOverrides = batchCache
-    ? batchCache.getSceneOverrides()
-    : store.narrativeLedger.peekTurnFrame(snapshot.chatId, snapshot.parentRevision).defaults
-        .sceneOverrides;
   const allowBotAssets = botAssetsEnabled(snapshot.settings);
   const needsVisualSelection = isNative && allowBotAssets && !snapshot.visualReceipt;
   const {
@@ -118,7 +113,6 @@ export function resolveReaderPresentationNarrative(
     replayed,
     scope,
     snapshotForResolution.history,
-    sceneOverrides,
     isNative ? bot.work.defaultLocationId : undefined
   );
 
@@ -207,10 +201,24 @@ export function resolveVisibleContextForChat(
   const bot = store.product.stored('content', chat.botId);
   const isNative = isNativeWorkContent(bot);
   const hasGraph = hasNarrativeGraph(store.db, bot.id);
+  const hasDisabledScene =
+    audience === 'reader' &&
+    Boolean(
+      store.db
+        .prepare(
+          `SELECT 1 FROM scene_context sc
+           JOIN sources s ON s.id = sc.source_id
+           WHERE s.chat_id = ? AND sc.scene_enabled = 0 LIMIT 1`
+        )
+        .get(chatId)
+    );
   if (
     !isNative &&
     !hasGraph &&
-    !(audience === 'reader' && store.narrativeLedger.hasNarrativeActivity(chatId))
+    !(
+      audience === 'reader' &&
+      (hasDisabledScene || store.narrativeLedger.hasNarrativeActivity(chatId))
+    )
   ) {
     return undefined;
   }
@@ -236,11 +244,8 @@ export function resolveVisibleContextForChat(
   let narration: VisibilityNarration = 'limited';
   let focalEntityId: string | undefined;
   let epistemicMode: CreativePolicy['context']['epistemicMode'] = 'strict';
-  let sceneOverrides: Record<string, SceneVisibilityOverride> | undefined;
 
   if (audience === 'reader') {
-    const peeked = store.narrativeLedger.peekTurnFrame(chatId, head);
-    sceneOverrides = peeked.defaults.sceneOverrides;
     const profile = store.profiles.snapshot(chatId, 'inspect', head);
     const dummySnapshot: RunSnapshot = {
       chatId,
@@ -276,27 +281,24 @@ export function resolveVisibleContextForChat(
       branchHead: head,
     },
     history,
-    sceneOverrides,
     isNative ? bot.work.defaultLocationId : undefined
   );
   return { bot, visible };
 }
 
 /**
- * Projects scene visibility overrides onto history for translation CBS evaluation (P0-5):
- * preserves the target scene itself as verbatim while enforcing omitted overrides
+ * Projects scene_context exclusions onto history for translation CBS evaluation (P0-5):
+ * preserves the target scene itself as verbatim while enforcing scene_enabled = 0
  * on all other scenes so `{{previouscharchat}}` etc.
  * can NEVER resurrect excluded prior scenes into `sourceText`.
  */
 export function resolveTranslationVisibleHistory(
-  store: Store,
-  chatId: string,
   history: RunSnapshot['history'],
   targetSourceId: string
 ): ProjectedScene[] | undefined {
-  const frame = store.narrativeLedger.readFrame(chatId);
-  const overrides = frame.defaults.sceneOverrides;
-  if (!overrides || Object.keys(overrides).length === 0) return undefined;
+  if (!history.some((entry) => entry.revision !== targetSourceId && !sceneInContext(entry))) {
+    return undefined;
+  }
   return history.map((entry) => {
     const currentHash = entry.contentHash ?? sha256Hex(entry.text);
     if (entry.revision === targetSourceId) {
@@ -307,8 +309,7 @@ export function resolveTranslationVisibleHistory(
         text: entry.text,
       };
     }
-    const override = overrides[entry.revision];
-    if (!sceneInContext(entry) || override?.kind === 'omitted') {
+    if (!sceneInContext(entry)) {
       return { kind: 'omitted', sourceId: entry.revision };
     }
     return {
@@ -429,7 +430,6 @@ export function inspectNarrativeEyes(
     profile,
   };
 
-  const peeked = store.narrativeLedger.peekTurnFrame(chat.id, chat.headRevision);
   const replayed = replayForSnapshot(store, bot, graph, snapshot);
   const { staging: openingStaging } = resolveOpeningStaging(store, bot, snapshot);
   const { effectivePolicy } = resolveEffectivePolicyAndPerspective({
@@ -458,7 +458,6 @@ export function inspectNarrativeEyes(
       ...(timeAnchor ? { timeAnchor } : {}),
     },
     history,
-    peeked.defaults.sceneOverrides,
     isNativeWorkContent(bot) ? bot.work.defaultLocationId : undefined
   );
 

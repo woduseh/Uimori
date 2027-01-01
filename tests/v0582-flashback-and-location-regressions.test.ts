@@ -960,7 +960,6 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
           branchHead: fx.s1.id,
         },
         store.history(fx.s1.id),
-        undefined,
         fx.bookshop.id
       );
       expect(visibleAuto.currentLocationId).toBe(fx.bookshop.id);
@@ -1101,7 +1100,6 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
           branchHead: fx.s1.id,
         },
         store.history(fx.s1.id),
-        undefined,
         fx.teahouse.id
       );
       // Author-only beach fact MUST NOT leak into entityLocations!

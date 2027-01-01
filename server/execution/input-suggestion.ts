@@ -84,8 +84,7 @@ function currentScope(store: Store, input: SuggestInput) {
     context.revision !== input.contextRevision ||
     !context.sceneEnabled ||
     frame.revision !== input.frameRevision ||
-    frame.activeDirection?.timeAnchor ||
-    frame.defaults.sceneOverrides?.[sourceId]?.kind === 'omitted'
+    frame.activeDirection?.timeAnchor
   )
     stale();
   const profile = store.profiles.get(chat.id, chat);
@@ -132,10 +131,7 @@ async function suggest(
   options: Options,
   disconnected: AbortSignal
 ): Promise<{ suggestions: string[]; stored: StoredInputSuggestionSlot | null }> {
-  const { chat, head, frame, profile, modelId, workspaceRevision, settings } = currentScope(
-    store,
-    input
-  );
+  const { chat, head, profile, modelId, workspaceRevision, settings } = currentScope(store, input);
   if (input.trigger === 'auto') assertAutomaticAdmission(store, head.runId, head.id);
   const model = store.product.modelSnapshot(modelId, 'inputSuggestion', true, {
     executionMode: 'realtime',
@@ -147,7 +143,6 @@ async function suggest(
   // here: it may carry privileged lore, alternate responses and one-turn author directions.
   const recent = store.sources.history(head.id, {
     maxScenes: INPUT_SUGGESTION_MAX_TURNS,
-    sceneOverrides: frame.defaults.sceneOverrides,
   });
   const recentIds = recent.map((entry) => entry.revision);
   const requests = readEnabledSceneRequests(store, recentIds);
@@ -155,7 +150,7 @@ async function suggest(
     input.preferTranslation === false
       ? new Map<string, string>()
       : readCompletedSceneTranslations(store, chat.id, recentIds);
-  const visibleBranchIds = readVisibleBranchSceneIds(store, head.id, frame.defaults.sceneOverrides);
+  const visibleBranchIds = readVisibleBranchSceneIds(store, head.id);
   const totalVisibleTurns = visibleBranchIds.length;
   const botId = readChatBotId(store, chat.id, chat.botId);
   const voicePalette = sampleVoicePalette(store, {
@@ -163,7 +158,6 @@ async function suggest(
     botId,
     personaId: personaRef?.id ?? null,
     headSourceId: head.id,
-    sceneOverrides: frame.defaults.sceneOverrides,
     visibleBranchIds,
     windowSourceIds: new Set(recentIds),
     recentWindowUserTexts: recentIds.map((id) => requests.get(id) ?? '').filter(Boolean),

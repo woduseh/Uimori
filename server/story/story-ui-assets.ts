@@ -176,7 +176,6 @@ export function projectNativeWorkVisualCatalog(
       branchHead: options.throughSourceId ?? null,
     },
     [],
-    undefined,
     work.work.defaultLocationId
   );
   const { archivedEntityIds, archivedOnlyImageIds } = collectArchivedOnlyImageIds(graph.entities);
@@ -308,7 +307,6 @@ export function captureRunVisualReceipt(
         branchHead: null,
       },
       [],
-      undefined,
       nativeWork.work.defaultLocationId
     );
     const { archivedEntityIds, archivedOnlyImageIds } = collectArchivedOnlyImageIds(graph.entities);

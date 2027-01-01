@@ -10,7 +10,7 @@ RisuAI에서 내보낸 채팅 기록을 기존 봇으로 옮기려면 [RisuAI �
 - **본문 및 대화 기록**: 장면 메시지(실행 기록 없는 `sources.run_id = NULL` 단독 원고·`opening` 포함), 사용자 요청, 완료된 번역, 작성자 메모, 채팅 변수.
 - **연결 자료**: 연결된 봇(네이티브 작품의 오프닝 갤러리·작품 옵션·`presentation`·`visuals`·커스텀 뷰 `views`·QuickJS-NG `scripts`·내장 웹폰트 `fonts`·오디오 `audio`·자유 참고 문서 `documents`·연결 모듈 `modules` 및 서사 엔티티 그래프 포함), 페르소나(`native-persona-v1` 포함), 모듈(`native-module-v1` 포함), 고정 프리셋(네이티브 창작 프리셋 포함) 원본. 내부 `resources.version`은 사용된 필드에 따라 v1~v10 중 하나가 자동 선택돼요(v4: 작품 옵션·표현, v5: 네이티브 비주얼·참고 문서·`nativeOpening.visualPresetId`, v6: 커스텀 뷰·작품 CSS·내장 웹폰트/오디오 `media/<SHA-256>.bin`, v7: QuickJS-NG 스크립트·상시 스테이지 뷰·프레임리스·숨김 오프닝, v8: 네이티브 페르소나·네이티브 모듈, v9: 네이티브 작품 연결 모듈 `work.modules`, v10: 페르소나 구분 메모 `persona.note`). 집필 문맥에서 제외한 구분 메모도 백업에 들어가요.
 - **참고 이미지와 삽화**: 사용자 요청에 첨부되었던 참고 이미지의 원본 보존본과 모델 전송용 변환본, 캐릭터 레퍼런스·성공한 삽화 결과(`illustrationReferences`, `illustrations`). 예전 백업의 `illustrationContinuity` 필드는 가져오기 시 호환을 위해 무시해요.
-- **문맥·서사 상태 및 구성 설정**: 고정 옵션, 각 장면의 요청·본문 문맥 포함/제외 설정, 서사 상태 원장(`narrativeLedger`), 장면별 문맥 숨김 설정(`narrativeSceneOverrides`), 실시간 작품 옵션과 작품 상태(`workSession`, `rootWorkControls`, `rootWorkState`, 장면별 `workControls` 및 `workState`), 시작 장면 무대 배치 및 비주얼 프리셋(`nativeOpening.visualPresetId`), 회상 장면의 읽기 범위(`readScope`). 복원 시 장면·엔티티·관계 ID가 새 사본 ID로 안전하게 재매핑돼요.
+- **문맥·서사 상태 및 구성 설정**: 고정 옵션, 각 장면의 요청·본문 문맥 포함/제외 설정(`transcript.entries[].sceneContext`, 자동 제외된 회상 장면 포함), 서사 상태 원장(`narrativeLedger`), 실시간 작품 옵션과 작품 상태(`workSession`, `rootWorkControls`, `rootWorkState`, 장면별 `workControls` 및 `workState`), 시작 장면 무대 배치 및 비주얼 프리셋(`nativeOpening.visualPresetId`), 회상 장면의 읽기 범위(`readScope`). 복원 시 장면·엔티티·관계 ID가 새 사본 ID로 안전하게 재매핑돼요.
 - **장면 이름과 책갈피**: 사용자가 직접 지정한 장면 이름, 책갈피(이름, 메모, 짧은 인용구, 해당 장면 위치).
 
 ### 백업에서 제외되는 데이터
@@ -24,7 +24,7 @@ RisuAI에서 내보낸 채팅 기록을 기존 봇으로 옮기려면 [RisuAI �
 
 ## 이전 백업의 장면 설정
 
-예전 채팅에 따로 지정한 시점·집필 방식·인식 경계는 복원 후 작품과 프롬프트 설정을 따라요. 장면 숨김은 장면 순서에 따라 새 사본으로 옮겨요. 예전에 대체문만 보여 주던 장면(`restricted`)은 원문을 그대로 보관하고 모델에 전달하는 문맥에서는 제외해요(`omitted`). 예전 백업의 `promptCacheOptimizePrompt`·`promptCacheIsolateDynamicLore` 키는 가져오기 시 호환을 위해 무시하고 상시 켜짐 동작을 적용해요.
+예전 채팅에 따로 지정한 시점·집필 방식·인식 경계는 복원 후 작품과 프롬프트 설정을 따라요. 구 1.x 백업의 장면 숨김(`narrativeSceneOverrides`, 대체문 `restricted` 포함)은 원문을 그대로 보관하면서 복원 시 해당 장면의 문맥 제외 설정(`scene_context.scene_enabled = 0`)으로 자동 반영해요. 예전 백업의 `promptCacheOptimizePrompt`·`promptCacheIsolateDynamicLore` 키는 가져오기 시 호환을 위해 무시하고 상시 켜짐 동작을 적용해요.
 
 ## 백업 내보내기와 가져오기
 

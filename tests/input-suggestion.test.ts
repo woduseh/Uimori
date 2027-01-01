@@ -714,9 +714,7 @@ test('omitted scenes, flashback anchors and a different chat never supply eviden
   completedSource(store, other.id, 'SIBLING_SECRET');
   const past = completedSource(store, chat.id, 'FLASHBACK_SECRET');
   const head = completedSource(store, chat.id, 'Present day');
-  store.transaction(() =>
-    store.narrativeLedger.recordSceneOverrideInTransaction(chat.id, past.id, { kind: 'omitted' })
-  );
+  updateSceneContext(store, past.id, { expectedRevision: 0, sceneEnabled: false });
   await configure({ voiceScope: 'pinned' });
   expect((await ask(target(head))).statusCode).toBe(200);
   expect(peer.requests[0]!.body).not.toMatch(/FLASHBACK_SECRET|SIBLING_SECRET/u);
@@ -734,13 +732,7 @@ test('exclusions do not displace the thirty-two most recent visible turns', asyn
   for (let i = 0; i < 33; i++) completedSource(store, chat.id, 'visible-' + i);
   for (let i = 0; i < 10; i++) {
     const scene = completedSource(store, chat.id, 'hidden-' + i);
-    if (i % 2) updateSceneContext(store, scene.id, { expectedRevision: 0, sceneEnabled: false });
-    else
-      store.transaction(() =>
-        store.narrativeLedger.recordSceneOverrideInTransaction(chat.id, scene.id, {
-          kind: 'omitted',
-        })
-      );
+    updateSceneContext(store, scene.id, { expectedRevision: 0, sceneEnabled: false });
   }
   const head = completedSource(store, chat.id, 'visible-33');
   await configure({ voiceScope: 'pinned', examples: [] });
@@ -1071,12 +1063,8 @@ test('small context budgets, consecutive omitted user turns, draft echo filterin
   updateSceneContext(store, omittedRun1.id, {
     expectedRevision: 0,
     requestText: 'OMITTED_OTHER_CHAT_CANARY',
+    sceneEnabled: false,
   });
-  store.transaction(() =>
-    store.narrativeLedger.recordSceneOverrideInTransaction(siblingChat.id, omittedRun1.id, {
-      kind: 'omitted',
-    })
-  );
   // Create a rewound/abandoned sibling branch scene that is not on siblingChat.head_revision
   const abandonedId = 'abandoned-branch-src';
   store.db

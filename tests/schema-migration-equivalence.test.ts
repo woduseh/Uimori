@@ -7,6 +7,7 @@ import { afterEach, expect, test } from 'vitest';
 import { NATIVE_WORK_FORMAT } from '../core/content-model.js';
 import { defaultCreativePolicy } from '../core/creative-policy.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
+import { readSceneContext } from '../server/chat/scene-context.js';
 import { DATABASE_SCHEMA_VERSION, databaseSchemaVersion } from '../server/db/database-schema.js';
 import { Store } from '../server/store.js';
 import { createFixtureChat } from './fixtures/chat.js';
@@ -286,9 +287,10 @@ test.each([30, 31, 32, 33])(
       revision: 7,
       updatedAt: AT,
       directionActiveForHead: true,
-      defaults: { sceneOverrides: { [scene.id]: { kind: 'omitted' } } },
+      defaults: {},
       direction: retained,
     });
+    expect(readSceneContext(migrated.db, scene.id).sceneEnabled).toBe(false);
     expect(migrated.narrativeLedger.readFrame(old.id)).toMatchObject({
       headSourceId: null,
       revision: 7,
@@ -372,9 +374,10 @@ test('schema 30 -> current migration creates VACUUM INTO backup, drops acp_sessi
     seed.db
       .prepare(
         `INSERT INTO sources(id,chat_id,parent_revision,run_id,text,hash,is_opening,created_at)
-         VALUES('src-1','chat-1',NULL,NULL,?,?,1,?)`
+         VALUES('src-1','chat-1',NULL,NULL,?,?,1,?),
+               ('src-2','chat-1','src-1',NULL,?,?,0,?)`
       )
-      .run(openingText, openingHash, AT);
+      .run(openingText, openingHash, AT, 'Restricted scene from v30', openingHash, AT);
     seed.db
       .prepare(
         `INSERT INTO acp_sessions(id,scope_key,chat_id,scope,title,model_id,thought_level,created_at,updated_at,harness)
@@ -559,7 +562,7 @@ test('schema 30 -> current migration creates VACUUM INTO backup, drops acp_sessi
   );
   expect(modelBody).not.toHaveProperty('evaluationTools');
 
-  // 5. Both legacy hiding modes keep the source text out of context.
+  // 5. Both legacy hiding modes migrate into scene_context.scene_enabled = 0 and clear defaults_json.
   const frame1 = JSON.parse(
     (
       migrated.db
@@ -567,9 +570,9 @@ test('schema 30 -> current migration creates VACUUM INTO backup, drops acp_sessi
         .get() as { defaults_json: string }
     ).defaults_json
   );
-  expect(frame1).toEqual({
-    sceneOverrides: { 'src-1': { kind: 'omitted' }, 'src-2': { kind: 'omitted' } },
-  });
+  expect(frame1).toEqual({});
+  expect(readSceneContext(migrated.db, 'src-1').sceneEnabled).toBe(false);
+  expect(readSceneContext(migrated.db, 'src-2').sceneEnabled).toBe(false);
   const frame2 = JSON.parse(
     (
       migrated.db
@@ -577,7 +580,7 @@ test('schema 30 -> current migration creates VACUUM INTO backup, drops acp_sessi
         .get() as { defaults_json: string }
     ).defaults_json
   );
-  expect(frame2).toEqual({ sceneOverrides: { 'src-only-restricted': { kind: 'omitted' } } });
+  expect(frame2).toEqual({});
 
   // 6. Completed one-time migration markers & translation-progress keys pruned from app_metadata
   const remainingMeta = (

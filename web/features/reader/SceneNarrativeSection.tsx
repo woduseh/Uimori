@@ -1,4 +1,4 @@
-import { narrativeEndpoints } from '#contracts';
+import { narrativeEndpoints, readerEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import type {
@@ -7,7 +7,7 @@ import type {
   NarrativeReadScope,
   NarrativeReceipt,
 } from '../../../core/narrative-ledger.js';
-import { activeFlashback, changeFlashback, clearSceneOmission } from '../story/flashback.js';
+import { activeFlashback, changeFlashback } from '../story/flashback.js';
 import type { Source } from '../../../core/types.js';
 import {
   isWorkSelectCustomValue,
@@ -41,6 +41,7 @@ export function SceneNarrativeSection({
   workSession,
   frame,
   frameLoaded = true,
+  onRefresh,
 }: {
   chatId: string;
   source?: Source;
@@ -51,6 +52,7 @@ export function SceneNarrativeSection({
   workSession?: WorkSession;
   frame?: ChatTurnFrameState;
   frameLoaded?: boolean;
+  onRefresh?: () => Promise<void>;
 }) {
   const queryClient = useQueryClient();
   const contentId = receipt?.contentId;
@@ -68,9 +70,7 @@ export function SceneNarrativeSection({
     [graphQuery.data]
   );
 
-  const isOmitted = Boolean(
-    source && frame?.defaults.sceneOverrides?.[source.id]?.kind === 'omitted'
-  );
+  const isExcluded = Boolean(source && source.sceneContext?.sceneEnabled === false);
   const activeTimeAnchor = activeFlashback(frame);
   const isAnchoredHere = Boolean(source && activeTimeAnchor?.sourceId === source.id);
 
@@ -95,15 +95,21 @@ export function SceneNarrativeSection({
   }
 
   async function restoreSceneVisibility() {
-    if (!source || !isOmitted || busy || !frameLoaded || !frame) return;
+    if (!source || !isExcluded || busy) return;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      await clearSceneOmission(queryClient, chatId, source.id);
-      setNotice('이 장면을 다음 서사 범위에 다시 포함했어요.');
+      await callEndpoint(readerEndpoints.updateSceneContext, {
+        sourceId: source.id,
+        sceneEnabled: true,
+      });
+      await onRefresh?.();
+      void queryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.narrativeEyesPrefix(chatId) });
+      setNotice('이 장면을 컨텍스트에 다시 포함했어요.');
     } catch (caught) {
-      setError(toUiMessage(caught, '장면 공개 범위를 되돌리지 못했어요.'));
+      setError(toUiMessage(caught, '장면을 컨텍스트에 다시 포함하지 못했어요.'));
     } finally {
       setBusy(false);
     }
@@ -156,7 +162,7 @@ export function SceneNarrativeSection({
     !hasReceiptRows &&
     !isFlashbackScene &&
     !isAnchoredHere &&
-    !isOmitted &&
+    !isExcluded &&
     !error &&
     !notice
   ) {
@@ -193,14 +199,14 @@ export function SceneNarrativeSection({
             </button>
           </span>
         )}
-        {isOmitted && (
+        {isExcluded && (
           <span className="scene-narrative-status-pill" data-testid="scene-visibility-omitted">
-            <Badge tone="info">{'서사 범위에서 제외됨'}</Badge>
+            <Badge tone="info">{'컨텍스트에서 제외됨'}</Badge>
             <button
               type="button"
               className="scene-narrative-inline-action"
               data-testid="scene-visibility-restore"
-              disabled={controlsDisabled}
+              disabled={busy}
               onClick={() => void restoreSceneVisibility()}
             >
               {'다시 포함'}

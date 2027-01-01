@@ -52,8 +52,6 @@ export function policyVisibility(
   };
 }
 
-export type SceneVisibilityOverride = { kind: 'verbatim' } | { kind: 'omitted' };
-
 export type ProjectedScene =
   | { kind: 'verbatim'; sourceId: string; sourceHash: string; text: string }
   | { kind: 'omitted'; sourceId: string };
@@ -194,7 +192,6 @@ export function evaluateNarrativeVisibility(
   replayedState: ReplayedNarrativeState,
   scope: VisibilityScope,
   history: RunSnapshot['history'],
-  sceneOverrides?: Readonly<Record<string, SceneVisibilityOverride>>,
   defaultLocationId?: string
 ): VisibleNarrativeContext {
   const normalizedAuthorized =
@@ -538,11 +535,10 @@ export function evaluateNarrativeVisibility(
   }
 
   const projectedHistory: ProjectedScene[] = history.map((entry) => {
-    const override = sceneOverrides?.[entry.revision];
-    const currentHash = entry.contentHash ?? sha256Hex(entry.text);
-    if (!sceneInContext(entry) || override?.kind === 'omitted') {
+    if (!sceneInContext(entry)) {
       return { kind: 'omitted', sourceId: entry.revision };
     }
+    const currentHash = entry.contentHash ?? sha256Hex(entry.text);
     return {
       kind: 'verbatim',
       sourceId: entry.revision,

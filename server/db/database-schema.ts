@@ -290,8 +290,8 @@ export function initializeDatabaseSchema(
       if (previous <= 30) migrateV30ToV31(db);
       if (previous <= 31) migrateWorkHistory(db);
       if (previous <= 32) migrateV32ToV33(db);
-      if (previous <= 33) migrateNarrativeFrames(db);
       if (previous <= 34) initWorkspaceAuxiliarySchema(db);
+      if (previous <= 33) migrateNarrativeFrames(db);
       if (previous <= 35) migrateV35ToV36(db);
       initDatabaseReadIndexes(db);
       pruneThemeAssets(db, 'abandoned');

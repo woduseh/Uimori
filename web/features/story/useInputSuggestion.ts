@@ -153,8 +153,7 @@ export function useInputSuggestion(
     !s.loreContextReset;
   const eligible = baseEligible && (empty || draftPrefixCandidate);
   // The reader and frame arrive independently after run.completed. Match the head:
-  // the frame revision only advances when a direction or defaults change.
-  const sceneOverrides = frame?.defaults.sceneOverrides;
+  // the frame revision only advances when a direction changes.
   const waitingForFrame =
     eligible &&
     !frameError &&
@@ -164,7 +163,6 @@ export function useInputSuggestion(
     !!frame &&
     !frameError &&
     !waitingForFrame &&
-    sceneOverrides?.[source.id]?.kind !== 'omitted' &&
     !(frame.directionActiveForHead && frame.direction?.timeAnchor);
   const waitingHead = waitingForFrame ? source.id : null;
   useEffect(() => {
@@ -217,11 +215,7 @@ export function useInputSuggestion(
         model?.revision,
         preferTranslation,
         s.sources
-          .filter(
-            (item) =>
-              item.sceneContext?.sceneEnabled !== false &&
-              sceneOverrides?.[item.id]?.kind !== 'omitted'
-          )
+          .filter((item) => item.sceneContext?.sceneEnabled !== false)
           .slice(-INPUT_SUGGESTION_MAX_TURNS)
           .map((item) => [item.id, item.hash, item.sceneContext?.revision]),
       ])

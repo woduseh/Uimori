@@ -5,7 +5,6 @@ import type {
   InputSuggestionPersona,
   InputSuggestionVoicePalette,
 } from '../../core/input-suggestion.js';
-import type { ChatNarrativeDefaults } from '../../core/narrative-ledger.js';
 import {
   isLegacyRisuContent,
   isNativePersonaContent,
@@ -103,20 +102,6 @@ function extractPersonaIdFromProfile(body: string | null): string | null {
   } catch {
     return null;
   }
-}
-
-function extractOmittedIdsFromDefaults(defaultsJson: string | null): Set<string> {
-  const omitted = new Set<string>();
-  if (!defaultsJson) return omitted;
-  try {
-    const parsed = JSON.parse(defaultsJson) as ChatNarrativeDefaults;
-    for (const [id, override] of Object.entries(parsed.sceneOverrides ?? {})) {
-      if (override?.kind === 'omitted') omitted.add(id);
-    }
-  } catch {
-    // ignore malformed defaults JSON
-  }
-  return omitted;
 }
 
 function readEntityNamesByContentIds(
@@ -274,34 +259,17 @@ export function readCompletedSceneTranslations(
 /**
  * Returns ordered visible scene IDs along the active branch without loading scene prose bodies.
  */
-export function readVisibleBranchSceneIds(
-  store: Store,
-  headSourceId: string,
-  sceneOverrides: ChatNarrativeDefaults['sceneOverrides'] | undefined
-): string[] {
-  const allMeta = store.sources.historyMeta(headSourceId);
-  if (!allMeta.length) return [];
-  const candidateIds = allMeta
-    .map((item) => item.revision)
-    .filter((id) => sceneOverrides?.[id]?.kind !== 'omitted');
-  if (!candidateIds.length) return [];
-  const rows = store.db
-    .prepare(`
-      SELECT branch.value AS id
-      FROM json_each(?) branch
-      LEFT JOIN scene_context sc ON sc.source_id = branch.value
-      WHERE sc.scene_enabled IS NOT 0
-      ORDER BY branch.key
-    `)
-    .all(JSON.stringify(candidateIds)) as { id: string }[];
-  return rows.map((row) => row.id);
+export function readVisibleBranchSceneIds(store: Store, headSourceId: string): string[] {
+  return store.sources
+    .historyMeta(headSourceId)
+    .filter((item) => item.sceneEnabled)
+    .map((item) => item.revision);
 }
 
 type OtherChatMeta = {
   botId: string | null;
   personaId: string | null;
   activeBranchIds: Set<string>;
-  omittedIds: Set<string>;
 };
 
 function loadOtherChatMetadata(
@@ -316,12 +284,10 @@ function loadOtherChatMetadata(
       SELECT c.id AS chatId,
         c.head_revision AS headRevision,
         co.bot_id AS botId,
-        p.body AS profileBody,
-        f.defaults_json AS defaultsJson
+        p.body AS profileBody
       FROM chats c
       LEFT JOIN chat_organization co ON co.chat_id = c.id
       LEFT JOIN profiles p ON p.chat_id = c.id
-      LEFT JOIN chat_turn_frame f ON f.chat_id = c.id
       WHERE c.id IN (SELECT value FROM json_each(?))
     `)
     .all(JSON.stringify(unique)) as {
@@ -329,7 +295,6 @@ function loadOtherChatMetadata(
     headRevision: string | null;
     botId: string | null;
     profileBody: string | null;
-    defaultsJson: string | null;
   }[];
   for (const row of rows) {
     const activeBranchIds = new Set<string>();
@@ -346,7 +311,6 @@ function loadOtherChatMetadata(
       botId: row.botId,
       personaId: extractPersonaIdFromProfile(row.profileBody),
       activeBranchIds,
-      omittedIds: extractOmittedIdsFromDefaults(row.defaultsJson),
     });
   }
   return result;
@@ -359,7 +323,6 @@ export function sampleVoicePalette(
     botId: string | null;
     personaId: string | null;
     headSourceId: string;
-    sceneOverrides?: ChatNarrativeDefaults['sceneOverrides'];
     visibleBranchIds?: readonly string[];
     windowSourceIds: ReadonlySet<string>;
     recentWindowUserTexts: readonly string[];
@@ -389,8 +352,7 @@ export function sampleVoicePalette(
 
   // Ring 1: Earlier turns from the SAME visible branch without loading scene prose bodies.
   const branchIds =
-    params.visibleBranchIds ??
-    readVisibleBranchSceneIds(store, params.headSourceId, params.sceneOverrides);
+    params.visibleBranchIds ?? readVisibleBranchSceneIds(store, params.headSourceId);
   const earlierIds = branchIds
     .filter((id) => !params.windowSourceIds.has(id))
     .slice(-SAME_CHAT_HISTORY_SCAN);
@@ -433,7 +395,7 @@ export function sampleVoicePalette(
     request: string;
   }[];
 
-  // Resolve per-chat active branch, omitted overrides, botId and personaId once per distinct chat.
+  // Resolve per-chat active branch, botId and personaId once per distinct chat.
   const chatMetaMap = loadOtherChatMetadata(
     store,
     candidateRows.map((row) => row.chatId)
@@ -446,8 +408,8 @@ export function sampleVoicePalette(
   for (const row of candidateRows) {
     const meta = chatMetaMap.get(row.chatId);
     if (!meta) continue;
-    // Only sample from the other chat's active branch and non-omitted scenes.
-    if (!meta.activeBranchIds.has(row.sourceId) || meta.omittedIds.has(row.sourceId)) continue;
+    // Only sample from the other chat's active branch (scene_enabled=0 already filtered in SQL).
+    if (!meta.activeBranchIds.has(row.sourceId)) continue;
     const sameBot = Boolean(params.botId && meta.botId && meta.botId === params.botId);
     const samePersona = Boolean(
       params.personaId && meta.personaId && meta.personaId === params.personaId

@@ -27,6 +27,7 @@ import { importCraftedChatArchive } from './fixtures/chat-archive.js';
 import { captureChatCopy, validatePortableNarrativeLedger } from '../server/chat/chat-copy.js';
 import { deleteChat } from '../server/chat/chat-deletion.js';
 import { forkChat } from '../server/chat/chat-fork.js';
+import { readSceneContext } from '../server/chat/scene-context.js';
 import { deleteScenes, sceneDeletionImpact } from '../server/chat/scene-deletion.js';
 import { rewindChatBranch, selectChatBranch } from '../server/chat/scene-tree.js';
 import { editSource } from '../server/chat/source-editing.js';
@@ -695,7 +696,8 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     ).toEqual({ n: 0 });
     const frameAfterLeafDelete = store.narrativeLedger.readFrame(chat.id);
     expect(frameAfterLeafDelete.direction).toBeNull();
-    expect(frameAfterLeafDelete.defaults.sceneOverrides).toEqual({ [sA.id]: { kind: 'omitted' } });
+    expect(frameAfterLeafDelete.defaults).toEqual({});
+    expect(readSceneContext(store.db, sA.id).sceneEnabled).toBe(false);
 
     // Delete A with scope='following' -> cascades remaining subtree (A, C2, D) cleanly
     const followingImpact = sceneDeletionImpact(store, chat.id, sA.id);
@@ -911,17 +913,17 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
       costUsd: null,
     });
     const frame = () => store.narrativeLedger.readFrame(chat.id);
-    const defaults = { sceneOverrides: { [flashback.id]: { kind: 'omitted' } } };
+    expect(readSceneContext(store.db, flashback.id).sceneEnabled).toBe(false);
     expect(frame()).toMatchObject({
-      revision: staged.revision + 1,
+      revision: staged.revision,
       direction: staged.direction,
-      defaults,
+      defaults: {},
       headSourceId: present.id,
       directionActiveForHead: false,
     });
 
     deleteEntity(store, work.id, lighthouse.id);
-    expect(frame().revision).toBe(staged.revision + 1);
+    expect(frame().revision).toBe(staged.revision);
     deleteEntity(store, work.id, ren.id);
     expect(frame().direction).toEqual({
       timeAnchor,
@@ -929,8 +931,9 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     });
     deleteEntity(store, work.id, mira.id);
     expect(frame().direction).toEqual({ timeAnchor });
-    expect(frame().defaults).toEqual(defaults);
-    expect(frame().revision).toBe(staged.revision + 3);
+    expect(frame().defaults).toEqual({});
+    expect(readSceneContext(store.db, flashback.id).sceneEnabled).toBe(false);
+    expect(frame().revision).toBe(staged.revision + 2);
   });
 
   test('5. Lia R3: conditional commandIdentity preserves legacy byte-identity and protects 1-shot retries from spurious 409', async () => {
@@ -1171,9 +1174,9 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     expect(forkedState.state.orphanReferences).toEqual([]);
     const forkedFrame = store.narrativeLedger.readFrame(forked.id);
     const forkedHistory = store.history(forked.headRevision);
-    expect(forkedFrame.defaults.sceneOverrides).toEqual({
-      [forkedHistory[0]!.revision]: { kind: 'omitted' },
-    });
+    expect(forkedFrame.defaults).toEqual({});
+    expect(readSceneContext(store.db, forkedHistory[0]!.revision).sceneEnabled).toBe(false);
+    expect(readSceneContext(store.db, forkedHistory[1]!.revision).sceneEnabled).toBe(true);
     expect(forkedFrame.direction).toBeNull();
 
     // Edit sA on original chat before backup to confirm staleness round-trips
@@ -1198,10 +1201,16 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
 
     const restoredFrame = archiveTarget.narrativeLedger.readFrame(restoredArchive.chat.id);
     const restoredHistory = archiveTarget.history(restoredArchive.chat.headRevision);
-    expect(restoredFrame.defaults.sceneOverrides).toEqual({
-      [restoredHistory[0]!.revision]: { kind: 'omitted' },
-      [restoredHistory[2]!.revision]: { kind: 'omitted' },
-    });
+    expect(restoredFrame.defaults).toEqual({});
+    expect(readSceneContext(archiveTarget.db, restoredHistory[0]!.revision).sceneEnabled).toBe(
+      false
+    );
+    expect(readSceneContext(archiveTarget.db, restoredHistory[1]!.revision).sceneEnabled).toBe(
+      true
+    );
+    expect(readSceneContext(archiveTarget.db, restoredHistory[2]!.revision).sceneEnabled).toBe(
+      false
+    );
     expect(restoredFrame.direction).toBeNull();
 
     const restoredReplay = archiveTarget.narrativeLedger.readReplayedState(restoredArchive.chat.id);
@@ -1225,10 +1234,10 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
 
     // (c) Crafted chat archive round-trip + invalid narrativeLedger rejection (400 CHAT_BACKUP_INVALID)
     const copy = captureChatCopy(store, chat.id, undefined, true);
-    expect(copy.state.narrativeSceneOverrides).toEqual([
-      { atSceneIndex: 0, override: { kind: 'omitted' } },
-      { atSceneIndex: 2, override: { kind: 'omitted' } },
-    ]);
+    expect(copy.state.narrativeSceneOverrides).toBeUndefined();
+    expect(copy.transcript.entries[0]!.sceneContext?.sceneEnabled).toBe(false);
+    expect(copy.transcript.entries[1]!.sceneContext?.sceneEnabled).not.toBe(false);
+    expect(copy.transcript.entries[2]!.sceneContext?.sceneEnabled).toBe(false);
     expect(copy.state).not.toHaveProperty('narrativeDefaults');
     const resources = captureResourceBundle(store, [{ kind: 'content', id: work.id }], 'preserve');
     const archiveBackup = {
@@ -1522,7 +1531,8 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     });
     expect(mcpFrame.isError, JSON.stringify(mcpFrame.body)).toBe(false);
     expect(mcpFrame.body.direction).toBeNull();
-    expect(mcpFrame.body.defaults).toEqual({ sceneOverrides: { [s1.id]: { kind: 'omitted' } } });
+    expect(mcpFrame.body.defaults).toEqual({});
+    expect(readSceneContext(store.db, s1.id).sceneEnabled).toBe(false);
     expect(mcpFrame.body).not.toHaveProperty('inheritedPerspective');
 
     const mcpRead = await callMcp({ action: 'ledger_read', chatId: chat.id, limit: 10 });

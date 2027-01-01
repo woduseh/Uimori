@@ -135,7 +135,7 @@ const contextNotesSchema = z.strictObject({
   defaults: openObject
     .optional()
     .describe(
-      'Set sceneOverrides by source ID to {kind:"omitted"} to hide scenes. An empty defaults object clears them.'
+      'Legacy compatibility adapter: sceneOverrides with {kind:"omitted"} disables scene_context.scene_enabled. Prefer story_edit action=context_toggle (sceneEnabled: false|true) to hide or re-include scenes.'
     ),
   direction: openObject
     .nullable()

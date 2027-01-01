@@ -30,6 +30,7 @@ import { type SourceHistoryMeta, SourceStore } from './chat/source-store.js';
 import type { Controls } from './controls.js';
 import { deleteExternalBlobs, setCreatedBlobTracker } from './db/blob-store.js';
 import { databaseSchemaVersion, initializeDatabaseSchema } from './db/database-schema.js';
+import { migrateSceneOverridesToContextOnce } from './db/narrative-frame-compat.js';
 import { initMaintenance } from './db/maintenance.js';
 import { consumeWorkspaceBackup } from './db/workspace-backup.js';
 import { instrumentDatabase } from './db/sql-metrics.js';
@@ -161,6 +162,7 @@ export class Store {
       this.jobs = new JobStore(this);
       this.attempts = new AttemptStore(this);
       initializeDatabaseSchema(this.db, undefined, this.path);
+      migrateSceneOverridesToContextOnce(this.db);
       initializePromptWorkspaceReferences(this);
       migrateLegacyJevProvider(this);
       upgradeUnmodifiedBuiltinHermeneiaPresets(this);

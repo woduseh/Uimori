@@ -5,6 +5,7 @@ import {
   projectVisibleLogicalHistory,
 } from '../../core/narrative-visibility.js';
 import { packageIdentityFromProfile } from '../../core/package-identity.js';
+import { sceneInContext } from '../../core/scene-context.js';
 import type { SourceTextRecord } from '../../core/source-blocks.js';
 import { resolveTemplateVariableContext } from '../../core/template-variables.js';
 import type { RunSnapshot } from '../../core/types.js';
@@ -132,9 +133,26 @@ export function buildTranslationNativeCbsContext(
     history = inHead ? headHistory : store.history(source.id);
     parentRevision = inHead ? chat.headRevision : source.id;
   }
-  const rawLogicalHistory = captureLogicalHistory(store, { history } as RunSnapshot);
-  const visibleHistory = resolveTranslationVisibleHistory(store, source.chatId, history, source.id);
-  const projectedHistory = visibleHistory ? applyVisibleHistory(history, visibleHistory) : history;
+  const historyForCapture = history.map((entry) =>
+    entry.revision === source.id && !sceneInContext(entry)
+      ? {
+          ...entry,
+          sceneContext: {
+            revision: entry.sceneContext?.revision ?? 1,
+            requestText: entry.sceneContext?.requestText ?? null,
+            requestEnabled: entry.sceneContext?.requestEnabled ?? true,
+            sceneEnabled: true,
+          },
+        }
+      : entry
+  );
+  const rawLogicalHistory = captureLogicalHistory(store, {
+    history: historyForCapture,
+  } as RunSnapshot);
+  const visibleHistory = resolveTranslationVisibleHistory(history, source.id);
+  const projectedHistory = visibleHistory
+    ? applyVisibleHistory(historyForCapture, visibleHistory)
+    : historyForCapture;
   const liveSnapshot: RunSnapshot = {
     ...(settled ? saved : stored),
     profile,

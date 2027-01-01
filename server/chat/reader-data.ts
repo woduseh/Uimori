@@ -190,11 +190,17 @@ export function readerPresentationRevisions(
     .get(chatId, chatId, latestPromptWorkspaceUpdate(store.db)?.seq ?? 0) as {
     revision: number;
   };
-  const frameDefaultsRow = store.db
-    .prepare('SELECT defaults_json AS defaultsJson FROM chat_turn_frame WHERE chat_id=?')
-    .get(chatId) as { defaultsJson?: string | null } | undefined;
-  const rawDefaults = frameDefaultsRow?.defaultsJson?.trim();
-  const frameDefaultsStamp = rawDefaults && rawDefaults !== '{}' ? shortHash(rawDefaults) : '0';
+  const disabledScenes = store.db
+    .prepare(
+      `SELECT sc.source_id AS sourceId FROM scene_context sc
+       JOIN sources s ON s.id = sc.source_id
+       WHERE s.chat_id = ? AND sc.scene_enabled = 0
+       ORDER BY sc.source_id`
+    )
+    .all(chatId) as { sourceId: string }[];
+  const disabledScenesStamp = disabledScenes.length
+    ? shortHash(disabledScenes.map((row) => row.sourceId).join('\n'))
+    : '0';
   const ledgerBySource = narrativeLedgerRevisionsBySource(store, chatId, sourceIds, chain);
   const head = headDependent(store, chatId, ids, profile)
     ? (
@@ -230,7 +236,7 @@ export function readerPresentationRevisions(
   return Object.fromEntries(
     sourceIds.map((id) => [
       id,
-      `${shared.revision}:${frameDefaultsStamp}:${ledgerBySource.get(id) ?? '0'}:${head}:${ownBySource.get(id) ?? 0}:${assetsFlag}`,
+      `${shared.revision}:${disabledScenesStamp}:${ledgerBySource.get(id) ?? '0'}:${head}:${ownBySource.get(id) ?? 0}:${assetsFlag}`,
     ])
   );
 }

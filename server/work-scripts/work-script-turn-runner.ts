@@ -11,7 +11,7 @@ import {
 import { propagateBranchStateInTransaction } from '../chat/propagate-work-state.js';
 import { independentTextMedia } from '../chat/chat-media.js';
 import { isSourceAuthoredOpening } from '../chat/authored-opening.js';
-import { readEnabledSceneRequests } from '../chat/scene-context.js';
+import { readEnabledSceneRequests, readSceneContext } from '../chat/scene-context.js';
 import { recentScriptTurns } from './work-script-context.js';
 import {
   ensureSceneCheckpointInTransaction,
@@ -132,15 +132,12 @@ export async function runPostCommitWorkScript(
     return { ran: false, changed: false };
   }
 
-  // Skip authored openings and flashback/omitted scenes.
+  // Skip authored openings and scenes excluded from context (including flashbacks).
   const isOpening = isSourceAuthoredOpening(store, params.sourceId);
   if (isOpening) return { ran: false, changed: false };
-  try {
-    const frame = store.narrativeLedger.readFrame(params.chatId);
-    if (frame.defaults.sceneOverrides?.[params.sourceId]?.kind === 'omitted') {
-      return { ran: false, changed: false };
-    }
-  } catch {}
+  if (!readSceneContext(store.db, params.sourceId).sceneEnabled) {
+    return { ran: false, changed: false };
+  }
 
   const profile = store.profiles.get(params.chatId, chat);
   const existingCp = readSceneCheckpoint(store, params.chatId, params.sourceId);
