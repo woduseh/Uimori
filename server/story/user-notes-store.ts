@@ -20,6 +20,10 @@ import type { Store } from '../store.js';
 import { AppError } from '../app-errors.js';
 
 type Row = Record<string, any>;
+/**
+ * @deprecated Scheduled for removal in v2.0. Retained in 1.x for existing chats, checkpoints, and `.chat.uimori` backups only.
+ * Do not add new features on top of `chat_author_notes`; use `ChatProfile.authorNote` or `NarrativeLedgerStore` instead.
+ */
 export class UserNotesStore {
   readonly store: Store;
   constructor(store: Store) {

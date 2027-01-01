@@ -31,7 +31,8 @@ import {
   type IllustrationPresetCatalog,
   resolveEffectiveIllustrationPreset,
 } from '../../../core/illustration-presets.js';
-import { illustrationEndpoints } from '#contracts';
+import { illustrationEndpoints, storyEndpoints } from '#contracts';
+import type { UserNotesDetail } from '../../../core/user-notes.js';
 import { callEndpoint } from '../../lib/api.js';
 import { illustrationPresetTitle } from '../../lib/builtin-labels.js';
 import { IllustrationPresetPicker } from '../workspace/deferred-panels.js';
@@ -267,6 +268,27 @@ export function ChatSettingsPanel({
   }, [compact]);
   const detail = state.detail;
   const library = state.library;
+  const userNotesScopeKey = JSON.stringify([
+    state.selected,
+    detail?.chat.headRevision ?? null,
+    detail?.chat.settingsRevision ?? 0,
+    detail?.profile?.revision,
+  ]);
+  const userNotesQuery = useQuery<UserNotesDetail>({
+    queryKey: queryKeys.storyDetail(state.selected, userNotesScopeKey),
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        storyEndpoints.readUserNotes,
+        { chatId: state.selected },
+        signal
+      ) as Promise<UserNotesDetail>,
+    enabled: Boolean(detail && state.selected),
+  });
+  const userNotesCount = userNotesQuery.data?.notes.length ?? 0;
+  const searchEntries =
+    userNotesCount > 0
+      ? chatSettingsEntries
+      : chatSettingsEntries.filter((entry) => entry.target !== 'userNotes');
   const illustrationPresetsQuery = useQuery<IllustrationPresetCatalog>({
     queryKey: queryKeys.illustrationPresets,
     queryFn: ({ signal }) =>
@@ -360,7 +382,7 @@ export function ChatSettingsPanel({
               value={search}
               onChange={setSearch}
               inputRef={searchInput}
-              items={chatSettingsEntries}
+              items={searchEntries}
               onSelect={({ key, target }) => select(key, true, target)}
             />
             <SectionNavigation
@@ -389,7 +411,7 @@ export function ChatSettingsPanel({
             >
               <div className="settings-page-inner">
                 {profileSectionTitle && <SettingsPageHeader title={profileSectionTitle} />}
-                {profileTab === 'story' && detail && (
+                {profileTab === 'story' && detail && userNotesCount > 0 && (
                   <button
                     type="button"
                     className="secondary chat-user-notes"
@@ -401,7 +423,7 @@ export function ChatSettingsPanel({
                     <MemoryIcon size={20} aria-hidden="true" />
                     <span className="settings-row-copy">
                       <strong>{settingFields.userNotes[0]}</strong>
-                      <small>{'디렉팅 보드의 작가 노트로 이동해요.'}</small>
+                      <small>{`v2.0 제거 예정, 기존 메모 ${formatNumber(userNotesCount)}개를 디렉팅 보드에서 관리해요.`}</small>
                     </span>
                     <ChevronRight size={18} aria-hidden="true" />
                   </button>

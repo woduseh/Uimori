@@ -1620,13 +1620,44 @@ test('desktop Directing Board docks as right side panel with 2 tabs, mobile uses
   if (visualReview) await captureThemes(page, info, 'directing-board-mobile');
 });
 
-test('memory settings open the existing note editor and return to the same chat', async ({
+test('deprecated user notes stay hidden when empty and remain editable/retirable when present', async ({
   page,
+  request,
 }) => {
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
-  await newChat(page, '기억과 메모 이동');
+  const chat = await newChat(page, '기억과 메모 이동');
+
+  // When a chat has no user notes, both the Directing Board section and chat settings shortcut stay hidden.
+  await page.getByTestId('directing-panel-button').click();
+  const board = page.getByTestId('directing-panel');
+  await expect(board).toBeVisible();
+  await board.getByRole('tab', { name: '작가 노트', exact: true }).click();
+  await expect(board.getByRole('textbox', { name: '채팅 작가 노트', exact: true })).toBeVisible();
+  await expect(board.getByTestId('context-notes')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(board).toBeHidden();
+
   await openChatSettings(page);
   const settings = page.getByRole('dialog', { name: '채팅 설정', exact: true });
+  await selectChatSettingsSection(page, '로어 컨텍스트');
+  await expect(settings.getByRole('button', { name: '사용자 메모와 정정 열기' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(settings).toBeHidden();
+
+  // Seed an existing legacy user note via API (simulating pre-existing / restored chat data).
+  const initialMemo = '부두의 등대는 자정에 꺼진다.';
+  const seeded = await request.post(`/api/chats/${chat.id}/notes`, {
+    data: {
+      expectedHeadRevision: null,
+      author: '사용자',
+      text: initialMemo,
+    },
+  });
+  expect(seeded.ok()).toBe(true);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '기억과 메모 이동', exact: true })).toBeVisible();
+
+  await openChatSettings(page);
   const search = settings.getByRole('combobox', { name: '설정 검색' });
   await search.fill('메모');
   await search.press('Enter');
@@ -1634,28 +1665,42 @@ test('memory settings open the existing note editor and return to the same chat'
   await expect(shortcut).toBeFocused();
   await shortcut.click();
 
-  const board = page.getByTestId('directing-panel');
   const notes = board.getByTestId('context-notes');
   await expect(notes.locator('summary')).toBeFocused();
-  await notes.getByRole('button', { name: '메모 추가' }).click();
+  await expect(notes).toContainText('v2.0 제거 예정');
+  await expect(notes).toContainText('v2.0에서 제거될 예정이에요.');
+  await expect(notes.getByRole('button', { name: '메모 추가' })).toHaveCount(0);
+  await expect(notes.getByText(initialMemo, { exact: true })).toBeVisible();
+
+  // Existing notes can still be edited and preserve draft across tab switches.
+  await notes.getByRole('button', { name: /^메모 수정:/ }).click();
   const text = notes.getByRole('textbox', { name: '메모와 정정 내용' });
   await expect(text).toBeFocused();
-  const memo = '부두의 등대는 자정에 꺼진다.';
-  await text.fill(memo);
+  const updatedMemo = '부두의 등대는 자정 직전에 꺼진다.';
+  await text.fill(updatedMemo);
   await board.getByRole('tab', { name: /^현황판/ }).click();
   await board.getByRole('tab', { name: '작가 노트' }).click();
-  await expect(text).toHaveValue(memo);
-  await notes.getByRole('button', { name: '새 메모 저장' }).click();
-  await expect(notes.getByText(memo, { exact: true })).toBeVisible();
+  await expect(text).toHaveValue(updatedMemo);
+  await notes.getByRole('button', { name: '메모 수정 저장' }).click();
+  await expect(notes.getByText(updatedMemo, { exact: true })).toBeVisible();
   await board.getByRole('button', { name: '로어 컨텍스트로 돌아가기' }).click();
   await expect(shortcut).toBeFocused();
   await expect(board).toBeHidden();
 
+  // Mobile return/reopen preserves visibility, and retiring the last note hides the section immediately.
   await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
   await expect(shortcut).toBeInViewport();
   await shortcut.click();
   await expect(notes.locator('summary')).toBeInViewport();
-  await expect(notes.getByText(memo, { exact: true })).toBeVisible();
+  await expect(notes.getByText(updatedMemo, { exact: true })).toBeVisible();
+  await notes.getByRole('button', { name: /^메모 사용 중단:/ }).click();
+  await notes.getByRole('button', { name: '사용 중지', exact: true }).click();
+  await expect(
+    page
+      .getByRole('status')
+      .filter({ hasText: '이 채팅의 이후 요청에서 이 메모를 사용하지 않아요.' })
+  ).toBeVisible();
+  await expect(board.getByTestId('context-notes')).toHaveCount(0);
 });
 
 test('reading settings preview the registered font and identify its fallback', async ({ page }) => {
