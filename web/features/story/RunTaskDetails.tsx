@@ -91,21 +91,27 @@ export function TranslationTaskDetails({
                   </button>
                 )}
                 <CopyTextButton
-                  text={() =>
-                    formatActivityDiagnosticCopy({
+                  text={() => {
+                    const rawTimestamp = full.createdAt ?? full.updatedAt;
+                    const parsedTimestamp = rawTimestamp ? new Date(rawTimestamp) : null;
+                    const startedAtDate =
+                      parsedTimestamp && !Number.isNaN(parsedTimestamp.getTime())
+                        ? parsedTimestamp
+                        : new Date();
+                    return formatActivityDiagnosticCopy({
                       title: activityTaskTitle('translation'),
                       statusLabel:
                         runStatusLabels[full.status] ?? activityStatusBadgeLabel(full.status),
                       sceneLabel,
-                      startedAt: formatDate(new Date(), {
+                      startedAt: formatDate(startedAtDate, {
                         dateStyle: 'medium',
                         timeStyle: 'medium',
                       }),
                       attempt: full.attempt,
                       diagnostic,
                       runId: full.id,
-                    })
-                  }
+                    });
+                  }}
                   label={'진단 복사'}
                   copiedLabel={'진단 복사됨'}
                   onFailure={() => onError('진단 정보를 복사하지 못했어요.')}

@@ -260,6 +260,8 @@ export type Job = {
     result: NonNullable<Job['result']>;
     translationLayout?: TranslationLayout;
   };
+  createdAt?: string;
+  updatedAt?: string;
   revision?: number;
 };
 export type ChatDetail = {

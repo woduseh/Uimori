@@ -7,7 +7,6 @@ import {
 import {
   DEFAULT_JUDGMENT_SELECTION,
   isJudgmentConnection,
-  judgmentPriceFor,
   judgmentPriceKey,
   judgmentPriceTarget,
   judgmentPricingRates,
@@ -18,6 +17,7 @@ import {
   type JudgmentPricing,
 } from '../../core/judgment-settings.js';
 import { JEV_ENDPOINT } from '../execution/judgment.js';
+import { resolveEffectiveJudgmentPricing } from '../execution/judgment-runtime.js';
 import {
   modelWorkspace,
   updateModelWorkspace,
@@ -167,7 +167,7 @@ function runPricingAction(store: Store, action: PricingAction, value: unknown): 
     } catch (error) {
       throw new HelperToolError(400, 'INVALID_MODEL_PRICING', pricingValidationDetail(error));
     }
-    model = store.product.save('model', { ...model, pricing }, modelId, expectedRevision);
+    model = store.product.saveModel({ ...model, pricing }, modelId, expectedRevision);
   }
   const backfill =
     action === 'update' && args.backfill === true
@@ -229,13 +229,15 @@ function judgmentPricingTool(
   const target =
     args.judgmentTarget === undefined ? chosen : validateJudgmentPriceTarget(args.judgmentTarget);
   const key = judgmentPriceKey(target);
+  const resolvePrice = (entries: JudgmentPriceEntry[] | undefined) =>
+    resolveEffectiveJudgmentPricing(store, entries, target);
   const describe = (entries: JudgmentPriceEntry[] | undefined) =>
-    describeJudgmentTarget(store, target, judgmentPriceFor(entries, target));
+    describeJudgmentTarget(store, target, resolvePrice(entries));
   if (action === 'backfill') {
     const backfill = backfillUnpricedJudgmentCalls(
       store,
       target,
-      judgmentPriceFor(current.judgmentPricing, target),
+      resolvePrice(current.judgmentPricing),
       filter
     );
     return { judgment: true, ...describe(current.judgmentPricing), ...filter, ...backfill };

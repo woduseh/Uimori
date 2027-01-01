@@ -1,5 +1,5 @@
 import { canonicalJson } from '../../core/canonical-json.js';
-import { isBatchProtocol } from '../../core/product.js';
+import { isBatchProtocol, isJudgmentOnlyProtocol } from '../../core/product.js';
 import { resolveModelPricing } from '../../core/model-pricing.js';
 import { estimateCost, normalizePricingServiceTier } from '../../core/pricing-estimate.js';
 import { providerCacheUsage } from '../../core/provider-cache-usage.js';
@@ -12,7 +12,9 @@ import {
   type JudgmentPricing,
 } from '../../core/judgment-settings.js';
 import { DEFAULT_JUDGMENT_TARGET } from '../execution/judgment.js';
+import { resolveEffectiveJudgmentPricing } from '../execution/judgment-runtime.js';
 import { migratedJevConnectionId } from '../execution/jev-migration.js';
+import { judgmentSettings } from '../library/prompt-workspace.js';
 import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { usageDateBounds } from './usage-report.js';
@@ -116,6 +118,13 @@ function summarizeRows(protocol: string, rows: Record<string, unknown>[]): Unpri
 export function summarizeUnpricedCalls(store: Store, modelId: string): UnpricedAttemptsSummary {
   const model = store.product.stored('model', modelId);
   const connection = store.product.stored('connection', model.connectionId);
+  if (isJudgmentOnlyProtocol(connection.protocol)) {
+    return summarizeUnpricedJudgmentCalls(store, {
+      provider: 'typesafe-compatible',
+      connectionId: connection.id,
+      modelId: model.modelId,
+    });
+  }
   const rows = store.db
     .prepare(
       `SELECT input_tokens,raw_usage,estimate_status,json_extract(request,'$.executionMode') AS mode
@@ -184,6 +193,19 @@ export function backfillUnpricedCalls(
 ): UsageBackfill {
   const model = store.product.stored('model', modelId);
   const connection = store.product.stored('connection', model.connectionId);
+  if (isJudgmentOnlyProtocol(connection.protocol)) {
+    const target: JudgmentPriceTarget = {
+      provider: 'typesafe-compatible',
+      connectionId: connection.id,
+      modelId: model.modelId,
+    };
+    return backfillUnpricedJudgmentCalls(
+      store,
+      target,
+      resolveEffectiveJudgmentPricing(store, judgmentSettings(store).prices, target),
+      options
+    );
+  }
   if (
     options.executionMode !== undefined &&
     options.executionMode !== 'batch' &&

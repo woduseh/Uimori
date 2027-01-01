@@ -248,7 +248,7 @@ export class Store {
     this.db.exec(
       'INSERT INTO temp._narrative_ledger_epoch(v) SELECT 0 WHERE NOT EXISTS(SELECT 1 FROM temp._narrative_ledger_epoch);'
     );
-    for (const table of ['narrative_ledger_events', 'chat_turn_frame']) {
+    for (const table of ['narrative_ledger_events', 'chat_turn_frame', 'scene_context']) {
       if (!existing.has(table)) continue;
       for (const op of ['INSERT', 'UPDATE', 'DELETE'] as const) {
         this.db.exec(

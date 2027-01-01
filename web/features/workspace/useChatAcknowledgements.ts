@@ -53,7 +53,13 @@ export function useChatAcknowledgements(chatId: string) {
           });
         }
         await queryClient.invalidateQueries({ queryKey: queryKeys.activityFeed });
-      })().catch(() => setPersistenceErrorChatId(chatId));
+      })().catch(() => {
+        setPersistenceErrorChatId(chatId);
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.activityAcknowledgements(chatId),
+        });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.activityFeed });
+      });
     },
     [chatId, queryClient]
   );

@@ -83,7 +83,10 @@ export function aggregateSceneCacheUsage(
     ? readItems.reduce((sum, item) => sum + item.cache.readTokens!, 0)
     : null;
   const inputTokens =
-    readItems.length && readItems.every((item) => item.inputTokens !== null)
+    readItems.length &&
+    readItems.every(
+      (item) => item.inputTokens !== null && item.cache.readTokens! <= item.inputTokens
+    )
       ? readItems.reduce((sum, item) => sum + item.inputTokens!, 0)
       : null;
   const writeTokens = writeItems.length
@@ -103,12 +106,18 @@ export function aggregateSceneCacheUsage(
       }
     : {};
   const writingCalls = readItems.length || withCache.length;
-  const firstReadItem = readItems.find((item) => item.inputTokens !== null && item.inputTokens > 0);
+  const firstAttempt = parsed[0];
   const firstRead =
-    readItems.length > 1 && firstReadItem
+    attempts.length > 1 &&
+    readItems.length > 1 &&
+    firstAttempt?.cache &&
+    firstAttempt.cache.readTokens !== null &&
+    firstAttempt.inputTokens !== null &&
+    firstAttempt.inputTokens > 0 &&
+    firstAttempt.cache.readTokens <= firstAttempt.inputTokens
       ? {
-          firstReadTokens: firstReadItem.cache.readTokens!,
-          firstInputTokens: firstReadItem.inputTokens!,
+          firstReadTokens: firstAttempt.cache.readTokens,
+          firstInputTokens: firstAttempt.inputTokens,
         }
       : {};
   return {

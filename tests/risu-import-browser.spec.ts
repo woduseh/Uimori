@@ -663,12 +663,16 @@ test('PromptLibrary opens the unified RisuImport dialog and lets the user edit t
   await promptLibrary.getByRole('button', { name: '프롬프트 가져오기', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '자료 가져오기', exact: true });
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('combobox', { name: '가져올 자료 종류', exact: true })).toHaveValue(
+    'preset'
+  );
   await dialog.getByLabel('Risu 파일 선택', { exact: true }).setInputFiles({
     name: 'preset.json',
     mimeType: 'application/json',
     buffer: Buffer.from(
       JSON.stringify({
         name: presetTitle,
+        description: '설명 필드가 있는 프롬프트 프리셋도 봇으로 오분류되지 않아야 해요.',
         promptTemplate: [{ type: 'plain', role: 'system', text: 'Write carefully.' }],
       })
     ),

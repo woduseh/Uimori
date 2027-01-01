@@ -315,7 +315,7 @@ export function ChatSettingsPanel({
         Object.keys(variablesQuery.data.toggleDeclarations ?? {}).length > 0 ||
         Boolean(variablesQuery.data.variableDefaultsError))
   );
-  const showChatVariables = !isNativeOnly || hasChatVariables;
+  const showChatVariables = !isNativeOnly || hasChatVariables || variablesDirty;
   const searchEntries = chatSettingsEntries.filter(
     (entry) =>
       (userNotesCount > 0 || entry.target !== 'userNotes') &&

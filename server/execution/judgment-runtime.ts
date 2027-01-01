@@ -2,11 +2,13 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Connection, ModelPreset } from '../../core/product.js';
 import type { WireRecord } from '../../core/transport.js';
 import {
-  TYPESAFE_JUDGMENT_MODEL,
   isJudgmentConnection,
   judgmentPriceFor,
   judgmentPriceTarget,
   judgmentPricingSnapshot,
+  modelToJudgmentPricing,
+  type JudgmentPriceEntry,
+  type JudgmentPriceTarget,
   type JudgmentPricing,
 } from '../../core/judgment-settings.js';
 import {
@@ -20,66 +22,40 @@ import { judgmentSettings } from '../library/prompt-workspace.js';
 import type { Store } from '../store.js';
 import { HttpError } from '../request-validation.js';
 
-function findMatchingModelPreset(
+function findMatchingModelPresets(
   store: Store,
   connectionId: string,
   modelId: string
-): ModelPreset | undefined {
+): ModelPreset[] {
   return store.product
     .all('model')
-    .find((item) => item.connectionId === connectionId && item.modelId === modelId);
+    .filter((item) => item.connectionId === connectionId && item.modelId === modelId);
 }
 
-function modelFallbackJudgmentPricing(model: ModelPreset | undefined): JudgmentPricing | undefined {
-  if (!model || model.pricing?.mode !== 'manual') return undefined;
-  const { input, output } = model.pricing.rates;
-  if (input === null && output === null) return undefined;
-  return {
-    mode: 'manual',
-    rates: { input, cacheRead: null, cacheWrite: null, output },
-    ...(model.pricing.sourceUrl ? { sourceUrl: model.pricing.sourceUrl } : {}),
-    ...(model.pricing.checkedAt ? { checkedAt: model.pricing.checkedAt } : {}),
-  };
-}
-
-function resolveImplicitTypesafeSelection(store: Store): {
-  provider: 'typesafe-compatible';
-  connectionId: string;
-  modelId: string;
-  images: boolean;
-  longContext?: boolean;
-} | null {
-  const connection = store.product
-    .all('connection')
-    .find((item) => item.enabled && item.protocol === 'typesafe-systemone-v1');
-  if (!connection) return null;
-  const models = store.product
-    .all('model')
-    .filter((item) => item.connectionId === connection.id && item.enabled !== false);
-  const preferred = models.find((item) => item.modelId === TYPESAFE_JUDGMENT_MODEL) ?? models[0];
-  return {
-    provider: 'typesafe-compatible',
-    connectionId: connection.id,
-    modelId: preferred?.modelId ?? TYPESAFE_JUDGMENT_MODEL,
-    images: false,
-    ...(preferred?.longContext === true ? { longContext: true } : {}),
-  };
+export function resolveEffectiveJudgmentPricing(
+  store: Store,
+  entries: readonly JudgmentPriceEntry[] | undefined,
+  target: JudgmentPriceTarget
+): JudgmentPricing | undefined {
+  const stored = judgmentPriceFor(entries, target);
+  if (stored) return stored;
+  if (target.provider !== 'typesafe-compatible' || !target.connectionId) return undefined;
+  const matching = findMatchingModelPresets(store, target.connectionId, target.modelId);
+  const matched = matching.find((item) => item.enabled !== false) ?? matching[0];
+  return modelToJudgmentPricing(matched?.pricing);
 }
 
 export function judgmentRuntime(
   store: Store,
   legacyCredential?: JudgmentHooks['credential']
-): Pick<JudgmentHooks, 'target' | 'credential' | 'settings' | 'pricingSnapshot'> {
+): Pick<JudgmentHooks, 'target' | 'credential' | 'settings' | 'pricingSnapshot' | 'timeoutMs'> {
   let settings = judgmentSettings(store);
   if (settings.selection.provider === 'typesafe') {
     migrateLegacyJevProvider(store);
     settings = judgmentSettings(store);
   }
   const { prices } = settings;
-  const resolvedSelection =
-    settings.selection.provider === 'typesafe'
-      ? (resolveImplicitTypesafeSelection(store) ?? settings.selection)
-      : settings.selection;
+  const resolvedSelection = settings.selection;
 
   const priceTarget = judgmentPriceTarget(resolvedSelection);
   let pricingSnapshot = judgmentPricingSnapshot(priceTarget, judgmentPriceFor(prices, priceTarget));
@@ -99,13 +75,14 @@ export function judgmentRuntime(
     if (!(error instanceof HttpError) || error.statusCode !== 404) throw error;
   }
   const captured = connection;
-  const matchedModel = captured
-    ? findMatchingModelPreset(store, captured.id, resolvedSelection.modelId)
-    : undefined;
+  const matchingModels = captured
+    ? findMatchingModelPresets(store, captured.id, resolvedSelection.modelId)
+    : [];
+  const matchedModel = matchingModels.find((item) => item.enabled !== false) ?? matchingModels[0];
   if (!pricingSnapshot && resolvedSelection.provider === 'typesafe-compatible') {
     pricingSnapshot = judgmentPricingSnapshot(
       priceTarget,
-      modelFallbackJudgmentPricing(matchedModel)
+      modelToJudgmentPricing(matchedModel?.pricing)
     );
   }
   const suffix = resolvedSelection.provider === 'typesafe-compatible' ? 'systemone' : 'decisions';
@@ -115,6 +92,7 @@ export function judgmentRuntime(
       : false;
   return {
     ...(pricingSnapshot ? { pricingSnapshot } : {}),
+    ...(matchedModel?.timeoutMs !== undefined ? { timeoutMs: matchedModel.timeoutMs } : {}),
     target: {
       provider: resolvedSelection.provider,
       connectionId: resolvedSelection.connectionId,
@@ -131,6 +109,13 @@ export function judgmentRuntime(
         if (error instanceof HttpError && (error.statusCode === 403 || error.statusCode === 404))
           throw new JudgmentError('JUDGMENT_CONNECTION_UNAVAILABLE');
         throw error;
+      }
+      const liveMatches = findMatchingModelPresets(store, captured.id, resolvedSelection.modelId);
+      const liveActive = liveMatches.find((item) => item.enabled !== false);
+      if (captured.protocol === 'typesafe-systemone-v1') {
+        if (!liveActive) throw new JudgmentError('JUDGMENT_CONNECTION_UNAVAILABLE');
+      } else if (liveMatches.length > 0 && !liveActive) {
+        throw new JudgmentError('JUDGMENT_CONNECTION_UNAVAILABLE');
       }
       return captured.credentialRef ? store.credentials.get(captured.credentialRef) : undefined;
     },

@@ -358,6 +358,12 @@ export function createIllustrationRunnerContext(
     retries: [...(job.diagnostic?.retries ?? [])],
     prompt: job.diagnostic?.prompt,
     promptRequestHash: job.diagnostic?.promptRequestHash,
+    ...(job.diagnostic?.partialRecovery
+      ? { partialRecovery: { ...job.diagnostic.partialRecovery } }
+      : {}),
+    ...(job.diagnostic?.refusedModelIds?.length
+      ? { refusedModelIds: [...job.diagnostic.refusedModelIds] }
+      : {}),
   };
   const snapshot = resolveResearchSnapshot(store, source, input);
 
@@ -781,32 +787,55 @@ export function createIllustrationRunnerContext(
       return { ok: false, outcome, refused: outcome.status === 'refused' };
     };
 
-    const first = await runPromptAttempt(model, request, connection);
+    const refusalFallback =
+      input.refusalFallbackModel && input.refusalFallbackModel.id !== model.id
+        ? input.refusalFallbackModel
+        : undefined;
+    const resumeFromRefusalFallback =
+      diagnostic.partialRecovery?.refusalFallback === true && refusalFallback !== undefined;
     let plan: IllustrationPlan;
-    if (first.ok) {
-      plan = first.plan;
-      if (first.partialRecovery) {
-        diagnostic.partialRecovery = first.partialRecovery;
-        delete diagnostic.refusalReason;
-      }
+    if (resumeFromRefusalFallback) {
+      hooks.signal.throwIfAborted();
+      const primaryReason = diagnostic.partialRecovery!.reason;
+      const fallbackRequest = buildPromptRequest(refusalFallback);
+      const second = await runPromptAttempt(refusalFallback, fallbackRequest, undefined);
+      if (!second.ok) throwInterrupted(second.outcome);
+      plan = second.plan;
+      diagnostic.partialRecovery = {
+        ...(second.partialRecovery ?? { reason: primaryReason }),
+        refusalFallback: true,
+        fallbackModel: refusalFallback.modelId,
+      };
+      delete diagnostic.refusalReason;
+      delete diagnostic.refusedModelIds;
     } else {
-      const refusalFallback =
-        input.refusalFallbackModel && input.refusalFallbackModel.id !== model.id
-          ? input.refusalFallbackModel
-          : undefined;
-      if (first.refused && refusalFallback) {
+      const first = await runPromptAttempt(model, request, connection);
+      if (first.ok) {
+        plan = first.plan;
+        if (first.partialRecovery) {
+          diagnostic.partialRecovery = first.partialRecovery;
+          delete diagnostic.refusalReason;
+        }
+        delete diagnostic.refusedModelIds;
+      } else if (first.refused && refusalFallback) {
         hooks.signal.throwIfAborted();
+        const primaryReason = first.outcome.refusalReason ?? first.outcome.status.toUpperCase();
+        diagnostic.partialRecovery = {
+          reason: primaryReason,
+          refusalFallback: true,
+          fallbackModel: refusalFallback.modelId,
+        };
         const fallbackRequest = buildPromptRequest(refusalFallback);
         const second = await runPromptAttempt(refusalFallback, fallbackRequest, undefined);
         if (!second.ok) throwInterrupted(second.outcome);
         plan = second.plan;
-        const primaryReason = first.outcome.refusalReason ?? first.outcome.status.toUpperCase();
         diagnostic.partialRecovery = {
           ...(second.partialRecovery ?? { reason: primaryReason }),
           refusalFallback: true,
           fallbackModel: refusalFallback.modelId,
         };
         delete diagnostic.refusalReason;
+        delete diagnostic.refusedModelIds;
       } else {
         throwInterrupted(first.outcome);
       }

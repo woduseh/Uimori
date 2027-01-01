@@ -323,6 +323,24 @@ describe('illustration character profiles 256 limit & scene selection', () => {
         prompt: 'navy blazer, white blouse',
         parts: { top: 'navy blazer, white blouse', bottom: 'pleated skirt' },
       },
+      {
+        id: 'weighted-parts-preserved',
+        label: '가중치 셔츠',
+        prompt: 'white shirt, navy skirt',
+        parts: { top: '1.4::white shirt::', feet: 'brown loafers' },
+      },
+      {
+        id: 'weighted-prompt-preserved',
+        label: '가중치 원문',
+        prompt: '1.4::white shirt::',
+        parts: { top: 'white shirt' },
+      },
+      {
+        id: 'distinct-weights-preserved',
+        label: '서로 다른 가중치',
+        prompt: '1.2::white shirt::',
+        parts: { top: '1.4::white shirt::' },
+      },
     ]);
     expect(validated).toEqual([
       {
@@ -334,6 +352,21 @@ describe('illustration character profiles 256 limit & scene selection', () => {
         id: 'prompt-and-parts',
         label: '사복',
         prompt: 'navy blazer, white blouse, pleated skirt',
+      },
+      {
+        id: 'weighted-parts-preserved',
+        label: '가중치 셔츠',
+        prompt: '1.4::white shirt::, navy skirt, brown loafers',
+      },
+      {
+        id: 'weighted-prompt-preserved',
+        label: '가중치 원문',
+        prompt: '1.4::white shirt::',
+      },
+      {
+        id: 'distinct-weights-preserved',
+        label: '서로 다른 가중치',
+        prompt: '1.2::white shirt::, 1.4::white shirt::',
       },
     ]);
 

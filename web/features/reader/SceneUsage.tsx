@@ -159,26 +159,30 @@ export function SceneCache({
 }) {
   const read = cache.readTokens;
   const write = cache.writeTokens;
-  const totalInput = cache.inputTokens ?? inputTokens;
   const writingCalls = cache.writingCalls ?? 1;
+  const totalInput =
+    cache.inputTokens !== undefined ? cache.inputTokens : writingCalls === 1 ? inputTokens : null;
+  const hasValidReadRate =
+    read !== null && totalInput !== null && totalInput > 0 && read <= totalInput;
   const showFirstRead =
     writingCalls > 1 &&
     cache.firstReadTokens != null &&
     cache.firstInputTokens != null &&
     cache.firstInputTokens > 0 &&
+    cache.firstReadTokens <= cache.firstInputTokens &&
     ((read ?? 0) > 0 || cache.firstReadTokens > 0);
   return (
     <span className="scene-receipt-pair">
       {read !== null && (
         <span
           title={
-            totalInput && writingCalls > 1
-              ? `본문 ${formatNumber(writingCalls)}회 누적 ${formatNumber(read)} / ${formatNumber(totalInput)}`
+            hasValidReadRate && writingCalls > 1
+              ? `본문 ${formatNumber(writingCalls)}회 누적 ${formatNumber(read)} / ${formatNumber(totalInput!)}`
               : undefined
           }
         >
-          {totalInput
-            ? `읽기 ${formatNumber(read)} (${formatNumber(read / totalInput, {
+          {hasValidReadRate
+            ? `읽기 ${formatNumber(read)} (${formatNumber(read / totalInput!, {
                 style: 'percent',
                 maximumFractionDigits: 0,
               })})`

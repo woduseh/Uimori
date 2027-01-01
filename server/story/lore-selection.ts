@@ -462,7 +462,10 @@ function selectByRisuKeyword(
   };
 }
 
-type LoreJudgmentHooks = Pick<JudgmentHooks, 'credential' | 'fetch' | 'settings' | 'target'>;
+type LoreJudgmentHooks = Pick<
+  JudgmentHooks,
+  'credential' | 'fetch' | 'pricingSnapshot' | 'settings' | 'target' | 'timeoutMs'
+>;
 
 async function selectOne(
   target: LoreSelectionTarget,

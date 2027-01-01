@@ -58,11 +58,39 @@ export type PreparedSingleFile =
   | { kind: 'uimori'; selection: UimoriResourceSelection }
   | { kind: 'redirect'; guidance: UimoriBackupGuidance };
 
+export type ImportKindSelection = RisuImportKind | 'preset' | '';
+
 export const UNIFIED_IMPORT_ACCEPT =
   '.charx,.jpg,.jpeg,.png,.risum,.risup,.risupreset,.json,.uimori,application/json,image/png,image/jpeg';
 
 const PRESET_ONLY_EXT_RE = /\.(risup|risupreset)$/i;
 const CARD_OR_MODULE_EXT_RE = /\.(charx|jpe?g|png|risum|json)$/i;
+const CARD_OR_MODULE_KEYS = ['spec', 'type', 'data', 'module', 'lorebook'] as const;
+const PRESET_STRING_MARKER_KEYS = [
+  'customPromptTemplateToggle',
+  'templateDefaultVariables',
+  'mainPrompt',
+  'jailbreak',
+  'globalNote',
+  'instructChatTemplate',
+  'JinjaTemplate',
+  'autoSuggestPrompt',
+  'groupTemplate',
+  'systemContentReplacement',
+] as const;
+
+export function isLikelyRisuPresetJson(parsed: unknown): boolean {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+  const doc = parsed as Record<string, unknown>;
+  if (doc._fileType === 'risup') {
+    return Boolean(
+      doc._presetData && typeof doc._presetData === 'object' && !Array.isArray(doc._presetData)
+    );
+  }
+  if (CARD_OR_MODULE_KEYS.some((key) => doc[key] !== undefined)) return false;
+  if (Array.isArray(doc.promptTemplate)) return true;
+  return PRESET_STRING_MARKER_KEYS.some((key) => typeof doc[key] === 'string');
+}
 
 function decodeBase64Json(base64: string): unknown {
   try {
@@ -77,7 +105,7 @@ function decodeBase64Json(base64: string): unknown {
 
 export async function prepareUnifiedSingleFile(
   file: File,
-  requestedKind: RisuImportKind | '',
+  requestedKind: ImportKindSelection,
   signal: AbortSignal,
   onLargeFileNotice?: (message: string) => void
 ): Promise<PreparedSingleFile> {
@@ -116,6 +144,8 @@ export async function prepareUnifiedSingleFile(
     );
   }
 
+  const cardKind: RisuImportKind | '' = requestedKind === 'preset' ? '' : requestedKind;
+
   if (/\.json$/i.test(file.name) && file.size <= RISU_IMPORT_MAX_BYTES) {
     const source = await readImportSource(file, signal);
     const parsed = decodeBase64Json(source.base64);
@@ -124,25 +154,52 @@ export async function prepareUnifiedSingleFile(
         '이 파일은 RisuAI 채팅 대화 기록이에요. 서재 또는 봇 목록에서 대상 봇 메뉴의 ‘RisuAI 채팅 가져오기’에서 불러와 주세요.'
       );
     }
-    try {
+    const tryPreset = async (): Promise<PreparedSingleFile> => {
+      const presetPreview = (await callEndpoint(
+        risuPresetEndpoints.prepare,
+        { source },
+        signal
+      )) as RisuPresetImportPreview;
+      return { kind: 'preset', source, preview: presetPreview };
+    };
+    const tryCard = async (): Promise<PreparedSingleFile> => {
       const preview = (await callEndpoint(
         risuEndpoints.prepare,
         {
           source,
-          ...(requestedKind ? { kind: requestedKind } : {}),
+          ...(cardKind ? { kind: cardKind } : {}),
         },
         signal
       )) as RisuImportPreview;
       return { kind: 'risu', source, preview };
+    };
+    const preferPreset =
+      requestedKind === 'preset' || (requestedKind === '' && isLikelyRisuPresetJson(parsed));
+    if (preferPreset) {
+      try {
+        return await tryPreset();
+      } catch (presetErr) {
+        if (presetErr instanceof ApiError && presetErr.status >= 400 && presetErr.status < 500) {
+          try {
+            return await tryCard();
+          } catch {
+            throw presetErr;
+          }
+        }
+        throw presetErr;
+      }
+    }
+    try {
+      return await tryCard();
     } catch (cardErr) {
-      if (cardErr instanceof ApiError && cardErr.status >= 400 && cardErr.status < 500) {
+      if (
+        requestedKind === '' &&
+        cardErr instanceof ApiError &&
+        cardErr.status >= 400 &&
+        cardErr.status < 500
+      ) {
         try {
-          const presetPreview = (await callEndpoint(
-            risuPresetEndpoints.prepare,
-            { source },
-            signal
-          )) as RisuPresetImportPreview;
-          return { kind: 'preset', source, preview: presetPreview };
+          return await tryPreset();
         } catch {
           throw cardErr;
         }
@@ -162,7 +219,7 @@ export async function prepareUnifiedSingleFile(
       risuEndpoints.prepare,
       {
         source: nextSource,
-        ...(requestedKind ? { kind: requestedKind } : {}),
+        ...(cardKind ? { kind: cardKind } : {}),
       },
       signal
     )) as RisuImportPreview;
@@ -177,7 +234,7 @@ export async function prepareUnifiedSingleFile(
 
 export async function prepareBatchFiles(
   files: readonly File[],
-  defaultKind: RisuImportKind | '',
+  defaultKind: ImportKindSelection,
   signal: AbortSignal
 ): Promise<{
   items: BatchImportItem[];
@@ -188,7 +245,9 @@ export async function prepareBatchFiles(
 
   try {
     for (const file of files) {
-      const itemKindHint = /\.risum$/i.test(file.name) ? 'module' : defaultKind;
+      const itemKindHint: ImportKindSelection = /\.risum$/i.test(file.name)
+        ? 'module'
+        : defaultKind;
       const prepared = await prepareUnifiedSingleFile(file, itemKindHint, signal);
       if (prepared.kind === 'redirect') {
         skippedNotices.push(
@@ -218,7 +277,7 @@ export async function prepareBatchFiles(
           entryKind: 'risu',
           fileName: file.name,
           source: prepared.source,
-          requestedKind: itemKindHint,
+          requestedKind: itemKindHint === 'preset' ? '' : itemKindHint,
           preview: prepared.preview,
           idempotencyKey: crypto.randomUUID(),
         });

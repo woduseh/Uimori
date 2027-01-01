@@ -1,9 +1,13 @@
 import { createCipheriv, createHash } from 'node:crypto';
 import { deflateRawSync, deflateSync, gzipSync } from 'node:zlib';
 import { pack } from '../core/msgpack.js';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { RISU_IMPORT_MAX_BYTES } from '../core/risu-import.js';
 import { readRisuPresetFile } from '../server/risu/risu-preset-file.js';
+import {
+  isLikelyRisuPresetJson,
+  prepareUnifiedSingleFile,
+} from '../web/features/library/risu-batch-import.js';
 import { zip } from './fixtures/zip.js';
 import { encodeRPack } from '../server/risu/compat/rpack.js';
 
@@ -137,4 +141,114 @@ test('binary decoding refuses unsupported versions, damaged authentication, over
   expect(() => read(Buffer.alloc(RISU_IMPORT_MAX_BYTES + 1, 0x61))).toThrow(
     'RISU_IMPORT_TOO_LARGE'
   );
+});
+
+test('preset JSON with description is classified as preset (not bot) via preset markers or prompt library preference', async () => {
+  const presetWithDescription = {
+    name: 'Described Preset',
+    description: 'A detailed prompt preset description that looks like a v1 card field',
+    promptTemplate: [{ type: 'plain', role: 'system', text: 'Write vividly.' }],
+  };
+  const wrappedPreset = {
+    _fileType: 'risup',
+    _presetData: { name: 'Wrapped Preset', description: 'Wrapped description' },
+  };
+  const cardV1 = { name: 'Mira', description: 'A bot character', first_mes: 'Hello!' };
+  const cardV3 = {
+    spec: 'chara_card_v3',
+    spec_version: '3.0',
+    data: { name: 'Mira', description: 'V3 card' },
+  };
+  const moduleJson = { type: 'risuModule', name: 'Mod', description: 'Module' };
+
+  expect(isLikelyRisuPresetJson(presetWithDescription)).toBe(true);
+  expect(isLikelyRisuPresetJson(wrappedPreset)).toBe(true);
+  expect(isLikelyRisuPresetJson(cardV1)).toBe(false);
+  expect(isLikelyRisuPresetJson(cardV3)).toBe(false);
+  expect(isLikelyRisuPresetJson(moduleJson)).toBe(false);
+
+  const requestedUrls: string[] = [];
+  class MockFileReader {
+    result: string | null = null;
+    onload: (() => void) | null = null;
+    onloadend: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onabort: (() => void) | null = null;
+    abort() {
+      this.onabort?.();
+      this.onloadend?.();
+    }
+    readAsDataURL(blob: Blob) {
+      void blob.arrayBuffer().then((buf) => {
+        this.result = `data:application/json;base64,${Buffer.from(buf).toString('base64')}`;
+        this.onload?.();
+        this.onloadend?.();
+      });
+    }
+  }
+  vi.stubGlobal('FileReader', MockFileReader);
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = String(input instanceof Request ? input.url : input);
+    requestedUrls.push(url);
+    if (url.includes('/api/risu-preset-imports/prepare')) {
+      return new Response(
+        JSON.stringify({
+          digest: 'a'.repeat(64),
+          title: 'Described Preset',
+          format: 'risu-preset-json',
+          summary: { blocks: 1, controls: 0, regex: 0 },
+          findings: [],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        preparedId: 'prep-1',
+        digest: 'b'.repeat(64),
+        kind: 'bot',
+        title: 'Misclassified Bot',
+        findings: [],
+        lore: [],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  });
+
+  try {
+    // 1. Auto mode with description + promptTemplate routes straight to preset parser first.
+    const autoFile = new File([JSON.stringify(presetWithDescription)], 'described-preset.json', {
+      type: 'application/json',
+    });
+    const autoResult = await prepareUnifiedSingleFile(autoFile, '', new AbortController().signal);
+    expect(autoResult.kind).toBe('preset');
+    expect(requestedUrls).toEqual(['/api/risu-preset-imports/prepare']);
+
+    // 2. Prompt library preference ('preset') routes even minimal { name, description } JSON to preset parser first.
+    requestedUrls.length = 0;
+    const minimalPresetFile = new File(
+      [JSON.stringify({ name: 'Minimal Preset', description: 'Prompt notes' })],
+      'minimal-preset.json',
+      { type: 'application/json' }
+    );
+    const promptTabResult = await prepareUnifiedSingleFile(
+      minimalPresetFile,
+      'preset',
+      new AbortController().signal
+    );
+    expect(promptTabResult.kind).toBe('preset');
+    expect(requestedUrls).toEqual(['/api/risu-preset-imports/prepare']);
+
+    // 3. Real v1 character card JSON in auto mode still goes to Risu card parser first.
+    requestedUrls.length = 0;
+    const cardFile = new File([JSON.stringify(cardV1)], 'mira.json', {
+      type: 'application/json',
+    });
+    const cardResult = await prepareUnifiedSingleFile(cardFile, '', new AbortController().signal);
+    expect(cardResult.kind).toBe('risu');
+    expect(requestedUrls).toEqual(['/api/risu-imports/prepare']);
+  } finally {
+    fetchSpy.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });

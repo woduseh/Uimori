@@ -532,6 +532,7 @@ export type IllustrationDiagnostic = {
     promptContinued?: boolean;
     captionFallback?: boolean;
   };
+  refusedModelIds?: string[];
   copiedFrom?: { jobId: string; attemptIds: string[] };
 };
 export type IllustrationImage = {

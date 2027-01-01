@@ -1,6 +1,5 @@
 import { formatNumber } from '../../lib/format.js';
 import { formatUsdSubtotal, formatUsdSummary } from '../providers/pricing-display.js';
-import type { PrefixDiff, PrefixDiffReason } from '../../../core/prefix-fingerprint.js';
 import type {
   TraceCall,
   TraceCallKind,
@@ -111,40 +110,3 @@ export function traceGroupFallbackLabel(
 
 export const formatShare = (part: number, whole: number) =>
   formatNumber(whole > 0 ? part / whole : 0, { style: 'percent', maximumFractionDigits: 0 });
-
-const PREFIX_DIFF_REASON_LABELS: Record<PrefixDiffReason, string> = {
-  identical: '완전 일치',
-  appended: '꼬리 추가',
-  truncated: '끝부분 축소',
-  'protocol-changed': '프로토콜 변경',
-  'model-changed': '모델 변경',
-  'tools-changed': '도구 정의 변경',
-  'system-changed': '시스템 지침 변경',
-  'structure-changed': '메시지 구조 변경',
-  'content-changed': '블록 내용 변경',
-};
-
-export const prefixDiffReasonLabel = (reason: PrefixDiffReason) =>
-  PREFIX_DIFF_REASON_LABELS[reason] ?? reason;
-
-export function formatPrefixBlockLabel(blockId?: string | null, key?: string | null): string {
-  if (blockId && key && blockId !== key) return `${blockId} (${key})`;
-  return blockId || key || '알 수 없음';
-}
-
-export function formatPrefixDiffBadge(diff: PrefixDiff): string {
-  const ratio = formatShare(diff.matchedBytes, diff.currentBytes);
-  if (diff.reason === 'identical') return `프리픽스 100% 일치`;
-  if (diff.reason === 'appended') return `프리픽스 ${ratio}, 꼬리 추가`;
-  const where =
-    diff.divergedBlockId ?? diff.divergedKey ?? diff.previousBlockId ?? diff.previousKey;
-  return where
-    ? `프리픽스 ${ratio}, 분기 ${where}`
-    : `프리픽스 ${ratio}, ${prefixDiffReasonLabel(diff.reason)}`;
-}
-
-export function formatByteSize(bytes: number): string {
-  if (bytes < 1024) return `${formatNumber(bytes)}B`;
-  if (bytes < 1024 * 1024) return `${formatNumber(bytes / 1024, { maximumFractionDigits: 1 })}KB`;
-  return `${formatNumber(bytes / (1024 * 1024), { maximumFractionDigits: 2 })}MB`;
-}

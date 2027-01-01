@@ -1417,6 +1417,211 @@ describe('illustration runner midstream SAFETY salvage and continuation', () => 
     expect(illustrationSettingsView(store).refusalFallbackModel).toBeNull();
   });
 
+  test('does not re-send split storyboard recovery to an already-refused split model B when refusal fallback C also fails', async () => {
+    const store = createTestStore();
+    const { source } = chatWithStory(store, multiParagraphStory);
+    fixtureIllustrationPreset(store, { generator: 'novelai' });
+    new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-synthetic');
+
+    const { model: modelA, requests: aRequests } = await scriptedPromptModel(store, () => [
+      { type: 'text_delta', delta: '{"heroIndex":0,"targets":[' },
+      { type: 'refusal', message: 'SAFETY' },
+      { type: 'done', reason: 'refusal' },
+    ]);
+    const { model: modelB, requests: bRequests } = await scriptedPromptModel(store, () => [
+      { type: 'refusal', message: 'PROHIBITED_CONTENT' },
+      { type: 'done', reason: 'refusal' },
+    ]);
+    const { model: modelC, requests: cRequests } = await scriptedPromptModel(store, () => [
+      { type: 'text_delta', delta: '{"heroIndex":0,"targets":[' },
+      { type: 'refusal', message: 'SAFETY' },
+      { type: 'done', reason: 'refusal' },
+    ]);
+
+    setIllustrationPromptModel(store, modelA.id);
+    const currentSettings = illustrationSettingsView(store);
+    const { revision, novelaiTokenConfigured: _tok, promptModel: _pm, ...rest } = currentSettings;
+    updateIllustrationSettings(store, {
+      ...rest,
+      expectedRevision: revision,
+      maxAutoRetries: 0,
+      storyboardFallbackModel: { id: modelB.id },
+      refusalFallbackModel: { id: modelC.id },
+    });
+
+    const planJob = reserveIllustrationPlan(store, source, 'manual', { maxTargets: 2 });
+    const outcome = await runIllustrationJob(store, planJob.id, 'worker', runnerHooks(store));
+    expect(outcome).toEqual({
+      status: 'failed',
+      code: 'ILLUSTRATION_PROMPT_REFUSED',
+      images: 0,
+    });
+    expect(aRequests).toHaveLength(1);
+    // Split model B was already refused with PROHIBITED_CONTENT and must NEVER be re-sent during C's recovery.
+    expect(bRequests).toHaveLength(1);
+    expect(cRequests.length).toBeGreaterThanOrEqual(1);
+  });
+
+  test('auto-retry after A refusal -> B parse failure resumes from refusal fallback B without re-calling refused primary A (storyboard and single-cut prompt)', async () => {
+    const store = createTestStore();
+    const { source } = chatWithStory(store, multiParagraphStory);
+    fixtureIllustrationPreset(store, { generator: 'novelai' });
+    new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-synthetic');
+    const naiCalls = mockNovelAI();
+
+    // Storyboard plan: A refuses -> B returns invalid JSON on attempt 1 (auto-requeued) -> attempt 2 skips A and succeeds on B.
+    const { model: planPrimaryA, requests: planARequests } = await scriptedPromptModel(
+      store,
+      () => [
+        { type: 'refusal', message: 'PROHIBITED_CONTENT' },
+        { type: 'done', reason: 'refusal' },
+      ]
+    );
+    const { model: planFallbackB, requests: planBRequests } = await scriptedPromptModel(
+      store,
+      (_body, idx) => {
+        if (idx === 0) {
+          return [
+            { type: 'text_delta', delta: 'not valid json at all' },
+            { type: 'done', reason: 'stop' },
+          ];
+        }
+        return [
+          {
+            type: 'text_delta',
+            delta: JSON.stringify({
+              heroIndex: 0,
+              targets: [
+                {
+                  startAnchor: 's0',
+                  endAnchor: 's1',
+                  focus: 'Kitchen table tea',
+                  visualBrief: 'Warm amber kitchen table scene',
+                  prompt: {
+                    aspect: 'portrait',
+                    basePrompt: '2girls, warm kitchen table',
+                    negativePrompt: 'text, watermark',
+                    characters: [{ name: 'So-ah', prompt: 'girl, black hime cut, cardigan' }],
+                    caption: 'Warm tea over the table.',
+                  },
+                },
+              ],
+            }),
+          },
+          { type: 'done', reason: 'stop' },
+        ];
+      }
+    );
+
+    setIllustrationPromptModel(store, planPrimaryA.id);
+    const s1 = illustrationSettingsView(store);
+    const { revision: r1, novelaiTokenConfigured: _t1, promptModel: _p1, ...rest1 } = s1;
+    updateIllustrationSettings(store, {
+      ...rest1,
+      expectedRevision: r1,
+      maxAutoRetries: 1,
+      refusalFallbackModel: { id: planFallbackB.id },
+    });
+
+    const planJob = reserveIllustrationPlan(store, source, 'manual', { maxTargets: 1 });
+    const planAttempt1 = await runIllustrationJob(store, planJob.id, 'worker', runnerHooks(store));
+    expect(planAttempt1).toEqual({
+      status: 'requeued',
+      code: 'ILLUSTRATION_STORYBOARD_INVALID',
+      images: 0,
+    });
+    expect(planARequests).toHaveLength(1);
+    expect(planBRequests).toHaveLength(1);
+
+    const planAttempt2 = await runIllustrationJob(store, planJob.id, 'worker', runnerHooks(store));
+    expect(planAttempt2).toEqual({ status: 'completed', code: null, images: 0 });
+    expect(planARequests).toHaveLength(1);
+    expect(planBRequests).toHaveLength(2);
+    expect(illustrationJob(store, planJob.id).diagnostic?.partialRecovery).toEqual({
+      reason: 'PROHIBITED_CONTENT',
+      refusalFallback: true,
+      fallbackModel: planFallbackB.modelId,
+    });
+
+    // Single-cut prompt: A refuses -> B returns invalid JSON on attempt 1 -> attempt 2 skips A and succeeds on B.
+    const { model: cutPrimaryA, requests: cutARequests } = await scriptedPromptModel(store, () => [
+      { type: 'refusal', message: 'PROHIBITED_CONTENT' },
+      { type: 'done', reason: 'refusal' },
+    ]);
+    const { model: cutFallbackB, requests: cutBRequests } = await scriptedPromptModel(
+      store,
+      (_body, idx) => {
+        if (idx === 0) {
+          return [
+            { type: 'text_delta', delta: '{broken-json' },
+            { type: 'done', reason: 'stop' },
+          ];
+        }
+        return [
+          {
+            type: 'text_delta',
+            delta: JSON.stringify({
+              aspect: 'portrait',
+              basePrompt: '2girls, amber kitchen, warm tea',
+              negativePrompt: 'text, watermark',
+              characters: [{ name: 'So-ah', prompt: 'girl, black hime cut, cardigan' }],
+              caption: 'Warm midnight tea.',
+            }),
+          },
+          { type: 'done', reason: 'stop' },
+        ];
+      }
+    );
+
+    setIllustrationPromptModel(store, cutPrimaryA.id);
+    const s2 = illustrationSettingsView(store);
+    const { revision: r2, novelaiTokenConfigured: _t2, promptModel: _p2, ...rest2 } = s2;
+    updateIllustrationSettings(store, {
+      ...rest2,
+      expectedRevision: r2,
+      maxAutoRetries: 1,
+      refusalFallbackModel: { id: cutFallbackB.id },
+    });
+
+    const blocks = splitSource(source);
+    const [renderJob] = reserveSelectedIllustrations(store, source, [
+      {
+        startAnchor: blocks[2]!.anchor,
+        endAnchor: blocks[3]!.anchor,
+        focus: 'Balcony rain',
+      },
+    ]);
+    const renderAttempt1 = await runIllustrationJob(
+      store,
+      renderJob!.id,
+      'worker',
+      runnerHooks(store)
+    );
+    expect(renderAttempt1).toEqual({
+      status: 'requeued',
+      code: 'ILLUSTRATION_PROMPT_INVALID',
+      images: 0,
+    });
+    expect(cutARequests).toHaveLength(1);
+    expect(cutBRequests).toHaveLength(1);
+
+    const renderAttempt2 = await runIllustrationJob(
+      store,
+      renderJob!.id,
+      'worker',
+      runnerHooks(store)
+    );
+    expect(renderAttempt2).toEqual({ status: 'completed', code: null, images: 1 });
+    expect(cutARequests).toHaveLength(1);
+    expect(cutBRequests).toHaveLength(2);
+    expect(naiCalls).toHaveLength(1);
+    expect(illustrationJob(store, renderJob!.id).diagnostic?.partialRecovery).toEqual({
+      reason: 'PROHIBITED_CONTENT',
+      refusalFallback: true,
+      fallbackModel: cutFallbackB.modelId,
+    });
+  });
+
   test('unifies illustration cut limits across contracts, helper generation, storyboard countGuidance, and slot counting', () => {
     expect(ILLUSTRATION_MAX_PER_SOURCE).toBe(30);
     expect(DEFAULT_ILLUSTRATION_MAX_PER_SOURCE).toBe(10);

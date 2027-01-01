@@ -6,7 +6,9 @@ import {
   MAX_JUDGMENT_PRICES,
   TYPESAFE_JUDGMENT_MODEL,
   isJudgmentConnection,
+  judgmentPriceFor,
   judgmentPriceKey,
+  modelToJudgmentPricing,
   type JudgmentPriceEntry,
   type JudgmentPriceTarget,
   type JudgmentSelection,
@@ -26,7 +28,7 @@ import type {
   ProfileSnapshot,
   PromptCombinationOwner,
 } from '../../core/product.js';
-import { workspaceModelRef } from '../../core/product.js';
+import { isJudgmentOnlyProtocol, workspaceModelRef } from '../../core/product.js';
 import {
   translationPolicy,
   type TranslationPolicy,
@@ -728,6 +730,7 @@ export function updateModelWorkspace(store: Store, input: UpdateModelWorkspace):
     assertModelSelection(store.product, next.contextModel ?? null, prior.contextModel ?? null);
     assertModelSelection(store.product, next.scriptModel ?? null, prior.scriptModel ?? null);
     const judgment = next.judgment;
+    let judgmentConnectionProtocol: string | undefined;
     if (
       judgment &&
       judgment.provider !== 'typesafe' &&
@@ -736,29 +739,51 @@ export function updateModelWorkspace(store: Store, input: UpdateModelWorkspace):
       const connection = store.product.available('connection', judgment.connectionId);
       if (!isJudgmentConnection(judgment.provider, connection))
         throw new HttpError(400, 'JUDGMENT_CONNECTION_INVALID');
-      if (
-        judgment.provider === 'typesafe-compatible' &&
-        connection.protocol === 'typesafe-systemone-v1' &&
-        judgment.longContext !== undefined
-      ) {
-        const matchingModel = store.product
-          .all('model')
-          .find((item) => item.connectionId === connection.id && item.modelId === judgment.modelId);
-        if (matchingModel && (matchingModel.longContext === true) !== judgment.longContext) {
-          const { longContext: _prevLongContext, ...restModel } = matchingModel;
-          store.product.saveInTransaction(
-            'model',
-            { ...restModel, ...(judgment.longContext ? { longContext: true } : {}) },
-            matchingModel.id,
-            matchingModel.revision
-          );
-        }
-      }
+      judgmentConnectionProtocol = connection.protocol;
     }
 
     next.judgmentPricing = next.judgmentPricing?.filter(
       (entry) => !entry.connectionId || store.product.isLive('connection', entry.connectionId)
     );
+
+    const syncLongContext =
+      judgment !== undefined &&
+      judgment.provider === 'typesafe-compatible' &&
+      judgmentConnectionProtocol === 'typesafe-systemone-v1' &&
+      judgment.longContext !== undefined;
+    const syncPricing = Object.hasOwn(input, 'judgmentPricing');
+    if (syncLongContext || syncPricing) {
+      for (const model of store.product.all('model')) {
+        if (!isJudgmentOnlyProtocol(model.capabilityProtocol)) continue;
+        let updated: typeof model | null = null;
+        if (
+          syncLongContext &&
+          judgment.provider === 'typesafe-compatible' &&
+          model.connectionId === judgment.connectionId &&
+          model.modelId === judgment.modelId &&
+          (model.longContext === true) !== judgment.longContext
+        ) {
+          const { longContext: _prevLongContext, ...rest } = updated ?? model;
+          updated = { ...rest, ...(judgment.longContext ? { longContext: true } : {}) };
+        }
+        if (syncPricing) {
+          const target: JudgmentPriceTarget = {
+            provider: 'typesafe-compatible',
+            connectionId: model.connectionId,
+            modelId: model.modelId,
+          };
+          const nextPricing = judgmentPriceFor(next.judgmentPricing, target);
+          const currentPricing = modelToJudgmentPricing((updated ?? model).pricing);
+          if (!isDeepStrictEqual(currentPricing, nextPricing)) {
+            const { pricing: _prevPricing, ...rest } = updated ?? model;
+            updated = nextPricing ? { ...rest, pricing: structuredClone(nextPricing) } : rest;
+          }
+        }
+        if (updated) {
+          store.product.saveInTransaction('model', updated, model.id, model.revision);
+        }
+      }
+    }
     savePromptWorkspace(store, next);
     if (hasIllustrationPromptInput || promotedLegacy) {
       clearLegacyIllustrationPromptModels(store);

@@ -716,6 +716,7 @@ ${warnings[1]}`
       />
       <RisuImport
         showTrigger={false}
+        defaultKind="preset"
         openRequest={importRequest}
         reload={reload}
         onOpenBackups={onOpenBackups}

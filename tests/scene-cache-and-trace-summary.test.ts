@@ -109,6 +109,69 @@ describe('aggregateSceneCacheUsage and SceneCache', () => {
     expect(singleHtml).not.toContain('첫 요청');
   });
 
+  test('hides cache hit rate instead of exceeding 100% when cumulative inputTokens is null, and only computes first-request rate from the actual first attempt', () => {
+    // 1. Cumulative inputTokens becomes null if any read call omitted inputTokens: SceneCache must NOT divide by the last call's inputTokens.
+    const missingDenom = aggregateSceneCacheUsage([
+      {
+        protocol: 'vertex-gemini-v1',
+        inputTokens: null,
+        rawUsage: { total_cached_tokens: 20_000 },
+      },
+      {
+        protocol: 'vertex-gemini-v1',
+        inputTokens: 32_000,
+        rawUsage: { total_input_tokens: 32_000, total_cached_tokens: 28_000 },
+      },
+      {
+        protocol: 'vertex-gemini-v1',
+        inputTokens: 34_000,
+        rawUsage: { total_input_tokens: 34_000, total_cached_tokens: 30_000 },
+      },
+    ]);
+    expect(missingDenom).toEqual({
+      readTokens: 78_000,
+      writeTokens: null,
+      inputTokens: null,
+      writingCalls: 3,
+    });
+    const html = renderToStaticMarkup(
+      createElement(SceneCache, { cache: missingDenom!, inputTokens: 34_000 })
+    );
+    expect(html).toContain('읽기 78,000');
+    expect(html).not.toContain('%');
+    expect(html).not.toContain('첫 요청');
+
+    // 2. When attempt #1 has no usage at all (e.g. failed/unreported), attempt #2 must NOT be mislabeled as "첫 요청".
+    const skippedFirst = aggregateSceneCacheUsage([
+      {
+        protocol: 'vertex-gemini-v1',
+        inputTokens: null,
+        rawUsage: null,
+      },
+      {
+        protocol: 'vertex-gemini-v1',
+        inputTokens: 32_000,
+        rawUsage: { total_input_tokens: 32_000, total_cached_tokens: 28_000 },
+      },
+      {
+        protocol: 'vertex-gemini-v1',
+        inputTokens: 34_000,
+        rawUsage: { total_input_tokens: 34_000, total_cached_tokens: 30_000 },
+      },
+    ]);
+    expect(skippedFirst).toEqual({
+      readTokens: 58_000,
+      writeTokens: null,
+      inputTokens: 66_000,
+      writingCalls: 2,
+    });
+    const skippedHtml = renderToStaticMarkup(
+      createElement(SceneCache, { cache: skippedFirst!, inputTokens: 34_000 })
+    );
+    expect(skippedHtml).toContain('읽기 58,000 (88%)');
+    expect(skippedHtml).not.toContain('첫 요청');
+  });
+
   test('retains earlier writing cache when the final writing call was refused without usage, and sums Anthropic writes', () => {
     const partialRefusal = aggregateSceneCacheUsage([
       {
