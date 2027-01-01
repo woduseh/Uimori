@@ -66,7 +66,7 @@ function formatBytes(value: number | null): string {
 
 export function SystemDiagnosticsSection({ active = true }: { active?: boolean }) {
   const [sortBy, setSortBy] = useState<DiagnosticsRouteSort>('count');
-  const [routesOpen, setRoutesOpen] = useState(true);
+  const [routesOpen, setRoutesOpen] = useState(false);
   const query = useQuery<RequestMetricsReport>({
     queryKey: queryKeys.diagnosticsMetrics,
     queryFn: ({ signal }) =>
@@ -133,7 +133,7 @@ export function SystemDiagnosticsSection({ active = true }: { active?: boolean }
             <section aria-label={'수집 표본'}>
               <h4>{'수집 표본'}</h4>
               <strong>{formatNumber(data.samples)}</strong>
-              <small>{`최대 ${formatNumber(data.capacity)}건 링 버퍼`}</small>
+              <small>{`최근 최대 ${formatNumber(data.capacity)}건 기준`}</small>
             </section>
             <section aria-label={'최대 p95 지연'}>
               <h4>{'최대 p95 지연'}</h4>

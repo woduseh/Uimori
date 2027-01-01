@@ -50,7 +50,6 @@ async function expectSourceRaw(page: Page, text: string) {
   const source = page.getByTestId('source').first();
   await sourceAction(source, '원문 연결 정보');
   const dialog = page.getByRole('dialog', { name: '원문 연결 정보', exact: true });
-  await dialog.getByText('현재 원문', { exact: true }).click();
   await expect(dialog.getByTestId('source-raw')).toHaveText(text);
   await dialog.getByRole('button', { name: '원문 연결 정보 닫기' }).click();
 }

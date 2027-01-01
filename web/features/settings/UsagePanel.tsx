@@ -13,6 +13,7 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { UsageChart } from './UsageChart.js';
 import {
   exactCost,
+  groupUsageKinds,
   knownCost,
   unreportedUsageBreakdown,
   usageCompact,
@@ -397,10 +398,17 @@ export function UsagePanel({
                 <h4>{'용도별'}</h4>
                 <TotalsTable
                   label={'용도'}
-                  rows={current.kinds.map((item) => ({
-                    ...item,
-                    id: item.kind,
-                    label: usageKindLabel(item.kind),
+                  rows={groupUsageKinds(current.kinds).map((group) => ({
+                    ...group,
+                    detail:
+                      group.id === 'other' || group.members.length > 1
+                        ? group.members
+                            .map(
+                              (member) =>
+                                `${usageKindLabel(member.kind)} ${usageNumber(member.calls)}회`
+                            )
+                            .join(', ')
+                        : undefined,
                   }))}
                 />
               </details>
@@ -423,15 +431,19 @@ export function UsagePanel({
           className="usage-section usage-suggestion-stats"
           aria-label={'다음 입력 제안 누적 기록'}
         >
-          <div className="usage-suggestion-stats-header">
-            <h4>{'다음 입력 제안 누적 기록'}</h4>
-            {suggestionAcceptRate && (
-              <span>{`채택 ${formatNumber(suggestionAccepted)} / ${formatNumber(suggestionStats.shown)} (${suggestionAcceptRate})`}</span>
-            )}
-          </div>
-          <p className="usage-note">
-            {`표시 ${formatNumber(suggestionStats.shown)}회, 그대로 전송 ${formatNumber(suggestionStats.sent)}회, 수정 후 전송 ${formatNumber(suggestionStats.edited)}회, 닫거나 지움 ${formatNumber(suggestionStats.dismissed)}회, 표시 전 폐기 ${formatNumber(suggestionStats.discarded)}회`}
-          </p>
+          <details className="usage-suggestion-fold">
+            <summary className="usage-suggestion-summary">
+              <span className="usage-suggestion-title">{'다음 입력 제안 기록'}</span>
+              <span className="usage-suggestion-meta">
+                {suggestionAcceptRate
+                  ? `채택 ${formatNumber(suggestionAccepted)} / ${formatNumber(suggestionStats.shown)} (${suggestionAcceptRate})`
+                  : `표시 ${formatNumber(suggestionStats.shown)}회`}
+              </span>
+            </summary>
+            <p className="usage-note usage-suggestion-detail">
+              {`표시 ${formatNumber(suggestionStats.shown)}회, 그대로 전송 ${formatNumber(suggestionStats.sent)}회, 수정 후 전송 ${formatNumber(suggestionStats.edited)}회, 닫거나 지움 ${formatNumber(suggestionStats.dismissed)}회, 표시 전 폐기 ${formatNumber(suggestionStats.discarded)}회`}
+            </p>
+          </details>
         </section>
       )}
     </section>

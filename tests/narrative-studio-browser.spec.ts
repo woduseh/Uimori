@@ -789,8 +789,9 @@ test('NARRUI03 turn frame API, semantic request preview, one-shot reveal consump
     await expect(previewDialog).toBeVisible();
     const semanticCard = previewDialog.getByTestId('request-preview-semantic');
     await expect(semanticCard).toBeVisible();
-    await expect(semanticCard).toContainText('Turn Frame과 캐시 경계');
-    await expect(semanticCard).toContainText('Semantic IR');
+    await expect(semanticCard).toContainText('이번 장면 설정');
+    await expect(semanticCard).not.toContainText('Semantic IR');
+    await expect(semanticCard).not.toContainText('캐시 앵커');
     await expect(semanticCard).toContainText('3인칭 제한');
     await expect(semanticCard).toContainText('참고한 인물과 설정');
     await expect(semanticCard.getByText('서하', { exact: true })).toBeVisible();
@@ -799,7 +800,8 @@ test('NARRUI03 turn frame API, semantic request preview, one-shot reveal consump
     await expect(archive).toBeVisible();
     expect(await archive.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await expect(semanticCard).toContainText('비공개 비밀 1건 차단');
-    await expect(semanticCard).toContainText('캐시 앵커');
+    const receiptFold = semanticCard.getByTestId('request-preview-delivery-receipt');
+    await expect(receiptFold).toContainText('설정 반영 확인');
     await expect(previewDialog).not.toContainText('지하실 열쇠를 숨겼다');
     await page.keyboard.press('Escape');
     await expect(previewDialog).toBeHidden();
@@ -936,7 +938,7 @@ test('NARRUI04 directing panel narrative state CRUD, edit-stale detection, and b
   ).toBeVisible();
   await expect(
     directing.getByRole('region', { name: '이야기 기억과 컨텍스트', exact: true })
-  ).toBeVisible();
+  ).toHaveCount(0);
 
   await directing.getByRole('tab', { name: /^서사 상태/ }).click();
   const stateTab = directing.getByTestId('narrative-state-tab');
@@ -1308,6 +1310,9 @@ test('NARRUI07 flashback anchor, zero-LLM character eyes inspector, and manuscri
   await expect(previewDialog.getByTestId('request-preview-flashback-badge')).toContainText(
     '회상: 1장 직후'
   );
+  const previewEyesFold = previewDialog.getByTestId('request-preview-eyes-fold');
+  await expect(previewEyesFold).toBeVisible();
+  await previewEyesFold.locator('> summary').click();
   const previewEyes = previewDialog.getByTestId('narrative-eyes-panel');
   await expect(previewEyes).toBeVisible();
   await previewEyes.getByTestId('narrative-eyes-character-select').selectOption(yujin!.id);

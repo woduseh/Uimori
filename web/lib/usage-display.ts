@@ -169,3 +169,100 @@ export function bucketLabel(item: UsageBucket) {
   if (item.partial > 0) parts.push(`부분 추정 ${formatNumber(item.partial)}회`);
   return parts.join(', ');
 }
+
+export type UsageKindGroupId =
+  | 'writing'
+  | 'translation'
+  | 'image'
+  | 'suggestion'
+  | 'revision'
+  | 'other';
+
+export type GroupedUsageKind = UsageTotals & {
+  id: UsageKindGroupId;
+  label: string;
+  members: { kind: string; calls: number }[];
+};
+
+const USAGE_KIND_GROUP_ORDER: readonly UsageKindGroupId[] = [
+  'writing',
+  'translation',
+  'image',
+  'suggestion',
+  'revision',
+  'other',
+];
+
+const USAGE_KIND_GROUP_LABELS: Record<UsageKindGroupId, string> = {
+  writing: '본문 작성',
+  translation: '번역',
+  image: '삽화',
+  suggestion: '다음 입력 제안',
+  revision: '문장 수정',
+  other: '보조 및 기타',
+};
+
+export function usageKindGroupId(kind: string): UsageKindGroupId {
+  if (kind === 'writing' || kind === 'web-search') return 'writing';
+  if (kind === 'translation' || kind === 'input-translation') return 'translation';
+  if (kind === 'image') return 'image';
+  if (kind === 'input-suggestion') return 'suggestion';
+  if (kind === 'selection-revision') return 'revision';
+  return 'other';
+}
+
+export function groupUsageKinds(
+  kinds: readonly (UsageTotals & { kind: string })[]
+): GroupedUsageKind[] {
+  const byGroup = new Map<UsageKindGroupId, GroupedUsageKind>();
+  for (const item of kinds) {
+    const id = usageKindGroupId(item.kind);
+    const existing = byGroup.get(id);
+    if (!existing) {
+      byGroup.set(id, {
+        id,
+        label: USAGE_KIND_GROUP_LABELS[id],
+        calls: item.calls,
+        inputTokens: item.inputTokens,
+        outputTokens: item.outputTokens,
+        unknownInputCalls: item.unknownInputCalls,
+        unknownOutputCalls: item.unknownOutputCalls,
+        reportedUsd: item.reportedUsd,
+        estimatedUsd: item.estimatedUsd,
+        partialUsd: item.partialUsd,
+        partialCalls: item.partialCalls,
+        unknownCostCalls: item.unknownCostCalls,
+        runningCalls: item.runningCalls,
+        unreportedRefusedCalls: item.unreportedRefusedCalls ?? 0,
+        unreportedCancelledCalls: item.unreportedCancelledCalls ?? 0,
+        unreportedErrorCalls: item.unreportedErrorCalls ?? 0,
+        members: [{ kind: item.kind, calls: item.calls }],
+      });
+      continue;
+    }
+    existing.calls += item.calls;
+    existing.inputTokens += item.inputTokens;
+    existing.outputTokens += item.outputTokens;
+    existing.unknownInputCalls += item.unknownInputCalls;
+    existing.unknownOutputCalls += item.unknownOutputCalls;
+    existing.reportedUsd += item.reportedUsd;
+    existing.estimatedUsd += item.estimatedUsd;
+    existing.partialUsd += item.partialUsd;
+    existing.partialCalls += item.partialCalls;
+    existing.unknownCostCalls += item.unknownCostCalls;
+    existing.runningCalls += item.runningCalls;
+    existing.unreportedRefusedCalls =
+      (existing.unreportedRefusedCalls ?? 0) + (item.unreportedRefusedCalls ?? 0);
+    existing.unreportedCancelledCalls =
+      (existing.unreportedCancelledCalls ?? 0) + (item.unreportedCancelledCalls ?? 0);
+    existing.unreportedErrorCalls =
+      (existing.unreportedErrorCalls ?? 0) + (item.unreportedErrorCalls ?? 0);
+    existing.members.push({ kind: item.kind, calls: item.calls });
+  }
+  return USAGE_KIND_GROUP_ORDER.flatMap((id) => {
+    const group = byGroup.get(id);
+    if (!group) return [];
+    group.members.sort((a, b) => b.calls - a.calls);
+    return [group];
+  });
+}
