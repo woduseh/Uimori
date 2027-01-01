@@ -3490,3 +3490,120 @@ test('Illustration supplement auto-expands for active, failed, cancelled, and un
     supplement.getByRole('button', { name: '번역 위치 연결 중…', exact: true })
   ).toBeVisible();
 });
+
+test('illustration settings warn on same-model fallback selection and persist refusalFallbackModel', async ({
+  page,
+  request,
+}) => {
+  const originalSettingsRes = await request.get('/api/illustration-settings');
+  expect(originalSettingsRes.ok()).toBe(true);
+  const originalSettings = (await originalSettingsRes.json()) as IllustrationSettings;
+  const originalWorkspaceRes = await request.get('/api/model-workspace');
+  expect(originalWorkspaceRes.ok()).toBe(true);
+  const originalWorkspace = (await originalWorkspaceRes.json()) as {
+    revision: number;
+    illustrationPromptModel?: { id: string } | null;
+  };
+
+  const connRes = await request.post('/api/connections', {
+    data: {
+      title: `IllusFallback Conn ${Date.now()}`,
+      protocol: 'openai-responses-v1',
+      endpoint: 'http://127.0.0.1:9/v1',
+      apiKey: 'SYNTHETIC_KEY',
+      enabled: true,
+    },
+  });
+  expect(connRes.ok(), await connRes.text()).toBe(true);
+  const conn = (await connRes.json()) as { id: string; revision: number };
+
+  const createModel = async (title: string) => {
+    const res = await request.post('/api/model-presets', {
+      data: {
+        title,
+        connectionId: conn.id,
+        modelId: 'synthetic-model',
+        maxOutputTokens: 8192,
+        temperature: null,
+        enabled: true,
+      },
+    });
+    expect(res.ok(), await res.text()).toBe(true);
+    return (await res.json()) as { id: string; revision: number };
+  };
+  const primaryModel = await createModel('Illus Primary Prompt');
+  const fallbackModel = await createModel('Illus Refusal Fallback');
+
+  try {
+    const setPrompt = await request.put('/api/model-workspace', {
+      data: {
+        expectedRevision: originalWorkspace.revision,
+        illustrationPromptModel: { id: primaryModel.id },
+      },
+    });
+    expect(setPrompt.ok(), await setPrompt.text()).toBe(true);
+
+    await page.goto('/');
+    await navigationAction(page, '설정');
+    await selectSettingsSection(page, '삽화');
+    const section = page.getByRole('region', { name: '삽화 설정', exact: true });
+    await expect(section).toBeVisible();
+
+    const refusalSelect = section.getByLabel('거절 시 대체 모델 (선택)', { exact: true });
+    const splitSelect = section.getByLabel('장면 분할 보조 모델 (선택)', { exact: true });
+
+    await refusalSelect.selectOption(primaryModel.id);
+    await expect(section).toContainText(
+      '현재 삽화 프롬프트 모델과 같아요. 거절 시 우회하려면 다른 모델을 선택하세요.'
+    );
+    await splitSelect.selectOption(primaryModel.id);
+    await expect(section).toContainText(
+      '현재 삽화 프롬프트 모델과 같아요. 비워둔 상태(자동 경량화)와 동일하게 동작해요.'
+    );
+
+    await refusalSelect.selectOption(fallbackModel.id);
+    await splitSelect.selectOption('');
+    await expect(section).not.toContainText(
+      '현재 삽화 프롬프트 모델과 같아요. 거절 시 우회하려면 다른 모델을 선택하세요.'
+    );
+    await expect(section).not.toContainText(
+      '현재 삽화 프롬프트 모델과 같아요. 비워둔 상태(자동 경량화)와 동일하게 동작해요.'
+    );
+
+    await section.getByRole('button', { name: '삽화 설정 저장', exact: true }).click();
+    await expect
+      .poll(async () => {
+        const res = await request.get('/api/illustration-settings');
+        return ((await res.json()) as IllustrationSettings).refusalFallbackModel?.id ?? null;
+      })
+      .toBe(fallbackModel.id);
+
+    await page.reload();
+    await navigationAction(page, '설정');
+    await selectSettingsSection(page, '삽화');
+    await expect(
+      page
+        .getByRole('region', { name: '삽화 설정', exact: true })
+        .getByLabel('거절 시 대체 모델 (선택)', { exact: true })
+    ).toHaveValue(fallbackModel.id);
+  } finally {
+    const latestSettingsRes = await request.get('/api/illustration-settings');
+    if (latestSettingsRes.ok()) {
+      const latestSettings = (await latestSettingsRes.json()) as IllustrationSettings;
+      const { revision: _r, ...origBody } = originalSettings;
+      await request.put('/api/illustration-settings', {
+        data: { expectedRevision: latestSettings.revision, ...origBody },
+      });
+    }
+    const latestWorkspaceRes = await request.get('/api/model-workspace');
+    if (latestWorkspaceRes.ok()) {
+      const latestWorkspace = (await latestWorkspaceRes.json()) as { revision: number };
+      await request.put('/api/model-workspace', {
+        data: {
+          expectedRevision: latestWorkspace.revision,
+          illustrationPromptModel: originalWorkspace.illustrationPromptModel ?? null,
+        },
+      });
+    }
+  }
+});

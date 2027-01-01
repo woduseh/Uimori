@@ -31,12 +31,14 @@ import {
   illustrationJob,
   illustrationsForChat,
   reserveIllustrationPlan,
+  reserveSelectedIllustrations,
 } from '../server/illustration/illustrations.js';
 import {
   illustrationSettingsView,
   NOVELAI_CREDENTIAL_ID,
   updateIllustrationSettings,
 } from '../server/illustration/illustration-settings.js';
+import { deleteLibraryItem } from '../server/library/library-deletion.js';
 import { HELPER_ILLUSTRATION_MOMENTS_MAX } from '../server/helper/helper-illustration-generation.js';
 import { modelInUse } from '../server/helper/helper-model-in-use.js';
 import { NOVELAI_ORIGIN } from '../server/illustration/novelai-client.js';
@@ -1118,6 +1120,297 @@ describe('illustration runner midstream SAFETY salvage and continuation', () => 
     );
     const planJob = reserveIllustrationPlan(store, source, 'manual', { maxTargets: 2 });
     expect(illustrationJob(store, planJob.id).input.storyboardFallbackModel).toBeUndefined();
+  });
+
+  test('falls back to refusalFallbackModel on PROHIBITED_CONTENT during storyboard planning and propagates it to child renders', async () => {
+    const store = createTestStore();
+    const { chat, source } = chatWithStory(store, multiParagraphStory);
+    fixtureIllustrationPreset(store, { generator: 'novelai' });
+    new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-synthetic');
+    mockNovelAI();
+
+    const { model: primaryModel, requests: primaryRequests } = await scriptedPromptModel(
+      store,
+      () => [
+        { type: 'refusal', message: 'PROHIBITED_CONTENT' },
+        { type: 'done', reason: 'refusal' },
+      ]
+    );
+    const { model: refusalFallback, requests: fallbackRequests } = await scriptedPromptModel(
+      store,
+      () => [
+        {
+          type: 'text_delta',
+          delta: JSON.stringify({
+            heroIndex: 0,
+            targets: [
+              {
+                startAnchor: 's0',
+                endAnchor: 's1',
+                focus: 'Kitchen shortcake',
+                visualBrief: 'Two girls at the amber-lit dining table',
+                prompt: {
+                  aspect: 'portrait',
+                  basePrompt: '2girls, warm midnight kitchen, shortcake on table',
+                  negativePrompt: 'text, watermark',
+                  characters: [
+                    { name: 'So-ah', prompt: 'girl, black hime cut, cardigan' },
+                    { name: 'Kano', prompt: 'girl, long black hair, yukata' },
+                  ],
+                  caption: 'Midnight shortcake.',
+                },
+              },
+            ],
+          }),
+        },
+        { type: 'done', reason: 'stop' },
+      ]
+    );
+
+    const currentSettings = illustrationSettingsView(store);
+    const { revision, novelaiTokenConfigured: _tok, promptModel: _pm, ...rest } = currentSettings;
+    updateIllustrationSettings(store, {
+      ...rest,
+      expectedRevision: revision,
+      novelai: { ...rest.novelai, promptModel: { id: primaryModel.id } },
+      refusalFallbackModel: { id: refusalFallback.id },
+    });
+    expect(illustrationSettingsView(store).refusalFallbackModel).toEqual({
+      id: refusalFallback.id,
+    });
+
+    const planJob = reserveIllustrationPlan(store, source, 'manual', { maxTargets: 2 });
+    expect(illustrationJob(store, planJob.id).input.refusalFallbackModel?.id).toBe(
+      refusalFallback.id
+    );
+
+    const outcome = await runIllustrationJob(store, planJob.id, 'worker', runnerHooks(store));
+    expect(outcome).toEqual({ status: 'completed', code: null, images: 0 });
+    expect(primaryRequests).toHaveLength(1);
+    expect(fallbackRequests).toHaveLength(1);
+    expect(illustrationJob(store, planJob.id).diagnostic?.refusalReason).toBeUndefined();
+    expect(illustrationJob(store, planJob.id).diagnostic?.partialRecovery).toEqual({
+      reason: 'PROHIBITED_CONTENT',
+      refusalFallback: true,
+      fallbackModel: refusalFallback.modelId,
+    });
+
+    const renders = illustrationsForChat(store, chat.id).filter((item) => item.task === 'render');
+    expect(renders).toHaveLength(1);
+    const childInput = illustrationJob(store, renders[0]!.id).input;
+    expect(childInput.refusalFallbackModel?.id).toBe(refusalFallback.id);
+    expect(childInput.target?.prompt?.prompt).toContain('warm midnight kitchen');
+  });
+
+  test('avoids routing fallback split recovery back to an input-blocked primary model when storyboardFallbackModel matches primary', async () => {
+    const store = createTestStore();
+    const { source } = chatWithStory(store, multiParagraphStory);
+    fixtureIllustrationPreset(store, { generator: 'novelai' });
+    new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-synthetic');
+
+    const { model: primaryModel, requests: primaryRequests } = await scriptedPromptModel(
+      store,
+      () => [
+        { type: 'refusal', message: 'PROHIBITED_CONTENT' },
+        { type: 'done', reason: 'refusal' },
+      ]
+    );
+    const { model: refusalFallback, requests: fallbackRequests } = await scriptedPromptModel(
+      store,
+      (_body, idx) => {
+        if (idx === 0) {
+          return [
+            {
+              type: 'text_delta',
+              delta:
+                '{"heroIndex":0,"targets":[{"startAnchor":"s0","endAnchor":"s1","focus":"Kitchen shortcake","visualBrief":"Two girls at the table","prompt":{"aspect":"portrait","basePrompt":"2girls, midnight kitchen","negativePrompt":"text","caption":"Midnight shortcake."}},{"startAnchor":"s2"',
+            },
+            { type: 'refusal', message: 'SAFETY' },
+            { type: 'done', reason: 'refusal' },
+          ];
+        }
+        return [
+          {
+            type: 'text_delta',
+            delta: JSON.stringify({
+              heroIndex: 0,
+              targets: [
+                {
+                  startAnchor: 's2',
+                  endAnchor: 's3',
+                  focus: 'Balcony rain',
+                  visualBrief: 'Rain tapping on glass balcony doors',
+                },
+              ],
+            }),
+          },
+          { type: 'done', reason: 'stop' },
+        ];
+      }
+    );
+
+    const currentSettings = illustrationSettingsView(store);
+    const { revision, novelaiTokenConfigured: _tok, promptModel: _pm, ...rest } = currentSettings;
+    updateIllustrationSettings(store, {
+      ...rest,
+      expectedRevision: revision,
+      novelai: { ...rest.novelai, promptModel: { id: primaryModel.id } },
+      refusalFallbackModel: { id: refusalFallback.id },
+      // Deliberately mirrors a setup where storyboardFallbackModel equals the blocked primary model.
+      storyboardFallbackModel: { id: primaryModel.id },
+    });
+
+    const planJob = reserveIllustrationPlan(store, source, 'manual', { maxTargets: 2 });
+    const outcome = await runIllustrationJob(store, planJob.id, 'worker', runnerHooks(store));
+    expect(outcome).toEqual({ status: 'completed', code: null, images: 0 });
+    expect(primaryRequests).toHaveLength(1);
+    expect(fallbackRequests).toHaveLength(2);
+    expect(illustrationJob(store, planJob.id).diagnostic?.partialRecovery).toEqual({
+      reason: 'SAFETY',
+      salvagedTargets: 1,
+      continuedTargets: 1,
+      splitFallback: true,
+      refusalFallback: true,
+      fallbackModel: refusalFallback.modelId,
+    });
+  });
+
+  test('falls back to refusalFallbackModel on prompt-stage refusal using its own connection', async () => {
+    const store = createTestStore();
+    const { source } = chatWithStory(store, multiParagraphStory);
+    fixtureIllustrationPreset(store, { generator: 'novelai' });
+    new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-synthetic');
+    const naiCalls = mockNovelAI();
+
+    const { model: primaryModel, requests: primaryRequests } = await scriptedPromptModel(
+      store,
+      () => [
+        { type: 'refusal', message: 'PROHIBITED_CONTENT' },
+        { type: 'done', reason: 'refusal' },
+      ]
+    );
+    const { model: refusalFallback, requests: fallbackRequests } = await scriptedPromptModel(
+      store,
+      () => [
+        {
+          type: 'text_delta',
+          delta: JSON.stringify({
+            aspect: 'portrait',
+            basePrompt: '2girls, amber kitchen, warm tea',
+            negativePrompt: 'text, watermark',
+            characters: [{ name: 'So-ah', prompt: 'girl, black hime cut, cardigan' }],
+            caption: 'Warm midnight tea.',
+          }),
+        },
+        { type: 'done', reason: 'stop' },
+      ]
+    );
+
+    const currentSettings = illustrationSettingsView(store);
+    const { revision, novelaiTokenConfigured: _tok, promptModel: _pm, ...rest } = currentSettings;
+    updateIllustrationSettings(store, {
+      ...rest,
+      expectedRevision: revision,
+      novelai: { ...rest.novelai, promptModel: { id: primaryModel.id } },
+      refusalFallbackModel: { id: refusalFallback.id },
+    });
+
+    const blocks = splitSource(source);
+    const [renderJob] = reserveSelectedIllustrations(store, source, [
+      {
+        startAnchor: blocks[0]!.anchor,
+        endAnchor: blocks[1]!.anchor,
+        focus: 'Midnight tea',
+      },
+    ]);
+    expect(illustrationJob(store, renderJob!.id).input.refusalFallbackModel?.id).toBe(
+      refusalFallback.id
+    );
+
+    const outcome = await runIllustrationJob(store, renderJob!.id, 'worker', runnerHooks(store));
+    expect(outcome).toEqual({ status: 'completed', code: null, images: 1 });
+    expect(primaryRequests).toHaveLength(1);
+    expect(fallbackRequests).toHaveLength(1);
+    expect(naiCalls).toHaveLength(1);
+    expect(illustrationJob(store, renderJob!.id).diagnostic?.partialRecovery).toEqual({
+      reason: 'PROHIBITED_CONTENT',
+      refusalFallback: true,
+      fallbackModel: refusalFallback.modelId,
+    });
+  });
+
+  test('skips duplicate call when refusalFallbackModel matches primary model, drops disabled fallback, and clears it on model deletion', async () => {
+    const store = createTestStore();
+    const { source } = chatWithStory(store, multiParagraphStory);
+    fixtureIllustrationPreset(store, { generator: 'novelai' });
+    new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-synthetic');
+
+    const { model: primaryModel, requests: primaryRequests } = await scriptedPromptModel(
+      store,
+      () => [
+        { type: 'refusal', message: 'PROHIBITED_CONTENT' },
+        { type: 'done', reason: 'refusal' },
+      ]
+    );
+    const { model: fallbackModel } = await scriptedPromptModel(store, () => [
+      { type: 'done', reason: 'stop' },
+    ]);
+
+    const currentSettings = illustrationSettingsView(store);
+    const { revision, novelaiTokenConfigured: _tok, promptModel: _pm, ...rest } = currentSettings;
+    updateIllustrationSettings(store, {
+      ...rest,
+      expectedRevision: revision,
+      novelai: { ...rest.novelai, promptModel: { id: primaryModel.id } },
+      refusalFallbackModel: { id: primaryModel.id },
+    });
+
+    const sameModelPlan = reserveIllustrationPlan(store, source, 'manual', { maxTargets: 2 });
+    const sameOutcome = await runIllustrationJob(
+      store,
+      sameModelPlan.id,
+      'worker',
+      runnerHooks(store)
+    );
+    expect(sameOutcome).toEqual({
+      status: 'failed',
+      code: 'ILLUSTRATION_PROMPT_REFUSED',
+      images: 0,
+    });
+    expect(primaryRequests).toHaveLength(1);
+
+    // Switch to a distinct fallback model, then disable it -> reservation succeeds without it.
+    const nextSettings = illustrationSettingsView(store);
+    const {
+      revision: rev2,
+      novelaiTokenConfigured: _t2,
+      promptModel: _p2,
+      ...rest2
+    } = nextSettings;
+    updateIllustrationSettings(store, {
+      ...rest2,
+      expectedRevision: rev2,
+      refusalFallbackModel: { id: fallbackModel.id },
+    });
+    const disabled = store.product.model(
+      {
+        title: fallbackModel.title,
+        connectionId: fallbackModel.connectionId,
+        modelId: fallbackModel.modelId,
+        maxOutputTokens: fallbackModel.maxOutputTokens,
+        temperature: fallbackModel.temperature,
+        enabled: false,
+        expectedRevision: fallbackModel.revision,
+      },
+      fallbackModel.id
+    );
+    const planAfterDisable = reserveIllustrationPlan(store, source, 'manual', { maxTargets: 2 });
+    expect(illustrationJob(store, planAfterDisable.id).input.refusalFallbackModel).toBeUndefined();
+
+    // Deleting the model clears illustration_settings.refusalFallbackModel automatically.
+    expect(modelInUse(store, fallbackModel.id)).toBeNull();
+    deleteLibraryItem(store, 'model', fallbackModel.id, { expectedRevision: disabled.revision });
+    expect(illustrationSettingsView(store).refusalFallbackModel).toBeNull();
   });
 
   test('unifies illustration cut limits across contracts, helper generation, storyboard countGuidance, and slot counting', () => {

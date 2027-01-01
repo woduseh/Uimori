@@ -86,6 +86,7 @@ export function validateIllustrationSettings(
     'automaticCountMode',
     'automaticMinTargets',
     'maxAutoRetries',
+    'refusalFallbackModel',
     'storyboardFallbackModel',
     'codex',
     'comfyui',
@@ -213,6 +214,7 @@ export function validateIllustrationSettings(
     automaticMaxTargets,
     maxPerSource: number(b.maxPerSource, 'maxPerSource', 1, ILLUSTRATION_MAX_PER_SOURCE),
     maxAutoRetries: number(b.maxAutoRetries, 'maxAutoRetries', 0, ILLUSTRATION_MAX_AUTO_RETRIES),
+    refusalFallbackModel: optionalModelRef(b.refusalFallbackModel),
     storyboardFallbackModel: optionalModelRef(b.storyboardFallbackModel),
     codex: {
       model: optionalModelRef(codex.model),
@@ -341,6 +343,7 @@ export function updateIllustrationSettings(
     assertModelSelection(store.product, next.codex.promptModel, prior.codex.promptModel);
     assertModelSelection(store.product, next.comfyui.promptModel, prior.comfyui.promptModel);
     assertModelSelection(store.product, next.novelai.promptModel, prior.novelai.promptModel);
+    assertModelSelection(store.product, next.refusalFallbackModel, prior.refusalFallbackModel);
     assertModelSelection(
       store.product,
       next.storyboardFallbackModel,
@@ -351,6 +354,23 @@ export function updateIllustrationSettings(
     store.invalidated('illustration-settings');
     return next;
   });
+}
+
+export function clearIllustrationRefusalFallbackIfHidden(store: Store): boolean {
+  const previous = illustrationSettings(store);
+  if (
+    !previous.refusalFallbackModel ||
+    !store.product.isHidden('model', previous.refusalFallbackModel.id)
+  )
+    return false;
+  const next: IllustrationSettings = {
+    ...previous,
+    revision: previous.revision + 1,
+    refusalFallbackModel: null,
+  };
+  store.db.prepare('UPDATE illustration_settings SET body=? WHERE id=1').run(json(next));
+  store.invalidated('illustration-settings');
+  return true;
 }
 
 export function illustrationReferenceCandidates(store: Store, chatId: string): Asset[] {

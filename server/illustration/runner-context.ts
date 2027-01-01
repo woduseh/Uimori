@@ -643,23 +643,25 @@ export function createIllustrationRunnerContext(
       return { kind: 'generate', prompt };
     }
     const codex = input.generator === 'codex';
-    const request = codex
-      ? codexIllustrationPromptRequest(
-          model,
-          context,
-          generationWithDefaultAutomaticCache(model, model.connection.protocol)
-        )
-      : input.generator === 'novelai'
-        ? novelAIIllustrationPromptRequest(
-            model,
+    const buildPromptRequest = (activeModel: ModelSnapshot): ProviderRequest =>
+      codex
+        ? codexIllustrationPromptRequest(
+            activeModel,
             context,
-            generationWithDefaultAutomaticCache(model, model.connection.protocol)
+            generationWithDefaultAutomaticCache(activeModel, activeModel.connection.protocol)
           )
-        : illustrationPromptRequest(
-            model,
-            context,
-            generationWithDefaultAutomaticCache(model, model.connection.protocol)
-          );
+        : input.generator === 'novelai'
+          ? novelAIIllustrationPromptRequest(
+              activeModel,
+              context,
+              generationWithDefaultAutomaticCache(activeModel, activeModel.connection.protocol)
+            )
+          : illustrationPromptRequest(
+              activeModel,
+              context,
+              generationWithDefaultAutomaticCache(activeModel, activeModel.connection.protocol)
+            );
+    const request = buildPromptRequest(model);
     const requestHash = createHash('sha256').update(JSON.stringify(request)).digest('hex');
     if (diagnostic.prompt && diagnostic.promptRequestHash === requestHash)
       return { kind: 'generate', prompt: diagnostic.prompt };
@@ -672,12 +674,32 @@ export function createIllustrationRunnerContext(
       novelai: input.generator === 'novelai',
       novelaiModel: input.novelai ? novelAIEffectiveModel(input.novelai) : undefined,
     };
-    const outcome = await executeIllustrationText(model, request, connection);
-    let plan: IllustrationPlan;
-    if (outcome.kind === 'completed') {
-      plan = parseIllustrationPlan(outcome.text, context.allowSkip, parseOptions);
-    } else {
-      if (!outcome.text.trim()) throwInterrupted(outcome);
+    const runPromptAttempt = async (
+      activeModel: ModelSnapshot,
+      activeRequest: ProviderRequest,
+      activeConnection?: Connection
+    ): Promise<
+      | {
+          ok: true;
+          plan: IllustrationPlan;
+          partialRecovery?: NonNullable<IllustrationDiagnostic['partialRecovery']>;
+        }
+      | {
+          ok: false;
+          outcome: Extract<IllustrationTextOutcome, { kind: 'interrupted' }>;
+          refused: boolean;
+        }
+    > => {
+      const outcome = await executeIllustrationText(activeModel, activeRequest, activeConnection);
+      if (outcome.kind === 'completed') {
+        return {
+          ok: true,
+          plan: parseIllustrationPlan(outcome.text, context.allowSkip, parseOptions),
+        };
+      }
+      if (!outcome.text.trim()) {
+        return { ok: false, outcome, refused: outcome.status === 'refused' };
+      }
       const reason = outcome.refusalReason ?? outcome.status.toUpperCase();
       const partial = parsePartialIllustrationPrompt(outcome.text, context.allowSkip, {
         ...parseOptions,
@@ -685,64 +707,108 @@ export function createIllustrationRunnerContext(
         omitTruncatedText: outcome.status === 'refused',
       });
       if (partial.kind === 'skip') {
-        plan = partial;
-        diagnostic.partialRecovery = { reason };
-        delete diagnostic.refusalReason;
-      } else if (partial.kind === 'usable') {
-        plan = { kind: 'generate', prompt: partial.prompt };
-        diagnostic.partialRecovery = {
-          reason,
-          ...(partial.captionFallback ? { captionFallback: true } : {}),
+        return { ok: true, plan: partial, partialRecovery: { reason } };
+      }
+      if (partial.kind === 'usable') {
+        return {
+          ok: true,
+          plan: { kind: 'generate', prompt: partial.prompt },
+          partialRecovery: {
+            reason,
+            ...(partial.captionFallback ? { captionFallback: true } : {}),
+          },
         };
-        delete diagnostic.refusalReason;
-      } else if (
+      }
+      if (
         partial.kind === 'partial' &&
         partial.substantive &&
         !INPUT_BLOCK_REFUSALS.has(outcome.refusalReason ?? '')
       ) {
         hooks.signal.throwIfAborted();
-        const continuation = illustrationPromptContinuationRequest(request, partial.partialPrompt, {
-          refused: outcome.status === 'refused',
-          generation: lowEffortGenerationFromModel(model, model.connection.protocol),
-        });
-        const continued = await executeIllustrationText(model, continuation, connection, {
-          disableTools: true,
-        });
+        const continuation = illustrationPromptContinuationRequest(
+          activeRequest,
+          partial.partialPrompt,
+          {
+            refused: outcome.status === 'refused',
+            generation: lowEffortGenerationFromModel(activeModel, activeModel.connection.protocol),
+          }
+        );
+        const continued = await executeIllustrationText(
+          activeModel,
+          continuation,
+          activeConnection,
+          { disableTools: true }
+        );
         if (continued.kind === 'completed') {
-          plan = parseContinuedIllustrationPlan(
-            continued.text,
-            partial.partialPrompt,
-            context.allowSkip,
-            parseOptions
-          );
-          diagnostic.partialRecovery = { reason, promptContinued: true };
-          delete diagnostic.refusalReason;
-        } else {
-          const recovered = continued.text.trim()
-            ? parsePartialIllustrationPrompt(continued.text, context.allowSkip, {
-                ...parseOptions,
-                fallbackCaption: input.target?.focus,
-                basePartial: partial.partialPrompt,
-              })
-            : { kind: 'none' as const };
-          if (recovered.kind === 'skip') {
-            plan = recovered;
-            diagnostic.partialRecovery = { reason, promptContinued: true };
-            delete diagnostic.refusalReason;
-          } else if (recovered.kind === 'usable') {
-            plan = { kind: 'generate', prompt: recovered.prompt };
-            diagnostic.partialRecovery = {
+          return {
+            ok: true,
+            plan: parseContinuedIllustrationPlan(
+              continued.text,
+              partial.partialPrompt,
+              context.allowSkip,
+              parseOptions
+            ),
+            partialRecovery: { reason, promptContinued: true },
+          };
+        }
+        const recovered = continued.text.trim()
+          ? parsePartialIllustrationPrompt(continued.text, context.allowSkip, {
+              ...parseOptions,
+              fallbackCaption: input.target?.focus,
+              basePartial: partial.partialPrompt,
+            })
+          : { kind: 'none' as const };
+        if (recovered.kind === 'skip') {
+          return { ok: true, plan: recovered, partialRecovery: { reason, promptContinued: true } };
+        }
+        if (recovered.kind === 'usable') {
+          return {
+            ok: true,
+            plan: { kind: 'generate', prompt: recovered.prompt },
+            partialRecovery: {
               reason,
               promptContinued: true,
               ...(recovered.captionFallback ? { captionFallback: true } : {}),
-            };
-            delete diagnostic.refusalReason;
-          } else {
-            throwInterrupted(continued);
-          }
+            },
+          };
         }
+        return {
+          ok: false,
+          outcome: continued,
+          refused: outcome.status === 'refused' || continued.status === 'refused',
+        };
+      }
+      return { ok: false, outcome, refused: outcome.status === 'refused' };
+    };
+
+    const first = await runPromptAttempt(model, request, connection);
+    let plan: IllustrationPlan;
+    if (first.ok) {
+      plan = first.plan;
+      if (first.partialRecovery) {
+        diagnostic.partialRecovery = first.partialRecovery;
+        delete diagnostic.refusalReason;
+      }
+    } else {
+      const refusalFallback =
+        input.refusalFallbackModel && input.refusalFallbackModel.id !== model.id
+          ? input.refusalFallbackModel
+          : undefined;
+      if (first.refused && refusalFallback) {
+        hooks.signal.throwIfAborted();
+        const fallbackRequest = buildPromptRequest(refusalFallback);
+        const second = await runPromptAttempt(refusalFallback, fallbackRequest, undefined);
+        if (!second.ok) throwInterrupted(second.outcome);
+        plan = second.plan;
+        const primaryReason = first.outcome.refusalReason ?? first.outcome.status.toUpperCase();
+        diagnostic.partialRecovery = {
+          ...(second.partialRecovery ?? { reason: primaryReason }),
+          refusalFallback: true,
+          fallbackModel: refusalFallback.modelId,
+        };
+        delete diagnostic.refusalReason;
       } else {
-        throwInterrupted(outcome);
+        throwInterrupted(first.outcome);
       }
     }
     if (plan.kind === 'generate') {

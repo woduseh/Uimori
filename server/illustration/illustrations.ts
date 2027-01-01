@@ -142,6 +142,17 @@ function frozenInput(
   const generator = fixtureMode ? 'fixture' : preset.generator;
   const directingMode = options.directingMode ?? preset.directingMode;
   const researchContext = loadIllustrationResearchContext(store, source, generator);
+  let refusalFallbackModel: ModelSnapshot | undefined;
+  if (generator !== 'fixture' && settings.refusalFallbackModel) {
+    try {
+      refusalFallbackModel = store.product.modelSnapshot(
+        settings.refusalFallbackModel.id,
+        'illustration'
+      );
+    } catch (error) {
+      if (!(error instanceof AppError && error.code === 'MODEL_UNAVAILABLE')) throw error;
+    }
+  }
   const base = {
     ...researchContext,
     preset: illustrationPresetStamp(preset),
@@ -150,6 +161,7 @@ function frozenInput(
     styleGuidance: preset.styleGuidance,
     ...(directingMode && directingMode !== 'standard' ? { directingMode } : {}),
     maxAutoRetries: settings.maxAutoRetries,
+    ...(refusalFallbackModel ? { refusalFallbackModel } : {}),
   };
   if (generator === 'codex') {
     if (!settings.codex.model) throw new AppError(409, 'ILLUSTRATION_MODEL_REQUIRED');

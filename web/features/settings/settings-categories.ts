@@ -295,7 +295,7 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       label: '삽화',
       icon: IllustrationIcon,
       group: 'creation',
-      aliases: ['이미지 생성', '장면 분할 보조 모델'],
+      aliases: ['이미지 생성', '거절 시 대체 모델', '장면 분할 보조 모델'],
       destinations: [
         {
           label: '삽화 프리셋',

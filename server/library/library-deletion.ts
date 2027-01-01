@@ -12,6 +12,7 @@ import { recordPromptWorkspaceUpdate } from './prompt-workspace-events.js';
 import { clearChatRefusalFallbackIfHidden } from '../chat/chat-generation-defaults.js';
 import { clearHiddenSuggestionModel } from '../chat/input-suggestion-settings.js';
 import { clearTranslationRefusalFallbackIfHidden } from '../execution/auto-translation-defaults.js';
+import { clearIllustrationRefusalFallbackIfHidden } from '../illustration/illustration-settings.js';
 
 export type LibraryKind =
   | 'content'
@@ -68,6 +69,7 @@ export function deleteLibraryItem(
       clearChatRefusalFallbackIfHidden(store);
       clearHiddenSuggestionModel(store);
       clearTranslationRefusalFallbackIfHidden(store);
+      clearIllustrationRefusalFallbackIfHidden(store);
     }
     if (kind === 'content') {
       removeIllustrationPresetScope(store, 'bot', id);
