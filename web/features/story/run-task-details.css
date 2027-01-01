@@ -1,3 +1,9 @@
 .run-task-details {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.run-task-overview,
+.run-task-recovery {
   min-width: 0;
 }

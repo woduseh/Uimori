@@ -22,6 +22,7 @@ import { callEndpoint } from '../../lib/api.js';
 import { runStatusLabels } from '../../lib/run-status-labels.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { formatNumber } from '../../lib/format.js';
+import { usageCompact } from '../../lib/usage-display.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { illustrationPresetTitle } from '../../lib/builtin-labels.js';
@@ -301,7 +302,7 @@ export function TasksPanel({
               );
             const tokens =
               count && !count.empty
-                ? taskHistoryTotalLabel(count, (value) => `${formatNumber(Number(value))} 토큰`)
+                ? taskHistoryTotalLabel(count, (value) => `${usageCompact(Number(value))} 토큰`)
                 : null;
             const cost = run.sceneCost ? traceCostSummary(run.sceneCost) : null;
             const failed = !!run.error || ['failed', 'interrupted', 'partial'].includes(run.status);
@@ -821,7 +822,7 @@ function runTotals(runs: ReaderRun[]) {
       value:
         input.empty && output.empty
           ? '미확인'
-          : `입력 ${taskHistoryTotalLabel(input, formatNumber)} / 출력 ${taskHistoryTotalLabel(output, formatNumber)}`,
+          : `입력 ${taskHistoryTotalLabel(input, usageCompact)} / 출력 ${taskHistoryTotalLabel(output, usageCompact)}`,
     },
     {
       label: '비용',

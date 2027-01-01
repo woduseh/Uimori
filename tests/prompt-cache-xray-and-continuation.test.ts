@@ -59,6 +59,7 @@ import {
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import type { TranslationPolicy } from '../core/translation-settings.js';
 import { AttemptDetail } from '../web/features/providers/AttemptInspector.js';
+import { inspectHelperTask } from '../server/helper/helper-task-tools.js';
 import {
   sortDiagnosticsRoutes,
   type RouteMetric,
@@ -1982,138 +1983,132 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
     });
   });
 
-  test('AttemptXray shows low provider cache notice only when prefix matches and reported cache hit is under 20%', () => {
-    const baseFingerprint = buildPrefixFingerprint('google-gemini-v1', 'gemini-4-argon', {
+  test('AttemptDetail omits X-Ray tables from the UI while task_control(inspect) exposes prefix X-Ray and timing diagnostics to agents', () => {
+    const store = createTestStore();
+    onTestFinished(() => store.close());
+    const chat = createFixtureChat(store, '에이전트 X-Ray 조회');
+    const src = completedSource(store, chat.id, '첫 장면');
+    const fp1 = buildPrefixFingerprint('google-gemini-v1', 'gemini-4-argon', {
       system_instruction: 'System prompt',
       input: [{ type: 'user_input', content: [{ type: 'text', text: 'Hello' }] }],
     })!;
-    const makeAttempt = (
-      inputTokens: number | null,
-      cachedContentTokenCount?: number
-    ): Attempt => ({
-      id: 'att-xray',
-      runId: 'run-1',
+    const fp2 = buildPrefixFingerprint('google-gemini-v1', 'gemini-4-argon', {
+      system_instruction: 'System prompt',
+      input: [
+        { type: 'user_input', content: [{ type: 'text', text: 'Hello' }] },
+        { type: 'user_input', content: [{ type: 'text', text: 'Next' }] },
+      ],
+    })!;
+    const a1 = randomUUID();
+    const a2 = randomUUID();
+    store.db
+      .prepare(
+        `INSERT INTO attempts(id,chat_id,run_id,job_id,role,connection_id,model_id,status,request,response,input_tokens,output_tokens,cost_usd,raw_usage,started_at,usage_kind)
+         VALUES(?,?,?,NULL,'main','conn-1','gemini-4-argon',?,?,?,?,?,NULL,?,?,'writing')`
+      )
+      .run(
+        a1,
+        chat.id,
+        src.runId,
+        'tool_calls',
+        JSON.stringify({ protocol: 'google-gemini-v1', prefixFingerprint: fp1 }),
+        JSON.stringify({
+          executionDiagnostic: {
+            elapsedMs: 1200,
+            firstByteMs: 80,
+            firstTextMs: 320,
+            firstThoughtMs: 180,
+            streamMs: 900,
+            finishedAt: '2026-01-01T00:00:02.000Z',
+          },
+        }),
+        50_000,
+        120,
+        JSON.stringify({ promptTokenCount: 50_000, cachedContentTokenCount: 42_000 }),
+        '2026-01-01T00:00:00.000Z'
+      );
+    store.db
+      .prepare(
+        `INSERT INTO attempts(id,chat_id,run_id,job_id,role,connection_id,model_id,status,request,response,input_tokens,output_tokens,cost_usd,raw_usage,started_at,usage_kind)
+         VALUES(?,?,?,NULL,'main','conn-1','gemini-4-argon',?,?,?,?,?,NULL,?,?,'writing')`
+      )
+      .run(
+        a2,
+        chat.id,
+        src.runId,
+        'completed',
+        JSON.stringify({ protocol: 'google-gemini-v1', prefixFingerprint: fp2 }),
+        JSON.stringify({
+          executionDiagnostic: {
+            elapsedMs: 2500,
+            firstByteMs: 95,
+            firstTextMs: 410,
+            firstThoughtMs: 210,
+            streamMs: 2050,
+            finishedAt: '2026-01-01T00:03:12.500Z',
+          },
+        }),
+        50_000,
+        200,
+        JSON.stringify({ promptTokenCount: 50_000, cachedContentTokenCount: 1_000 }),
+        '2026-01-01T00:03:10.000Z'
+      );
+
+    const inspected = inspectHelperTask(store, {
+      kind: 'run',
+      id: src.runId,
+      includeDiagnostics: true,
+    });
+    const attempts = inspected.diagnostics?.attempts?.items ?? [];
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]).toMatchObject({
+      id: a1,
+      firstByteMs: 80,
+      firstTextMs: 320,
+      firstThoughtMs: 180,
+      streamMs: 900,
+    });
+    expect(attempts[1]).toMatchObject({
+      id: a2,
+      firstByteMs: 95,
+      firstTextMs: 410,
+      firstThoughtMs: 210,
+      streamMs: 2050,
+      prefixXray: {
+        previousAttemptId: a1,
+        previousSameRun: true,
+        startGapMs: 190_000,
+        idleGapMs: 188_000,
+        reason: 'appended',
+        lowProviderCacheHit: true,
+      },
+    });
+
+    // UI AttemptDetail stays concise without rendering prefix X-Ray block hashes
+    const uiAttempt: Attempt = {
+      id: 'att-ui',
+      runId: src.runId,
       jobId: null,
       role: 'main',
       connectionId: 'conn-1',
       modelId: 'gemini-4-argon',
       status: 'completed',
-      inputTokens,
-      outputTokens: 120,
+      inputTokens: 50_000,
+      outputTokens: 200,
       costUsd: null,
-      rawUsage:
-        cachedContentTokenCount === undefined
-          ? null
-          : { promptTokenCount: inputTokens ?? 0, cachedContentTokenCount },
+      rawUsage: { promptTokenCount: 50_000, cachedContentTokenCount: 42_000 },
       priceRevision: null,
       error: null,
-      request: { protocol: 'google-gemini-v1', prefixFingerprint: baseFingerprint },
+      request: { protocol: 'google-gemini-v1', prefixFingerprint: fp2 },
       response: null,
-    });
-    const matchedDiff = {
-      reason: 'appended' as const,
-      matchedBlocks: 2,
-      previousBlocks: 2,
-      currentBlocks: 3,
-      matchedBytes: 48_000,
-      previousBytes: 48_000,
-      currentBytes: 50_000,
-      matchRatio: 0.96,
-      divergedAtIndex: 2,
-      divergedKey: 'contents[1].part[0]',
-      divergedKind: 'part' as const,
-      divergedBlockId: 'current-input',
-      divergedRole: 'user',
-      previousKey: null,
-      previousBlockId: null,
-      previousHash: null,
-      currentHash: 'abcdef0123456789',
     };
-    const lowCacheNotice =
-      '프롬프트 프리픽스는 일치하지만 프로바이더 캐시 적중이 낮아요. 직전 시작 간격(암묵적 캐시 TTL) 경과나 프로바이더 레플리카 분산 때문일 수 있어요.';
-
-    const htmlLowCache = renderToStaticMarkup(
-      createElement(AttemptDetail, {
-        attempt: makeAttempt(50_000, 1_000),
-        label: '본문',
-        xray: {
-          previousAttemptId: 'att-prev',
-          previousSameRun: false,
-          startGapMs: 190_000,
-          idleGapMs: 170_000,
-          diff: matchedDiff,
-        },
-      })
+    const html = renderToStaticMarkup(
+      createElement(AttemptDetail, { attempt: uiAttempt, label: '본문' })
     );
-    expect(htmlLowCache).toContain(lowCacheNotice);
-    expect(htmlLowCache).toContain('data-cell="hash"');
-    expect(htmlLowCache).toContain('data-label="블록 해시"');
-
-    const htmlHealthyCache = renderToStaticMarkup(
-      createElement(AttemptDetail, {
-        attempt: makeAttempt(50_000, 42_000),
-        label: '본문',
-        xray: {
-          previousAttemptId: 'att-prev',
-          previousSameRun: false,
-          startGapMs: 30_000,
-          idleGapMs: 15_000,
-          diff: matchedDiff,
-        },
-      })
-    );
-    expect(htmlHealthyCache).not.toContain(lowCacheNotice);
-
-    const htmlBoundary20Percent = renderToStaticMarkup(
-      createElement(AttemptDetail, {
-        attempt: makeAttempt(50_000, 10_000),
-        label: '본문',
-        xray: {
-          previousAttemptId: 'att-prev',
-          previousSameRun: false,
-          startGapMs: 30_000,
-          idleGapMs: 15_000,
-          diff: matchedDiff,
-        },
-      })
-    );
-    expect(htmlBoundary20Percent).not.toContain(lowCacheNotice);
-
-    const htmlDiverged = renderToStaticMarkup(
-      createElement(AttemptDetail, {
-        attempt: makeAttempt(50_000, 0),
-        label: '본문',
-        xray: {
-          previousAttemptId: 'att-prev',
-          previousSameRun: false,
-          startGapMs: 30_000,
-          idleGapMs: 15_000,
-          diff: {
-            ...matchedDiff,
-            reason: 'content-changed',
-            matchedBytes: 4_000,
-            matchRatio: 0.08,
-          },
-        },
-      })
-    );
-    expect(htmlDiverged).not.toContain(lowCacheNotice);
-
-    const htmlUnreportedCache = renderToStaticMarkup(
-      createElement(AttemptDetail, {
-        attempt: makeAttempt(50_000),
-        label: '본문',
-        cachedInputTokens: null,
-        xray: {
-          previousAttemptId: 'att-prev',
-          previousSameRun: false,
-          startGapMs: 30_000,
-          idleGapMs: 15_000,
-          diff: matchedDiff,
-        },
-      })
-    );
-    expect(htmlUnreportedCache).not.toContain(lowCacheNotice);
+    expect(html).not.toContain('attempt-xray');
+    expect(html).not.toContain('블록 해시');
+    expect(html).toContain('캐시 토큰');
+    expect(html).toContain('요청과 응답 원문 보기');
   });
 
   test('sortDiagnosticsRoutes sorts by count, p95 duration, SQL p95 time, and errors with stable null handling', () => {

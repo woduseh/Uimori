@@ -35,7 +35,7 @@ const TRACE_KIND_LABELS: Record<string, string> = {
 const TRACE_COST_GROUP_LABELS: Record<string, string> = {
   writing: '본문',
   translation: '번역',
-  image: '이미지',
+  image: '삽화',
   title: '채팅 제목',
   other: '기타',
 };

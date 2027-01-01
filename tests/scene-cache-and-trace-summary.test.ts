@@ -12,7 +12,12 @@ import {
 } from '../core/transport.js';
 import { createApp } from '../server/app.js';
 import { SceneCache } from '../web/features/reader/SceneUsage.js';
-import { TraceSummary } from '../web/features/story/TaskTrace.js';
+import {
+  classifyChatUsageBucket,
+  summarizeCallBuckets,
+  TraceCallTable,
+  TraceSummary,
+} from '../web/features/story/TaskTrace.js';
 import {
   traceGroupFallbackLabel,
   traceUnknownReasonSummary,
@@ -401,5 +406,79 @@ describe('TraceSummary unknown-call presentation', () => {
     expect(html).toContain('거절 2회 미포함');
     expect(html).toContain('채팅 제목 거절됨');
     expect(html.match(/거절 2회 미포함/gu)).toHaveLength(1);
+  });
+
+  test('TraceCallTable omits X-Ray/TTL/sub-timing noise and rounds micro-dollar costs while grouping buckets concisely', () => {
+    const calls = [
+      makeTraceCall({
+        id: 'c-1',
+        kind: 'writing',
+        status: 'tool_calls',
+        inputTokens: 27_821,
+        outputTokens: 334,
+        cachedInputTokens: 25_600,
+        reasoningTokens: 160,
+        elapsedMs: 13_000,
+        firstByteMs: 87,
+        firstTextMs: 15_000,
+        firstThoughtMs: 5_000,
+        streamMs: 12_000,
+        estimatedUsd: 0.00019467,
+        estimatedSubtotalUsd: 0.00019467,
+        tools: [{ name: 'knowledge.read', resultChars: 15_765, elapsedMs: 24, failed: false }],
+        prefixXray: {
+          previousAttemptId: 'c-0',
+          previousSameRun: true,
+          startGapMs: 34_000,
+          idleGapMs: 1_000,
+          diff: {
+            reason: 'appended',
+            matchedBlocks: 2,
+            previousBlocks: 2,
+            currentBlocks: 3,
+            matchedBytes: 48_000,
+            previousBytes: 48_000,
+            currentBytes: 50_000,
+            matchRatio: 0.96,
+            divergedAtIndex: 2,
+            divergedKey: 'input[1]',
+            divergedKind: 'part',
+            divergedBlockId: 'current-input',
+            divergedRole: 'user',
+            previousKey: null,
+            previousBlockId: null,
+            previousHash: null,
+            currentHash: 'abcdef',
+          },
+        },
+      }),
+      makeTraceCall({ id: 'c-2', kind: 'web-search', status: 'completed' }),
+      makeTraceCall({ id: 'c-3', kind: 'scene-translation', owner: 'job', status: 'completed' }),
+      makeTraceCall({
+        id: 'c-4',
+        kind: 'illustration',
+        owner: 'illustration',
+        status: 'completed',
+      }),
+      makeTraceCall({ id: 'c-5', kind: 'chat-title', status: 'completed' }),
+    ];
+    expect(classifyChatUsageBucket(calls[0]!)).toBe('writing');
+    expect(classifyChatUsageBucket(calls[1]!)).toBe('web-search');
+    expect(classifyChatUsageBucket(calls[2]!)).toBe('translation');
+    expect(classifyChatUsageBucket(calls[3]!)).toBe('image');
+    expect(classifyChatUsageBucket(calls[4]!)).toBe('other');
+    expect(summarizeCallBuckets(calls)).toBe('본문 1, 웹 검색 1, 번역 1, 삽화 1, 기타 보조 1');
+
+    const html = renderToStaticMarkup(
+      createElement(TraceCallTable, { calls: [calls[0]!], revision: 1, label: '호출 내역' })
+    );
+    expect(html).toContain('knowledge.read');
+    expect(html).toContain('<span title="$0.00019467">&lt; $0.001</span>');
+    expect(html).not.toContain('프리픽스');
+    expect(html).not.toContain('시작 간격');
+    expect(html).not.toContain('첫 응답');
+    expect(html).not.toContain('첫 생각');
+    expect(html).not.toContain('스트림');
+    expect(html).not.toContain('15,765자');
   });
 });

@@ -5,6 +5,8 @@ import type { Job, ReaderRun, Run } from '../../../core/types.js';
 import { callEndpoint } from '../../lib/api.js';
 import { runStatusLabels } from '../../lib/run-status-labels.js';
 import { toUiMessage } from '../../lib/api-errors.js';
+import { formatNumber } from '../../lib/format.js';
+import { usageCompact } from '../../lib/usage-display.js';
 import { ContextSummaryStatus } from './ContextSummaryStatus.js';
 import { AcceptPartialRunButton } from './AcceptPartialRunButton.js';
 import { LazyDiagnostics } from './LazyDiagnostics.js';
@@ -21,7 +23,9 @@ import { JobCard } from '../reader/SceneJobWidgets.js';
 import { PartialResponse, StreamingResponse } from '../reader/StreamingResponse.js';
 import { CopyTextButton, TaskHistorySection } from './TaskHistory.js';
 import {
+  summarizeCallBuckets,
   TraceCallTable,
+  TraceFold,
   TraceFooter,
   TraceLoading,
   TraceSummary,
@@ -52,6 +56,21 @@ export function TranslationTaskDetails({
       {(full) => <JobCard job={full} refresh={refresh} onError={onError} hideText />}
     </LazyDiagnostics>
   );
+}
+
+function receiptFoldDigest(run: ReaderRun): string | null {
+  const parts: string[] = [];
+  const usage = run.sceneUsage;
+  const ctx = usage?.context;
+  if (ctx && ctx.inputTokenLimit > 0) {
+    const actual = usage.inputScope !== 'turn' ? usage.inputTokens : null;
+    const input = actual ?? ctx.estimatedInputTokens;
+    const pct = formatNumber((input / ctx.inputTokenLimit) * 100, { maximumFractionDigits: 1 });
+    parts.push(`${pct}% (${usageCompact(input)} / ${usageCompact(ctx.inputTokenLimit)})`);
+  }
+  const promptTitle = usage?.receipt?.prompt?.title;
+  if (promptTitle) parts.push(promptTitle);
+  return parts.length ? parts.join(', ') : null;
 }
 
 export function RunTaskDetails({
@@ -99,8 +118,19 @@ export function RunTaskDetails({
   const showTranslation =
     translation && (translation.status !== 'completed' || !!translation.error);
   const snapshot = record.value?.snapshot;
+  const hasRequestComposition =
+    !authored &&
+    Boolean(
+      run.sceneUsage || run.contextSummary?.status === 'ready' || snapshot?.loreContext || snapshot
+    );
+  const hasCallIssues = calls.some((call) =>
+    ['error', 'refused', 'partial', 'cancelled'].includes(call.status)
+  );
+  const callDigest = calls.length > 0 ? summarizeCallBuckets(calls) : null;
+  const receiptDigest = receiptFoldDigest(run);
+
   return (
-    <div className="run-task-details task-history-sections">
+    <div className="run-task-details">
       {(partial || cancelledStream) && (
         <TaskHistorySection
           title={'결과'}
@@ -144,34 +174,32 @@ export function RunTaskDetails({
           )}
         </TaskHistorySection>
       )}
+      {showTranslation && (
+        <div className="run-task-recovery">
+          <TranslationTaskDetails
+            job={translation}
+            revision={revision}
+            refresh={refresh}
+            onError={onError}
+          />
+        </div>
+      )}
       {(!authored || !trace.value || trace.error || calls.length > 0) && (
-        <TaskHistorySection title={'호출과 비용'}>
+        <div className="run-task-overview">
           {trace.value && <TraceSummary calls={calls} groups />}
           {(!trace.value || trace.error) && (
             <TraceLoading error={trace.error} retry={trace.retry} />
           )}
-          {!authored &&
-            (run.sceneUsage ? (
-              <SceneReceipt usage={run.sceneUsage} contextSummary={run.contextSummary} />
-            ) : (
-              run.contextSummary?.status === 'ready' && (
-                <ContextSummaryStatus summary={run.contextSummary} />
-              )
-            ))}
-        </TaskHistorySection>
+        </div>
       )}
-      {(calls.length > 0 || showTranslation || snapshot?.loreContext) && (
-        <TaskHistorySection title={'실행 흐름'}>
-          {calls.length > 0 && (
-            <TraceCallTable calls={calls} revision={revision} label={'실행 흐름'} />
-          )}
-          {showTranslation && (
-            <TranslationTaskDetails
-              job={translation}
-              revision={revision}
-              refresh={refresh}
-              onError={onError}
-            />
+      {hasRequestComposition && (
+        <TraceFold title={'컨텍스트와 요청 구성'} summary={receiptDigest} testId="run-context-fold">
+          {run.sceneUsage ? (
+            <SceneReceipt usage={run.sceneUsage} contextSummary={run.contextSummary} />
+          ) : (
+            run.contextSummary?.status === 'ready' && (
+              <ContextSummaryStatus summary={run.contextSummary} />
+            )
           )}
           {snapshot?.loreContext && (
             <LoreContextDiagnostics
@@ -180,7 +208,18 @@ export function RunTaskDetails({
             />
           )}
           {snapshot && <LoreSelectionStatus snapshot={snapshot} />}
-        </TaskHistorySection>
+        </TraceFold>
+      )}
+      {calls.length > 0 && (
+        <TraceFold
+          title={'호출 내역'}
+          count={`${formatNumber(calls.length)}회`}
+          summary={callDigest}
+          defaultOpen={hasCallIssues}
+          testId="run-calls-fold"
+        >
+          <TraceCallTable calls={calls} revision={revision} label={'호출 내역'} />
+        </TraceFold>
       )}
       {!authored && (!record.value || record.error) && (
         <TraceLoading error={record.error} retry={record.retry} />
