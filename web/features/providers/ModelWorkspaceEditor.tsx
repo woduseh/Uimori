@@ -12,10 +12,12 @@ import type { Library, ModelRef, ModelWorkspace } from '../../../core/product.js
 import {
   DEFAULT_JUDGMENT_SELECTION,
   OFFICIAL_JUDGMENT_MODELS,
+  TYPESAFE_JUDGMENT_MODEL,
   isJudgmentConnection,
   judgmentPriceFor,
   judgmentPriceKey,
   judgmentPriceTarget,
+  type ExternalJudgmentProvider,
   type JudgmentPriceEntry,
   type JudgmentPriceTarget,
   type JudgmentSelection,
@@ -77,10 +79,11 @@ function judgmentPricesPayload(
 
 const FOLLOW_MAIN_SUGGESTION = '__follow_main__';
 
-const judgmentProviderNames: Record<string, string> = {
-  typesafe: 'TypeSafe AI / JEV',
+const judgmentProviderNames: Record<ExternalJudgmentProvider, string> = {
+  'typesafe-compatible': 'TypeSafe AI (System One)',
   openai: 'OpenAI Decisions',
   gemini: 'Gemini Decisions',
+  'openai-compatible': 'OpenAI Decisions (호환 API)',
 };
 
 export function ModelWorkspaceEditor({
@@ -89,7 +92,6 @@ export function ModelWorkspaceEditor({
   onSaveHandlerChange,
   onManage,
   onEditModel,
-  onOpenJev,
   onOpenGeneration,
 }: {
   library: Library;
@@ -97,7 +99,6 @@ export function ModelWorkspaceEditor({
   onSaveHandlerChange?: SettingsSaveRegistration;
   onManage: () => void;
   onEditModel: (id: string) => void;
-  onOpenJev?: () => void;
   onOpenGeneration?: () => void;
 }) {
   const { workspace, error, refresh } = usePromptWorkspace();
@@ -164,8 +165,20 @@ export function ModelWorkspaceEditor({
       />
     );
   const judgment = draft.judgment ?? DEFAULT_JUDGMENT_SELECTION;
+  const displayJudgment: Exclude<JudgmentSelection, { provider: 'typesafe' }> =
+    judgment.provider === 'typesafe'
+      ? {
+          provider: 'typesafe-compatible',
+          connectionId: '',
+          modelId: TYPESAFE_JUDGMENT_MODEL,
+          images: false,
+          longContext: false,
+        }
+      : judgment;
   const priceTarget = judgmentPriceTarget(
-    judgment.provider === 'typesafe' ? judgment : { ...judgment, modelId: judgment.modelId.trim() }
+    judgment.provider === 'typesafe'
+      ? judgment
+      : { ...displayJudgment, modelId: displayJudgment.modelId.trim() }
   );
   const priceKey = judgmentPriceKey(priceTarget);
   const judgmentPrices = judgmentPricesPayload(draft, priceKey);
@@ -174,27 +187,41 @@ export function ModelWorkspaceEditor({
     judgment:
       judgment.provider === 'typesafe'
         ? judgment
-        : { ...judgment, modelId: judgment.modelId.trim() },
+        : { ...displayJudgment, modelId: displayJudgment.modelId.trim() },
     judgmentPricing: draft.pricesEdited ? (judgmentPrices ?? []) : draft.judgmentPricing,
   };
   const update = modelWorkspacePatch(draft.base, edited);
-  const compatible =
-    judgment.provider === 'openai-compatible' || judgment.provider === 'typesafe-compatible';
-  const judgmentConnections =
-    judgment.provider === 'typesafe'
-      ? []
-      : library.connections.filter((connection) =>
-          isJudgmentConnection(judgment.provider, connection)
-        );
-  const judgmentConnection =
-    judgment.provider === 'typesafe'
-      ? undefined
-      : judgmentConnections.find((connection) => connection.id === judgment.connectionId);
+  const judgmentConnections = library.connections
+    .filter((connection) => isJudgmentConnection(displayJudgment.provider, connection))
+    .sort((a, b) => {
+      if (displayJudgment.provider !== 'typesafe-compatible') return 0;
+      const aNative = a.protocol === 'typesafe-systemone-v1' ? 0 : 1;
+      const bNative = b.protocol === 'typesafe-systemone-v1' ? 0 : 1;
+      return aNative - bNative;
+    });
+  const judgmentConnection = judgmentConnections.find(
+    (connection) => connection.id === displayJudgment.connectionId
+  );
+  const judgmentConnectionModels = judgmentConnection
+    ? library.models.filter((model) => model.connectionId === judgmentConnection.id)
+    : [];
+  const matchedJudgmentModel = judgmentConnectionModels.find(
+    (model) => model.modelId === displayJudgment.modelId.trim()
+  );
+  const judgmentModelSuggestions =
+    displayJudgment.provider === 'typesafe-compatible'
+      ? [
+          ...new Set([
+            ...judgmentConnectionModels.map((model) => model.modelId),
+            TYPESAFE_JUDGMENT_MODEL,
+          ]),
+        ]
+      : displayJudgment.provider === 'openai' || displayJudgment.provider === 'gemini'
+        ? [OFFICIAL_JUDGMENT_MODELS[displayJudgment.provider]]
+        : [];
   const invalid =
     judgmentPrices === null ||
-    (judgmentEdited &&
-      judgment.provider !== 'typesafe' &&
-      (!judgmentConnection || !judgment.modelId.trim()));
+    (judgmentEdited && (!judgmentConnection || !displayJudgment.modelId.trim()));
   async function save() {
     if (!draft || workspaceAction.isRunning() || invalid) return false;
     if (!hasChanges) return true;
@@ -337,7 +364,7 @@ export function ModelWorkspaceEditor({
       </div>
     );
   };
-  const judgmentProviderName = compatible ? '호환 API' : judgmentProviderNames[judgment.provider];
+  const judgmentProviderName = judgmentProviderNames[displayJudgment.provider];
   return (
     <section aria-label={'역할별 모델 설정'} className="settings-section model-workspace-settings">
       <fieldset disabled={busy} className="control-grid model-workspace-controls">
@@ -518,159 +545,233 @@ export function ModelWorkspaceEditor({
               <div className="settings-row-control">
                 <select
                   id={`${id}-judgment-provider`}
-                  value={compatible ? 'compatible' : judgment.provider}
+                  value={displayJudgment.provider}
                   onChange={(event) => {
-                    const provider = event.target.value;
-                    if (provider === 'typesafe') changeJudgment(DEFAULT_JUDGMENT_SELECTION);
-                    else if (provider === 'openai' || provider === 'gemini')
+                    const provider = event.target.value as ExternalJudgmentProvider;
+                    if (provider === 'typesafe-compatible') {
+                      const preferred =
+                        library.connections.find(
+                          (connection) =>
+                            connection.protocol === 'typesafe-systemone-v1' &&
+                            isJudgmentConnection(provider, connection)
+                        ) ??
+                        library.connections.find((connection) =>
+                          isJudgmentConnection(provider, connection)
+                        );
+                      const preferredModel = preferred
+                        ? (library.models.find(
+                            (model) => model.connectionId === preferred.id && model.enabled
+                          ) ?? library.models.find((model) => model.connectionId === preferred.id))
+                        : undefined;
                       changeJudgment({
                         provider,
-                        connectionId: '',
+                        connectionId: preferred?.id ?? '',
+                        modelId: preferredModel?.modelId ?? TYPESAFE_JUDGMENT_MODEL,
+                        images: displayJudgment.images,
+                        longContext: preferredModel?.longContext === true,
+                      });
+                    } else if (provider === 'openai' || provider === 'gemini') {
+                      const preferred = library.connections.find((connection) =>
+                        isJudgmentConnection(provider, connection)
+                      );
+                      changeJudgment({
+                        provider,
+                        connectionId: preferred?.id ?? '',
                         modelId: OFFICIAL_JUDGMENT_MODELS[provider],
                         images: false,
                       });
-                    else
+                    } else {
                       changeJudgment({
                         provider: 'openai-compatible',
                         connectionId: '',
                         modelId: '',
                         images: false,
                       });
+                    }
                   }}
                 >
-                  <option value="typesafe">{judgmentProviderNames.typesafe}</option>
+                  <option value="typesafe-compatible">
+                    {judgmentProviderNames['typesafe-compatible']}
+                  </option>
                   <option value="openai">{judgmentProviderNames.openai}</option>
                   <option value="gemini">{judgmentProviderNames.gemini}</option>
-                  <option value="compatible">{'호환 API'}</option>
+                  <option value="openai-compatible">
+                    {judgmentProviderNames['openai-compatible']}
+                  </option>
                 </select>
               </div>
             </div>
-            {judgment.provider === 'typesafe' && onOpenJev && (
-              <div className="settings-row">
+            <div className="settings-row">
+              <div className="settings-row-copy">
+                <label htmlFor={`${id}-judgment-connection`}>{'연결'}</label>
+                {judgmentConnections.length === 0 ? (
+                  <small>
+                    {displayJudgment.provider === 'typesafe-compatible'
+                      ? '프로바이더와 모델에서 TypeSafe AI 연결을 먼저 등록해 주세요.'
+                      : '사용 가능한 연결 없음'}
+                  </small>
+                ) : (
+                  judgment.provider === 'typesafe' && (
+                    <small>{'사용할 TypeSafe AI 또는 호환 연결을 선택해 주세요.'}</small>
+                  )
+                )}
+              </div>
+              <div className="settings-row-control">
+                <select
+                  id={`${id}-judgment-connection`}
+                  value={displayJudgment.connectionId}
+                  onChange={(event) => {
+                    const nextConnectionId = event.target.value;
+                    if (displayJudgment.provider === 'typesafe-compatible') {
+                      const nextConnection = judgmentConnections.find(
+                        (connection) => connection.id === nextConnectionId
+                      );
+                      const nextModels = nextConnection
+                        ? library.models.filter((model) => model.connectionId === nextConnection.id)
+                        : [];
+                      const matched =
+                        nextModels.find(
+                          (model) => model.modelId === displayJudgment.modelId.trim()
+                        ) ??
+                        nextModels.find((model) => model.enabled) ??
+                        nextModels[0];
+                      changeJudgment({
+                        ...displayJudgment,
+                        connectionId: nextConnectionId,
+                        modelId:
+                          matched?.modelId ??
+                          (displayJudgment.modelId.trim() || TYPESAFE_JUDGMENT_MODEL),
+                        longContext:
+                          matched !== undefined
+                            ? matched.longContext === true
+                            : displayJudgment.longContext === true,
+                      });
+                      return;
+                    }
+                    changeJudgment({ ...displayJudgment, connectionId: nextConnectionId });
+                  }}
+                >
+                  <option value="">{'연결 선택'}</option>
+                  {displayJudgment.connectionId && !judgmentConnection && (
+                    <option value={displayJudgment.connectionId} disabled>
+                      {'저장한 연결을 사용할 수 없음'}
+                    </option>
+                  )}
+                  {judgmentConnections.map((connection) => (
+                    <option key={connection.id} value={connection.id}>
+                      {connection.title}
+                    </option>
+                  ))}
+                </select>
+                {judgmentConnections.length === 0 && (
+                  <button type="button" className="secondary" onClick={onManage}>
+                    <SettingsIcon size={18} aria-hidden="true" />
+                    {'프로바이더와 모델'}
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-copy">
+                <label htmlFor={`${id}-judgment-model`}>{'모델 ID'}</label>
+                {displayJudgment.provider === 'typesafe-compatible' ? (
+                  <small>{'TypeSafe AI 기본 모델은 jev-latest이며 직접 입력할 수도 있어요.'}</small>
+                ) : (
+                  (displayJudgment.provider === 'openai' ||
+                    displayJudgment.provider === 'gemini') && (
+                    <small>{'기본 모델 외 새 디시전 모델 ID도 직접 입력할 수 있어요.'}</small>
+                  )
+                )}
+              </div>
+              <div className="settings-row-control">
+                <input
+                  id={`${id}-judgment-model`}
+                  value={displayJudgment.modelId}
+                  maxLength={200}
+                  placeholder={
+                    displayJudgment.provider === 'typesafe-compatible'
+                      ? `예: ${TYPESAFE_JUDGMENT_MODEL}`
+                      : displayJudgment.provider === 'openai' ||
+                          displayJudgment.provider === 'gemini'
+                        ? `예: ${OFFICIAL_JUDGMENT_MODELS[displayJudgment.provider]}`
+                        : '판단 모델 ID'
+                  }
+                  list={
+                    judgmentModelSuggestions.length > 0
+                      ? `${id}-judgment-model-suggestions`
+                      : undefined
+                  }
+                  onChange={(event) => {
+                    const nextModelId = event.target.value;
+                    if (displayJudgment.provider === 'typesafe-compatible') {
+                      const matched = judgmentConnectionModels.find(
+                        (model) => model.modelId === nextModelId.trim()
+                      );
+                      changeJudgment({
+                        ...displayJudgment,
+                        modelId: nextModelId,
+                        ...(matched !== undefined
+                          ? { longContext: matched.longContext === true }
+                          : {}),
+                      });
+                      return;
+                    }
+                    changeJudgment({ ...displayJudgment, modelId: nextModelId });
+                  }}
+                />
+                {judgmentModelSuggestions.length > 0 && (
+                  <datalist id={`${id}-judgment-model-suggestions`}>
+                    {judgmentModelSuggestions.map((modelId) => (
+                      <option key={modelId} value={modelId} />
+                    ))}
+                  </datalist>
+                )}
+                {matchedJudgmentModel && (
+                  <IconButton
+                    icon={EditIcon}
+                    label={'선택한 판단 모델 프리셋 편집'}
+                    title={'선택한 판단 모델 프리셋 편집'}
+                    className="secondary model-role-edit"
+                    onClick={() => onEditModel(matchedJudgmentModel.id)}
+                  />
+                )}
+              </div>
+            </div>
+            {displayJudgment.provider === 'typesafe-compatible' && (
+              <div className="settings-row settings-row-toggle">
                 <div className="settings-row-copy">
-                  <span>{'TypeSafe AI / JEV 상세 옵션'}</span>
+                  <label htmlFor={`${id}-judgment-long-context`}>{'긴 컨텍스트 (262K)'}</label>
                   <small>
                     {
-                      '이미지 평가와 긴 문맥 처리 등 JEV 연결 설정은 프로바이더와 모델에서 관리해요.'
+                      '켜면 최대 262,000 토큰 입력으로 판단하고, 끄면 기본 32,000 토큰 한도를 사용해요.'
                     }
                   </small>
                 </div>
                 <div className="settings-row-control">
-                  <button type="button" className="secondary" onClick={onOpenJev}>
-                    {'TypeSafe AI / JEV 설정'}
-                  </button>
+                  <Switch
+                    id={`${id}-judgment-long-context`}
+                    checked={displayJudgment.longContext === true}
+                    onChange={(event) =>
+                      changeJudgment({ ...displayJudgment, longContext: event.target.checked })
+                    }
+                  />
                 </div>
               </div>
             )}
-            {judgment.provider !== 'typesafe' && (
-              <>
-                <div className="settings-row">
-                  <div className="settings-row-copy">
-                    <label htmlFor={`${id}-judgment-connection`}>{'연결'}</label>
-                    {judgmentConnections.length === 0 && <small>{'사용 가능한 연결 없음'}</small>}
-                  </div>
-                  <div className="settings-row-control">
-                    <select
-                      id={`${id}-judgment-connection`}
-                      value={judgment.connectionId}
-                      onChange={(event) =>
-                        changeJudgment({ ...judgment, connectionId: event.target.value })
-                      }
-                    >
-                      <option value="">{'연결 선택'}</option>
-                      {judgment.connectionId && !judgmentConnection && (
-                        <option value={judgment.connectionId} disabled>
-                          {'저장한 연결을 사용할 수 없음'}
-                        </option>
-                      )}
-                      {judgmentConnections.map((connection) => (
-                        <option key={connection.id} value={connection.id}>
-                          {connection.title}
-                        </option>
-                      ))}
-                    </select>
-                    {judgmentConnections.length === 0 && (
-                      <button type="button" className="secondary" onClick={onManage}>
-                        <SettingsIcon size={18} aria-hidden="true" />
-                        {'프로바이더와 모델'}
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {compatible && (
-                  <div className="settings-row">
-                    <div className="settings-row-copy">
-                      <label htmlFor={`${id}-judgment-protocol`}>{'API 형식'}</label>
-                    </div>
-                    <div className="settings-row-control">
-                      <select
-                        id={`${id}-judgment-protocol`}
-                        value={judgment.provider}
-                        onChange={(event) =>
-                          changeJudgment({
-                            ...judgment,
-                            provider:
-                              event.target.value === 'typesafe-compatible'
-                                ? 'typesafe-compatible'
-                                : 'openai-compatible',
-                          })
-                        }
-                      >
-                        <option value="openai-compatible">OpenAI Decisions</option>
-                        <option value="typesafe-compatible">TypeSafe System One</option>
-                      </select>
-                    </div>
-                  </div>
-                )}
-                <div className="settings-row">
-                  <div className="settings-row-copy">
-                    <label htmlFor={`${id}-judgment-model`}>{'모델 ID'}</label>
-                    {(judgment.provider === 'openai' || judgment.provider === 'gemini') && (
-                      <small>{'기본 모델 외 새 디시전 모델 ID도 직접 입력할 수 있어요.'}</small>
-                    )}
-                  </div>
-                  <div className="settings-row-control">
-                    <input
-                      id={`${id}-judgment-model`}
-                      value={judgment.modelId}
-                      maxLength={200}
-                      placeholder={
-                        judgment.provider === 'openai' || judgment.provider === 'gemini'
-                          ? `예: ${OFFICIAL_JUDGMENT_MODELS[judgment.provider]}`
-                          : '판단 모델 ID'
-                      }
-                      list={
-                        judgment.provider === 'openai' || judgment.provider === 'gemini'
-                          ? `${id}-judgment-model-suggestions`
-                          : undefined
-                      }
-                      onChange={(event) =>
-                        changeJudgment({ ...judgment, modelId: event.target.value })
-                      }
-                    />
-                    {(judgment.provider === 'openai' || judgment.provider === 'gemini') && (
-                      <datalist id={`${id}-judgment-model-suggestions`}>
-                        <option value={OFFICIAL_JUDGMENT_MODELS[judgment.provider]} />
-                      </datalist>
-                    )}
-                  </div>
-                </div>
-                <div className="settings-row settings-row-toggle">
-                  <div className="settings-row-copy">
-                    <label htmlFor={`${id}-judgment-images`}>{'후보 이미지 전송'}</label>
-                  </div>
-                  <div className="settings-row-control">
-                    <Switch
-                      id={`${id}-judgment-images`}
-                      checked={judgment.images}
-                      onChange={(event) =>
-                        changeJudgment({ ...judgment, images: event.target.checked })
-                      }
-                    />
-                  </div>
-                </div>
-              </>
-            )}
+            <div className="settings-row settings-row-toggle">
+              <div className="settings-row-copy">
+                <label htmlFor={`${id}-judgment-images`}>{'후보 이미지 전송'}</label>
+              </div>
+              <div className="settings-row-control">
+                <Switch
+                  id={`${id}-judgment-images`}
+                  checked={displayJudgment.images}
+                  onChange={(event) =>
+                    changeJudgment({ ...displayJudgment, images: event.target.checked })
+                  }
+                />
+              </div>
+            </div>
             <JudgmentPricingEditor
               target={priceTarget}
               value={draft.judgmentPriceDrafts[priceKey]?.draft ?? pricingDraft()}

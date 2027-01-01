@@ -80,25 +80,6 @@ export const providerTestStatus = z.strictObject({
 });
 export type ProviderTestStatus = z.infer<typeof providerTestStatus>;
 
-export const jevSettings = z.strictObject({
-  revision,
-  images: z.boolean(),
-  longContext: z.boolean(),
-});
-export type JevSettings = z.infer<typeof jevSettings>;
-
-export const jevProviderStatus = z.strictObject({
-  revision,
-  configured: z.boolean(),
-  credentialSource: z.enum(['saved', 'environment', 'missing']),
-  hasSavedKey: z.boolean(),
-  modelId: z.string(),
-  endpoint: z.string(),
-  latestTest: providerTestStatus.nullable(),
-  settings: jevSettings,
-});
-export type JevProviderStatus = z.infer<typeof jevProviderStatus>;
-
 export const codexRuntimeStatus = z.strictObject({
   available: z.boolean(),
   authenticated: z.boolean(),
@@ -174,7 +155,6 @@ export const checkAgentCliUpdatesInput = z.strictObject({
 });
 
 const none = z.strictObject({});
-const expected = z.strictObject({ expectedRevision: revision.optional() });
 const idempotencyKey = nonBlank(200);
 
 export const startModelTestInput = z.strictObject({
@@ -199,27 +179,6 @@ export const providerOperations = {
     'providers.checkAgentCliUpdates',
     checkAgentCliUpdatesInput,
     agentCliUpdateStatus
-  ),
-  readJev: defineOperation('providers.readJev', none, jevProviderStatus),
-  saveJevKey: defineOperation(
-    'providers.saveJevKey',
-    z.strictObject({ expectedRevision: revision.optional(), apiKey: nonBlank(4096) }),
-    jevProviderStatus
-  ),
-  deleteJevKey: defineOperation('providers.deleteJevKey', expected, jevProviderStatus),
-  updateJevSettings: defineOperation(
-    'providers.updateJevSettings',
-    z.strictObject({
-      expectedRevision: revision.optional(),
-      images: z.boolean(),
-      longContext: z.boolean(),
-    }),
-    jevProviderStatus
-  ),
-  startJevTest: defineOperation(
-    'providers.startJevTest',
-    z.strictObject({ expectedRevision: revision.optional(), idempotencyKey }),
-    providerTestStatus
   ),
   startModelTest: defineOperation(
     'providers.startModelTest',

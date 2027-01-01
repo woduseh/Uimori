@@ -15,6 +15,7 @@ import {
   saveChatGenerationDefaults,
 } from '../chat/chat-generation-defaults.js';
 import {
+  isJudgmentOnlyProtocol,
   workspaceModelRef,
   type ModelPreset,
   type WorkspaceModelRole,
@@ -319,7 +320,10 @@ export function listWorkspaceModels(store: Store, value: unknown) {
         revision: model.revision,
         connectionId: model.connectionId,
         providerModelId: model.modelId,
-        selectable: model.enabled !== false && connection?.enabled === true,
+        selectable:
+          model.enabled !== false &&
+          connection?.enabled === true &&
+          !isJudgmentOnlyProtocol(connection.protocol),
         ...(connection
           ? {
               protocol: connection.protocol,

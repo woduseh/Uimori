@@ -299,11 +299,20 @@ export function ProviderConnectionForm({
                   ? '등록됨 (변경할 때 입력)'
                   : connection.protocol === 'google-gemini-v1'
                     ? 'Google AI Studio에서 발급한 API 키'
-                    : 'API 키 (인증 없는 서버는 생략)'
+                    : connection.protocol === 'typesafe-systemone-v1'
+                      ? 'TypeSafe Console에서 발급한 API 키'
+                      : 'API 키 (인증 없는 서버는 생략)'
               }
               value={connection.apiKey ?? ''}
               onChange={(event) => onChange({ ...connection, apiKey: event.target.value })}
             />
+            {connection.protocol === 'typesafe-systemone-v1' && (
+              <small>
+                <a href="https://console.typesafe.ai" target="_blank" rel="noreferrer">
+                  {'TypeSafe에서 API 키 발급'}
+                </a>
+              </small>
+            )}
             {connection.credentialRef && (
               <button
                 type="button"

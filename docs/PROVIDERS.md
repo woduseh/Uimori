@@ -40,9 +40,9 @@ Uimori에서 사용하는 AI 프로바이더 연결, 모델 프리셋 등록, �
 - **마우스 드래그**: 프로바이더 행이나 묶음 제목을 끌어 프로바이더 간 순서를 바꾸고, 모델 행을 끌어 같은 프로바이더 내 모델 순서를 변경해요. 항목 위쪽에 놓으면 앞, 아래쪽에 놓으면 뒤에 배치돼요.
 - **키보드 단축키**: 항목에 포커스한 후 **Alt + ↑ / ↓**를 눌러 이동해요.
 - **터치 기기**: 항목 보조 메뉴의 **위로 이동**, **아래로 이동**을 사용해요.
-- **적용 범위**: 설정한 순서는 역할별 모델, 거절 시 대체 모델, 채팅, 삽화의 모델 선택 드롭다운에 즉시 반영돼요. 일반 프로바이더와 모델 순서는 서버 DB에 저장되며, 별도 판단용 연결인 TypeSafe AI의 목록 위치는 브라우저 로컬에 저장돼요.
+- **적용 범위**: 설정한 순서는 역할별 모델, 거절 시 대체 모델, 채팅, 삽화의 모델 선택 드롭다운에 즉시 반영돼요. TypeSafe AI를 포함한 모든 프로바이더와 모델 순서는 서버 DB에 저장돼요.
 - **검색 중 정렬**: 검색어를 입력 중일 때는 일치하는 항목을 보여주기 위해 모든 묶음이 자동으로 펼쳐지며 순서 변경은 잠시 비활성화돼요.
-- **자동 갱신**: 프로바이더와 모델 목록은 저장하거나 다른 창에서 돌아오면 자동으로 갱신돼요. TypeSafe AI 등록 상태를 읽지 못하면 오류 옆에서 바로 다시 조회할 수 있어요.
+- **자동 갱신**: 프로바이더와 모델 목록은 저장하거나 다른 창에서 돌아오면 자동으로 갱신돼요.
 
 ---
 
@@ -109,42 +109,42 @@ Gemini용 `vertex-gemini-v1` 연결은 Google Cloud의 기업용 엔드포인트
 
 ### 판단 프로바이더
 
-**설정 → 역할별 모델 → 판단 프로바이더**에서 로어 선별, 거절 감지, 삽화의 번역 위치 연결에 공통으로 사용할 모델을 선택해요. 기본값은 TypeSafe AI / JEV예요. OpenAI, Gemini 및 호환 API는 등록된 활성 프로바이더 연결과 저장한 API 키를 사용해요.
+**설정 → 역할별 모델 → 판단 프로바이더**에서 로어 선별, 거절 감지, 삽화의 번역 위치 연결에 공통으로 사용할 모델을 선택해요. TypeSafe AI (System One), OpenAI Decisions, Gemini Decisions 및 호환 API 모두 **설정 → 프로바이더와 모델**에 등록한 활성 프로바이더 연결과 저장한 API 키를 사용해요.
 
 | 선택 | 등록할 연결 | 실제 요청 주소와 모델 |
 | --- | --- | --- |
+| TypeSafe AI (System One) | `https://api.typesafe.ai/v1`의 TypeSafe AI 연결(`typesafe-systemone-v1`) 또는 System One 호환 연결(예: OpenRouter `https://openrouter.ai/api/v1`) | `https://api.typesafe.ai/v1/systemone`, 기본 `jev-latest` (호환 예: `jev-1.13`). [TypeSafe 모델 문서](https://docs.typesafe.ai/models), [OpenRouter TypeSafe 호환 가이드](https://openrouter.ai/docs/guides/community/typesafe-sdk) |
 | OpenAI Decisions | `https://api.openai.com/v1`의 OpenAI Responses 또는 OpenAI 호환 연결 | `https://api.openai.com/v1/decisions`, `gpt-6-luna`. [OpenAI API 문서](https://developers.openai.com/api/reference/resources/decisions/methods/create) |
 | Gemini Decisions | `https://generativelanguage.googleapis.com/v1beta`의 Gemini API 연결 | `https://generativelanguage.googleapis.com/v1beta/decisions`, `gemini-decision-1`. [Gemini API 문서](https://aistudio.google.com/docs/decisions-api) |
-| 호환 API · OpenAI Decisions 예시 | `https://ai-gateway.vercel.sh/v1`의 Vercel AI Gateway 연결 | `https://ai-gateway.vercel.sh/v1/decisions`, 예시 `openai/gpt-6-luna-decisions`. [Vercel AI Gateway 안내](https://vercel.com/changelog/openai-decisions-api-now-available-on-ai-gateway) |
-| 호환 API · TypeSafe System One 예시 | `https://openrouter.ai/api/v1`의 OpenAI 호환 연결 | `https://openrouter.ai/api/v1/systemone`, 예시 `jev-1.13`. [OpenRouter TypeSafe 호환 가이드](https://openrouter.ai/docs/guides/community/typesafe-sdk) |
+| OpenAI Decisions (호환 API) | `https://ai-gateway.vercel.sh/v1`의 Vercel AI Gateway 또는 OpenAI 호환 연결 | `https://ai-gateway.vercel.sh/v1/decisions`, 예시 `openai/gpt-6-luna-decisions`. [Vercel AI Gateway 안내](https://vercel.com/changelog/openai-decisions-api-now-available-on-ai-gateway) |
 
-호환 API는 연결 기본 주소 뒤에 형식에 따라 `/decisions` 또는 `/systemone`을 붙여 요청하므로 제공사가 받는 모델 ID를 입력해요.
+연결 기본 주소 뒤에 형식에 따라 `/systemone` 또는 `/decisions`를 붙여 요청하므로 제공사가 받는 모델 ID를 입력해요.
 
 | 판단 API | 요청당 최대 질문 수 | 요청 전체 / 질문별 텍스트 토큰 추정 상한 |
 | --- | ---: | ---: |
-| TypeSafe AI / JEV | 2,000 | 64,000 / 32,000. 긴 컨텍스트 사용 시 262,000 / 262,000 |
+| TypeSafe AI (System One) | 2,000 | 64,000 / 32,000. 긴 컨텍스트(262K) 사용 시 262,000 / 262,000 |
 | OpenAI Decisions | 400 | 64,000 / 32,000 |
 | Gemini Decisions | 1,000 | 262,144 / 262,144 |
-| OpenAI Decisions 호환 | 128 | 64,000 / 32,000 |
-| TypeSafe System One 호환 | 2,000 | 64,000 / 32,000 (서버 `longContext` 설정 시 262,000, 화면 스위치는 TypeSafe AI에 제공) |
+| OpenAI Decisions (호환 API) | 128 | 64,000 / 32,000 |
 
-판단 프로바이더 아래 **요금과 추정 비용**에서 선택한 판단 모델의 단가를 등록할 수 있어요. 단위는 일반 모델과 같은 **USD / 100만 토큰**이고, 판단 호출이 보고하는 입력·출력 토큰(OpenAI Decisions 형식은 캐시된 입력 포함)에만 적용해요. 빈칸은 미확인, 0은 무료예요. 단가를 등록하지 않으면 판단 호출의 비용은 계속 미확인으로 남고, 등록해도 이미 실행한 판단 호출의 비용은 저절로 바뀌지 않아요. 단가는 프로바이더와 모델별로 따로 저장돼서 다른 판단 프로바이더로 바꿨다가 돌아와도 그대로 남아요. 호환 API는 같은 모델 ID라도 연결마다 따로 저장해요. 삭제한 연결의 단가는 다음에 역할별 모델 설정을 저장할 때 함께 지워져요. 예를 들어 TypeSafe는 Jev 1.13·1.14의 입력 토큰을 100만 개당 0.042달러로 안내하고 출력 토큰은 무료라고 밝히고 있어요([TypeSafe 모델 안내](https://docs.typesafe.ai/models), 2026-11-25 확인). 앱은 이 값을 미리 채우지 않으니 확인한 단가를 직접 입력하거나 도우미에게 갱신을 요청해요([모델 요금과 추정 비용](MODEL-PRICING.md)).
+판단 프로바이더 아래 **요금과 추정 비용**에서 선택한 판단 모델의 단가를 등록할 수 있어요. 단위는 일반 모델과 같은 **USD / 100만 토큰**이고, 판단 호출이 보고하는 입력·출력 토큰(OpenAI Decisions 형식은 캐시된 입력 포함)에만 적용해요. 빈칸은 미확인, 0은 무료예요. 단가를 등록하지 않으면 판단 호출의 비용은 계속 미확인으로 남고, 등록해도 이미 실행한 판단 호출의 비용은 저절로 바뀌지 않아요. TypeSafe AI 모델 프리셋의 **고급 → 요금과 추정 비용**에 직접 입력한 단가도 판단 프로바이더 단가가 비어 있을 때 자동으로 적용돼요. 단가는 프로바이더와 모델별로 따로 저장돼서 다른 판단 프로바이더로 바꿨다가 돌아와도 그대로 남아요. 호환 API는 같은 모델 ID라도 연결마다 따로 저장해요. 삭제한 연결의 단가는 다음에 역할별 모델 설정을 저장할 때 함께 지워져요. 예를 들어 TypeSafe는 Jev 1.13·1.14의 입력 토큰을 100만 개당 0.042달러로 안내하고 출력 토큰은 무료라고 밝히고 있어요([TypeSafe 모델 안내](https://docs.typesafe.ai/models), 2026-11-25 확인). 앱은 이 값을 미리 채우지 않으니 확인한 단가를 직접 입력하거나 도우미에게 갱신을 요청해요([모델 요금과 추정 비용](MODEL-PRICING.md)).
 
 OpenAI Decisions 호환의 질문 상한(128개)은 LiteLLM 게이트웨이 호환을 기준으로 Uimori가 검사하는 값이에요. 현재 Uimori의 모든 판단 호출(로어 선별, 본문·번역 거절 판정, 삽화 번역 위치 연결)은 텍스트만 전송하며, 설정에 남아 있는 **후보 이미지 전송**(`images`) 옵션은 향후 이미지 후보 판정과 기존 설정 호환을 위해 보관돼요. 저장된 요청 영수증은 당시 프로바이더와 형식을 유지하며, 전송 실패 시 자동 재시도는 하지 않아요.
 
 #### TypeSafe AI / JEV
 
-**프로바이더 추가 → TypeSafe AI**에서 기본 JEV 판단에 사용할 API 키를 등록해요.
+**설정 → 프로바이더와 모델 → 프로바이더 추가 → TypeSafe AI**에서 일반 프로바이더 연결(`typesafe-systemone-v1`, 기본 주소 `https://api.typesafe.ai/v1`)과 API 키를 등록한 뒤, 이어서 표시되는 모델 등록 화면에서 JEV 모델 프리셋(기본 모델 ID `jev-latest`)을 추가해요. 새 JEV 모델을 등록할 때 **등록 후 판단 프로바이더로 바로 지정**을 선택하면 **설정 → 역할별 모델 → 판단 프로바이더**에도 즉시 연결돼요. 기존 버전에서 전용 TypeSafe AI / JEV 화면에 저장해 둔 API 키와 `긴 컨텍스트`, `후보 이미지 전송`, 판단 요금 설정은 서버 부팅 시 일반 TypeSafe AI 연결과 JEV 모델 프리셋으로 무손실 자동 이관돼요.
 
+- **판단 전용 프로토콜**: TypeSafe AI (`typesafe-systemone-v1`) 모델은 판단 전용이므로 본문·번역·보조 생성 역할 선택 목록에는 나타나지 않아요.
 - **거절 감지**: 기본적으로 꺼져 있으며, **설정 → 생성 기본값 → 거절 처리 → 본문 거절 감지**에서 켤 수 있어요. 켜면 본문 생성 후 거절 여부를 판단해요.
-- **키 관리와 모델 테스트**: 프로바이더 화면에서 키를 관리하고, **모델 프리셋 → TypeSafe AI → JEV**에서 적용 모델 ID(`jev-latest`) 확인과 **판단 응답 테스트(JEV 연결 테스트)**를 실행해요. 화면 전환 시에도 입력 초안과 진행 중인 테스트가 유지돼요.
-- **이미지를 보고 선택 (`images` 옵션)**:
-  - 구 패키지 이미지 본문 자동 배치 기능은 스키마 v23에서 종료되었으며, 현재 로어 선별·거절 판정·삽화 번역 위치 연결은 모두 텍스트만으로 판단해요.
-  - 이 스위치는 기존 설정 호환 및 향후 이미지 기반 판단 호출을 위한 옵션으로 남아 있으며, 현재 활성 판단 경로에서는 이미지를 전송하지 않아요.
-- **긴 컨텍스트**:
+- **키 관리와 응답 테스트**: 일반 프로바이더와 동일하게 **프로바이더와 모델**에서 연결의 API 키를 관리하고, 등록한 JEV 모델 카드의 **응답 테스트**로 실제 System One 판단 응답과 예제 관련성 점수를 확인해요.
+- **긴 컨텍스트 (262K)**:
   - 기본 컨텍스트 한도는 요청 전체 64,000토큰, 질문별 32,000토큰이에요.
-  - 이 설정을 켜면 둘 다 최대 262,000토큰까지 허용해요. 로어의 별도 입력 상한과 본문에 전달할 로어 예산은 유지돼요.
+  - JEV 모델 프리셋의 **긴 컨텍스트 (262K)** 또는 **설정 → 역할별 모델 → 판단 프로바이더**의 **긴 컨텍스트 (262K)**를 켜면 둘 다 최대 262,000토큰까지 허용해요(두 화면의 설정은 서로 동기화돼요). 로어의 별도 입력 상한과 본문에 전달할 로어 예산은 유지돼요.
   - 긴 입력은 토큰 사용량과 응답 지연을 증가시킬 수 있어요.
+- **후보 이미지 전송 (`images` 옵션)**:
+  - 구 패키지 이미지 본문 자동 배치 기능은 스키마 v23에서 종료되었으며, 현재 로어 선별·거절 판정·삽화 번역 위치 연결은 모두 텍스트만으로 판단해요.
+  - 이 스위치는 **설정 → 역할별 모델 → 판단 프로바이더**에 기존 설정 호환 및 향후 이미지 기반 판단 호출을 위한 옵션으로 남아 있으며, 현재 활성 판단 경로에서는 이미지를 전송하지 않아요.
 - **참고 문서**: 지원 모델과 형식 제약은 [TypeSafe 모델 문서](https://docs.typesafe.ai/models)와 [TypeSafe 이미지 문서](https://docs.typesafe.ai/images)를 따라요. 환경변수 fallback이나 별도 `.jev-credentials` 파일은 일반 실행에서 사용하지 않아요.
 
 ### 실시간 및 비동기 Batch / Deferred 실행 (OpenAI · Anthropic · Vertex AI)
@@ -213,7 +213,7 @@ Google AI Studio 및 Google Cloud Vertex AI 직접 연결 모델은 **고급 →
 
 ## 키 관리와 전체 백업 주의사항
 
-- **DB 내 단일 저장**: 일반 API 키와 JEV 키는 앱 SQLite DB에 저장돼요. 별도의 암호화 키 파일이 필요한 이중 저장소 구조는 아니에요.
+- **DB 내 단일 저장**: TypeSafe AI를 포함한 모든 API 키는 앱 SQLite DB의 프로바이더 연결 자격 증명에 저장돼요. 별도의 암호화 키 파일이 필요한 이중 저장소 구조는 아니에요.
 - **내보내기 보호**: 일반 설정 조회, 개별 자료 내보내기, 개별 채팅 백업 파일에는 키 원문이 절대 포함되지 않아요.
 - **전체 백업 시 주의**: **전체 SQLite 백업 파일(`.sqlite`)에는 API 키와 업로드된 이미지가 원본 그대로 포함**돼요. 따라서 전체 DB 백업 파일은 외부에 공유하거나 공개 저장소에 올리지 마세요.
 

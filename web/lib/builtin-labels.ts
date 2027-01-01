@@ -16,6 +16,7 @@ const providerLabels: Record<ProviderProtocol, string> = {
   'vercel-chat-v1': 'Vercel AI Gateway',
   'deepseek-chat-v1': 'DeepSeek, OpenAI 호환',
   'openai-chat-v1': 'OpenAI 호환, 별도 프로바이더',
+  'typesafe-systemone-v1': 'TypeSafe AI',
 };
 const providerLimitationTexts: Record<ProviderProtocol, readonly string[]> = {
   'codex-app-server-v1': [
@@ -55,6 +56,11 @@ const providerLimitationTexts: Record<ProviderProtocol, readonly string[]> = {
     '사고를 켜면 temperature를 사용할 수 없어요.',
   ],
   'openai-chat-v1': ['서버에서 허용한 HTTPS 주소나 이 컴퓨터의 로컬 HTTP 주소를 사용할 수 있어요.'],
+  'typesafe-systemone-v1': [
+    '로어 선별, 거절 판정, 삽화 번역 위치 연결에 사용하는 판단 전용 프로바이더예요. 본문이나 번역 생성 역할에는 사용할 수 없어요.',
+    '기본 주소는 https://api.typesafe.ai/v1이며 TypeSafe System One 호환 주소로 변경할 수 있어요.',
+    '기본 컨텍스트 한도는 요청 전체 64,000토큰, 질문별 32,000토큰이며 모델 설정에서 긴 컨텍스트를 켜면 둘 다 262,000토큰까지 허용해요.',
+  ],
 };
 export const providerLabel = (protocol: ProviderProtocol): string => providerLabels[protocol];
 export const providerLimitations = (protocol: ProviderProtocol): string[] => [

@@ -5,7 +5,9 @@ export function canRejudgeTranslation(job: Job): boolean {
     job.kind === 'translation' &&
     job.judgmentRecoveryAvailable !== false &&
     ((job.status === 'failed' &&
-      ['TRANSLATION_REFUSAL_CHECK_FAILED', 'JEV_INPUT_BUDGET'].includes(job.error ?? '')) ||
+      ['TRANSLATION_REFUSAL_CHECK_FAILED', 'JEV_INPUT_BUDGET', 'JUDGMENT_INPUT_BUDGET'].includes(
+        job.error ?? ''
+      )) ||
       (job.status === 'interrupted' && job.result?.judgmentPending === true)) &&
     job.result?.mock === false &&
     job.result.judgmentRefused !== true &&

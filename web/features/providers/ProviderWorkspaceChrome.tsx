@@ -3,10 +3,7 @@ import type { Library, LibraryConnection, ProviderProtocol } from '../../../core
 import { SettingsDetail } from '../settings/SettingsDetail.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
-import { IconButton } from '../../ui/IconButton.js';
-import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import { AddIcon, ConnectionIcon, ModelIcon, RefreshIcon, SearchIcon } from '../../ui/ui-icons.js';
-import { JevProviderSettings } from './JevProviderSettings.js';
+import { AddIcon, ConnectionIcon, ModelIcon, SearchIcon } from '../../ui/ui-icons.js';
 import { ProviderConnectionForm } from './ProviderConnectionForm.js';
 import { ProviderTemplatePicker } from './ProviderConnectionsSection.js';
 import { ProviderModelForm } from './ProviderModelForm.js';
@@ -15,13 +12,7 @@ import type { ModelDraft } from './provider-model-draft.js';
 import { SegmentedButtons } from '../../ui/SegmentedControl.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 
-export type ProviderScreen =
-  | 'models'
-  | 'connections'
-  | 'providers'
-  | 'connection'
-  | 'model'
-  | 'jev';
+export type ProviderScreen = 'models' | 'connections' | 'providers' | 'connection' | 'model';
 
 export function ProviderDiscardDialog({
   discard,
@@ -66,16 +57,11 @@ export function ProviderDiscardDialog({
 export function ProviderWorkspaceHeader({
   headingRef,
   screen,
-  jevReturn,
   busy,
-  jevListError,
-  onRefetchJev,
   query,
   onQueryChange,
   connectionsCount,
   modelsCount,
-  hasJev,
-  jevDirty,
   connectionDirty,
   connectionTitle,
   modelDirty,
@@ -83,20 +69,14 @@ export function ProviderWorkspaceHeader({
   onNavigate,
   onNewConnection,
   onNewModel,
-  onOpenJev,
 }: {
   headingRef: RefObject<HTMLDivElement | null>;
   screen: ProviderScreen;
-  jevReturn: 'models' | 'connections';
   busy: boolean;
-  jevListError: boolean;
-  onRefetchJev: () => void;
   query: string;
   onQueryChange: (value: string) => void;
   connectionsCount: number;
   modelsCount: number;
-  hasJev: boolean;
-  jevDirty: boolean;
   connectionDirty: boolean;
   connectionTitle: string;
   modelDirty: boolean;
@@ -104,13 +84,9 @@ export function ProviderWorkspaceHeader({
   onNavigate: (screen: ProviderScreen) => void;
   onNewConnection: () => void;
   onNewModel: () => void;
-  onOpenJev: () => void;
 }) {
-  const connectionsActive =
-    ['connections', 'connection', 'providers'].includes(screen) ||
-    (screen === 'jev' && jevReturn === 'connections');
-  const modelsActive =
-    screen === 'models' || screen === 'model' || (screen === 'jev' && jevReturn === 'models');
+  const connectionsActive = ['connections', 'connection', 'providers'].includes(screen);
+  const modelsActive = screen === 'models' || screen === 'model';
 
   return (
     <>
@@ -131,24 +107,9 @@ export function ProviderWorkspaceHeader({
           onChange={onNavigate}
         />
       </div>
-      {jevListError && (
-        <NoticeBanner
-          tone="error"
-          actions={
-            <IconButton
-              label={'TypeSafe AI 등록 상태 다시 불러오기'}
-              icon={RefreshIcon}
-              disabled={busy}
-              onClick={onRefetchJev}
-            />
-          }
-        >
-          {'TypeSafe AI 등록 상태를 확인하지 못했어요.'}
-        </NoticeBanner>
-      )}
       {(screen === 'models' || screen === 'connections') && (
         <>
-          {((screen === 'models' ? modelsCount : connectionsCount) > 0 || hasJev) && (
+          {(screen === 'models' ? modelsCount : connectionsCount) > 0 && (
             <div className="provider-toolbar">
               <label className="provider-search">
                 <SearchIcon size={18} aria-hidden="true" />
@@ -174,16 +135,6 @@ export function ProviderWorkspaceHeader({
               </div>
             </div>
           )}
-          {jevDirty && (
-            <button
-              type="button"
-              className="provider-resume secondary"
-              disabled={busy}
-              onClick={onOpenJev}
-            >
-              {'TypeSafe AI 편집 이어서'}
-            </button>
-          )}
           {screen === 'connections' && connectionDirty && (
             <button
               type="button"
@@ -204,7 +155,7 @@ export function ProviderWorkspaceHeader({
               {`모델 편집 이어 하기: ${modelTitle || '이름 없는 초안'}`}
             </button>
           )}
-          {!connectionsCount && !hasJev && (
+          {!connectionsCount && (
             <EmptyState
               icon={ConnectionIcon}
               headingLevel={4}
@@ -217,7 +168,7 @@ export function ProviderWorkspaceHeader({
               }
             />
           )}
-          {connectionsCount > 0 && !modelsCount && !hasJev && screen === 'models' && (
+          {connectionsCount > 0 && !modelsCount && screen === 'models' && (
             <EmptyState
               icon={ModelIcon}
               headingLevel={4}
@@ -240,7 +191,6 @@ export function ProviderDetailDrawer({
   open,
   screen,
   detailTitle,
-  jevReturn,
   busy,
   testMode,
   drafts,
@@ -253,13 +203,9 @@ export function ProviderDetailDrawer({
   onModelSectionChange,
   connectionFormRef,
   modelFormRef,
-  jevSaveRef,
   onNavigate,
-  onOpenJev,
   onOpenAgents,
   onStartProvider,
-  onJevDirtyChange,
-  onJevBusyChange,
   onConnectionChange,
   onUploadBusy,
   onSubmitConnection,
@@ -273,7 +219,6 @@ export function ProviderDetailDrawer({
   open: boolean;
   screen: ProviderScreen;
   detailTitle: string;
-  jevReturn: 'models' | 'connections';
   busy: boolean;
   testMode: boolean;
   drafts: ProviderEditorState;
@@ -286,13 +231,9 @@ export function ProviderDetailDrawer({
   onModelSectionChange: (section: 'basic' | 'advanced') => void;
   connectionFormRef: RefObject<HTMLFormElement | null>;
   modelFormRef: RefObject<HTMLFormElement | null>;
-  jevSaveRef: RefObject<(() => Promise<boolean>) | null>;
   onNavigate: (screen: ProviderScreen) => void;
-  onOpenJev: (from?: 'models' | 'connections') => void;
   onOpenAgents?: () => void;
   onStartProvider: (protocol: ProviderProtocol) => void;
-  onJevDirtyChange: (dirty: boolean) => void;
-  onJevBusyChange: (busy: boolean) => void;
   onConnectionChange: (update: SetStateAction<ConnectionDraft>) => void;
   onUploadBusy: (busy: boolean) => void;
   onSubmitConnection: (leave?: boolean) => Promise<boolean>;
@@ -315,28 +256,11 @@ export function ProviderDetailDrawer({
       detailKey={screen}
       location={['프로바이더와 모델', detailTitle]}
       backDisabled={busy}
-      onBack={() =>
-        onNavigate(screen === 'jev' ? jevReturn : screen === 'model' ? 'models' : 'connections')
-      }
+      onBack={() => onNavigate(screen === 'model' ? 'models' : 'connections')}
     >
       {screen === 'providers' && (
-        <ProviderTemplatePicker
-          busy={busy}
-          testMode={testMode}
-          onOpenJev={() => onOpenJev()}
-          onStartProvider={onStartProvider}
-        />
+        <ProviderTemplatePicker busy={busy} testMode={testMode} onStartProvider={onStartProvider} />
       )}
-      <JevProviderSettings
-        onSaveHandlerChange={(handler) => {
-          jevSaveRef.current = handler;
-        }}
-        active={screen === 'jev'}
-        view={jevReturn === 'models' ? 'model' : 'connection'}
-        onConnectionOpen={() => onOpenJev('connections')}
-        onDirtyChange={onJevDirtyChange}
-        onBusyChange={onJevBusyChange}
-      />
       <ProviderConnectionForm
         testMode={testMode}
         hidden={screen !== 'connection'}

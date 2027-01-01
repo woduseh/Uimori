@@ -1,6 +1,11 @@
 import { HttpError } from '../request-validation.js';
 import { AppError } from '../app-errors.js';
-import type { Connection, ModelRef, ModelPreset } from '../../core/product.js';
+import {
+  isJudgmentOnlyProtocol,
+  type Connection,
+  type ModelRef,
+  type ModelPreset,
+} from '../../core/product.js';
 import type { ProductStore } from '../library/product-store.js';
 
 export function assertModelSelection(
@@ -19,6 +24,10 @@ export function assertModelSelection(
       throw new AppError(400, 'MODEL_SELECTION_UNAVAILABLE');
     throw error;
   }
-  if (latest.enabled === false || !connection.enabled)
+  if (
+    latest.enabled === false ||
+    !connection.enabled ||
+    isJudgmentOnlyProtocol(connection.protocol)
+  )
     throw new AppError(400, 'MODEL_SELECTION_UNAVAILABLE');
 }

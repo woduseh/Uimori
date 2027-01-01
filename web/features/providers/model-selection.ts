@@ -1,4 +1,5 @@
 import {
+  isJudgmentOnlyProtocol,
   supportsBatchExecution,
   type Connection,
   type Library,
@@ -14,6 +15,7 @@ function enabled(model: ModelPreset, connections: ModelConnections) {
       (connection) =>
         connection.id === model.connectionId &&
         connection.enabled &&
+        !isJudgmentOnlyProtocol(connection.protocol) &&
         (model.executionMode !== 'batch' || supportsBatchExecution(connection))
     )
   );
@@ -32,11 +34,17 @@ export function mainModelSetup(library?: Pick<Library, 'models' | 'connections'>
   if (!library || library.models.some((model) => enabled(model, library.connections)))
     return { tab: 'models', label: '역할별 모델', message: '본문 모델을 선택해 주세요.' } as const;
   const { models, connections } = library;
-  const message = !connections.length
+  const generationConnections = connections.filter(
+    (connection) => !isJudgmentOnlyProtocol(connection.protocol)
+  );
+  const generationModels = models.filter((model) =>
+    generationConnections.some((connection) => connection.id === model.connectionId)
+  );
+  const message = !generationConnections.length
     ? '글쓰기에 사용할 프로바이더를 추가해 주세요.'
-    : !connections.some((connection) => connection.enabled)
+    : !generationConnections.some((connection) => connection.enabled)
       ? '글쓰기에 사용할 프로바이더를 켜 주세요.'
-      : !models.length
+      : !generationModels.length
         ? '연결한 프로바이더에 모델을 등록해 주세요.'
         : '사용할 수 있는 모델이 없어요. 모델과 연결 상태를 확인해 주세요.';
   return { tab: 'connections', label: '프로바이더와 모델', message } as const;

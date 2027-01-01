@@ -1,6 +1,8 @@
 import { UiError } from '../../lib/ui-error.js';
 
 import { toUiMessage } from '../../lib/api-errors.js';
+import { formatNumber } from '../../lib/format.js';
+import { tryParseJson } from '../../lib/json.js';
 import { providerEndpoints } from '#contracts';
 import { useEffect, useRef, useState } from 'react';
 import { Activity as TestIcon } from 'lucide-react';
@@ -167,6 +169,18 @@ export function ProviderModelTestActions({ model, records, available, busy, onSt
   );
 }
 
+function judgmentTestScore(result: ProviderTestStatus): number | null {
+  if (result.status !== 'completed' || !result.text) return null;
+  const parsed = tryParseJson(result.text, null);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const scores = (parsed as { scores?: unknown }).scores;
+  if (!scores || typeof scores !== 'object' || Array.isArray(scores)) return null;
+  const score = (scores as { relevant?: unknown }).relevant;
+  return typeof score === 'number' && Number.isFinite(score) && score >= 0 && score <= 1
+    ? score
+    : null;
+}
+
 export function ProviderModelTest({
   model,
   records,
@@ -180,6 +194,7 @@ export function ProviderModelTest({
   const result = record?.result;
   if (!record) return null;
   const pending = record.pending;
+  const judgmentScore = result ? judgmentTestScore(result) : null;
   return (
     <section
       className="provider-model-test dismissible"
@@ -202,7 +217,17 @@ export function ProviderModelTest({
         ) : (
           result && (
             <div className="provider-test-result" role="status">
-              <p>{statusLabel[result.status]}</p>
+              <p>
+                {judgmentScore !== null ? '판단 응답을 확인했어요.' : statusLabel[result.status]}
+              </p>
+              {judgmentScore !== null && (
+                <p>
+                  {`예제 관련성: ${formatNumber(judgmentScore * 100, {
+                    minimumFractionDigits: 1,
+                    maximumFractionDigits: 1,
+                  })}%`}
+                </p>
+              )}
               {result.status !== 'completed' && result.status !== 'running' && (
                 <>
                   {result.rejection ? (

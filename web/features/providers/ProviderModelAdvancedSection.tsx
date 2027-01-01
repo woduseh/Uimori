@@ -1,7 +1,7 @@
 import { formatNumber } from '../../lib/format.js';
 import { ModelPricingEditor } from './ModelPricingEditor.js';
 import { AddIcon } from '../../ui/ui-icons.js';
-import type { Connection } from '../../../core/product.js';
+import { isJudgmentOnlyProtocol, type Connection } from '../../../core/product.js';
 import {
   GEMINI_SAFETY_CATEGORIES,
   GEMINI_SAFETY_THRESHOLDS,
@@ -62,6 +62,7 @@ export function ProviderModelAdvancedSection({
   providerOptionsError: string | null;
 }) {
   const protocol = connection?.protocol;
+  const judgmentOnly = isJudgmentOnlyProtocol(protocol);
   const fixture = protocol === 'fixture-sse-v1';
   const codex = protocol === 'codex-app-server-v1';
   const capability = hints?.capability;
@@ -159,38 +160,46 @@ export function ProviderModelAdvancedSection({
           </ul>
         </details>
       )}
-      <h4 className="provider-field-heading full">{'컨텍스트와 시간 제한'}</h4>
-      <label className="full">
-        {'토크나이저'}
-        <select
-          aria-label={'토크나이저'}
-          value={value.tokenizer}
-          onChange={(event) => update({ tokenizer: event.target.value as ModelDraft['tokenizer'] })}
-        >
-          <option value="">{`자동, ${tokenizerLabel(automaticTokenizer)}`}</option>
-          {TOKENIZER_PROFILES.map((profile) => (
-            <option key={profile.id} value={profile.id}>
-              {tokenizerLabel(profile.id)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="full">
-        {'입력 컨텍스트 한도'}
-        <input
-          aria-label={'입력 컨텍스트 한도'}
-          type="number"
-          min={8192}
-          max={1000000}
-          step={1}
-          placeholder="450000"
-          value={value.inputTokenLimit}
-          onChange={(event) => update({ inputTokenLimit: event.target.value })}
-        />
-        {hints?.inputTokenLimit !== undefined && (
-          <small>{`프로바이더 목록 기준 ${formatNumber(hints.inputTokenLimit)} 토큰`}</small>
-        )}
-      </label>
+      <h4 className="provider-field-heading full">
+        {judgmentOnly ? '시간 제한' : '컨텍스트와 시간 제한'}
+      </h4>
+      {!judgmentOnly && (
+        <>
+          <label className="full">
+            {'토크나이저'}
+            <select
+              aria-label={'토크나이저'}
+              value={value.tokenizer}
+              onChange={(event) =>
+                update({ tokenizer: event.target.value as ModelDraft['tokenizer'] })
+              }
+            >
+              <option value="">{`자동, ${tokenizerLabel(automaticTokenizer)}`}</option>
+              {TOKENIZER_PROFILES.map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {tokenizerLabel(profile.id)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="full">
+            {'입력 컨텍스트 한도'}
+            <input
+              aria-label={'입력 컨텍스트 한도'}
+              type="number"
+              min={8192}
+              max={1000000}
+              step={1}
+              placeholder="450000"
+              value={value.inputTokenLimit}
+              onChange={(event) => update({ inputTokenLimit: event.target.value })}
+            />
+            {hints?.inputTokenLimit !== undefined && (
+              <small>{`프로바이더 목록 기준 ${formatNumber(hints.inputTokenLimit)} 토큰`}</small>
+            )}
+          </label>
+        </>
+      )}
       {!fixture && (
         <label>
           {'응답 제한 시간 (초)'}
@@ -206,7 +215,7 @@ export function ProviderModelAdvancedSection({
           />
         </label>
       )}
-      <h4 className="provider-field-heading full">{'생성 옵션'}</h4>
+      {!judgmentOnly && <h4 className="provider-field-heading full">{'생성 옵션'}</h4>}
       {supportsProviderOptions && (
         <details className="full provider-extra-options" open={!!value.providerOptions}>
           <summary>{'추가 프로바이더 옵션 (JSON)'}</summary>

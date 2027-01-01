@@ -4,9 +4,14 @@ import { AppError } from '../app-errors.js';
 import { registerEndpoint } from '../endpoint.js';
 import { providerEndpoints, type StartModelTest } from '#contracts';
 import { providerOperations } from '#contracts/operations';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import type { Connection, ModelGeneration, ModelPreset } from '../../core/product.js';
+import {
+  isJudgmentOnlyProtocol,
+  type Connection,
+  type ModelGeneration,
+  type ModelPreset,
+} from '../../core/product.js';
 import type { ProviderTestStatus } from '#contracts';
 import {
   generationFromModel,
@@ -27,15 +32,36 @@ import { resolveTokenizerProfile } from '../../core/tokenizer-profiles.js';
 import type { Store } from '../store.js';
 import { resolveModelPricing } from '../../core/model-pricing.js';
 import { estimateCost } from '../../core/pricing-estimate.js';
+import { executeJudgment, JudgmentError } from '../execution/judgment.js';
 
 export const CONNECTION_TEST_TIMEOUT_MS = 25_000;
 const nullUsage = () => ({ inputTokens: null, outputTokens: null, costUsd: null });
-type Target = {
-  model: ModelPreset;
-  connection: Connection;
-  authority: Connection;
-  request: ProviderRequest;
+const JUDGMENT_TEST_INPUT = {
+  state: 'The characters are entering a library to look for an old map.',
+  questions: {
+    relevant: {
+      type: 'noul' as const,
+      instructions: 'Is information about the library relevant to the current scene?',
+    },
+  },
 };
+const JUDGMENT_TEST_INPUT_HASH = createHash('sha256')
+  .update(JSON.stringify(JUDGMENT_TEST_INPUT))
+  .digest('hex');
+type Target =
+  | {
+      kind: 'generation';
+      model: ModelPreset;
+      connection: Connection;
+      authority: Connection;
+      request: ProviderRequest;
+    }
+  | {
+      kind: 'judgment';
+      model: ModelPreset;
+      connection: Connection;
+      authority: Connection;
+    };
 type TestRow = { id: string; model_id: string; model_revision: number; body: string };
 type TestOptions = Pick<ProviderExecutionOptions, 'resolveCredential' | 'executeCodex'> & {
   signal: AbortSignal;
@@ -119,14 +145,20 @@ export class ProviderModelTestStore {
       )
         throw new AppError(409, 'CONNECTION_TEST_RUNNING');
       const connection = authority;
-      let request: ProviderRequest;
-      try {
-        request = connectionTestRequest(model, connection);
-      } catch (error) {
-        throw new HttpError(
-          400,
-          error instanceof ProviderContractError ? error.code : 'Invalid connection test model'
-        );
+      let target: Target;
+      if (isJudgmentOnlyProtocol(connection.protocol)) {
+        target = { kind: 'judgment', model, connection, authority };
+      } else {
+        let request: ProviderRequest;
+        try {
+          request = connectionTestRequest(model, connection);
+        } catch (error) {
+          throw new HttpError(
+            400,
+            error instanceof ProviderContractError ? error.code : 'Invalid connection test model'
+          );
+        }
+        target = { kind: 'generation', model, connection, authority, request };
       }
       const view: ProviderTestStatus = {
         id: randomUUID(),
@@ -148,7 +180,7 @@ export class ProviderModelTestStore {
           'INSERT INTO provider_connection_tests(id,idempotency_key,model_id,model_revision,status,body) VALUES(?,?,?,?,?,?)'
         )
         .run(view.id, key, modelId, model.revision, view.status, JSON.stringify(view));
-      return { view, target: { model, connection, authority, request } };
+      return { view, target };
     });
   }
   sent(id: string) {
@@ -217,7 +249,8 @@ export function createModelTestRunner(store: Store, options: TestOptions): Model
       if (options.signal.aborted) throw new HttpError(503, 'Server stopping');
       const admission = journal.create(input);
       if (!admission.target) return { view: admission.view, done: Promise.resolve() };
-      const { model, connection, authority, request } = admission.target;
+      const target = admission.target;
+      const { model, connection, authority } = target;
       const id = admission.view.id;
       const done = (async () => {
         const started = performance.now();
@@ -245,7 +278,86 @@ export function createModelTestRunner(store: Store, options: TestOptions): Model
         };
         try {
           authorize();
-          result = await executeProvider(transportConnection(connection), request, {
+          if (target.kind === 'judgment') {
+            const judgmentPricing = resolveModelPricing(model, connection);
+            const judgmentResult = await executeJudgment(
+              JUDGMENT_TEST_INPUT,
+              JUDGMENT_TEST_INPUT_HASH,
+              1000,
+              {
+                target: {
+                  provider: 'typesafe-compatible',
+                  connectionId: connection.id,
+                  modelId: model.modelId,
+                  endpoint: `${connection.endpoint.replace(/\/+$/u, '')}/systemone`,
+                },
+                settings: { images: false, longContext: model.longContext === true },
+                ...(judgmentPricing
+                  ? {
+                      pricingSnapshot: {
+                        ...judgmentPricing,
+                        protocol: 'typesafe-compatible-systemone-v1',
+                      },
+                    }
+                  : {}),
+                signal,
+                timeoutMs: CONNECTION_TEST_TIMEOUT_MS,
+                credential: () => {
+                  authorize();
+                  return connection.credentialRef
+                    ? store.credentials.get(connection.credentialRef)
+                    : undefined;
+                },
+                onAttemptStart: (wire) => {
+                  try {
+                    authorize();
+                    journal.sent(id);
+                    attemptId = store.attempts.start(null, null, null, wire, {
+                      kind: 'connection-test',
+                      retainContent: false,
+                    });
+                    authorize();
+                    return attemptId;
+                  } catch (error) {
+                    boundaryError =
+                      error instanceof ProviderContractError
+                        ? error.code
+                        : 'CONNECTION_TEST_RECORD_FAILED';
+                    throw error;
+                  }
+                },
+                onAttemptFinish: (recordedId, outcome) => {
+                  result = outcome;
+                  store.attempts.finish(recordedId, outcome);
+                  attemptId = undefined;
+                },
+              }
+            );
+            if (boundaryError) throw new ProviderContractError(boundaryError);
+            authorize();
+            journal.finish(id, {
+              ...(judgmentPricing
+                ? {
+                    estimatedCost: estimateCost(
+                      { ...judgmentPricing, protocol: 'typesafe-compatible-systemone-v1' },
+                      judgmentResult.usage
+                    ),
+                  }
+                : {}),
+              status: 'completed',
+              text: JSON.stringify({ scores: judgmentResult.scores }),
+              truncated: false,
+              latencyMs: Math.round(performance.now() - started),
+              error: null,
+              usage: {
+                inputTokens: judgmentResult.usage.inputTokens,
+                outputTokens: judgmentResult.usage.outputTokens,
+                costUsd: judgmentResult.usage.costUsd,
+              },
+            });
+            return;
+          }
+          result = await executeProvider(transportConnection(connection), target.request, {
             signal,
             timeoutMs: CONNECTION_TEST_TIMEOUT_MS,
             resolveCredential: options.resolveCredential,
@@ -275,7 +387,7 @@ export function createModelTestRunner(store: Store, options: TestOptions): Model
           const rejection = providerRejection(result.error?.diagnostic);
           const transportCause = safeCode(result.error?.transportCause) ?? undefined;
           journal.finish(id, {
-            estimatedCost: estimateCost(request.pricingSnapshot, result.usage),
+            estimatedCost: estimateCost(target.request.pricingSnapshot, result.usage),
             ...(rejection ? { rejection } : {}),
             ...(transportCause ? { transportCause } : {}),
             status:
@@ -304,9 +416,11 @@ export function createModelTestRunner(store: Store, options: TestOptions): Model
             ? 'SERVER_STOPPING'
             : timeout.aborted
               ? 'TIMEOUT'
-              : error instanceof ProviderContractError
+              : error instanceof JudgmentError
                 ? safeCode(error.code)
-                : 'CONNECTION_TEST_FAILED';
+                : error instanceof ProviderContractError
+                  ? safeCode(error.code)
+                  : 'CONNECTION_TEST_FAILED';
           journal.finish(id, {
             status: options.signal.aborted
               ? 'interrupted'

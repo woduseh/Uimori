@@ -249,9 +249,12 @@ export function workspaceRoutes(
           const credential = c.credentialRef ? store.credentials.get(c.credentialRef) : undefined;
           if (
             (c.credentialRef ||
-              ['openai-responses-v1', 'anthropic-messages-v1', 'google-gemini-v1'].includes(
-                c.protocol
-              )) &&
+              [
+                'openai-responses-v1',
+                'anthropic-messages-v1',
+                'google-gemini-v1',
+                'typesafe-systemone-v1',
+              ].includes(c.protocol)) &&
             (!credential || /[\r\n]/.test(credential))
           )
             throw new Error('Credential unavailable');

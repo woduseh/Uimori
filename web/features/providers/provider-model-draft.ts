@@ -4,12 +4,14 @@ import { ProviderContractError } from '../../../core/provider-errors.js';
 import { parseVertexEndpoint } from '../../../core/vertex-location.js';
 import type { GeminiSafetySettings } from '../../../core/gemini-safety.js';
 import {
+  isJudgmentOnlyProtocol,
   supportsBatchExecution,
   type LibraryConnection,
   type ModelExecutionMode,
   type ModelFamily,
   type ModelPreset,
 } from '../../../core/product.js';
+import { TYPESAFE_JUDGMENT_MODEL } from '../../../core/judgment-settings.js';
 import { effectiveModelFamily, modelFamilyOptionKeys } from '../../../core/model-family.js';
 import { TOKENIZER_PROFILES, type TokenizerProfileId } from '../../../core/tokenizer-profiles.js';
 import type { ModelPricing, TokenRates } from '../../../core/pricing-types.js';
@@ -144,6 +146,7 @@ export type ModelDraft = {
   cacheMode: string;
   cacheTtl: string;
   thinkingMode: string;
+  longContext: boolean;
   enabled: boolean;
   providerOptions: string;
   pricing: PricingDraft;
@@ -173,6 +176,7 @@ export const initialModel = (): ModelDraft => ({
   cacheMode: '',
   cacheTtl: '',
   thinkingMode: '',
+  longContext: false,
   enabled: true,
   providerOptions: '',
   pricing: pricingDraft(),
@@ -204,6 +208,7 @@ export function modelDraft(value: ModelPreset): ModelDraft {
     cacheMode: value.cacheMode ?? '',
     cacheTtl: value.cacheTtl ?? '',
     thinkingMode: value.thinkingMode ?? '',
+    longContext: value.longContext === true,
     enabled: value.enabled !== false,
     providerOptions:
       value.providerOptions === undefined ? '' : JSON.stringify(value.providerOptions, null, 2),
@@ -229,8 +234,16 @@ export function selectModelConnection(
   draft: ModelDraft,
   connection: LibraryConnection
 ): ModelDraft {
+  const judgmentOnly = isJudgmentOnlyProtocol(connection.protocol);
   return supportedDraft(
-    { ...draft, connectionRef: connection.id, modelId: '', modelFamily: '' },
+    {
+      ...draft,
+      connectionRef: connection.id,
+      modelId: judgmentOnly ? TYPESAFE_JUDGMENT_MODEL : '',
+      title: judgmentOnly && !draft.title.trim() ? 'JEV' : draft.title,
+      maxOutputTokens: judgmentOnly ? '256' : draft.maxOutputTokens || '8192',
+      modelFamily: '',
+    },
     connection
   );
 }
@@ -242,8 +255,11 @@ export function selectModelFamily(
   return supportedDraft({ ...draft, modelFamily }, connection);
 }
 export function modelPayload(draft: ModelDraft, connection: LibraryConnection) {
+  const judgmentOnly = isJudgmentOnlyProtocol(connection.protocol);
   const providerOptions =
-    connection.protocol !== 'codex-app-server-v1' && connection.protocol !== 'fixture-sse-v1'
+    !judgmentOnly &&
+    connection.protocol !== 'codex-app-server-v1' &&
+    connection.protocol !== 'fixture-sse-v1'
       ? parseProviderOptionsText(draft.providerOptions)
       : undefined;
   return {
@@ -251,11 +267,14 @@ export function modelPayload(draft: ModelDraft, connection: LibraryConnection) {
     connectionId: connection.id,
     modelId: draft.modelId,
     ...(draft.modelFamily ? { modelFamily: draft.modelFamily } : {}),
-    maxOutputTokens: Number(draft.maxOutputTokens),
-    ...(draft.inputTokenLimit !== '' ? { inputTokenLimit: Number(draft.inputTokenLimit) } : {}),
-    ...(draft.tokenizer ? { tokenizer: draft.tokenizer } : {}),
-    temperature: draft.temperature === '' ? null : Number(draft.temperature),
+    maxOutputTokens: judgmentOnly ? 256 : Number(draft.maxOutputTokens),
+    ...(!judgmentOnly && draft.inputTokenLimit !== ''
+      ? { inputTokenLimit: Number(draft.inputTokenLimit) }
+      : {}),
+    ...(!judgmentOnly && draft.tokenizer ? { tokenizer: draft.tokenizer } : {}),
+    temperature: judgmentOnly || draft.temperature === '' ? null : Number(draft.temperature),
     enabled: draft.enabled,
+    ...(judgmentOnly && draft.longContext ? { longContext: true } : {}),
     ...(draft.topP !== '' ? { topP: Number(draft.topP) } : {}),
     ...(draft.stopSequences.length ? { stopSequences: [...draft.stopSequences] } : {}),
     ...(Object.keys(draft.safetySettings).length
@@ -289,7 +308,11 @@ export function providerOptionsDraftError(
   draft: ModelDraft,
   connection: LibraryConnection
 ): string | null {
-  if (connection.protocol === 'codex-app-server-v1' || connection.protocol === 'fixture-sse-v1')
+  if (
+    isJudgmentOnlyProtocol(connection.protocol) ||
+    connection.protocol === 'codex-app-server-v1' ||
+    connection.protocol === 'fixture-sse-v1'
+  )
     return null;
   try {
     parseProviderOptionsText(draft.providerOptions);
@@ -315,7 +338,8 @@ export function modelDraftError(draft: ModelDraft, connection: LibraryConnection
     return '토크나이저를 자동 또는 목록의 값으로 선택해 주세요.';
   try {
     validateModelPricing(pricingPayload(draft.pricing));
-    if (!draft.maxOutputTokens.trim()) return '최대 출력 토큰을 입력해 주세요.';
+    if (!isJudgmentOnlyProtocol(connection.protocol) && !draft.maxOutputTokens.trim())
+      return '최대 출력 토큰을 입력해 주세요.';
     validateModelOptions(
       generationFromModel(modelPayload(draft, connection) as ModelPreset),
       connection.protocol

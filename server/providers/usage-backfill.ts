@@ -12,6 +12,7 @@ import {
   type JudgmentPricing,
 } from '../../core/judgment-settings.js';
 import { DEFAULT_JUDGMENT_TARGET } from '../execution/judgment.js';
+import { migratedJevConnectionId } from '../execution/jev-migration.js';
 import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { usageDateBounds } from './usage-report.js';
@@ -129,20 +130,31 @@ export function summarizeUnpricedJudgmentCalls(
   target: JudgmentPriceTarget
 ): UnpricedAttemptsSummary {
   const protocol = judgmentProtocol(target.provider);
+  const includeLegacyTypesafe =
+    target.provider === 'typesafe-compatible' &&
+    Boolean(target.connectionId) &&
+    migratedJevConnectionId(store.db) === target.connectionId;
   const rows = store.db
     .prepare(
       `SELECT input_tokens,raw_usage,estimate_status,NULL AS mode
        FROM attempts WHERE usage_kind='judgment' AND model_id=? AND ${unpricedOrPartial}
-         AND (json_extract(request,'$.protocol')=?
-           OR (json_extract(request,'$.protocol') IS NULL AND connection_id=?))
-         AND (? IS NULL OR connection_id=?)`
+         AND (
+           ((json_extract(request,'$.protocol')=?
+             OR (json_extract(request,'$.protocol') IS NULL AND connection_id=?))
+             AND (? IS NULL OR connection_id=?))
+           OR (? = 1 AND connection_id=?
+             AND (json_extract(request,'$.protocol')='typesafe-systemone-v1'
+               OR json_extract(request,'$.protocol') IS NULL))
+         )`
     )
     .all(
       target.modelId,
       protocol,
       target.provider === 'typesafe' ? DEFAULT_JUDGMENT_TARGET.connectionId : null,
       target.connectionId ?? null,
-      target.connectionId ?? null
+      target.connectionId ?? null,
+      includeLegacyTypesafe ? 1 : 0,
+      DEFAULT_JUDGMENT_TARGET.connectionId
     ) as Record<string, unknown>[];
   return summarizeRows(protocol, rows);
 }
@@ -243,6 +255,10 @@ export function backfillUnpricedJudgmentCalls(
   if (!snapshot)
     throw new HttpError(409, 'PRICING_UNAVAILABLE: Save a price for this judgment target first.');
   const eligibility = options.includePartial === true ? unpricedOrPartial : unpriced;
+  const includeLegacyTypesafe =
+    target.provider === 'typesafe-compatible' &&
+    Boolean(target.connectionId) &&
+    migratedJevConnectionId(store.db) === target.connectionId;
   const run = () =>
     priceRows(
       store,
@@ -253,9 +269,14 @@ export function backfillUnpricedJudgmentCalls(
                   json_extract(response,'$.estimatedCost.lines') AS prev_lines,
                   NULL AS mode
            FROM attempts WHERE usage_kind='judgment' AND model_id=? AND ${eligibility}
-             AND (json_extract(request,'$.protocol')=?
-               OR (json_extract(request,'$.protocol') IS NULL AND connection_id=?))
-             AND (? IS NULL OR connection_id=?)${dateFilter.sql}`
+             AND (
+               ((json_extract(request,'$.protocol')=?
+                 OR (json_extract(request,'$.protocol') IS NULL AND connection_id=?))
+                 AND (? IS NULL OR connection_id=?))
+               OR (? = 1 AND connection_id=?
+                 AND (json_extract(request,'$.protocol')='typesafe-systemone-v1'
+                   OR json_extract(request,'$.protocol') IS NULL))
+             )${dateFilter.sql}`
         )
         .all(
           target.modelId,
@@ -263,6 +284,8 @@ export function backfillUnpricedJudgmentCalls(
           target.provider === 'typesafe' ? DEFAULT_JUDGMENT_TARGET.connectionId : null,
           target.connectionId ?? null,
           target.connectionId ?? null,
+          includeLegacyTypesafe ? 1 : 0,
+          DEFAULT_JUDGMENT_TARGET.connectionId,
           ...dateFilter.params
         ),
       options.dryRun === true

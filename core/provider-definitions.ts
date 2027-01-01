@@ -1,5 +1,4 @@
-import { JEV_PROVIDER_DEFINITION } from './jev-provider.js';
-import { OPENAI_API_ENDPOINT, type ProviderProtocol } from './product.js';
+import { OPENAI_API_ENDPOINT, TYPESAFE_API_ENDPOINT, type ProviderProtocol } from './product.js';
 
 export type ProviderDefinition = Readonly<{
   id: ProviderProtocol;
@@ -177,6 +176,16 @@ export const PROVIDER_DEFINITIONS: readonly ProviderDefinition[] = Object.freeze
     optionKeys: [...responsesOptions, 'topP', 'stopSequences', 'serviceTier'],
     reference: 'core/openai-chat-protocol.ts#encodeChat',
   }),
+  definition({
+    id: 'typesafe-systemone-v1',
+    checkedAt: '2026-10-08',
+    endpointDefault: TYPESAFE_API_ENDPOINT,
+    credentialRefDefault: 'TYPESAFE_API_KEY',
+    auth: 'bearer',
+    catalog: 'remote',
+    optionKeys: ['longContext', 'timeoutMs'],
+    reference: 'server/execution/judgment.ts#executeJudgment',
+  }),
 ]);
 
 export function providerDefinition(protocol: ProviderProtocol): ProviderDefinition {
@@ -184,8 +193,3 @@ export function providerDefinition(protocol: ProviderProtocol): ProviderDefiniti
   if (!found) throw new Error('UNSUPPORTED_PROTOCOL');
   return found;
 }
-
-export const PROVIDER_CHOICES = Object.freeze([
-  ...PROVIDER_DEFINITIONS.map((provider) => ({ ...provider, kind: 'generation' as const })),
-  JEV_PROVIDER_DEFINITION,
-]);

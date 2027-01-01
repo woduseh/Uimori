@@ -77,7 +77,7 @@ export const settingFields = {
   translationLimit: ['번역 작업 호출 한도', '번역 호출 한도'],
   mainRefusal: ['본문 거절 감지', '본문 거절 판정', '본문 거절 확신 기준'],
   translationRefusal: ['번역 거절 감지', '번역 거절 판정', '번역 거절 확신 기준'],
-  judge: ['판단 프로바이더', 'JEV', 'TypeSafe', '거절 판단'],
+  judge: ['판단 프로바이더', 'JEV', 'TypeSafe', 'TypeSafe AI', '긴 컨텍스트', '거절 판단'],
   keepLore: ['조회 로어를 다음 생성에도 유지', '로어 유지'],
   lorePolicy: ['선별 기준과 용량', '토큰 예산'],
   maxRetainedTokens: ['조회 로어 토큰 한도'],

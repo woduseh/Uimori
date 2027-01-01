@@ -437,7 +437,7 @@ export function ProfileEditor({
                 ? '불러오는 중…'
                 : judgment && judgment.provider !== 'typesafe'
                   ? `${judgmentProviderLabels[judgment.provider]} (${judgment.modelId})`
-                  : 'JEV'}
+                  : 'TypeSafe AI (미연결)'}
             </dd>
           </div>
         </dl>

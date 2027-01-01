@@ -50,7 +50,6 @@ import { inputSuggestionSettingsRoutes } from './chat/input-suggestion-settings.
 import { inputSuggestionRoutes } from './execution/input-suggestion.js';
 import { translationGuideGeneratorRoutes } from './execution/translation-guide-generator.js';
 import { bulkReplaceRoutes } from './chat/bulk-replace.js';
-import { jevProviderRoutes } from './execution/jev-provider.js';
 import { createLiveHub, LIVE_FRAME_EVENTS, type LiveFrameEvent } from './live-events.js';
 import { loreContextDefaultRoutes } from './story/lore-context-defaults.js';
 import { maintenanceRoutes, maintenanceStatus } from './db/maintenance.js';
@@ -188,7 +187,6 @@ export async function createApp(options: AppOptions): Promise<App> {
   });
   const {
     credentials,
-    jevCredentials,
     codex,
     requireModel,
     requireRequestModel,
@@ -287,7 +285,6 @@ export async function createApp(options: AppOptions): Promise<App> {
     executeCodex,
     executeCodexAgent,
     batchPollIntervalMs: options.testMode ? 5 : 10_000,
-    jevCredential: jevCredentials.resolve,
     publish,
     afterSource,
   });
@@ -590,11 +587,6 @@ export async function createApp(options: AppOptions): Promise<App> {
   responseStreamRoutes(app, streams);
   modelTestRoutes(app, connectionTests, session.authenticated);
   agentRuntimeRoutes(app, codex, cliUpdater);
-  jevProviderRoutes(app, store, jevCredentials, {
-    signal: runtime.signal,
-    track: (work) => runtime.track(work),
-    authenticated: session.authenticated,
-  });
   userNotesRoutes(app, store);
   workStateActionRoutes(app, store, publish, {
     queue: runtime,

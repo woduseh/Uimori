@@ -676,10 +676,6 @@ export function AppSettingsPanel({
                         onDirtyChange={setModelDirty}
                         onSaveHandlerChange={saveGroup.registrations.model}
                         onManage={() => select('connections')}
-                        onOpenJev={() => {
-                          setProviderDetail({ kind: 'jev' });
-                          select('connections');
-                        }}
                         onOpenGeneration={() => select('generation')}
                         onEditModel={(modelId) => {
                           setProviderDetail({ kind: 'model', id: modelId });

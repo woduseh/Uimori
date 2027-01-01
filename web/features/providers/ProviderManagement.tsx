@@ -1,5 +1,4 @@
 import { deletionEndpoints, promptEndpoints, providerEndpoints } from '#contracts';
-import { useQuery } from '@tanstack/react-query';
 import {
   type SetStateAction,
   useEffect,
@@ -9,13 +8,14 @@ import {
   useState,
 } from 'react';
 import { RESOURCE_TITLE_MAX_CHARS } from '../../../core/content-limits.js';
-import { JEV_PROVIDER_DEFINITION, jevRegistered } from '../../../core/jev-provider.js';
-import type {
-  Connection,
-  Library,
-  LibraryConnection,
-  ModelPreset,
-  ProviderProtocol,
+import { isJudgmentConnection } from '../../../core/judgment-settings.js';
+import {
+  isJudgmentOnlyProtocol,
+  type Connection,
+  type Library,
+  type LibraryConnection,
+  type ModelPreset,
+  type ProviderProtocol,
 } from '../../../core/product.js';
 import { providerDefinition } from '../../../core/provider-definitions.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -24,7 +24,6 @@ import { providerLabel } from '../../lib/builtin-labels.js';
 import { usePromptWorkspace } from '../library/usePromptWorkspace.js';
 import { copiedTitle } from '../story/copy-title.js';
 import { isModelSelectable } from './model-selection.js';
-import { queryKeys } from '../../lib/query-client.js';
 import { UiError } from '../../lib/ui-error.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
@@ -51,7 +50,6 @@ import {
   initialConnection,
   initialProviderEditorState,
   providerEditorReducer,
-  providerTextMatches as matches,
 } from './provider-editor-state.js';
 import {
   type ModelDraft,
@@ -78,9 +76,8 @@ export type ProviderDetailRequest =
   | { kind: 'model'; id: string }
   | { kind: 'new-model' }
   | { kind: 'providers' }
-  | { kind: 'connections' }
-  | { kind: 'jev' };
-const detailScreens: ProviderScreen[] = ['providers', 'connection', 'model', 'jev'];
+  | { kind: 'connections' };
+const detailScreens: ProviderScreen[] = ['providers', 'connection', 'model'];
 
 export function ProviderManagement({
   library,
@@ -184,21 +181,6 @@ export function ProviderManagement({
   }
 
   const [uploadingCredential, setUploadingCredential] = useState(false);
-  const [jevReturn, setJevReturn] = useState<'models' | 'connections'>('connections');
-  const jevQuery = useQuery({
-    queryKey: queryKeys.jev,
-    queryFn: ({ signal }) => callEndpoint(providerEndpoints.readJev, {}, signal),
-    retry: 0,
-  });
-  const jevStatus = jevQuery.data ?? null;
-  const jevListError = jevQuery.isError;
-  const hasJev = jevRegistered(jevStatus);
-  function openJev(from: 'models' | 'connections' = 'connections') {
-    setJevReturn(from);
-    navigate('jev');
-  }
-  const [jevDirty, setJevDirty] = useState(false);
-  const [jevBusy, setJevBusy] = useState(false);
   const [operation, setOperation] = useState<'connection-save' | 'model-save' | 'other' | null>(
     null
   );
@@ -206,29 +188,37 @@ export function ProviderManagement({
   const [refreshWarning, setRefreshWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const operationBusy = operation !== null;
-  const busy = operationBusy || uploadingCredential || jevBusy;
-  const dirty = busy || jevDirty || connectionDirty || modelDirty;
+  const busy = operationBusy || uploadingCredential;
+  const dirty = busy || connectionDirty || modelDirty;
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
 
   const operationLock = useRef(false);
-  const jevSave = useRef<(() => Promise<boolean>) | null>(null);
   const connectionForm = useRef<HTMLFormElement>(null);
   const modelForm = useRef<HTMLFormElement>(null);
   const chosen = library.connections.find((item) => item.id === model.connectionRef);
+  const chosenJudgmentOnly = isJudgmentOnlyProtocol(chosen?.protocol);
   const hasSelectableRole = (role: 'main' | 'translation') => {
     const selectedId = promptWs?.modelRoutes[role]?.id;
     if (!selectedId) return false;
     const candidate = library.models.find((item) => item.id === selectedId);
     return Boolean(candidate && isModelSelectable(candidate, library.models, library.connections));
   };
+  const hasSelectableJudgment = (() => {
+    const selected = promptWs?.judgment;
+    if (!selected || selected.provider === 'typesafe') return false;
+    const conn = library.connections.find((item) => item.id === selected.connectionId);
+    return Boolean(conn && isJudgmentConnection(selected.provider, conn));
+  })();
   const hasSelectableMain = promptWs ? hasSelectableRole('main') : library.models.length > 0;
   const hasSelectableTranslation = promptWs ? hasSelectableRole('translation') : false;
   const canAssignDraftToRoles = Boolean(chosen?.enabled && model.enabled);
   const assignTranslationToo = hasSelectableMain || !hasSelectableTranslation;
   const assignPrimaryRolesChecked =
-    canAssignDraftToRoles && (drafts.model.assignRoles ?? !hasSelectableMain);
+    canAssignDraftToRoles &&
+    (drafts.model.assignRoles ??
+      (chosenJudgmentOnly ? !hasSelectableJudgment : !hasSelectableMain));
   const filter = query.trim().toLocaleLowerCase();
 
   function modelGroupOpen(groupKey: string) {
@@ -245,15 +235,6 @@ export function ProviderManagement({
     });
   }
 
-  const jevMatches =
-    hasJev &&
-    matches(
-      filter,
-      JEV_PROVIDER_DEFINITION.label,
-      JEV_PROVIDER_DEFINITION.modelLabel,
-      JEV_PROVIDER_DEFINITION.modelId,
-      '판단'
-    );
   const { connections, modelCounts, modelGroups, filteredModelsCount } = filterProviderCatalog(
     library.connections,
     library.models,
@@ -366,7 +347,6 @@ export function ProviderManagement({
 
   const displayOrder = useProviderDisplayOrder({
     library,
-    hasJev,
     busy,
     filter,
     perform,
@@ -437,7 +417,7 @@ export function ProviderManagement({
     id?: string,
     fromForm = true,
     leave = false,
-    assignRoles?: { translation: boolean } | null
+    assignRoles?: { kind: 'primary'; translation: boolean } | { kind: 'judgment' } | null
   ) {
     const saved = (
       id
@@ -447,16 +427,30 @@ export function ProviderManagement({
     let assignedRoleSuffix = '';
     if (!id && assignRoles) {
       try {
-        await callEndpoint(promptEndpoints.updateModelWorkspace, {
-          routes: {
-            main: { id: saved.id },
-            ...(assignRoles.translation ? { translation: { id: saved.id } } : {}),
-          },
-        });
-        await refreshPromptWorkspace();
-        assignedRoleSuffix = assignRoles.translation
-          ? ' (본문과 번역 모델로 지정됨)'
-          : ' (본문 모델로 지정됨)';
+        if (assignRoles.kind === 'judgment') {
+          await callEndpoint(promptEndpoints.updateModelWorkspace, {
+            judgment: {
+              provider: 'typesafe-compatible',
+              connectionId: saved.connectionId,
+              modelId: saved.modelId,
+              images: false,
+              ...(saved.longContext ? { longContext: true } : {}),
+            },
+          });
+          await refreshPromptWorkspace();
+          assignedRoleSuffix = ' (판단 프로바이더로 지정됨)';
+        } else {
+          await callEndpoint(promptEndpoints.updateModelWorkspace, {
+            routes: {
+              main: { id: saved.id },
+              ...(assignRoles.translation ? { translation: { id: saved.id } } : {}),
+            },
+          });
+          await refreshPromptWorkspace();
+          assignedRoleSuffix = assignRoles.translation
+            ? ' (본문과 번역 모델로 지정됨)'
+            : ' (본문 모델로 지정됨)';
+        }
       } catch {
         setRefreshWarning(
           '모델 프리셋은 등록했지만 역할별 모델 지정은 완료하지 못했어요. 역할별 모델 설정에서 확인해 주세요.'
@@ -575,7 +569,11 @@ export function ProviderManagement({
     }
     const body = modelPayload(model, chosen);
     const assignRoles =
-      !editingModel && assignPrimaryRolesChecked ? { translation: assignTranslationToo } : null;
+      !editingModel && assignPrimaryRolesChecked
+        ? chosenJudgmentOnly
+          ? ({ kind: 'judgment' } as const)
+          : ({ kind: 'primary', translation: assignTranslationToo } as const)
+        : null;
     return perform(
       () => saveModel(body, editingModel?.id, true, leave, assignRoles),
       'model',
@@ -587,7 +585,6 @@ export function ProviderManagement({
     if (busy) return false;
     if (connectionDirty && !(await submitConnection(true))) return false;
     if (modelDirty && !(await submitModel(true))) return false;
-    if (jevDirty && !(await jevSave.current?.())) return false;
     return true;
   };
   useSettingsSaveHandler(onSaveHandlerChange, savePending);
@@ -605,10 +602,6 @@ export function ProviderManagement({
     }
     if (request.kind === 'connections') {
       navigate('connections');
-      return;
-    }
-    if (request.kind === 'jev') {
-      openJev('models');
       return;
     }
     const target = library.models.find((item) => item.id === request.id);
@@ -632,13 +625,11 @@ export function ProviderManagement({
   const detailTitle =
     screen === 'providers'
       ? '프로바이더 추가'
-      : screen === 'jev'
-        ? JEV_PROVIDER_DEFINITION.label
-        : screen === 'connection'
-          ? (editingConnection?.title ??
-            (drafts.connection.copy ? '프로바이더 복제 검토' : '프로바이더 등록'))
-          : (editingModel?.title ??
-            (drafts.model.copy ? '모델 프리셋 복제 검토' : '모델 프리셋 등록'));
+      : screen === 'connection'
+        ? (editingConnection?.title ??
+          (drafts.connection.copy ? '프로바이더 복제 검토' : '프로바이더 등록'))
+        : (editingModel?.title ??
+          (drafts.model.copy ? '모델 프리셋 복제 검토' : '모델 프리셋 등록'));
 
   return (
     <section
@@ -681,16 +672,11 @@ export function ProviderManagement({
       <ProviderWorkspaceHeader
         headingRef={heading}
         screen={screen}
-        jevReturn={jevReturn}
         busy={busy}
-        jevListError={jevListError}
-        onRefetchJev={() => void jevQuery.refetch()}
         query={query}
         onQueryChange={setQuery}
         connectionsCount={library.connections.length}
         modelsCount={library.models.length}
-        hasJev={hasJev}
-        jevDirty={jevDirty}
         connectionDirty={connectionDirty}
         connectionTitle={connection.title}
         modelDirty={modelDirty}
@@ -698,19 +684,15 @@ export function ProviderManagement({
         onNavigate={navigate}
         onNewConnection={newConnection}
         onNewModel={() => newModel()}
-        onOpenJev={() => openJev('connections')}
       />
       <ProviderConnectionsSection
         hidden={screen !== 'connections'}
         connections={connections}
         modelCounts={modelCounts}
         totalConnections={library.connections.length}
-        hasJev={hasJev}
-        jevMatches={jevMatches}
         busy={busy}
         testMode={testMode}
         displayOrder={displayOrder}
-        onOpenJev={() => openJev('connections')}
         onShowConnection={(item, copy) => showConnection(item, copy)}
         onStartModelFor={(item) => replaceDraft('model', () => startModelFor(item))}
         onRefreshCatalog={(item) => void perform(() => catalog(item))}
@@ -724,14 +706,11 @@ export function ProviderManagement({
         modelGroups={modelGroups}
         filteredModelsCount={filteredModelsCount}
         totalModelsCount={library.models.length}
-        hasJev={hasJev}
-        jevMatches={jevMatches}
         busy={busy}
         displayOrder={displayOrder}
         modelTests={modelTests}
         modelGroupOpen={modelGroupOpen}
         onToggleModelGroup={toggleModelGroup}
-        onOpenJev={() => openJev('models')}
         onShowModel={(item, copy) => void perform(() => showModel(item, copy), 'model')}
         onToggleStatus={statusModel}
         onClearQuery={() => setQuery('')}
@@ -741,7 +720,6 @@ export function ProviderManagement({
         open={detailScreens.includes(screen)}
         screen={screen}
         detailTitle={detailTitle}
-        jevReturn={jevReturn}
         busy={busy}
         testMode={testMode}
         drafts={drafts}
@@ -754,13 +732,9 @@ export function ProviderManagement({
         onModelSectionChange={setModelSection}
         connectionFormRef={connectionForm}
         modelFormRef={modelForm}
-        jevSaveRef={jevSave}
         onNavigate={navigate}
-        onOpenJev={openJev}
         onOpenAgents={onOpenAgents}
         onStartProvider={(protocol) => startProvider(protocol)}
-        onJevDirtyChange={setJevDirty}
-        onJevBusyChange={setJevBusy}
         onConnectionChange={setConnection}
         onUploadBusy={setUploadingCredential}
         onSubmitConnection={submitConnection}
@@ -774,19 +748,29 @@ export function ProviderManagement({
         assignPrimaryRoles={
           editingModel
             ? undefined
-            : {
-                checked: assignPrimaryRolesChecked,
-                disabled: !canAssignDraftToRoles,
-                label: assignTranslationToo
-                  ? '등록 후 본문과 번역 모델로 바로 지정'
-                  : '등록 후 본문 모델로 바로 지정',
-                description: !canAssignDraftToRoles
-                  ? '활성 프로바이더와 활성 모델일 때만 기본 역할에 바로 지정할 수 있어요.'
-                  : !hasSelectableMain
-                    ? '역할별 모델 화면에 따로 가지 않아도 첫 대화를 바로 시작할 수 있어요.'
-                    : '체크하면 현재 역할별 모델의 본문과 번역 모델을 이 프리셋으로 함께 바꿔요.',
-                onChange: (checked) => dispatchDraft({ type: 'model.assignRoles', checked }),
-              }
+            : chosenJudgmentOnly
+              ? {
+                  checked: assignPrimaryRolesChecked,
+                  disabled: !canAssignDraftToRoles,
+                  label: '등록 후 판단 프로바이더로 바로 지정',
+                  description: !canAssignDraftToRoles
+                    ? '활성 프로바이더와 활성 모델일 때만 판단 프로바이더로 바로 지정할 수 있어요.'
+                    : '체크하면 로어 선별, 거절 판정, 삽화 번역 위치 연결에 이 판단 모델을 바로 사용해요.',
+                  onChange: (checked) => dispatchDraft({ type: 'model.assignRoles', checked }),
+                }
+              : {
+                  checked: assignPrimaryRolesChecked,
+                  disabled: !canAssignDraftToRoles,
+                  label: assignTranslationToo
+                    ? '등록 후 본문과 번역 모델로 바로 지정'
+                    : '등록 후 본문 모델로 바로 지정',
+                  description: !canAssignDraftToRoles
+                    ? '활성 프로바이더와 활성 모델일 때만 기본 역할에 바로 지정할 수 있어요.'
+                    : !hasSelectableMain
+                      ? '역할별 모델 화면에 따로 가지 않아도 첫 대화를 바로 시작할 수 있어요.'
+                      : '체크하면 현재 역할별 모델의 본문과 번역 모델을 이 프리셋으로 함께 바꿔요.',
+                  onChange: (checked) => dispatchDraft({ type: 'model.assignRoles', checked }),
+                }
         }
       />
       {error && <NoticeBanner tone="error">{error}</NoticeBanner>}

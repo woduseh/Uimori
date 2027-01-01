@@ -102,7 +102,6 @@ export const storageKeys = {
   libraryCardRatios: exact('uimori-library-card-ratios', local, 'setting'),
   librarySorts: exact('uimori-library-sorts', local, 'setting'),
   libraryManualOrders: exact('uimori-library-manual-orders', local, 'setting'),
-  jevDisplayPosition: exact('uimori-jev-display-position', local, 'setting'),
   chatSettingsSection: exact('uimori:chat-settings-section', local, 'setting'),
   appSettingsSection: exact('uimori:app-settings-section', local, 'setting'),
   dismissedReleaseVersion: exact('uimori:dismissed-release-version', local, 'setting'),

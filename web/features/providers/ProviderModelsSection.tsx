@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { JEV_PROVIDER_DEFINITION } from '../../../core/jev-provider.js';
 import {
   supportsBatchExecution,
   type LibraryConnection,
@@ -7,7 +6,7 @@ import {
 } from '../../../core/product.js';
 import { asyncExecutionLabel } from './pricing-display.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
-import { CopyIcon, ModelIcon, PowerIcon } from '../../ui/ui-icons.js';
+import { CopyIcon, PowerIcon } from '../../ui/ui-icons.js';
 import {
   ProviderModelTest,
   ProviderModelTestActions,
@@ -22,14 +21,11 @@ export function ProviderModelsSection({
   modelGroups,
   filteredModelsCount,
   totalModelsCount,
-  hasJev,
-  jevMatches,
   busy,
   displayOrder,
   modelTests,
   modelGroupOpen,
   onToggleModelGroup,
-  onOpenJev,
   onShowModel,
   onToggleStatus,
   onClearQuery,
@@ -40,14 +36,11 @@ export function ProviderModelsSection({
   modelGroups: { connection?: LibraryConnection; models: ModelPreset[] }[];
   filteredModelsCount: number;
   totalModelsCount: number;
-  hasJev: boolean;
-  jevMatches: boolean;
   busy: boolean;
   displayOrder: ProviderDisplayOrder;
   modelTests: ReturnType<typeof useProviderModelTests>;
   modelGroupOpen: (groupKey: string) => boolean;
   onToggleModelGroup: (groupKey: string, open: boolean) => void;
-  onOpenJev: () => void;
   onShowModel: (item: ModelPreset, copy?: boolean) => void;
   onToggleStatus: (item: ModelPreset) => void;
   onClearQuery: () => void;
@@ -59,59 +52,6 @@ export function ProviderModelsSection({
     item.enabled !== false &&
     allConnections.some((connection) => connection.id === item.connectionId && connection.enabled);
 
-  const jevModelRow = jevMatches ? (
-    <details
-      key={JEV_PROVIDER_DEFINITION.id}
-      className="provider-model-group"
-      open={modelGroupOpen(JEV_PROVIDER_DEFINITION.id)}
-      onToggle={(event) => toggleGroup(JEV_PROVIDER_DEFINITION.id, event.currentTarget.open)}
-    >
-      <summary {...dragAttributes('connection', JEV_PROVIDER_DEFINITION.id)}>
-        <span>
-          <strong>{JEV_PROVIDER_DEFINITION.label}</strong>
-          <small>{'모델 1개'}</small>
-        </span>
-      </summary>
-      <div className="provider-model-group-list">
-        <article className="provider-saved-item" aria-label={'JEV 모델'}>
-          <div className="provider-item-heading">
-            <button
-              type="button"
-              className="provider-item-open secondary"
-              disabled={busy}
-              aria-label={'JEV 모델 설정'}
-              data-provider-id={JEV_PROVIDER_DEFINITION.id}
-              onClick={onOpenJev}
-            >
-              <strong>{JEV_PROVIDER_DEFINITION.modelLabel}</strong>
-              <span className="provider-item-subtitle">{JEV_PROVIDER_DEFINITION.modelId}</span>
-            </button>
-            <ActionMenu label={'JEV 모델 메뉴'}>
-              <button type="button" className="secondary" disabled={busy} onClick={onOpenJev}>
-                <ModelIcon size={18} aria-hidden="true" />
-                {'모델 설정'}
-              </button>
-              {orderMenu('connection', JEV_PROVIDER_DEFINITION.id)}
-            </ActionMenu>
-          </div>
-          <section className="provider-model-test" aria-label={'JEV 응답 테스트 설정'}>
-            <div className="provider-actions">
-              <button
-                type="button"
-                className="secondary"
-                disabled={busy}
-                aria-label={'JEV 응답 테스트 설정 열기'}
-                onClick={onOpenJev}
-              >
-                {'테스트 보기'}
-              </button>
-            </div>
-          </section>
-        </article>
-      </div>
-    </details>
-  ) : null;
-
   function toggleGroup(groupKey: string, open: boolean) {
     onToggleModelGroup(groupKey, open);
   }
@@ -120,7 +60,6 @@ export function ProviderModelsSection({
     <section hidden={hidden} className="registered-models" aria-label={'저장한 모델 프리셋'}>
       <div className="provider-saved-list settings-group-body">
         {providerIds.map((id) => {
-          if (id === JEV_PROVIDER_DEFINITION.id) return jevModelRow;
           const group = modelGroups.find(
             (value) => (value.connection?.id ?? 'missing-provider') === id
           );
@@ -161,12 +100,14 @@ export function ProviderModelsSection({
                       >
                         <strong>{item.title}</strong>
                         {(item.title !== item.modelId ||
+                          item.longContext === true ||
                           item.executionMode === 'batch' ||
                           item.enabled === false ||
                           group.connection?.enabled === false) && (
                           <span className="provider-item-subtitle ui-meta-row">
                             {[
                               item.title !== item.modelId ? item.modelId : '',
+                              item.longContext === true ? '긴 컨텍스트 (262K)' : '',
                               item.executionMode === 'batch'
                                 ? supportsBatchExecution(group.connection)
                                   ? asyncExecutionLabel(group.connection?.protocol)
@@ -234,7 +175,7 @@ export function ProviderModelsSection({
             </details>
           );
         })}
-        {filteredModelsCount === 0 && !jevMatches && (totalModelsCount > 0 || hasJev) && (
+        {filteredModelsCount === 0 && totalModelsCount > 0 && (
           <EmptyState
             role="status"
             title={'검색 조건에 맞는 모델이 없어요.'}

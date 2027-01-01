@@ -2,7 +2,7 @@ import { sha256Hex } from '../../core/sha256.js';
 import { estimateContextTokens } from '../../core/context-budget.js';
 import { textHeadTailTokenExcerpt } from '../../core/text-tokens.js';
 import type { Json, ProviderResult, WireRecord } from '../../core/transport.js';
-import type { JevSettings } from '../../core/jev-provider.js';
+import type { JudgmentRuntimeSettings } from '../../core/judgment-settings.js';
 import {
   ProviderBodyLimitError,
   providerFetch,
@@ -122,7 +122,7 @@ export type JudgmentResult = {
 };
 export type JudgmentHooks = {
   target?: JudgmentTarget;
-  settings?: Pick<JevSettings, 'images' | 'longContext'>;
+  settings?: JudgmentRuntimeSettings;
   readImage?: (hash: string) => Uint8Array | undefined;
   kind?: NonNullable<WireRecord['judgment']>['kind'];
   signal: AbortSignal;

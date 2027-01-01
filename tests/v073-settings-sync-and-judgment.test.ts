@@ -267,15 +267,64 @@ describe('v0.73 judgment free-text models, unified generation policy, and user p
     expect(loreDirect.status).toBe(200);
     expect(loreDirect.body.enabled).toBe(true);
 
-    const jevDirect = await jsonRequest<{ settings: { images: boolean; longContext: boolean } }>(
+    const removedJevEndpoint = await jsonRequest(
       url,
       'PUT',
       '/api/provider-management/jev/settings',
       { images: true, longContext: true }
     );
-    expect(jevDirect.status).toBe(200);
-    expect(jevDirect.body.settings.images).toBe(true);
-    expect(jevDirect.body.settings.longContext).toBe(true);
+    expect(removedJevEndpoint.status).toBe(404);
+
+    const typesafeConn = await jsonRequest<{ id: string }>(url, 'POST', '/api/connections', {
+      title: 'TypeSafe AI',
+      protocol: 'typesafe-systemone-v1',
+      endpoint: 'https://api.typesafe.ai/v1',
+      apiKey: 'ts-v073-key',
+      enabled: true,
+    });
+    expect(typesafeConn.status).toBe(200);
+
+    const typesafeModel = await jsonRequest<{ id: string; longContext?: boolean }>(
+      url,
+      'POST',
+      '/api/model-presets',
+      {
+        title: 'JEV',
+        connectionId: typesafeConn.body.id,
+        modelId: 'jev-latest',
+        maxOutputTokens: 256,
+        temperature: null,
+        longContext: false,
+        enabled: true,
+      }
+    );
+    expect(typesafeModel.status).toBe(200);
+
+    const savedTypesafe = await jsonRequest<{
+      judgment: {
+        provider: string;
+        connectionId: string;
+        modelId: string;
+        images: boolean;
+        longContext?: boolean;
+      };
+    }>(url, 'PUT', '/api/model-workspace', {
+      judgment: {
+        provider: 'typesafe-compatible',
+        connectionId: typesafeConn.body.id,
+        modelId: 'jev-latest',
+        images: true,
+        longContext: true,
+      },
+    });
+    expect(savedTypesafe.status).toBe(200);
+    expect(savedTypesafe.body.judgment).toEqual({
+      provider: 'typesafe-compatible',
+      connectionId: typesafeConn.body.id,
+      modelId: 'jev-latest',
+      images: true,
+      longContext: true,
+    });
   });
 
   it('merges and persists cross-device workspace preferences via /api/user-preferences without altering DB schema', async () => {

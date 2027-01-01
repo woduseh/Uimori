@@ -132,12 +132,31 @@ function readJudgmentSelection(value: unknown): JudgmentSelection {
     provider !== 'typesafe-compatible'
   )
     throw new HttpError(400, 'JUDGMENT_PROVIDER_INVALID');
-  fields(input, ['provider', 'connectionId', 'modelId', 'images']);
+  fields(
+    input,
+    provider === 'typesafe-compatible'
+      ? ['provider', 'connectionId', 'modelId', 'images', 'longContext']
+      : ['provider', 'connectionId', 'modelId', 'images']
+  );
   const connectionId = text(input.connectionId, 'judgment connection ID', 100);
   const modelId = text(input.modelId, 'judgment model ID', 200).trim();
   if (!modelId) throw new HttpError(400, 'JUDGMENT_MODEL_INVALID');
   if (typeof input.images !== 'boolean') throw new HttpError(400, 'JUDGMENT_IMAGES_INVALID');
-  return { provider, connectionId, modelId, images: input.images };
+  if (
+    provider === 'typesafe-compatible' &&
+    input.longContext !== undefined &&
+    typeof input.longContext !== 'boolean'
+  )
+    throw new HttpError(400, 'JUDGMENT_LONG_CONTEXT_INVALID');
+  return {
+    provider,
+    connectionId,
+    modelId,
+    images: input.images,
+    ...(provider === 'typesafe-compatible' && input.longContext !== undefined
+      ? { longContext: input.longContext }
+      : {}),
+  };
 }
 function judgmentPrice(value: unknown, provider: JudgmentSelection['provider']) {
   try {
@@ -717,6 +736,24 @@ export function updateModelWorkspace(store: Store, input: UpdateModelWorkspace):
       const connection = store.product.available('connection', judgment.connectionId);
       if (!isJudgmentConnection(judgment.provider, connection))
         throw new HttpError(400, 'JUDGMENT_CONNECTION_INVALID');
+      if (
+        judgment.provider === 'typesafe-compatible' &&
+        connection.protocol === 'typesafe-systemone-v1' &&
+        judgment.longContext !== undefined
+      ) {
+        const matchingModel = store.product
+          .all('model')
+          .find((item) => item.connectionId === connection.id && item.modelId === judgment.modelId);
+        if (matchingModel && (matchingModel.longContext === true) !== judgment.longContext) {
+          const { longContext: _prevLongContext, ...restModel } = matchingModel;
+          store.product.saveInTransaction(
+            'model',
+            { ...restModel, ...(judgment.longContext ? { longContext: true } : {}) },
+            matchingModel.id,
+            matchingModel.revision
+          );
+        }
+      }
     }
 
     next.judgmentPricing = next.judgmentPricing?.filter(
