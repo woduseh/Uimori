@@ -1,4 +1,8 @@
-import { IllustrationError, type IllustrationScene } from '../../core/illustration.js';
+import {
+  IllustrationError,
+  type IllustrationDiagnostic,
+  type IllustrationScene,
+} from '../../core/illustration.js';
 import {
   deterministicIllustrationPlacement,
   illustrationPlacementRequest,
@@ -16,6 +20,7 @@ import {
   lowEffortGenerationFromModel,
 } from '../../core/model-capabilities.js';
 import { novelAIEffectiveModel } from '../../core/novelai-settings.js';
+import type { ModelSnapshot } from '../../core/product.js';
 import { extractStoryboardSegments } from '../../core/prose-segments.js';
 import { splitSource } from '../../core/source-blocks.js';
 import { judgeIllustrationPlacement } from './illustration-placement-judgment.js';
@@ -25,6 +30,7 @@ import {
   INPUT_BLOCK_REFUSALS,
   type IllustrationOutcome,
   type IllustrationRunnerContext,
+  type IllustrationTextOutcome,
 } from './runner-context.js';
 
 export async function runStoryboardPlanTask(
@@ -82,27 +88,48 @@ export async function runStoryboardPlanTask(
     const blocks = splitSource(source);
     const novelaiModel = input.novelai ? novelAIEffectiveModel(input.novelai) : undefined;
     const allowSkip = context.allowSkip || input.plan.existingTargets.length > 0;
-    const request = storyboardRequest(
-      model,
-      context,
-      source,
-      { ...input.plan, generator: input.generator, promptMode },
-      generationWithDefaultAutomaticCache(model, model.connection.protocol)
-    );
-    const outcome = await ctx.executeIllustrationText(model, request);
-    if (outcome.kind === 'completed') {
-      storyboard = parseStoryboard(
-        outcome.text,
-        blocks,
-        input.plan.maxTargets,
-        promptMode,
-        allowSkip,
-        input.plan.existingTargets,
-        input.plan.selectedMoments,
-        input.plan.minTargets,
-        { novelaiModel }
+    const planInput = input.plan;
+    const planWithModel = async (
+      activeModel: ModelSnapshot,
+      splitModelOverride?: ModelSnapshot
+    ): Promise<
+      | {
+          ok: true;
+          storyboard: IllustrationStoryboard;
+          partialRecovery?: NonNullable<IllustrationDiagnostic['partialRecovery']>;
+        }
+      | {
+          ok: false;
+          outcome: Extract<IllustrationTextOutcome, { kind: 'interrupted' }>;
+          refused: boolean;
+          inputBlocked: boolean;
+          splitAttemptedModelId?: string;
+        }
+    > => {
+      const request = storyboardRequest(
+        activeModel,
+        context,
+        source,
+        { ...planInput, generator: input.generator, promptMode },
+        generationWithDefaultAutomaticCache(activeModel, activeModel.connection.protocol)
       );
-    } else {
+      const outcome = await ctx.executeIllustrationText(activeModel, request);
+      if (outcome.kind === 'completed') {
+        return {
+          ok: true,
+          storyboard: parseStoryboard(
+            outcome.text,
+            blocks,
+            planInput.maxTargets,
+            promptMode,
+            allowSkip,
+            planInput.existingTargets,
+            planInput.selectedMoments,
+            planInput.minTargets,
+            { novelaiModel }
+          ),
+        };
+      }
       const reason = outcome.refusalReason ?? outcome.status.toUpperCase();
       const inputBlocked = INPUT_BLOCK_REFUSALS.has(outcome.refusalReason ?? '');
       const canSplitFallback =
@@ -113,17 +140,24 @@ export async function runStoryboardPlanTask(
       const partial = parsePartialStoryboard(
         outcome.text,
         blocks,
-        input.plan.maxTargets,
+        planInput.maxTargets,
         promptMode,
-        input.plan.existingTargets,
-        input.plan.selectedMoments,
+        planInput.existingTargets,
+        planInput.selectedMoments,
         { novelaiModel }
       );
-      if (input.plan.selectedMoments?.length) {
+      if (planInput.selectedMoments?.length) {
         const canRecoverSelected =
-          partial.targets.length > 0 || (canSplitFallback && input.plan.selectedMoments.length > 1);
-        if (!canRecoverSelected) ctx.throwInterrupted(outcome);
-        const targets = input.plan.selectedMoments.map((moment, index) => {
+          partial.targets.length > 0 || (canSplitFallback && planInput.selectedMoments.length > 1);
+        if (!canRecoverSelected) {
+          return {
+            ok: false,
+            outcome,
+            refused: outcome.status === 'refused',
+            inputBlocked,
+          };
+        }
+        const targets = planInput.selectedMoments.map((moment, index) => {
           const salvaged = partial.selectedTargetsById?.get(`m${index}`);
           if (salvaged) return salvaged;
           return {
@@ -134,24 +168,27 @@ export async function runStoryboardPlanTask(
             visualBrief: moment.direction?.trim() || moment.focus,
           };
         });
-        storyboard = {
-          heroIndex:
-            partial.heroIndex !== null &&
-            partial.heroIndex >= 0 &&
-            partial.heroIndex < targets.length
-              ? partial.heroIndex
-              : 0,
-          targets,
-          ...(partial.visualCanon?.length ? { visualCanon: partial.visualCanon } : {}),
+        return {
+          ok: true,
+          storyboard: {
+            heroIndex:
+              partial.heroIndex !== null &&
+              partial.heroIndex >= 0 &&
+              partial.heroIndex < targets.length
+                ? partial.heroIndex
+                : 0,
+            targets,
+            ...(partial.visualCanon?.length ? { visualCanon: partial.visualCanon } : {}),
+          },
+          partialRecovery: {
+            reason,
+            salvagedTargets: partial.completedPromptCount,
+            splitFallback: true,
+          },
         };
-        diagnostic.partialRecovery = {
-          reason,
-          salvagedTargets: partial.completedPromptCount,
-          splitFallback: true,
-        };
-        delete diagnostic.refusalReason;
-      } else if (partial.targets.length > 0) {
-        const remaining = input.plan.maxTargets - partial.targets.length;
+      }
+      if (partial.targets.length > 0) {
+        const remaining = planInput.maxTargets - partial.targets.length;
         let continuedTargetsCount = 0;
         const parts: {
           targets: readonly PlannedIllustration[];
@@ -164,10 +201,11 @@ export async function runStoryboardPlanTask(
             visualCanon: partial.visualCanon,
           },
         ];
+        const splitModel = splitModelOverride ?? input.storyboardFallbackModel ?? activeModel;
         if (remaining > 0 && canSplitFallback) {
           hooks.signal.throwIfAborted();
           const mergedExisting = [
-            ...input.plan.existingTargets,
+            ...planInput.existingTargets,
             ...partial.targets.map(({ startAnchor, endAnchor, endExcerpt, focus }) => ({
               startAnchor,
               endAnchor,
@@ -186,13 +224,12 @@ export async function runStoryboardPlanTask(
             allowSkip: true,
             ...(mergedCanon.length ? { visualCanon: mergedCanon } : {}),
           };
-          const splitModel = input.storyboardFallbackModel ?? model;
           const continuationRequest = storyboardRequest(
             splitModel,
             continuationContext,
             source,
             {
-              ...input.plan,
+              ...planInput,
               maxTargets: remaining,
               minTargets: 0,
               existingTargets: mergedExisting,
@@ -244,33 +281,42 @@ export async function runStoryboardPlanTask(
             if (hooks.signal.aborted || ctx.isUnstorable()) throw error;
           }
         }
-        storyboard = mergeStoryboardParts(
+        const merged = mergeStoryboardParts(
           blocks,
-          input.plan.maxTargets,
-          input.plan.existingTargets,
+          planInput.maxTargets,
+          planInput.existingTargets,
           parts
         );
-        if (!storyboard.targets.length) ctx.throwInterrupted(outcome);
-        diagnostic.partialRecovery = {
-          reason,
-          salvagedTargets: partial.targets.length,
-          ...(continuedTargetsCount ? { continuedTargets: continuedTargetsCount } : {}),
-          ...(partial.interruptedTarget || continuedTargetsCount ? { splitFallback: true } : {}),
-          ...(continuedTargetsCount &&
-          input.storyboardFallbackModel &&
-          input.storyboardFallbackModel.id !== model.id
-            ? { fallbackModel: input.storyboardFallbackModel.modelId }
-            : {}),
+        if (!merged.targets.length) {
+          return {
+            ok: false,
+            outcome,
+            refused: outcome.status === 'refused',
+            inputBlocked,
+          };
+        }
+        return {
+          ok: true,
+          storyboard: merged,
+          partialRecovery: {
+            reason,
+            salvagedTargets: partial.targets.length,
+            ...(continuedTargetsCount ? { continuedTargets: continuedTargetsCount } : {}),
+            ...(partial.interruptedTarget || continuedTargetsCount ? { splitFallback: true } : {}),
+            ...(continuedTargetsCount && splitModel.id !== activeModel.id
+              ? { fallbackModel: splitModel.modelId }
+              : {}),
+          },
         };
-        delete diagnostic.refusalReason;
-      } else if (canSplitFallback) {
+      }
+      if (canSplitFallback) {
         hooks.signal.throwIfAborted();
-        const splitModel = input.storyboardFallbackModel ?? model;
+        const splitModel = splitModelOverride ?? input.storyboardFallbackModel ?? activeModel;
         const splitRequest = storyboardRequest(
           splitModel,
           context,
           source,
-          { ...input.plan, generator: input.generator, promptMode, omitPrompts: true },
+          { ...planInput, generator: input.generator, promptMode, omitPrompts: true },
           lowEffortGenerationFromModel(splitModel, splitModel.connection.protocol)
         );
         const splitOutcome = await ctx.executeIllustrationText(
@@ -281,47 +327,97 @@ export async function runStoryboardPlanTask(
             disableTools: true,
           }
         );
+        let splitBoard: IllustrationStoryboard;
         if (splitOutcome.kind === 'completed') {
-          storyboard = parseStoryboard(
+          splitBoard = parseStoryboard(
             splitOutcome.text,
             blocks,
-            input.plan.maxTargets,
+            planInput.maxTargets,
             promptMode,
             allowSkip,
-            input.plan.existingTargets,
+            planInput.existingTargets,
             undefined,
-            input.plan.minTargets,
+            planInput.minTargets,
             { novelaiModel, allowPromptless: true }
           );
         } else {
           const splitPartial = parsePartialStoryboard(
             splitOutcome.text,
             blocks,
-            input.plan.maxTargets,
+            planInput.maxTargets,
             promptMode,
-            input.plan.existingTargets,
+            planInput.existingTargets,
             undefined,
             { novelaiModel }
           );
-          if (!splitPartial.targets.length) ctx.throwInterrupted(splitOutcome);
-          storyboard = {
+          if (!splitPartial.targets.length) {
+            return {
+              ok: false,
+              outcome: splitOutcome,
+              refused: outcome.status === 'refused' || splitOutcome.status === 'refused',
+              inputBlocked:
+                inputBlocked || INPUT_BLOCK_REFUSALS.has(splitOutcome.refusalReason ?? ''),
+              splitAttemptedModelId: splitModel.id,
+            };
+          }
+          splitBoard = {
             heroIndex: splitPartial.heroIndex,
             targets: splitPartial.targets,
             ...(splitPartial.visualCanon?.length ? { visualCanon: splitPartial.visualCanon } : {}),
           };
         }
+        return {
+          ok: true,
+          storyboard: splitBoard,
+          partialRecovery: {
+            reason,
+            salvagedTargets: 0,
+            continuedTargets: splitBoard.targets.length,
+            splitFallback: true,
+            ...(splitModel.id !== activeModel.id ? { fallbackModel: splitModel.modelId } : {}),
+          },
+        };
+      }
+      return {
+        ok: false,
+        outcome,
+        refused: outcome.status === 'refused',
+        inputBlocked,
+      };
+    };
+
+    const first = await planWithModel(model);
+    if (first.ok) {
+      storyboard = first.storyboard;
+      if (first.partialRecovery) {
+        diagnostic.partialRecovery = first.partialRecovery;
+        delete diagnostic.refusalReason;
+      }
+    } else {
+      const refusalFallback =
+        input.refusalFallbackModel && input.refusalFallbackModel.id !== model.id
+          ? input.refusalFallbackModel
+          : undefined;
+      const alreadyFailedOnFallback =
+        refusalFallback !== undefined && first.splitAttemptedModelId === refusalFallback.id;
+      if (first.refused && refusalFallback && !alreadyFailedOnFallback) {
+        hooks.signal.throwIfAborted();
+        const fallbackSplitModel =
+          first.inputBlocked && input.storyboardFallbackModel?.id === model.id
+            ? refusalFallback
+            : undefined;
+        const second = await planWithModel(refusalFallback, fallbackSplitModel);
+        if (!second.ok) ctx.throwInterrupted(second.outcome);
+        storyboard = second.storyboard;
+        const primaryReason = first.outcome.refusalReason ?? first.outcome.status.toUpperCase();
         diagnostic.partialRecovery = {
-          reason,
-          salvagedTargets: 0,
-          continuedTargets: storyboard.targets.length,
-          splitFallback: true,
-          ...(input.storyboardFallbackModel && input.storyboardFallbackModel.id !== model.id
-            ? { fallbackModel: input.storyboardFallbackModel.modelId }
-            : {}),
+          ...(second.partialRecovery ?? { reason: primaryReason }),
+          refusalFallback: true,
+          fallbackModel: second.partialRecovery?.fallbackModel ?? refusalFallback.modelId,
         };
         delete diagnostic.refusalReason;
       } else {
-        ctx.throwInterrupted(outcome);
+        ctx.throwInterrupted(first.outcome);
       }
     }
   }

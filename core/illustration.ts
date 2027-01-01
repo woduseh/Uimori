@@ -171,6 +171,7 @@ export type IllustrationSettings = {
   automaticMinTargets: number;
   automaticMaxTargets: number;
   maxAutoRetries: number;
+  refusalFallbackModel: ModelRef | null;
   storyboardFallbackModel: ModelRef | null;
   codex: {
     model: ModelRef | null;
@@ -203,6 +204,7 @@ export function defaultIllustrationSettings(): IllustrationSettings {
     automaticMinTargets: 0,
     automaticMaxTargets: DEFAULT_ILLUSTRATION_MAX_PER_SOURCE,
     maxAutoRetries: 1,
+    refusalFallbackModel: null,
     storyboardFallbackModel: null,
     codex: { model: null, useReferences: true, refinePrompt: false, promptModel: null },
     comfyui: {
@@ -269,6 +271,7 @@ export function normalizeIllustrationSettings(
   return {
     ...defaults,
     ...raw,
+    refusalFallbackModel: raw.refusalFallbackModel ?? null,
     storyboardFallbackModel: raw.storyboardFallbackModel ?? null,
     codex: { ...defaults.codex, ...(raw.codex ?? {}) },
     comfyui: { ...defaults.comfyui, ...(raw.comfyui ?? {}) },
@@ -423,6 +426,7 @@ export type IllustrationJobInput = {
   preset?: IllustrationPresetStamp;
   styleGuidance: string;
   maxAutoRetries: number;
+  refusalFallbackModel?: ModelSnapshot;
   storyboardFallbackModel?: ModelSnapshot;
   codex?: Omit<IllustrationCodexInput, 'promptModel'> & { promptModel?: ModelSnapshot };
   comfyui?: {
@@ -525,6 +529,7 @@ export type IllustrationDiagnostic = {
     salvagedTargets?: number;
     continuedTargets?: number;
     splitFallback?: boolean;
+    refusalFallback?: boolean;
     fallbackModel?: string;
     promptContinued?: boolean;
     captionFallback?: boolean;

@@ -162,6 +162,8 @@ function IllustrationEnvironmentEditor({
   useSettingsSaveHandler(onSaveHandlerChange, async () => (!draft ? false : save()));
   const tokenDescription = useId();
   const referenceDescription = useId();
+  const refusalFallbackId = useId();
+  const refusalFallbackDescription = useId();
   const splitModelId = useId();
   const splitModelDescription = useId();
   if (!draft)
@@ -363,6 +365,14 @@ function IllustrationEnvironmentEditor({
     : resolvedPromptModelRef
       ? '선택한 모델 확인 필요'
       : '미지정';
+  const refusalFallbackSameAsPrompt =
+    !!draft.refusalFallbackModel &&
+    !!resolvedPromptModelRef &&
+    draft.refusalFallbackModel.id === resolvedPromptModelRef.id;
+  const splitFallbackSameAsPrompt =
+    !!draft.storyboardFallbackModel &&
+    !!resolvedPromptModelRef &&
+    draft.storyboardFallbackModel.id === resolvedPromptModelRef.id;
 
   return (
     <section
@@ -391,6 +401,60 @@ function IllustrationEnvironmentEditor({
           </div>
           <div className="settings-row">
             <span className="settings-row-copy">
+              <label htmlFor={refusalFallbackId}>
+                <strong>{'거절 시 대체 모델 (선택)'}</strong>
+              </label>
+              <small id={refusalFallbackDescription}>
+                {
+                  '스토리보드 기획이나 프롬프트 작성이 거절로 실패했을 때 이 모델로 1회 다시 시도해요.'
+                }
+              </small>
+              {refusalFallbackSameAsPrompt && (
+                <small className="settings-row-danger-hint">
+                  {'현재 삽화 프롬프트 모델과 같아요. 거절 시 우회하려면 다른 모델을 선택하세요.'}
+                </small>
+              )}
+            </span>
+            <span className="settings-row-control">
+              <select
+                id={refusalFallbackId}
+                aria-describedby={refusalFallbackDescription}
+                value={draft.refusalFallbackModel?.id ?? ''}
+                onChange={(event) =>
+                  change({
+                    ...draft,
+                    refusalFallbackModel: event.target.value ? { id: event.target.value } : null,
+                  })
+                }
+              >
+                <option value="">{'사용 안 함'}</option>
+                {draft.refusalFallbackModel &&
+                  !library.models.some((item) => item.id === draft.refusalFallbackModel?.id) && (
+                    <option value={draft.refusalFallbackModel.id} disabled>
+                      {'사용할 수 없는 모델'}
+                    </option>
+                  )}
+                {library.models
+                  .filter((item) => canSelect(item) || item.id === draft.refusalFallbackModel?.id)
+                  .map((item) => {
+                    const enabled = canSelect(item);
+                    const detail = enabled
+                      ? library.connections.find(
+                          (connection) => connection.id === item.connectionId
+                        )?.title
+                      : '모델 또는 프로바이더 비활성';
+                    return (
+                      <option key={item.id} value={item.id} disabled={!enabled}>
+                        {item.title}
+                        {detail && detail !== item.title ? ` (${detail})` : ''}
+                      </option>
+                    );
+                  })}
+              </select>
+            </span>
+          </div>
+          <div className="settings-row">
+            <span className="settings-row-copy">
               <label htmlFor={splitModelId}>
                 <strong>{'장면 분할 보조 모델 (선택)'}</strong>
               </label>
@@ -399,6 +463,13 @@ function IllustrationEnvironmentEditor({
                   '스토리보드가 중단됐을 때 남은 문단만 골라요. 비우면 삽화 프롬프트 모델을 저강도(LOW)로 써요.'
                 }
               </small>
+              {splitFallbackSameAsPrompt && (
+                <small className="settings-row-danger-hint">
+                  {
+                    '현재 삽화 프롬프트 모델과 같아요. 비워둔 상태(자동 경량화)와 동일하게 동작해요.'
+                  }
+                </small>
+              )}
             </span>
             <span className="settings-row-control">
               <select
