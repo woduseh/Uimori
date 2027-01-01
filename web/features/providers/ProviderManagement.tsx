@@ -18,7 +18,6 @@ import type {
   ProviderProtocol,
 } from '../../../core/product.js';
 import { providerDefinition } from '../../../core/provider-definitions.js';
-import { parseVertexEndpoint, vertexModelsEndpoint } from '../../../core/vertex-location.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { providerLabel } from '../../lib/builtin-labels.js';
@@ -486,13 +485,6 @@ export function ProviderManagement({
   function statusConnection(item: LibraryConnection) {
     void perform(() => saveConnection({ enabled: !item.enabled }, item.id, false));
   }
-  function moveVertexLocation(item: ModelPreset, location: string) {
-    const target = library.connections.find((candidate) => candidate.id === item.connectionId);
-    const endpoint = target && parseVertexEndpoint(target.endpoint);
-    if (!target || !endpoint) return;
-    const body = { endpoint: vertexModelsEndpoint(endpoint.projectId, location) };
-    void perform(() => saveConnection(body, target.id, false));
-  }
   function statusModel(item: ModelPreset) {
     void perform(() => saveModel({ enabled: item.enabled === false }, item.id, false));
   }
@@ -742,7 +734,6 @@ export function ProviderManagement({
         onOpenJev={() => openJev('models')}
         onShowModel={(item, copy) => void perform(() => showModel(item, copy), 'model')}
         onToggleStatus={statusModel}
-        onMoveVertexLocation={moveVertexLocation}
         onClearQuery={() => setQuery('')}
         renderDeleteModel={(item) => deleteModel(item)}
       />

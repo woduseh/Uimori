@@ -209,13 +209,6 @@ describe('resolveMainRunDiagnostic and resolveActivityDiagnostic', () => {
       settingsTarget: { scope: 'app', tab: 'models' },
     });
     expect(
-      resolveMainRunDiagnostic({ status: 'failed', error: 'GEMINI_BATCH_INLINE_TOO_LARGE' })
-    ).toMatchObject({
-      code: 'GEMINI_BATCH_INLINE_TOO_LARGE',
-      summary: expect.stringContaining('20MB'),
-      settingsTarget: { scope: 'app', tab: 'models', label: '역할별 모델' },
-    });
-    expect(
       resolveMainRunDiagnostic({
         status: 'failed',
         error: 'VERTEX_DEFERRED_GLOBAL_LOCATION_REQUIRED',
@@ -248,8 +241,8 @@ describe('RetryFailure', () => {
       { error: 'HTTP_404', copy: '모델이나 경로를 찾지 못했어요', buttonLabel: '역할별 모델' },
       { error: 'HTTP_422', copy: '요청 매개변수를 거부했어요', buttonLabel: '역할별 모델' },
       {
-        error: 'GEMINI_BATCH_INLINE_TOO_LARGE',
-        copy: 'Gemini Batch 인라인 한도',
+        error: 'OPENAI_BATCH_INPUT_TOO_LARGE',
+        copy: 'OpenAI Batch 입력 파일',
         buttonLabel: '역할별 모델',
       },
       {
@@ -376,7 +369,7 @@ describe('RunError and RunNotices', () => {
       'CONTEXT_WINDOW_EXCEEDED',
       'MODEL_REQUIRED:main',
       'CONNECTION_NOT_AUTHORIZED',
-      'GEMINI_BATCH_INLINE_TOO_LARGE',
+      'OPENAI_BATCH_INPUT_TOO_LARGE',
       'VERTEX_DEFERRED_TOO_LARGE',
       'ANTHROPIC_REFUSAL',
       'UNMAPPED_CUSTOM_CODE',

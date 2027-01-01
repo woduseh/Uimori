@@ -191,7 +191,7 @@ CSS는 패널 안에 중첩 적용되며 **`&`는 패널 자체**, 일반 선택
 - **자료 파일이 있는 테마**: `theme.assets`가 있으면 `version: 2`로 내보내고, `files` 배열에 각 자료의 `hash`, `kind`, `mime`, Base64 `data`를 함께 담아요. 가져오면 파일을 다시 올려 새 해시로 연결하므로 CSS는 고칠 필요가 없어요. 자료가 없는 테마는 계속 `version: 1`이에요.
 
 ### 자료 파일 (글꼴과 이미지)
-- **넣기**: 편집기의 **자료 파일**에서 종류(글꼴 또는 이미지), 변수 이름, 파일을 고르고 **자료 추가**를 눌러요. 테마마다 최대 64개예요. 브라우저 수동 업로드 없이도 도우미나 외부 MCP의 `resource_save`(`action: "asset_upload"`, `assetKind: "theme-asset"`, `themeId`·`assetName` 및 `base64`/`uploadId`) 또는 Antigravity `image_studio`(`action: "save"`, `targetKind: "theme-asset"`)로 테마 이미지·글꼴을 직접 등록하고, `resource_save`(`action: "asset_delete"`, `assetKind: "theme-asset"`, `pruneUnused: true` 지원)로 정리할 수 있어요.
+- **넣기**: 편집기의 **자료 파일**에서 종류(글꼴 또는 이미지), 변수 이름, 파일을 고르고 **자료 추가**를 눌러요. 테마마다 최대 64개예요. 브라우저 수동 업로드 없이도 도우미나 외부 MCP의 `resource_save`(`action: "asset_upload_batch"`, `assetKind: "theme-asset"`, `themeId` 및 `items[]`에 `assetName`·`base64`/`uploadId`/`filePath`) 또는 Antigravity `image_studio`(`action: "save"`, `targetKind: "theme-asset"`)로 테마 이미지·글꼴을 직접 등록하고, `resource_save`(`action: "asset_delete"`, `assetKind: "theme-asset"`, `pruneUnused: true` 지원)로 정리할 수 있어요.
 - **변수로 쓰기**: 이미지는 `var(--theme-image-<이름>)`, 글꼴은 `var(--theme-font-<이름>)`로 앱 CSS, 본문 CSS, 레이아웃 CSS 어디서나 써요. 예: `background-image: var(--theme-image-paper);`, `font-family: var(--theme-font-title), serif;`
 - **파일 규칙**: 이미지는 기존 이미지 업로드와 같이 검사한 뒤 WebP로 바꿔 저장하고 SVG는 받지 않아요. 글꼴은 WOFF2, WOFF, TTF, OTF를 20 MiB까지 받아요. 테마 자료 전체 보관 한도는 200 MiB예요.
 - **글꼴 표시**: 테마 글꼴은 사용자 글꼴 관리 목록에 나타나지 않아요. 내려받는 동안에는 대체 글꼴로 먼저 그리고 도착하면 바꿔요. 본문 글꼴은 읽기 설정이 정하므로, 테마 글꼴은 제목이나 장식처럼 테마가 직접 그리는 부분에 쓰세요.
@@ -310,8 +310,8 @@ footer { margin-top: 16px; }
 
 ## 도우미와 에이전트 도구 안내
 
-- **조회·편집·저장**: 내장 도우미와 MCP 에이전트는 `resource_read`(`kind: "theme"`, `action: "guide" | "list" | "read"`)로 테마 가이드·목록·상세를 조회하고, `resource_patch` 및 `resource_save`(`kind: "theme"`, `action: "save" | "clone" | "undo" | "delete"`)로 편집·저장·복제·되돌리기·삭제해요. `expectedRevision`은 선택 인수예요(명시하면 `409 REVISION_CONFLICT` 동시 수정 보호 적용). 기본 테마는 `clone`으로 복제해 새 ID로 편집해요.
-- 이미지와 글꼴은 `resource_save`의 `asset_upload`·`asset_upload_batch`로 등록해요. `assetKind: "theme-asset"`, `themeId`, `assetName`을 지정하고 [서버에서 읽는 `filePath` 또는 `uploadId`·`base64`](HELPER-TOOLS.md#에셋-등록과-교체) 중 하나를 보내세요. 등록한 파일을 정리할 때는 `asset_delete`를 사용해요. 인앱 `image_studio`의 `save`도 `targetKind: "theme-asset"`을 지원해요.
+- **조회·편집·저장**: 내장 도우미와 MCP 에이전트는 `guide_read`(`name: "THEME-AUTHORING"`)로 테마 가이드를 읽고, `resource_read`(`kind: "theme"`, `action: "list" | "read"`)로 목록·상세를 조회하며, `resource_patch` 및 `resource_save`(`kind: "theme"`, `action: "save" | "clone" | "undo" | "delete"`)로 편집·저장·복제·되돌리기·삭제해요. `expectedRevision`은 선택 인수예요(명시하면 `409 REVISION_CONFLICT` 동시 수정 보호 적용). 기본 테마는 `clone`으로 복제해 새 ID로 편집해요.
+- 이미지와 글꼴은 `resource_save`의 `asset_upload_batch`로 등록해요. `assetKind: "theme-asset"`, `themeId`와 `items[]`에 `assetName` 및 [서버에서 읽는 `filePath` 또는 `uploadId`·`base64`](HELPER-TOOLS.md#에셋-등록과-교체) 중 하나를 보내세요. 등록한 파일을 정리할 때는 `asset_delete`를 사용해요. 인앱 `image_studio`의 `save`도 `targetKind: "theme-asset"`을 지원해요.
 - **팔레트와 작업실 글꼴**: `settings_manage`(`action: "presentation_list" | "presentation_save" | "presentation_delete"`, `kind: "palette" | "font"`)로 관리해요. 공개 HTTPS 폰트 `url` 다운로드는 인앱 도우미 전용이며 외부 MCP에서는 차단돼요(파일과 이름만 저장하며 출처·라이선스 메타데이터는 따로 저장하지 않아요).
 - **적용**: 저장과 적용은 별개예요. `settings_manage`(`action: "theme_select"`, `dimension: "theme" | "palette" | "storyUi"`)로 앱·봇·채팅 범위의 레이아웃·팔레트·이야기 UI 테마를 적용하고, `settings_manage`(`action: "presentation_save"`, `kind: "font"`)로 작업실 전체의 앱·본문 글꼴을 지정해요.
 - **보안 경계**: 테마 JSON이나 내보내기 파일에는 인증 키나 자격 증명을 넣지 않아요.

@@ -49,11 +49,6 @@ export const appearanceEndpoints = {
     method: 'DELETE',
     path: '/themes/:id',
   }),
-  listPalettes: defineEndpoint<typeof operations.listPalettes>()({
-    operation: 'appearance.listPalettes',
-    method: 'GET',
-    path: '/palettes',
-  }),
   createPalette: defineEndpoint<typeof operations.createPalette>()({
     operation: 'appearance.createPalette',
     method: 'POST',

@@ -115,11 +115,6 @@ export const promptOperations = {
   ),
   readTemplate: defineOperation('prompts.readTemplate', z.strictObject({ id }), promptTemplate),
   readWorkspace: defineOperation('prompts.readWorkspace', z.strictObject({}), promptWorkspace),
-  updateWorkspace: defineOperation(
-    'prompts.updateWorkspace',
-    updatePromptWorkspaceInput,
-    promptWorkspace
-  ),
   applyPreset: defineOperation('prompts.applyPreset', applyPromptPresetInput, promptWorkspace),
   updateCombination: defineOperation(
     'prompts.updateCombination',
@@ -159,11 +154,6 @@ export const promptOperations = {
   createPreset: defineOperation(
     'prompts.createPreset',
     z.looseObject({}),
-    z.looseObject({ id: z.string(), revision })
-  ),
-  updatePreset: defineOperation(
-    'prompts.updatePreset',
-    z.looseObject({ id }),
     z.looseObject({ id: z.string(), revision })
   ),
   createCombination: defineOperation(

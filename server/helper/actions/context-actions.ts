@@ -80,8 +80,6 @@ const contextNotesSchema = z.strictObject({
   limit: z.int().min(1).max(200).optional(),
   textOffset: nonNegInt.optional(),
   textLimit: z.int().min(1).max(200_000).optional(),
-  updates: openObject.optional().describe('Alias of set for variables_update.'),
-  removals: z.array(z.string()).optional().describe('Alias of unset for variables_update.'),
   set: openObject.optional().describe('Key-value map to set in variables_update.'),
   unset: z.array(z.string()).optional().describe('Variable names to remove in variables_update.'),
   sourceId: nullableId
@@ -160,14 +158,13 @@ export const contextNotesTool: MultiActionToolDef<
   mcpExposed: true,
   actions: {
     read: {
-      effects: { readOnly: true, receipt: false, mcp: 'read', chatScoped: true },
+      effects: { readOnly: true, mcp: 'read', chatScoped: true },
       handler: (args, ctx) =>
         readHelperUserNotes(ctx.store, ctx.requireChatId(args), omitChatAndAction(args)),
     },
     notes_write: {
       effects: {
         readOnly: false,
-        receipt: true,
         mcp: 'full',
         chatScoped: true,
       },
@@ -185,7 +182,7 @@ export const contextNotesTool: MultiActionToolDef<
       },
     },
     variables_read: {
-      effects: { readOnly: true, receipt: false, mcp: 'read', chatScoped: true },
+      effects: { readOnly: true, mcp: 'read', chatScoped: true },
       handler: (args, ctx) =>
         readHelperChatVariables(
           ctx.store,
@@ -195,13 +192,12 @@ export const contextNotesTool: MultiActionToolDef<
         ),
     },
     variables_update: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
         const receiptId = `${ctx.mode}:${randomUUID()}`;
         const raw = omitChatAndAction(args);
-        const { updates, removals, set, unset, expectedRevision, expectedSourceHash, ...rest } =
-          raw;
+        const { set, unset, expectedRevision, expectedSourceHash, ...rest } = raw;
         const result = ctx.runMutation('context_notes', rawArgs, targetChat, () => {
           const currentView = chatVariableView(ctx.store, targetChat);
           const normalized: Record<string, unknown> = {
@@ -210,8 +206,8 @@ export const contextNotesTool: MultiActionToolDef<
               expectedRevision !== undefined ? expectedRevision : currentView.revision,
             expectedSourceHash:
               expectedSourceHash !== undefined ? expectedSourceHash : currentView.sourceHash,
-            ...(set !== undefined || updates !== undefined ? { set: set ?? updates } : {}),
-            ...(unset !== undefined || removals !== undefined ? { unset: unset ?? removals } : {}),
+            ...(set !== undefined ? { set } : {}),
+            ...(unset !== undefined ? { unset } : {}),
           };
           return updateHelperChatVariables(ctx.store, receiptId, targetChat, normalized);
         });
@@ -220,7 +216,7 @@ export const contextNotesTool: MultiActionToolDef<
       },
     },
     ledger_read: {
-      effects: { readOnly: true, receipt: false, mcp: 'read', chatScoped: true },
+      effects: { readOnly: true, mcp: 'read', chatScoped: true },
       handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
         const offset = args.offset ?? 0;
@@ -279,7 +275,6 @@ export const contextNotesTool: MultiActionToolDef<
     ledger_write: {
       effects: {
         readOnly: false,
-        receipt: true,
         mcp: 'full',
         chatScoped: true,
         deletes: (args) => args.ledgerOp === 'delete',
@@ -366,7 +361,7 @@ export const contextNotesTool: MultiActionToolDef<
       },
     },
     writeback_undo: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
         if (args.sourceId === null) {
@@ -386,7 +381,7 @@ export const contextNotesTool: MultiActionToolDef<
       },
     },
     frame_update: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
         if (args.defaults === undefined && args.direction === undefined) {
@@ -416,7 +411,7 @@ export const contextNotesTool: MultiActionToolDef<
       },
     },
     work_controls_read: {
-      effects: { readOnly: true, receipt: false, mcp: 'read', chatScoped: true },
+      effects: { readOnly: true, mcp: 'read', chatScoped: true },
       handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
         const base = readChatWorkControls(ctx.store, targetChat);
@@ -450,7 +445,7 @@ export const contextNotesTool: MultiActionToolDef<
       },
     },
     work_controls_update: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
         if (!args.values || typeof args.values !== 'object' || Array.isArray(args.values)) {
@@ -481,7 +476,7 @@ export const contextNotesTool: MultiActionToolDef<
       },
     },
     work_state_read: {
-      effects: { readOnly: true, receipt: false, mcp: 'read', chatScoped: true },
+      effects: { readOnly: true, mcp: 'read', chatScoped: true },
       handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
         const hasExplicitRev = args.atSourceId !== undefined || args.sourceId !== undefined;
@@ -494,7 +489,7 @@ export const contextNotesTool: MultiActionToolDef<
       },
     },
     work_state_apply: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
         if (!Array.isArray(args.operations) || args.operations.length === 0) {
@@ -545,7 +540,7 @@ export const contextNotesTool: MultiActionToolDef<
       },
     },
     narrative_eyes: {
-      effects: { readOnly: true, receipt: false, mcp: 'read', chatScoped: true },
+      effects: { readOnly: true, mcp: 'read', chatScoped: true },
       handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
         const entityRef = args.entityId ?? args.name;

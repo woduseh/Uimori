@@ -172,7 +172,7 @@ export const illustrationManageTool: MultiActionToolDef<
   mcpExposed: true,
   actions: {
     cuts_list: {
-      effects: { readOnly: true, receipt: false, mcp: 'read', chatScoped: true },
+      effects: { readOnly: true, mcp: 'read', chatScoped: true },
       handler: (args, ctx) =>
         listIllustrationCuts(
           ctx.store,
@@ -183,7 +183,6 @@ export const illustrationManageTool: MultiActionToolDef<
     cut_read: {
       effects: {
         readOnly: true,
-        receipt: false,
         mcp: 'read',
         chatScoped: true,
       },
@@ -196,7 +195,7 @@ export const illustrationManageTool: MultiActionToolDef<
       },
     },
     scene_read: {
-      effects: { readOnly: true, receipt: false, mcp: 'read', chatScoped: true },
+      effects: { readOnly: true, mcp: 'read', chatScoped: true },
       handler: (args, ctx) =>
         readIllustrationScene(
           ctx.store,
@@ -205,7 +204,7 @@ export const illustrationManageTool: MultiActionToolDef<
         ),
     },
     profiles_read: {
-      effects: { readOnly: true, receipt: false, mcp: 'read', chatScoped: true },
+      effects: { readOnly: true, mcp: 'read', chatScoped: true },
       handler: (args, ctx) =>
         readIllustrationProfiles(
           ctx.store,
@@ -214,7 +213,7 @@ export const illustrationManageTool: MultiActionToolDef<
         ),
     },
     profiles_save: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const chatId = ctx.requireChatId(args);
         const result = ctx.runMutation('illustration_manage', rawArgs, chatId, () =>
@@ -225,7 +224,7 @@ export const illustrationManageTool: MultiActionToolDef<
       },
     },
     references_save: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const chatId = ctx.requireChatId(args);
         const result = ctx.runMutation('illustration_manage', rawArgs, chatId, () =>
@@ -236,7 +235,7 @@ export const illustrationManageTool: MultiActionToolDef<
       },
     },
     images_list: {
-      effects: { readOnly: true, receipt: false, mcp: 'read', chatScoped: true },
+      effects: { readOnly: true, mcp: 'read', chatScoped: true },
       handler: (args, ctx) =>
         listIllustrationHelperImages(
           ctx.store,
@@ -247,7 +246,6 @@ export const illustrationManageTool: MultiActionToolDef<
     image_read: {
       effects: {
         readOnly: true,
-        receipt: false,
         mcp: 'read',
         chatScoped: true,
       },
@@ -263,7 +261,7 @@ export const illustrationManageTool: MultiActionToolDef<
       },
     },
     cuts_place: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const chatId = ctx.requireChatId(args);
         const result = ctx.runMutation('illustration_manage', rawArgs, chatId, () =>
@@ -277,7 +275,6 @@ export const illustrationManageTool: MultiActionToolDef<
     cut_delete: {
       effects: {
         readOnly: false,
-        receipt: true,
         confirm: 'delete',
         deletes: true,
         mcp: 'full',
@@ -295,7 +292,6 @@ export const illustrationManageTool: MultiActionToolDef<
     generate: {
       effects: {
         readOnly: false,
-        receipt: true,
         confirm: 'paid',
         paid: true,
         mcp: 'full',
@@ -315,7 +311,6 @@ export const illustrationManageTool: MultiActionToolDef<
     cut_redraw: {
       effects: {
         readOnly: false,
-        receipt: true,
         confirm: 'paid',
         paid: true,
         mcp: 'full',
@@ -333,7 +328,6 @@ export const illustrationManageTool: MultiActionToolDef<
     cut_revise: {
       effects: {
         readOnly: false,
-        receipt: true,
         confirm: 'paid',
         paid: true,
         mcp: 'full',

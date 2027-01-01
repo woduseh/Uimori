@@ -2,7 +2,6 @@ import { AnthropicProtocolError } from '../../core/anthropic-protocol.js';
 import { OpenAIProtocolError } from '../../core/openai-protocol.js';
 import {
   isBatchProtocol,
-  isOpenAIProtocol,
   supportsBatchExecution,
   type BatchProviderProtocol,
 } from '../../core/product.js';
@@ -72,7 +71,6 @@ const MAX_BATCH_RESULT_BACKOFF_MS = 30_000;
 
 const ADAPTERS: Record<BatchProviderProtocol, BatchProtocolAdapter> = {
   'openai-responses-v1': openAIBatchAdapter,
-  'openai-chat-v1': openAIBatchAdapter,
   'anthropic-messages-v1': anthropicBatchAdapter,
   'vertex-gemini-v1': vertexDeferredAdapter,
 };
@@ -136,10 +134,9 @@ export function recoverableBatchJob(store: Store, jobId: string): boolean {
 }
 
 export function batchRecoveryMismatchCode(protocol: string): string {
-  if (isOpenAIProtocol(protocol)) return 'OPENAI_BATCH_RECOVERY_MISMATCH';
+  if (protocol === 'openai-responses-v1') return 'OPENAI_BATCH_RECOVERY_MISMATCH';
   if (protocol === 'anthropic-messages-v1') return 'ANTHROPIC_BATCH_RECOVERY_MISMATCH';
   if (protocol === 'vertex-gemini-v1') return 'VERTEX_DEFERRED_RECOVERY_MISMATCH';
-  if (protocol === 'google-gemini-v1') return 'GEMINI_BATCH_RECOVERY_MISMATCH';
   return 'ANTHROPIC_BATCH_RECOVERY_MISMATCH';
 }
 
@@ -504,7 +501,7 @@ export class ProviderBatchRun {
         }
         const parsed = adapter.parseCreateResponse(created.value, state.customId);
         if (parsed.kind !== 'ok') {
-          if (isOpenAIProtocol(connection.protocol))
+          if (connection.protocol === 'openai-responses-v1')
             return batchFailure(`${prefix}_CREATE_UNCERTAIN`);
           this.updateStatus(attemptId, 'failed');
           return batchFailure(`${prefix}_INVALID_RESPONSE`);

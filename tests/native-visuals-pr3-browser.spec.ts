@@ -364,13 +364,17 @@ test('VN Stage renders sticky backdrop + 3 fixed-slot cutouts, tracks scroll bea
       },
     },
   };
-  await apiJson(request, 'PUT', `/api/content/${created.id}`, {
-    format: NATIVE_WORK_FORMAT,
-    kind: 'bot',
-    title: latestWorkRes.title,
-    description: latestWorkRes.description,
+  await apiJson(request, 'POST', '/api/resources/save', {
+    kind: 'content',
+    id: created.id,
     expectedRevision: latestWorkRes.revision,
-    work: updatedWork,
+    model: {
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: latestWorkRes.title,
+      description: latestWorkRes.description,
+      work: updatedWork,
+    },
   });
 
   await page.emulateMedia({ colorScheme: 'light' });
@@ -701,13 +705,17 @@ test('Work prose design (stationery/polaroid), native lightbox, reader explicit 
       },
     ],
   };
-  await apiJson(request, 'PUT', `/api/content/${created.id}`, {
-    format: NATIVE_WORK_FORMAT,
-    kind: 'bot',
-    title: latest.title,
-    description: latest.description,
+  await apiJson(request, 'POST', '/api/resources/save', {
+    kind: 'content',
+    id: created.id,
     expectedRevision: latest.revision,
-    work: updatedWork,
+    model: {
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: latest.title,
+      description: latest.description,
+      work: updatedWork,
+    },
   });
 
   await page.emulateMedia({ colorScheme: 'light' });

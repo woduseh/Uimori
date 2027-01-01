@@ -5,7 +5,6 @@ import type { Job, Run } from '../../core/types.js';
 import type { Json, ProviderTool } from '../../core/transport.js';
 import { HelperToolError } from '../app-errors.js';
 import type { SynchronousResult } from '../db/synchronous-transaction.js';
-import type { ModelTestRunner } from '../providers/provider-model-test.js';
 import type { Store } from '../store.js';
 import type { SaveAcpImageInput, StageUimoriImageInput } from '../acp/acp-image-airlock.js';
 import type { AcpScriptRunInput, AcpScriptRunResult } from '../acp/acp-script-runner.js';
@@ -25,7 +24,6 @@ export type HelperImageRead = {
 };
 
 export type AcpToolServices = {
-  connectionTests?: ModelTestRunner;
   testMode?: boolean;
   story?: HelperStoryEffects & {
     started: (work: { run: Run } | { job: Job }) => void;
@@ -46,7 +44,6 @@ export type McpAccess = 'read' | 'full' | false;
 
 export type ActionEffects<Args = Record<string, unknown>> = {
   readOnly: boolean | ((args: Args) => boolean);
-  receipt: boolean | ((args: Args) => boolean);
   confirm?: 'delete' | 'paid' | false | ((args: Args) => 'delete' | 'paid' | false);
   deletes?: boolean | ((args: Args) => boolean);
   paid?: boolean;

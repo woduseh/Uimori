@@ -103,10 +103,10 @@ describe('PR 3 — Creative Agent Empowerment & Expressiveness', () => {
       const badExt = await executeMcpTool(
         'resource_save',
         {
-          action: 'asset_upload',
+          action: 'asset_upload_batch',
           contentId: workId,
           assetKind: 'work-image',
-          filePath: forbiddenPath,
+          items: [{ filePath: forbiddenPath }],
         },
         {
           store,
@@ -134,10 +134,10 @@ describe('PR 3 — Creative Agent Empowerment & Expressiveness', () => {
         const badSym = await executeMcpTool(
           'resource_save',
           {
-            action: 'asset_upload',
+            action: 'asset_upload_batch',
             contentId: workId,
             assetKind: 'work-image',
-            filePath: symPath,
+            items: [{ filePath: symPath }],
           },
           {
             store,

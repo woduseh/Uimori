@@ -134,12 +134,16 @@ test('re-upload preserves track usage and aliases', async () => {
     executeMcpTool(
       'resource_save',
       {
-        action: 'asset_upload',
+        action: 'asset_upload_batch',
         assetKind: 'work-audio',
         contentId,
-        assetId: 'chime',
-        base64: mp3('new').toString('base64'),
-        ...opts,
+        items: [
+          {
+            assetId: 'chime',
+            base64: mp3('new').toString('base64'),
+            ...opts,
+          },
+        ],
       },
       {
         store,

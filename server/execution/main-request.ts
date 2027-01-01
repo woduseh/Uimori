@@ -214,7 +214,7 @@ export function encodeMainPreview(
     target.executionMode === 'batch' &&
     supportsBatchExecution(target.connection)
   )
-    encoded = encodeOpenAIBatch(checked, protocol);
+    encoded = encodeOpenAIBatch(checked);
   else if (protocol === 'openai-responses-v1') encoded = encodeResponses(checked);
   else if (protocol === 'anthropic-messages-v1') encoded = encodeAnthropic(checked);
   else if (isGeminiProtocol(protocol))

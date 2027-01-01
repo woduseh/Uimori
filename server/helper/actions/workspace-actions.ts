@@ -37,7 +37,6 @@ export const dbQueryTool: SingleToolDef<typeof dbQuerySchema> = {
   mcpExposed: true,
   effects: {
     readOnly: true,
-    receipt: false,
     mcp: 'read',
   },
   handler: (args, ctx) => executeDbQueryAsync(ctx.store.path, args, { signal: ctx.signal }),
@@ -65,7 +64,6 @@ export const guideReadTool: SingleToolDef<typeof guideReadSchema> = {
   mcpExposed: true,
   effects: {
     readOnly: true,
-    receipt: false,
     mcp: 'read',
   },
   handler: (args) => invokeHelperGuideTool(args),
@@ -130,15 +128,15 @@ export const taskControlTool: MultiActionToolDef<
   mcpExposed: true,
   actions: {
     list: {
-      effects: { readOnly: true, receipt: false, mcp: 'read' },
+      effects: { readOnly: true, mcp: 'read' },
       handler: (args, ctx) => listHelperTasks(ctx.store, omitAction(args)),
     },
     inspect: {
-      effects: { readOnly: true, receipt: false, mcp: 'read' },
+      effects: { readOnly: true, mcp: 'read' },
       handler: (args, ctx) => inspectHelperTask(ctx.store, omitAction(args)),
     },
     preview: {
-      effects: { readOnly: true, receipt: false, mcp: 'read', chatScoped: true },
+      effects: { readOnly: true, mcp: 'read', chatScoped: true },
       handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
         return previewNextRequest(
@@ -151,11 +149,11 @@ export const taskControlTool: MultiActionToolDef<
       },
     },
     cancel: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: (args, ctx) => ctx.cancelTask(omitAction(args)),
     },
     retry: {
-      effects: { readOnly: false, receipt: true, confirm: 'paid', paid: true, mcp: 'full' },
+      effects: { readOnly: false, confirm: 'paid', paid: true, mcp: 'full' },
       handler: (args, ctx) => {
         const retry = ctx.services?.retryTask;
         if (!retry) throw new HelperToolError(400, 'TASK_CONTROL_UNAVAILABLE');
@@ -165,7 +163,6 @@ export const taskControlTool: MultiActionToolDef<
     scene_request: {
       effects: {
         readOnly: false,
-        receipt: true,
         confirm: 'paid',
         paid: true,
         mcp: 'full',
@@ -194,7 +191,6 @@ export const taskControlTool: MultiActionToolDef<
     scene_translate: {
       effects: {
         readOnly: false,
-        receipt: true,
         confirm: 'paid',
         paid: true,
         mcp: 'full',

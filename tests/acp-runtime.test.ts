@@ -1479,11 +1479,11 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
       expect(
         evaluateAcpPermission(store, {
           toolCall: {
-            name: 'mcp_uimori_6a2cad1d_settings_manage',
-            rawInput: { action: 'vertex_compare' },
+            name: 'mcp_uimori_6a2cad1d_task_control',
+            rawInput: { action: 'scene_request', chatId: 'c1', request: 'Continue' },
           },
         })
-      ).toMatchObject({ outcome: 'ask', risk: 'paid', toolName: 'settings_manage' });
+      ).toMatchObject({ outcome: 'ask', risk: 'paid', toolName: 'task_control' });
       expect(
         evaluateAcpPermission(store, {
           toolCall: {

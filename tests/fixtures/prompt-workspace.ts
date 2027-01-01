@@ -27,11 +27,16 @@ export function preservePromptWorkspace() {
       });
       expect(applied.ok(), await applied.text()).toBe(true);
       baseline = (await applied.json()) as PromptWorkspace;
-      const restored = await request.put('/api/prompt-workspace', {
-        data: { expectedRevision: baseline.revision, [role]: { ...saved, presetId: preset.id } },
+      const restored = await request.post('/api/resources/save', {
+        data: {
+          kind: 'prompt-workspace',
+          id: 'current',
+          expectedRevision: baseline.revision,
+          model: { [role]: { ...saved, presetId: preset.id } },
+        },
       });
       expect(restored.ok(), await restored.text()).toBe(true);
-      baseline = (await restored.json()) as PromptWorkspace;
+      baseline = ((await restored.json()) as { saved: PromptWorkspace }).saved;
     }
     original = baseline;
     originalModels = await (await request.get('/api/model-workspace')).json();
@@ -53,13 +58,17 @@ export function preservePromptWorkspace() {
           latest.title !== original[role].title ||
           JSON.stringify(latest.values) !== JSON.stringify(original[role].defaultValues)
         ) {
-          const source = await request.put(`/api/prompt-presets/${id}`, {
+          const source = await request.post('/api/resources/save', {
             data: {
+              kind: 'prompt-preset',
+              id,
               expectedRevision: latest.revision,
-              role,
-              title: original[role].title,
-              program: original[role].program,
-              values: original[role].defaultValues,
+              model: {
+                role,
+                title: original[role].title,
+                program: original[role].program,
+                values: original[role].defaultValues,
+              },
             },
           });
           expect(source.ok(), await source.text()).toBe(true);
@@ -72,20 +81,24 @@ export function preservePromptWorkspace() {
         expect(applied.ok(), await applied.text()).toBe(true);
         current = (await applied.json()) as PromptWorkspace;
       }
-      const restored = await request.put('/api/prompt-workspace', {
+      const restored = await request.post('/api/resources/save', {
         data: {
+          kind: 'prompt-workspace',
+          id: 'current',
           expectedRevision: current.revision,
-          main: {
-            ...current.main,
-            values: original.main.values,
-            optionValues: original.main.optionValues ?? {},
+          model: {
+            main: {
+              ...current.main,
+              values: original.main.values,
+              optionValues: original.main.optionValues ?? {},
+            },
+            translation: {
+              ...current.translation,
+              values: original.translation.values,
+              optionValues: original.translation.optionValues ?? {},
+            },
+            translationPolicy: original.translationPolicy,
           },
-          translation: {
-            ...current.translation,
-            values: original.translation.values,
-            optionValues: original.translation.optionValues ?? {},
-          },
-          translationPolicy: original.translationPolicy,
         },
       });
       expect(restored.ok(), await restored.text()).toBe(true);

@@ -171,7 +171,7 @@ export const entityManageTool: MultiActionToolDef<
   mcpExposed: true,
   actions: {
     graph_read: {
-      effects: { readOnly: true, receipt: false, mcp: 'read' },
+      effects: { readOnly: true, mcp: 'read' },
       handler: (args, ctx) => {
         const graph = readContentNarrativeGraph(ctx.store, args.contentId);
         const query = args.query?.trim().normalize('NFKC').toLowerCase() ?? '';
@@ -385,7 +385,7 @@ export const entityManageTool: MultiActionToolDef<
     },
 
     entity_read: {
-      effects: { readOnly: true, receipt: false, mcp: 'read' },
+      effects: { readOnly: true, mcp: 'read' },
       handler: (args, ctx) => {
         const graph = readContentNarrativeGraph(ctx.store, args.contentId);
         const resolvedId =
@@ -441,7 +441,7 @@ export const entityManageTool: MultiActionToolDef<
     },
 
     epistemic_read: {
-      effects: { readOnly: true, receipt: false, mcp: 'read' },
+      effects: { readOnly: true, mcp: 'read' },
       handler: (args, ctx) => {
         const graph = readContentNarrativeGraph(ctx.store, args.contentId);
         const resolvedId =
@@ -478,7 +478,7 @@ export const entityManageTool: MultiActionToolDef<
     },
 
     entity_upsert: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: (args, ctx, rawArgs) =>
         ctx.runMutation('entity_manage', rawArgs, undefined, () =>
           args.entityId
@@ -524,7 +524,6 @@ export const entityManageTool: MultiActionToolDef<
     entity_delete: {
       effects: {
         readOnly: false,
-        receipt: true,
         mcp: 'full',
         deletes: true,
         confirm: 'delete',
@@ -536,7 +535,7 @@ export const entityManageTool: MultiActionToolDef<
     },
 
     relation_upsert: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: (args, ctx, rawArgs) =>
         ctx.runMutation('entity_manage', rawArgs, undefined, () =>
           args.relationId
@@ -574,7 +573,6 @@ export const entityManageTool: MultiActionToolDef<
     relation_delete: {
       effects: {
         readOnly: false,
-        receipt: true,
         mcp: 'full',
         deletes: true,
         confirm: 'delete',
@@ -586,7 +584,7 @@ export const entityManageTool: MultiActionToolDef<
     },
 
     voice_seed_upsert: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: (args, ctx, rawArgs) =>
         ctx.runMutation('entity_manage', rawArgs, undefined, () =>
           args.seedId
@@ -626,7 +624,6 @@ export const entityManageTool: MultiActionToolDef<
     voice_seed_delete: {
       effects: {
         readOnly: false,
-        receipt: true,
         mcp: 'full',
         deletes: true,
         confirm: 'delete',
@@ -638,7 +635,7 @@ export const entityManageTool: MultiActionToolDef<
     },
 
     epistemic_upsert: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: (args, ctx, rawArgs) =>
         ctx.runMutation('entity_manage', rawArgs, undefined, () =>
           typeof args.epistemicId === 'string' && args.epistemicId.trim()
@@ -684,7 +681,6 @@ export const entityManageTool: MultiActionToolDef<
     epistemic_delete: {
       effects: {
         readOnly: false,
-        receipt: true,
         mcp: 'full',
         deletes: true,
         confirm: 'delete',
@@ -696,7 +692,7 @@ export const entityManageTool: MultiActionToolDef<
     },
 
     holder_upsert: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: (args, ctx, rawArgs) =>
         ctx.runMutation('entity_manage', rawArgs, undefined, () =>
           upsertEpistemicHolder(
@@ -722,7 +718,6 @@ export const entityManageTool: MultiActionToolDef<
     holder_delete: {
       effects: {
         readOnly: false,
-        receipt: true,
         mcp: 'full',
         deletes: true,
         confirm: 'delete',

@@ -98,7 +98,7 @@ function isProtectedWorkBinaryAssetPath(
   value?: unknown
 ): boolean {
   // Binary creation/replacement/deletion and blobHash/mime integrity are managed via
-  // resource_save(asset_upload | asset_upload_batch | asset_delete | image_metadata),
+  // resource_save(asset_upload_batch | asset_delete | image_metadata),
   // while reordering (op='move' or identity-preserving whole-array op='set'), /work/audio
   // metadata, and asset metadata subfields remain directly patchable.
   if (pathEquals(segments, ['work', 'audio'])) {

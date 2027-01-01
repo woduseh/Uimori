@@ -306,9 +306,6 @@ export function themeRoutes(app: FastifyInstance, store: Store) {
   registerEndpoint(app, endpoints.deleteTheme, operations.deleteTheme, ({ id }) =>
     deleteTheme(store, id)
   );
-  registerEndpoint(app, endpoints.listPalettes, operations.listPalettes, () => ({
-    palettes: paletteCatalog(store),
-  }));
   registerEndpoint(app, endpoints.createPalette, operations.createPalette, ({ model }) =>
     savePalette(store, model)
   );

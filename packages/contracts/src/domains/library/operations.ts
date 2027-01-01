@@ -302,11 +302,6 @@ export const libraryOperations = {
     z.looseObject({}),
     z.looseObject({ id: z.string(), revision })
   ),
-  updateContent: defineOperation(
-    'library.updateContent',
-    z.looseObject({ id }),
-    z.looseObject({ id: z.string(), revision })
-  ),
   readRevision: defineOperation(
     'library.readRevision',
     z.strictObject({

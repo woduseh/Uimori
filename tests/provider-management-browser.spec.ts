@@ -1363,10 +1363,10 @@ test('SAVEACK saving both provider drafts stops on a failed write but continues 
   expect(observed.generations).toEqual([]);
 });
 
-test('PMUI Vertex location comparison tests supported Interactions locations, cancels, retries per location and migrates a legacy location', async ({
+test('PMUI Vertex model menu exposes single response test without location comparison and preserves connection guards', async ({
   page,
   request,
-}, info) => {
+}) => {
   await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
   const title = 'PMUI location ' + Date.now(),
     observed = observe(page),
@@ -1382,7 +1382,7 @@ test('PMUI Vertex location comparison tests supported Interactions locations, ca
   const connection = await api<Connection>(request, '/connections', {
     title,
     protocol: 'vertex-gemini-v1',
-    endpoint: endpoint('asia-south1'),
+    endpoint: endpoint('us'),
     apiKey: 'PM_SYNTHETIC_KEY',
     enabled: true,
   });
@@ -1391,160 +1391,17 @@ test('PMUI Vertex location comparison tests supported Interactions locations, ca
     modelId: 'gemini-4-carbon',
   });
   const otherProject = await request.put('/api/connections/' + connection.id, {
-    data: { endpoint: endpoint('us').replace('synthetic-compare', 'another-project') },
+    data: { endpoint: endpoint('global').replace('synthetic-compare', 'another-project') },
   });
   expect(otherProject.status()).toBe(400);
-  const finished: Record<string, Partial<ProviderTestStatus>> = {
-    us: { status: 'completed', latencyMs: 120 },
-    eu: { status: 'error', error: 'HTTP_429' },
-  };
-  const posts: { idempotencyKey: string; location: string }[] = [],
-    tests = new Map<string, ProviderTestStatus>(),
-    released = new Set<string>();
-  const view = (
-    id: string,
-    location: string,
-    outcome?: Partial<ProviderTestStatus>
-  ): ProviderTestStatus => ({
-    id,
-    modelId: model.id,
-    modelRevision: model.revision,
-    providerModelId: model.modelId,
-    connectionId: connection.id,
-    location,
-    createdAt: '2026-11-20T00:00:00.000Z',
-    finishedAt: outcome ? '2026-11-20T00:00:01.000Z' : null,
-    status: 'running',
-    text: outcome?.status === 'completed' ? 'OK' : '',
-    truncated: false,
-    latencyMs: null,
-    error: null,
-    usage: { inputTokens: null, outputTokens: null, costUsd: null },
-    ...outcome,
-  });
-  await page.route(`**/api/provider-management/models/${model.id}/test`, (route) => {
-    const body = route.request().postDataJSON();
-    posts.push(body);
-    const test = view(`synthetic-location-${posts.length}`, body.location, finished[body.location]);
-    tests.set(test.id, test);
-    if (body.location === 'eu') finished.eu = { status: 'completed', latencyMs: 200 };
-    return route.fulfill({
-      status: 202,
-      contentType: 'application/json',
-      body: JSON.stringify(test),
-    });
-  });
-  await page.route('**/api/provider-management/tests/*', (route) => {
-    const test = tests.get(new URL(route.request().url()).pathname.split('/').pop() ?? '');
-    if (!test) return route.fulfill({ status: 404, body: '{}' });
-    const location = test.location ?? '';
-    return route.fulfill({
-      contentType: 'application/json',
-      body: JSON.stringify(
-        released.has(location)
-          ? view(test.id, location, { status: 'completed', latencyMs: 640 })
-          : test
-      ),
-    });
-  });
   await settings(page);
   await page.getByLabel('프로바이더와 모델 검색').fill(title);
   await openProviderMenu(page, '모델', title);
   const card = page.getByRole('article', { name: `${title} 모델`, exact: true });
-  const compare = card.getByRole('button', { name: '위치별 응답 비교', exact: true });
-  await expect(compare).toHaveAccessibleDescription('3개 위치에 짧은 요청을 하나씩 보내요.');
-  await expect(card.getByText('3개 위치에 짧은 요청을 하나씩 보내요.')).toBeVisible();
-  if (visualReview)
-    await page.screenshot({ path: info.outputPath('provider-location-menu-mobile.png') });
-  await compare.click();
-  const region = page.getByRole('region', { name: `${title} 응답 테스트 결과`, exact: true }),
-    list = region.getByRole('list', { name: `${title} 위치별 응답`, exact: true }),
-    row = (label: string) => list.getByRole('listitem').filter({ hasText: label });
   await expect(
-    region.getByText(
-      '현재 위치(asia-south1)는 Interactions API를 지원하지 않아 지원 위치 3곳만 비교해요.'
-    )
+    card.getByRole('button', { name: `${title} 응답 테스트`, exact: true })
   ).toBeVisible();
-  await expect(list.getByRole('listitem')).toHaveCount(3);
-  await expect.poll(() => posts.length).toBe(3);
-  expect(posts.map((post) => post.location).sort()).toEqual(['eu', 'global', 'us']);
-  await expect(row('us (미국 다중 리전)')).toContainText('가장 빠름');
-  await expect(row('global (Google 자동 배치)')).toContainText('응답 확인 중…');
-  await expect(row('eu (유럽 다중 리전)')).toContainText('요청이 몰려 거절됐어요 (429)');
-
-  await region.getByRole('button', { name: `${title} 위치별 응답 비교 취소`, exact: true }).click();
-  await expect(row('global (Google 자동 배치)')).toContainText('확인을 취소했어요');
-  await expect(region.getByRole('button', { name: /위치별 응답 비교 취소/ })).toHaveCount(0);
-  if (visualReview)
-    await region.screenshot({ path: info.outputPath('provider-location-compare-mobile.png') });
-
-  await row('eu (유럽 다중 리전)')
-    .getByRole('button', { name: 'eu (유럽 다중 리전) 다시 시도', exact: true })
-    .click();
-  await expect(row('eu (유럽 다중 리전)')).toContainText('0.2초');
-  expect(posts).toHaveLength(4);
-  expect(posts[3].idempotencyKey).not.toBe(
-    posts.find((post) => post.location === 'eu')?.idempotencyKey
-  );
-
-  released.add('global');
-  await row('global (Google 자동 배치)')
-    .getByRole('button', { name: 'global (Google 자동 배치) 다시 시도', exact: true })
-    .click();
-  await expect(row('global (Google 자동 배치)')).toContainText('0.6초');
-  expect(posts).toHaveLength(4);
-
-  await row('us (미국 다중 리전)')
-    .getByRole('button', { name: '이 위치로 변경: us (미국 다중 리전)', exact: true })
-    .click();
-  await expect(page.getByText(`${title} 프로바이더 변경 저장됨`)).toBeVisible();
-  await expect
-    .poll(async () => (await api<Connection>(request, `/connections/${connection.id}`)).endpoint)
-    .toBe(endpoint('us'));
-  await expect(row('us (미국 다중 리전)')).toContainText('현재 위치');
-  await expect(list).toBeFocused();
-
-  let holdLibrary = true;
-  const heldLibrary: (() => void)[] = [];
-  const libraryGate = async (route: Parameters<Parameters<typeof page.route>[1]>[0]) => {
-    if (holdLibrary) {
-      await new Promise<void>((resolve) => heldLibrary.push(resolve));
-    }
-    await route.continue();
-  };
-  await page.route('**/api/library*', libraryGate);
-  const moved = await api<Connection>(request, `/connections/${connection.id}`);
-  await api(
-    request,
-    `/connections/${connection.id}`,
-    connectionBody(moved, { title: `${title} renamed` }),
-    'PUT'
-  );
-  const useGlobal = row('global (Google 자동 배치)').getByRole('button', {
-    name: '이 위치로 변경: global (Google 자동 배치)',
-    exact: true,
-  });
-  const changeLocation = page.waitForResponse(
-    (response) =>
-      response.request().method() === 'PUT' &&
-      response.url().endsWith(`/connections/${connection.id}`)
-  );
-  await useGlobal.click();
-  const response = await changeLocation;
-  expect(response.request().postDataJSON()).toEqual({ endpoint: endpoint('global') });
-  expect(response.ok()).toBe(true);
-  holdLibrary = false;
-  for (const release of heldLibrary.splice(0)) release();
-  await page.unroute('**/api/library*', libraryGate);
-  expect(await api<Connection>(request, `/connections/${connection.id}`)).toMatchObject({
-    title: `${title} renamed`,
-    endpoint: endpoint('global'),
-    credentialRef: moved.credentialRef,
-  });
-  await expect(
-    page.getByRole('region', { name: '저장한 모델 프리셋' }).getByText(`${title} renamed`)
-  ).toBeVisible();
-  expect(posts).toHaveLength(4);
+  await expect(card.getByRole('button', { name: '위치별 응답 비교' })).toHaveCount(0);
   const disabled = await api<ModelPreset>(
     request,
     '/model-presets/' + model.id,

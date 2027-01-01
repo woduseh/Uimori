@@ -93,7 +93,6 @@ export function jobErrorSettingsTarget(code: string | null): ActivitySettingsTar
     code === 'JUDGMENT_HTTP_400' ||
     code === 'JUDGMENT_HTTP_404' ||
     code === 'JUDGMENT_HTTP_422' ||
-    code.includes('BATCH_INLINE_TOO_LARGE') ||
     code.includes('OPENAI_BATCH_INPUT_TOO_LARGE') ||
     code.includes('VERTEX_DEFERRED_TOO_LARGE') ||
     code.includes('BATCH_EXECUTION_UNSUPPORTED_PROTOCOL') ||

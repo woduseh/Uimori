@@ -670,14 +670,16 @@ describe('HTTP settings & live presentation toggle integration for botAssets', (
       await app.inject({ method: 'GET', url: '/api/chat-generation-defaults' })
     ).json();
     expect(defaultsBefore.botAssets).toBe(true);
-    const { revision: defRev, ...defRest } = defaultsBefore;
     const defaultsOff = await app.inject({
       method: 'PUT',
-      url: '/api/chat-generation-defaults',
-      payload: { ...defRest, botAssets: false, expectedRevision: defRev },
+      url: '/api/generation-policy',
+      payload: {
+        expectedRevisions: { chat: defaultsBefore.revision },
+        chat: { botAssets: false },
+      },
     });
     expect(defaultsOff.statusCode).toBe(200);
-    expect(defaultsOff.json().botAssets).toBe(false);
+    expect(defaultsOff.json().chat.botAssets).toBe(false);
 
     const detailInheritedOff = (
       await app.inject({ method: 'GET', url: `/api/chats/${chat.id}/reader` })

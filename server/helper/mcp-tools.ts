@@ -57,7 +57,7 @@ export const MCP_READ_TOKEN_BUDGET = 120_000;
 const mcpReadFit = tokenFit(MCP_READ_TOKEN_BUDGET);
 
 const MCP_ONLY_PRUNED_PARAMS: Record<string, readonly string[]> = {
-  settings_manage: ['locations', 'url'],
+  settings_manage: ['url'],
 };
 
 function pruneMcpSchema(tool: AnyAgentToolDef, schema: JsonSchema): JsonSchema {

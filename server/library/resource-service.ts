@@ -44,10 +44,10 @@ import {
   validationAppError,
 } from '../app-errors.js';
 import type { CloneResource } from '#contracts';
-import { promptOperations } from '#contracts/operations';
+import { updatePromptWorkspaceInput } from '#contracts/operations';
 import { parseInput } from '../endpoint.js';
 
-const promptWorkspaceModel = promptOperations.updateWorkspace.input.omit({
+const promptWorkspaceModel = updatePromptWorkspaceInput.omit({
   expectedRevision: true,
 });
 

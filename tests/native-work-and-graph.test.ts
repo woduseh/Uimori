@@ -162,21 +162,25 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
       epistemics: [],
     });
 
-    // Update via PUT /api/content/:id
+    // Update via POST /api/resources/save
     const updateRes = await app.inject({
-      method: 'PUT',
-      url: `/api/content/${created.id}`,
+      method: 'POST',
+      url: '/api/resources/save',
       payload: {
-        format: NATIVE_WORK_FORMAT,
-        kind: 'bot',
-        title: '안개 낀 항구 (개정)',
-        description: created.description,
+        kind: 'content',
+        id: created.id,
         expectedRevision: 1,
-        work: { ...created.work, worldMd: '등대는 석유와 바람으로 불을 밝힌다.' },
+        model: {
+          format: NATIVE_WORK_FORMAT,
+          kind: 'bot',
+          title: '안개 낀 항구 (개정)',
+          description: created.description,
+          work: { ...created.work, worldMd: '등대는 석유와 바람으로 불을 밝힌다.' },
+        },
       },
     });
     expect(updateRes.statusCode, updateRes.body).toBe(200);
-    expect(updateRes.json().revision).toBe(2);
+    expect(updateRes.json().saved.revision).toBe(2);
 
     // Reject unsupported format & invalid work
     const badFormat = await app.inject({
@@ -796,15 +800,19 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
       })
     );
     const convertModuleRes = await app.inject({
-      method: 'PUT',
-      url: `/api/content/${legacyModule.id}`,
+      method: 'POST',
+      url: '/api/resources/save',
       payload: {
-        format: NATIVE_WORK_FORMAT,
-        kind: 'bot',
-        title: 'Hijacked Native',
-        description: '',
+        kind: 'content',
+        id: legacyModule.id,
         expectedRevision: legacyModule.revision,
-        work: createEmptyNativeWork(),
+        model: {
+          format: NATIVE_WORK_FORMAT,
+          kind: 'bot',
+          title: 'Hijacked Native',
+          description: '',
+          work: createEmptyNativeWork(),
+        },
       },
     });
     expect(convertModuleRes.statusCode).toBe(400);
@@ -841,11 +849,13 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
       },
     }) as NativeWorkContent;
     const convertNativeRes = await app.inject({
-      method: 'PUT',
-      url: `/api/content/${work.id}`,
+      method: 'POST',
+      url: '/api/resources/save',
       payload: {
-        ...fixtureBotInput('Hijacked Legacy', 'desc'),
+        kind: 'content',
+        id: work.id,
         expectedRevision: work.revision,
+        model: fixtureBotInput('Hijacked Legacy', 'desc'),
       },
     });
     expect(convertNativeRes.statusCode).toBe(400);
@@ -1424,17 +1434,21 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
 
     // Reject oversized translationInstructionsMd (>20,000) and >500 extraTranslationTerms
     const tooLongInstructionsRes = await app.inject({
-      method: 'PUT',
-      url: `/api/content/${createdWork.id}`,
+      method: 'POST',
+      url: '/api/resources/save',
       payload: {
-        format: NATIVE_WORK_FORMAT,
-        kind: 'bot',
-        title: createdWork.title,
-        description: '',
+        kind: 'content',
+        id: createdWork.id,
         expectedRevision: createdWork.revision,
-        work: {
-          ...createdWork.work,
-          translationInstructionsMd: 'a'.repeat(20_001),
+        model: {
+          format: NATIVE_WORK_FORMAT,
+          kind: 'bot',
+          title: createdWork.title,
+          description: '',
+          work: {
+            ...createdWork.work,
+            translationInstructionsMd: 'a'.repeat(20_001),
+          },
         },
       },
     });

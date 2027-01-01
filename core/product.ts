@@ -21,20 +21,18 @@ export function isOpenAIProtocol(protocol: string | undefined): protocol is Open
 }
 export type BatchProviderProtocol = Extract<
   ProviderProtocol,
-  'anthropic-messages-v1' | 'vertex-gemini-v1' | OpenAIProtocol
+  'anthropic-messages-v1' | 'vertex-gemini-v1' | 'openai-responses-v1'
 >;
 export function isGeminiProtocol(
   protocol: string | undefined
 ): protocol is 'vertex-gemini-v1' | 'google-gemini-v1' {
   return protocol === 'vertex-gemini-v1' || protocol === 'google-gemini-v1';
 }
-// v1.9.0 could submit Chat Completions and custom Responses batches. Their
-// snapshots and already-submitted attempts remain readable during recovery.
 export function isBatchProtocol(protocol: string | undefined): protocol is BatchProviderProtocol {
   return (
     protocol === 'anthropic-messages-v1' ||
     protocol === 'vertex-gemini-v1' ||
-    isOpenAIProtocol(protocol)
+    protocol === 'openai-responses-v1'
   );
 }
 export const OPENAI_API_ENDPOINT = 'https://api.openai.com/v1';

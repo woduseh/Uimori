@@ -84,7 +84,6 @@ const chatManageSchema = z.strictObject({
   bookmarkAction: z.enum(['read', 'create', 'update', 'delete']).optional(),
   organizeAction: z.enum(['read', 'move', 'pin', 'set-default-persona']).optional(),
   bookmarkId: itemId.optional().describe('Bookmark ID for bookmarkAction=update|delete.'),
-  label: z.string().optional().describe('Alias of title for bookmarkAction=create|update.'),
   note: z.string().optional(),
   representation: z.enum(['original', 'translation']).optional(),
   modules: z.array(itemId).optional(),
@@ -120,16 +119,16 @@ export const chatManageTool: MultiActionToolDef<
   mcpExposed: true,
   actions: {
     list: {
-      effects: { readOnly: true, receipt: false, mcp: 'read' },
+      effects: { readOnly: true, mcp: 'read' },
       handler: (args, ctx) => listHelperChats(ctx.store, omitAction(args)),
     },
     read: {
-      effects: { readOnly: true, receipt: false, mcp: 'read', chatScoped: true },
+      effects: { readOnly: true, mcp: 'read', chatScoped: true },
       handler: (args, ctx) =>
         readHelperChatIndex(ctx.store, ctx.requireChatId(args), omitChatAndAction(args)),
     },
     create: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: async (args, ctx, rawArgs) => {
         const created = await createHelperChat(
           ctx.store,
@@ -151,7 +150,7 @@ export const chatManageTool: MultiActionToolDef<
       },
     },
     rename: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
         const rest = omitChatAndAction(args);
@@ -167,7 +166,6 @@ export const chatManageTool: MultiActionToolDef<
     fork: {
       effects: {
         readOnly: false,
-        receipt: true,
         mcp: 'full',
         chatScoped: true,
       },
@@ -196,7 +194,6 @@ export const chatManageTool: MultiActionToolDef<
     delete: {
       effects: {
         readOnly: false,
-        receipt: true,
         confirm: 'delete',
         deletes: true,
         mcp: 'full',
@@ -227,7 +224,6 @@ export const chatManageTool: MultiActionToolDef<
     bookmark: {
       effects: {
         readOnly: (args) => args.bookmarkAction === undefined || args.bookmarkAction === 'read',
-        receipt: (args) => args.bookmarkAction !== undefined && args.bookmarkAction !== 'read',
         mcp: 'full',
         chatScoped: true,
       },
@@ -246,10 +242,6 @@ export const chatManageTool: MultiActionToolDef<
           bmArgs.id = bmArgs.bookmarkId;
           delete bmArgs.bookmarkId;
         }
-        if (bmArgs.label !== undefined) {
-          if (bmArgs.title === undefined) bmArgs.title = bmArgs.label;
-          delete bmArgs.label;
-        }
         const receiptId = `${ctx.mode}:${randomUUID()}`;
         const result = ctx.runMutation('chat_manage', rawArgs, targetChat, () =>
           changeBookmark(ctx.store, receiptId, targetChat, bmArgs)
@@ -261,7 +253,6 @@ export const chatManageTool: MultiActionToolDef<
     organize: {
       effects: {
         readOnly: (args) => args.organizeAction === undefined || args.organizeAction === 'read',
-        receipt: (args) => args.organizeAction !== undefined && args.organizeAction !== 'read',
         deletes: false,
         mcp: 'full',
       },
@@ -277,12 +268,12 @@ export const chatManageTool: MultiActionToolDef<
       },
     },
     profile_read: {
-      effects: { readOnly: true, receipt: false, mcp: 'read', chatScoped: true },
+      effects: { readOnly: true, mcp: 'read', chatScoped: true },
       handler: (args, ctx) =>
         readChatProfile(ctx.store, ctx.requireChatId(args), omitChatAndAction(args)),
     },
     profile_update: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
         const result = ctx.runMutation('chat_manage', rawArgs, targetChat, () =>
@@ -293,7 +284,7 @@ export const chatManageTool: MultiActionToolDef<
       },
     },
     preview: {
-      effects: { readOnly: true, receipt: false, mcp: 'read', chatScoped: true },
+      effects: { readOnly: true, mcp: 'read', chatScoped: true },
       handler: (args, ctx) =>
         readChatPreview(ctx.store, ctx.requireChatId(args), omitChatAndAction(args), ctx.readFit),
     },

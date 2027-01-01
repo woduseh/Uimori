@@ -38,7 +38,7 @@ import { createTestStore, queued } from './fixtures/story.js';
 
 const key = 'synthetic-openai-batch-key';
 const modelId = 'gpt-6.2-astra';
-const protocols = ['openai-responses-v1', 'openai-chat-v1'] as const;
+const protocols = ['openai-responses-v1'] as const;
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -212,7 +212,7 @@ test.each(protocols)(
       'batch'
     );
     const input = request();
-    const { body } = encodeOpenAIBatch(input, protocol);
+    const { body } = encodeOpenAIBatch(input);
     const hash = (value: unknown) =>
       createHash('sha256').update(JSON.stringify(value)).digest('hex');
     const id = ctx.store.attempts.start(ctx.chat.id, ctx.run.id, null, {
@@ -243,22 +243,7 @@ test.each(protocols)(
           output_file_id: 'file_out',
         });
       expect(String(url)).toBe(endpoint + '/files/file_out/content');
-      return new Response(
-        resultLine(
-          id,
-          protocol === 'openai-responses-v1'
-            ? completion()
-            : {
-                choices: [
-                  {
-                    index: 0,
-                    message: { role: 'assistant', content: '안개 속의 등불.' },
-                    finish_reason: 'stop',
-                  },
-                ],
-              }
-        )
-      );
+      return new Response(resultLine(id, completion()));
     });
     expect((await ctx.execute()).error?.code).toBe('BATCH_EXECUTION_UNSUPPORTED_PROTOCOL');
     ctx.store.db
@@ -668,8 +653,7 @@ test.each([
 
 test.each(protocols)(
   '%s decodes non-streamed tools, continuation, partial completions, and refusals',
-  (protocol) => {
-    const responses = protocol === 'openai-responses-v1';
+  () => {
     const r = request();
     r.stable.tools = [
       {
@@ -678,62 +662,35 @@ test.each(protocols)(
         inputSchema: { type: 'object', properties: { query: { type: 'string' } } },
       },
     ];
-    const { context } = encodeOpenAIBatch(r, protocol);
+    const { context } = encodeOpenAIBatch(r);
     const fn = { name: 'knowledge_search', arguments: JSON.stringify({ query: 'harbor' }) };
     const result = decodeOpenAIBatchBody(
-      responses
-        ? {
-            status: 'completed',
-            output: [{ type: 'function_call', id: 'fc_1', call_id: 'call_1', ...fn }],
-          }
-        : {
-            choices: [
-              {
-                index: 0,
-                finish_reason: 'tool_calls',
-                message: {
-                  role: 'assistant',
-                  content: null,
-                  tool_calls: [{ id: 'call_1', type: 'function', function: fn }],
-                },
-              },
-            ],
-          },
+      {
+        status: 'completed',
+        output: [{ type: 'function_call', id: 'fc_1', call_id: 'call_1', ...fn }],
+      },
       context
     );
     expect(result).toMatchObject({
       status: 'tool_calls',
       toolCalls: [{ id: 'call_1', name: 'knowledge.search', arguments: { query: 'harbor' } }],
     });
-    const next = encodeOpenAIBatch(
-      {
-        ...r,
-        opaqueState: result.opaqueState,
-        input: {
-          ...r.input,
-          results: [{ callId: 'call_1', name: 'knowledge.search', result: { title: '등불 항구' } }],
-        },
+    const next = encodeOpenAIBatch({
+      ...r,
+      opaqueState: result.opaqueState,
+      input: {
+        ...r.input,
+        results: [{ callId: 'call_1', name: 'knowledge.search', result: { title: '등불 항구' } }],
       },
-      protocol
-    );
+    });
     expect(JSON.stringify(next.body)).toContain('등불 항구');
     expect(JSON.stringify(next.body)).toContain('call_1');
     const partial = decodeOpenAIBatchBody(
-      responses
-        ? {
-            ...completion('미완성'),
-            status: 'incomplete',
-            incomplete_details: { reason: 'max_output_tokens' },
-          }
-        : {
-            choices: [
-              {
-                index: 0,
-                message: { role: 'assistant', content: '미완성' },
-                finish_reason: 'length',
-              },
-            ],
-          },
+      {
+        ...completion('미완성'),
+        status: 'incomplete',
+        incomplete_details: { reason: 'max_output_tokens' },
+      },
       context
     );
     expect(partial).toMatchObject({
@@ -742,26 +699,16 @@ test.each(protocols)(
       error: { code: 'MAX_OUTPUT_TOKENS' },
     });
     const refused = decodeOpenAIBatchBody(
-      responses
-        ? {
-            status: 'completed',
-            output: [
-              {
-                type: 'message',
-                role: 'assistant',
-                content: [{ type: 'refusal', refusal: 'red' }],
-              },
-            ],
-          }
-        : {
-            choices: [
-              {
-                index: 0,
-                message: { role: 'assistant', content: null, refusal: 'red' },
-                finish_reason: 'stop',
-              },
-            ],
+      {
+        status: 'completed',
+        output: [
+          {
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'refusal', refusal: 'red' }],
           },
+        ],
+      },
       context
     );
     expect(refused).toMatchObject({ status: 'refused', refusal: 'red' });
@@ -770,22 +717,18 @@ test.each(protocols)(
 
 test.each(protocols)(
   '%s preserves the source-bound translation schema without streaming options',
-  (protocol) => {
+  () => {
     const input = request();
     input.role = 'translation';
     input.input.source = { sourceRevision: 's-1', sourceHash: 'hash' };
     input.generation!.structuredOutput = true;
-    const { body } = encodeOpenAIBatch(input, protocol);
+    const { body } = encodeOpenAIBatch(input);
     const schema = {
       name: 'translation_result',
       strict: true,
       schema: { required: ['sourceRevision', 'sourceHash', 'text'] },
     };
-    expect(body).toMatchObject(
-      protocol === 'openai-responses-v1'
-        ? { store: false, text: { format: schema } }
-        : { response_format: { type: 'json_schema', json_schema: schema } }
-    );
+    expect(body).toMatchObject({ store: false, text: { format: schema } });
     expect(body).not.toHaveProperty('stream_options');
   }
 );
@@ -858,65 +801,6 @@ test('official OpenAI endpoint sets input/output expiration and retries transien
     accept: 'application/json',
   });
   expect(seenResultHeaders).toEqual({ authorization: 'Bearer ' + key });
-});
-
-test('chat batch tool continuation strips response-only annotations/audio and tolerates missing choice index', () => {
-  const r = request();
-  r.stable.tools = [
-    {
-      name: 'knowledge.search',
-      description: 'Find notes',
-      inputSchema: { type: 'object', properties: { query: { type: 'string' } } },
-    },
-  ];
-  const { context } = encodeOpenAIBatch(r, 'openai-chat-v1');
-  const first = decodeOpenAIBatchBody(
-    {
-      choices: [
-        {
-          finish_reason: 'tool_calls',
-          message: {
-            role: 'assistant',
-            content: null,
-            refusal: null,
-            function_call: null,
-            audio: null,
-            annotations: [
-              { type: 'url_citation', url_citation: { url: 'https://example.com', title: 'Ref' } },
-            ],
-            reasoning_content: 'keep-reasoning',
-            tool_calls: [
-              {
-                id: 'call_1',
-                type: 'function',
-                function: { name: 'knowledge_search', arguments: '{"query":"harbor"}' },
-              },
-            ],
-          },
-        },
-      ],
-    },
-    context
-  );
-  expect(first.status).toBe('tool_calls');
-  const next = encodeOpenAIBatch(
-    {
-      ...r,
-      opaqueState: first.opaqueState,
-      input: {
-        ...r.input,
-        results: [{ callId: 'call_1', name: 'knowledge.search', result: { title: '등불 항구' } }],
-      },
-    },
-    'openai-chat-v1'
-  );
-  const messages = (next.body as { messages: Record<string, unknown>[] }).messages;
-  const assistant = messages.find((item) => item.role === 'assistant');
-  expect(assistant).toBeDefined();
-  expect(assistant).not.toHaveProperty('annotations');
-  expect(assistant).not.toHaveProperty('audio');
-  expect(assistant).not.toHaveProperty('function_call');
-  expect(assistant).toHaveProperty('reasoning_content', 'keep-reasoning');
 });
 
 test.each([

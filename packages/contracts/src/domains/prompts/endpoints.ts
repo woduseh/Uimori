@@ -19,13 +19,6 @@ export const promptEndpoints = {
     path: '/prompt-workspace',
     cache: 'revalidate',
   }),
-  updateWorkspace: defineEndpoint<typeof operations.updateWorkspace>()({
-    operation: 'prompts.updateWorkspace',
-    method: 'PUT',
-    path: '/prompt-workspace',
-    bodyLimit: PROMPT_HTTP_BODY_MAX_BYTES,
-    invalidates: ['library', 'prompt-workspace'],
-  }),
   applyPreset: defineEndpoint<typeof operations.applyPreset>()({
     operation: 'prompts.applyPreset',
     method: 'POST',
@@ -75,13 +68,6 @@ export const promptEndpoints = {
     operation: 'prompts.createPreset',
     method: 'POST',
     path: '/prompt-presets',
-    bodyLimit: PROMPT_HTTP_BODY_MAX_BYTES,
-    invalidates: ['library'],
-  }),
-  updatePreset: defineEndpoint<typeof operations.updatePreset>()({
-    operation: 'prompts.updatePreset',
-    method: 'PUT',
-    path: '/prompt-presets/:id',
     bodyLimit: PROMPT_HTTP_BODY_MAX_BYTES,
     invalidates: ['library'],
   }),

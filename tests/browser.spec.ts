@@ -1987,16 +1987,10 @@ test('new chat defaults persist titleLanguage and render cleanly across desktop 
       refusalFallbackModel: { id: string } | null;
     };
     if (latest.titleLanguage !== 'ko') {
-      await request.put('/api/chat-generation-defaults', {
+      await request.put('/api/generation-policy', {
         data: {
-          expectedRevision: latest.revision,
-          maxCalls: latest.maxCalls,
-          storyUi: latest.storyUi,
-          storyUiStyle: latest.storyUiStyle,
-          titleLanguage: 'ko',
-          autoRefusalRetryEnabled: latest.autoRefusalRetryEnabled,
-          autoRefusalMaxRetries: latest.autoRefusalMaxRetries,
-          refusalFallbackModel: latest.refusalFallbackModel,
+          expectedRevisions: { chat: latest.revision },
+          chat: { titleLanguage: 'ko' },
         },
       });
     }

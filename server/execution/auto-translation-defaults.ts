@@ -32,12 +32,6 @@ export function autoTranslationDefaultRoutes(app: FastifyInstance, store: Store)
     translationOperations.readAutoTranslationDefaults,
     () => autoTranslationDefaults(store.db)
   );
-  registerEndpoint(
-    app,
-    translationEndpoints.saveAutoTranslationDefaults,
-    translationOperations.saveAutoTranslationDefaults,
-    (input) => saveAutoTranslationDefaults(store, input)
-  );
 }
 export function saveAutoTranslationDefaults(
   store: Store,

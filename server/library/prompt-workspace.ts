@@ -921,9 +921,6 @@ export function promptWorkspaceRoutes(app: FastifyInstance, store: Store, publis
   registerEndpoint(app, endpoints.readWorkspace, operations.readWorkspace, () =>
     promptWorkspace(store)
   );
-  registerEndpoint(app, endpoints.updateWorkspace, operations.updateWorkspace, (input) =>
-    publishResult(updatePromptWorkspace(store, input))
-  );
   registerEndpoint(app, endpoints.applyPreset, operations.applyPreset, (input) =>
     publishResult(applyWorkspacePromptPreset(store, input))
   );

@@ -18,7 +18,6 @@ import {
 import { acpMcpToolDefinitions, executeAcpMcpTool, type AcpMcpPorts } from '../helper/mcp-tools.js';
 import { cancelIllustration, retryIllustration } from '../illustration/illustrations.js';
 import { ACP_INTERNAL_MCP_ROUTE, isLoopbackAddress } from '../network-policy.js';
-import type { ModelTestRunner } from '../providers/provider-model-test.js';
 import type { Store } from '../store.js';
 import type { AcpPaths } from './acp-environment.js';
 import {
@@ -33,7 +32,6 @@ export type InternalMcpOptions = {
   queue: TaskQueuePort;
   token: string;
   testMode?: boolean;
-  connectionTests: ModelTestRunner;
   titles: Pick<ChatTitleService, 'enroll'>;
   publish: (chatId: string) => void;
   onChatDeleted: (chatId: string) => void;
@@ -59,19 +57,10 @@ export function createAcpToolServices(
   options: InternalMcpOptions,
   resolveTurnContext: () => AcpTurnContext = () => options.getTurnContext()
 ): AcpToolServices {
-  const {
-    store,
-    queue,
-    connectionTests,
-    publish,
-    requireModel,
-    requireRequestModel,
-    requireJobModel,
-    testMode,
-  } = options;
+  const { store, queue, publish, requireModel, requireRequestModel, requireJobModel, testMode } =
+    options;
 
   return {
-    connectionTests,
     testMode: testMode === true,
     story: {
       requireRunModel: requireRequestModel,

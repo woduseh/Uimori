@@ -98,9 +98,7 @@ const storyEditSchema = z.strictObject({
   target: z
     .enum(['original', 'translation'])
     .optional()
-    .describe(
-      'Target representation for read/search/versions/patch/restore (also accepted as kind in bulk_replace_*).'
-    ),
+    .describe('Target representation for read/search/versions/patch/restore/bulk_replace_*.'),
   expectedRevision: nonNegInt.optional(),
   expectedSourceHash: hash64.optional(),
   expectedTextHash: hash64.optional(),
@@ -127,10 +125,6 @@ const storyEditSchema = z.strictObject({
   requestText: sceneContextBody.shape.requestText.describe('null reverts.'),
   find: z.string().min(1).max(500).optional().describe('Search text for bulk_replace_*.'),
   replace: z.string().max(2_000).optional().describe('Replacement text for bulk_replace_*.'),
-  kind: z
-    .enum(['original', 'translation'])
-    .optional()
-    .describe('Representation for bulk_replace_* (alias of target).'),
   caseSensitive: z.boolean().optional(),
   protectMarkup: z.boolean().optional(),
   expectedHeadRevision: itemId.nullable().optional(),
@@ -261,7 +255,6 @@ async function runSceneMutation(
 
 const storyReadEffects = {
   readOnly: true,
-  receipt: false,
   mcp: 'read' as const,
   chatScoped: true,
 };
@@ -316,7 +309,7 @@ export const storyEditTool: MultiActionToolDef<
         readSceneLore(ctx.store, ctx.requireChatId(args), omitChatAndAction(args), ctx.readFit),
     },
     append: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
         const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
@@ -333,7 +326,7 @@ export const storyEditTool: MultiActionToolDef<
       },
     },
     append_many: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
         const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
@@ -349,19 +342,19 @@ export const storyEditTool: MultiActionToolDef<
       },
     },
     patch: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => runSceneMutation('patch', args, ctx, rawArgs),
     },
     patch_many: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => runSceneMutation('patch_many', args, ctx, rawArgs),
     },
     restore: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => runSceneMutation('restore', args, ctx, rawArgs),
     },
     title: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
         const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
@@ -372,7 +365,7 @@ export const storyEditTool: MultiActionToolDef<
       },
     },
     context_toggle: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
         const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
@@ -393,20 +386,20 @@ export const storyEditTool: MultiActionToolDef<
         return previewChatBulkReplaceCompact(ctx.store, targetChat, {
           find: rest.find,
           replace: rest.replace ?? '',
-          kind: rest.kind ?? rest.target ?? 'original',
+          kind: rest.target ?? 'original',
           ...(rest.caseSensitive === undefined ? {} : { caseSensitive: rest.caseSensitive }),
           ...(rest.protectMarkup === undefined ? {} : { protectMarkup: rest.protectMarkup }),
         });
       },
     },
     bulk_replace_apply: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
         const rest = omitChatAndAction(args);
         const applied = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
           ctx.store.transaction(() => {
-            const effectiveKind = args.kind ?? args.target ?? 'original';
+            const effectiveKind = args.target ?? 'original';
             const resolvedTargets = args.targets?.map((t) => {
               const src = ctx.store.source(t.sourceId);
               const tKind = t.kind ?? effectiveKind;
@@ -452,7 +445,7 @@ export const storyEditTool: MultiActionToolDef<
         ),
     },
     branch_switch: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
         const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
@@ -463,7 +456,7 @@ export const storyEditTool: MultiActionToolDef<
       },
     },
     rewind: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
         const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
@@ -474,7 +467,7 @@ export const storyEditTool: MultiActionToolDef<
       },
     },
     insert_between: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
         const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
@@ -490,7 +483,7 @@ export const storyEditTool: MultiActionToolDef<
       },
     },
     split: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
         const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
@@ -508,7 +501,6 @@ export const storyEditTool: MultiActionToolDef<
     merge: {
       effects: {
         readOnly: false,
-        receipt: true,
         mcp: 'full',
         chatScoped: true,
         deletes: true,
@@ -541,7 +533,7 @@ export const storyEditTool: MultiActionToolDef<
         ),
     },
     take_adopt: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
         const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
@@ -554,7 +546,6 @@ export const storyEditTool: MultiActionToolDef<
     delete: {
       effects: {
         readOnly: false,
-        receipt: true,
         mcp: 'full',
         chatScoped: true,
         deletes: true,

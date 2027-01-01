@@ -1,14 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod/v4';
-import { ProviderContractError } from '../../../core/transport.js';
 import { HelperToolError } from '../../app-errors.js';
 import { invokeChatOptions, readHelperOptions } from '../../chat/chat-options.js';
 import { HttpError } from '../../request-validation.js';
-import {
-  requireInAppContext,
-  type AgentActionContext,
-  type MultiActionToolDef,
-} from '../agent-action-types.js';
+import type { AgentActionContext, MultiActionToolDef } from '../agent-action-types.js';
 import {
   applyHelperIllustrationPresetSelect,
   commitHelperIllustrationPresetPreview,
@@ -46,11 +41,6 @@ import {
   SETTINGS_UPDATE_BATCH_MAX,
 } from '../helper-settings-tools.js';
 import {
-  compareVertexLocations,
-  readVertexLocations,
-  updateVertexLocation,
-} from '../helper-vertex-location-tools.js';
-import {
   itemId,
   nonNegInt,
   omitAction,
@@ -77,9 +67,6 @@ const SETTINGS_ACTIONS = [
   'model_pricing_update',
   'model_pricing_backfill',
   'model_delete',
-  'vertex_read',
-  'vertex_update',
-  'vertex_compare',
   'presentation_list',
   'presentation_save',
   'presentation_delete',
@@ -134,7 +121,7 @@ const settingsManageSchema = z.strictObject({
   kind: z.enum(['font', 'palette']).optional().describe('For presentation_* actions.'),
   role: z.enum(['main', 'translation']).optional(),
   id: z.string().optional().describe('Combination, font or palette ID.'),
-  modelId: z.string().optional().describe('Saved model ID for model_* and vertex_compare.'),
+  modelId: z.string().optional().describe('Saved model ID for model_*.'),
   connectionId: z.string().optional(),
   providerModelId: z.string().optional(),
   maxOutputTokens: z.int().min(1).optional(),
@@ -149,8 +136,6 @@ const settingsManageSchema = z.strictObject({
   sourceRevision: nonNegInt.optional(),
   title: z.string().optional(),
   url: z.string().optional().describe('Public HTTPS font URL (in-app only).'),
-  location: z.string().optional(),
-  locations: z.array(z.string()).optional(),
   setting: z
     .string()
     .max(100)
@@ -175,7 +160,6 @@ const settingsManageSchema = z.strictObject({
   set: openObject.optional(),
   unset: z.array(z.string()).optional(),
   model: openObject.optional(),
-  parameters: openObject.optional().describe('Alias of changes for model_parameters_update.'),
   changes: openObject
     .optional()
     .describe('model_parameters_update map. See model_parameters_read.supported.'),
@@ -269,18 +253,18 @@ export const settingsManageTool: MultiActionToolDef<
   kind: 'multi',
   name: 'settings_manage',
   description:
-    'Manage app/chat settings, creative options, prompt combinations, models and pricing, Vertex locations, fonts, palettes, themes and illustration presets. Read usage reports.',
+    'Manage app/chat settings, creative options, prompt combinations, models and pricing, fonts, palettes, themes and illustration presets. Read usage reports.',
   schema: settingsManageSchema,
   actionNames: SETTINGS_ACTIONS,
   mcpExposed: true,
   actions: {
     read: {
-      effects: { readOnly: true, receipt: false, mcp: 'read' },
+      effects: { readOnly: true, mcp: 'read' },
       handler: (args, ctx) =>
         readHelperSettings(ctx.store, omitChatAndAction(args), ctx.optionalChatId(args)),
     },
     update: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         const scopedChat = ctx.optionalChatId(args);
         const result = ctx.runMutation('settings_manage', rawArgs, scopedChat, () =>
@@ -291,12 +275,12 @@ export const settingsManageTool: MultiActionToolDef<
       },
     },
     options_read: {
-      effects: { readOnly: true, receipt: false, mcp: 'read', chatScoped: true },
+      effects: { readOnly: true, mcp: 'read', chatScoped: true },
       handler: (args, ctx) =>
         readHelperOptions(ctx.store, ctx.requireChatId(args), omitChatAndAction(args)),
     },
     options_update: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const chatId = ctx.requireChatId(args);
         const operationId = randomUUID();
@@ -314,7 +298,7 @@ export const settingsManageTool: MultiActionToolDef<
       },
     },
     options_fix: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const chatId = ctx.requireChatId(args);
         const operationId = randomUUID();
@@ -326,11 +310,11 @@ export const settingsManageTool: MultiActionToolDef<
       },
     },
     combinations_list: {
-      effects: { readOnly: true, receipt: false, mcp: 'read' },
+      effects: { readOnly: true, mcp: 'read' },
       handler: (args, ctx) => readHelperPromptCombinations(ctx.store, omitAction(args)),
     },
     combination_save: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         const rest = omitAction(args);
         const result = ctx.runMutation(
@@ -344,7 +328,7 @@ export const settingsManageTool: MultiActionToolDef<
       },
     },
     combination_update: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         const rest = omitAction(args);
         const result = ctx.runMutation(
@@ -358,7 +342,7 @@ export const settingsManageTool: MultiActionToolDef<
       },
     },
     combination_apply: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         const rest = omitAction(args);
         const result = ctx.runMutation(
@@ -374,7 +358,6 @@ export const settingsManageTool: MultiActionToolDef<
     combination_delete: {
       effects: {
         readOnly: false,
-        receipt: true,
         confirm: 'delete',
         deletes: true,
         mcp: 'full',
@@ -392,14 +375,14 @@ export const settingsManageTool: MultiActionToolDef<
       },
     },
     models_list: {
-      effects: { readOnly: true, receipt: false, mcp: 'read' },
+      effects: { readOnly: true, mcp: 'read' },
       handler: (args, ctx) => {
         forbidModelChatId(args);
         return listWorkspaceModels(ctx.store, omitChatAndAction(args));
       },
     },
     model_register: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         forbidModelChatId(args);
         const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
@@ -410,37 +393,32 @@ export const settingsManageTool: MultiActionToolDef<
       },
     },
     model_parameters_read: {
-      effects: { readOnly: true, receipt: false, mcp: 'read' },
+      effects: { readOnly: true, mcp: 'read' },
       handler: (args, ctx) => {
         forbidModelChatId(args);
         return readModelParameters(ctx.store, omitChatAndAction(args));
       },
     },
     model_parameters_update: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         forbidModelChatId(args);
-        const paramArgs = omitChatAndAction(args);
-        if (paramArgs.parameters !== undefined && paramArgs.changes === undefined) {
-          paramArgs.changes = paramArgs.parameters;
-          delete paramArgs.parameters;
-        }
         const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
-          applyWorkspaceModelParametersUpdate(ctx.store, paramArgs)
+          applyWorkspaceModelParametersUpdate(ctx.store, omitChatAndAction(args))
         );
         emitSettingsUpdated(ctx, result);
         return result;
       },
     },
     model_pricing_read: {
-      effects: { readOnly: true, receipt: false, mcp: 'read' },
+      effects: { readOnly: true, mcp: 'read' },
       handler: (args, ctx) => {
         forbidModelChatId(args);
         return readModelPricing(ctx.store, omitChatAndAction(args));
       },
     },
     model_pricing_update: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         forbidModelChatId(args);
         const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
@@ -453,7 +431,6 @@ export const settingsManageTool: MultiActionToolDef<
     model_pricing_backfill: {
       effects: {
         readOnly: (args) => args.dryRun === true,
-        receipt: (args) => args.dryRun !== true,
         mcp: 'full',
       },
       handler: (args, ctx, rawArgs) => {
@@ -472,7 +449,6 @@ export const settingsManageTool: MultiActionToolDef<
     model_delete: {
       effects: {
         readOnly: false,
-        receipt: true,
         confirm: 'delete',
         deletes: true,
         mcp: 'full',
@@ -487,47 +463,15 @@ export const settingsManageTool: MultiActionToolDef<
         return result;
       },
     },
-    vertex_read: {
-      effects: { readOnly: true, receipt: false, mcp: 'read' },
-      handler: (args, ctx) => readVertexLocations(ctx.store, omitAction(args)),
-    },
-    vertex_update: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
-      handler: (args, ctx, rawArgs) => {
-        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
-          updateVertexLocation(ctx.store, omitAction(args))
-        );
-        emitSettingsUpdated(ctx, result);
-        return result;
-      },
-    },
-    vertex_compare: {
-      effects: { readOnly: false, receipt: false, confirm: 'paid', paid: true, mcp: false },
-      handler: (args, ctx) => {
-        const inApp = requireInAppContext(ctx, 'settings_manage vertex_compare');
-        const runner = inApp.services?.connectionTests;
-        if (!runner) throw new HelperToolError(400, 'VERTEX_LOCATION_COMPARE_UNAVAILABLE');
-        return compareVertexLocations(
-          inApp.store,
-          runner,
-          omitAction(args),
-          `acp:${randomUUID()}`,
-          () => {
-            if (inApp.signal.aborted) throw new ProviderContractError('HELPER_TASK_STOPPED');
-          },
-          inApp.signal
-        );
-      },
-    },
     presentation_list: {
-      effects: { readOnly: true, receipt: false, mcp: 'read' },
+      effects: { readOnly: true, mcp: 'read' },
       handler: (args, ctx) => {
         const { action: _action, kind, ...rest } = args;
         return kind === 'palette' ? listPalettes(ctx.store, rest) : listFonts(ctx.store, rest);
       },
     },
     presentation_save: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: async (args, ctx, rawArgs) => {
         const { action: _action, kind, ...presRest } = args;
         const isPalette = kind === 'palette';
@@ -564,7 +508,6 @@ export const settingsManageTool: MultiActionToolDef<
     presentation_delete: {
       effects: {
         readOnly: false,
-        receipt: true,
         confirm: 'delete',
         deletes: true,
         mcp: 'full',
@@ -582,7 +525,7 @@ export const settingsManageTool: MultiActionToolDef<
       },
     },
     theme_select: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         const { action: _action, kind: _kind, ...presRest } = args;
         const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
@@ -593,7 +536,7 @@ export const settingsManageTool: MultiActionToolDef<
       },
     },
     illustration_preset_select: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         const scopedChat = ctx.optionalChatId(args);
         const result = ctx.runMutation('settings_manage', rawArgs, scopedChat, () =>
@@ -605,7 +548,7 @@ export const settingsManageTool: MultiActionToolDef<
       },
     },
     illustration_preset_preview: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: async (args, ctx, rawArgs) => {
         const prepared = await prepareHelperIllustrationPresetPreview(ctx.store, omitAction(args), {
           activeChatId: ctx.mode === 'acp' ? ctx.activeChatId : undefined,
@@ -620,7 +563,7 @@ export const settingsManageTool: MultiActionToolDef<
       },
     },
     usage_read: {
-      effects: { readOnly: true, receipt: false, mcp: 'read' },
+      effects: { readOnly: true, mcp: 'read' },
       handler: (args, ctx) => {
         const { action: _action, chatId: _chatId, groupBy, ...rest } = args;
         return readHelperUsage(ctx.store, {

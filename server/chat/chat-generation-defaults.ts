@@ -124,10 +124,4 @@ export function chatGenerationDefaultRoutes(app: FastifyInstance, store: Store) 
     chatOperations.readGenerationDefaults,
     () => chatGenerationDefaults(store.db)
   );
-  registerEndpoint(
-    app,
-    chatEndpoints.updateGenerationDefaults,
-    chatOperations.updateGenerationDefaults,
-    (input) => saveChatGenerationDefaults(store, input)
-  );
 }

@@ -9,11 +9,7 @@ import {
   illustrationPresetCatalog,
   deleteIllustrationPreset,
 } from '../illustration/illustration-presets.js';
-import { emptyIllustrationPreset } from '../../core/illustration-presets.js';
 import { themeCatalog, deleteTheme } from '../library/themes.js';
-import { BUILTIN_THEMES } from '../../core/builtin-themes.js';
-import { THEME_COLOR_KEYS, THEME_SLOTS, themeDefinition } from '../../core/themes.js';
-import { storyUiStyles } from '#story-ui/scan';
 import type { ResourceKind, ResourceModel } from '../../core/resource-editing.js';
 import { editableResource } from '../../core/resource-editing.js';
 import {
@@ -170,14 +166,6 @@ export function listIllustrationPresets(store: Store) {
   };
 }
 
-export function illustrationPresetGuide() {
-  return {
-    example: emptyIllustrationPreset(),
-    contract:
-      'Save via resource_save (kind=illustration-preset) with title and generator (codex, comfyui, or novelai), optional description, styleGuidance, directingMode (standard, pov, ensemble, or comic), fixedPositivePrefix/fixedPositiveSuffix/fixedNegative/negativeGuidance/aspectMode/allowedAspects slots, novelai.renderOverrides (V5 model/effort/steps/scale/cfgRescale/sampler/noiseSchedule/qualityToggle/ucPreset/varietyPlus), and comfyui.workflow (API-format JSON supporting {{prompt}}, {{negative}}, {{seed}}, {{seed_2}}, {{width}}, {{height}}, {{ref_character}}, {{ref_style}}, {{ref_outfit}}, and legacy {{risu_prompt}}/{{risu_neg}}/{{prompt_anima}}/{{prompt_ilxl}}/{{negative_ilxl}}/{{tags}}/{{natural}} aliases). Manage representative style preview thumbnails via settings_manage (action=illustration_preset_preview using contentId+imageId/portrait, chatId+imageId, chatId+ref, imageHash, base64, or imageHash=null to clear; optional expectedRevision CAS) and inspect a preset preview via resource_read (kind=image, presetId). Selection priority is chat > bot > global; saving does not select the preset or start image generation.',
-  };
-}
-
 export function listThemes(store: Store) {
   const catalog = themeCatalog(store);
   return {
@@ -195,33 +183,6 @@ export function listThemes(store: Store) {
       description: palette.description,
     })),
     preferences: catalog.preferences,
-  };
-}
-
-export function themeGuide() {
-  return {
-    colors: THEME_COLOR_KEYS,
-    slots: THEME_SLOTS,
-    optionalSlots: ['portrait', 'request-persona'],
-    example: themeDefinition(BUILTIN_THEMES[1]),
-    storyUi: {
-      baseStyles: storyUiStyles,
-      example: {
-        title: 'Moonlit archive',
-        description: 'Lavender paper and dark violet ink for an occult archive.',
-        storyUi: {
-          baseStyle: 'editorial',
-          css: '& { --story-paper: #f1ebf3; --story-surface: #fffbff; --story-ink: #292132; --story-border: #927d9c; --story-accent: #583a6c; } .story-ui-tabs { border-bottom: 1px solid var(--story-border); }',
-        },
-      },
-      workflow:
-        'Match the target bot or chat atmosphere, then save via resource_save or resource_patch when edits are requested; keep previews and proposals unsaved, and apply via settings_manage (theme_select or chat.storyUiStyle) only when asked.',
-      css: 'Use & for the Story UI panel and --story-{paper,surface,ink,muted,border,accent,accent-ink,accent-text,radius,font,display} for the shared skin (unset muted/accent-text derive automatically; <Canvas> Shadow DOM inherits these tokens automatically). Components expose .story-ui-* classes (.story-ui-frame[data-kind][data-accent], .story-ui-message, .story-ui-bubble, .story-ui-post, .story-ui-notice, .story-ui-badge, .story-ui-stat, .story-ui-gauge, .story-ui-card, .story-ui-button, .story-ui-tabs, .story-ui-field, .story-ui-table, .story-ui-timeline, .story-ui-keyvalue). Keep contrast, focus states, and responsive sizing clear; CSS only (@import, @font-face, @property are ignored).',
-      boardCss:
-        'Optional storyUi.boardCss styles the Status side-panel body behind pinned blocks (& = body; vars --board-{paper,ink,muted,line,selected,font}; selected chip is .story-board-slots > button[aria-selected="true"]).',
-    },
-    contract:
-      'Save via resource_save (kind=theme) with title, colors.light/dark (hex values for documented keys without --), appCss, messageCss (low-priority inside Risu message ShadowRoot), optional assets (upload image/font blobs first or inline via resource_save action=asset_upload, assetKind=theme-asset, base64=...), and optional templateHtml/templateCss. templateHtml needs one slot each for request, heading, body, actions (optional portrait, request-persona, and data-uimori-body-scroll on body); empty HTML uses the default. CSS/HTML only (no JS or CBS), responsive, preserving reading preferences. Stable data-uimori-part hooks: scene, scene-frame, request, heading, body, actions, composer-input, scene-portraits, portrait-group, bot-portrait, persona-portrait. Saving does not select; use settings_manage only when application is requested. Full guide: docs/THEME-AUTHORING.md.',
   };
 }
 
