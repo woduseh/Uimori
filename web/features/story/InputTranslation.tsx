@@ -22,6 +22,7 @@ const INPUT_LANGUAGE_LABELS: Record<string, string> = {
 };
 
 type Props = { translation: InputTranslationState; disabled: boolean };
+/** @deprecated Composer input translation UI is scheduled for removal in v2.0. */
 export function InputTranslationControls({
   translation,
   disabled,

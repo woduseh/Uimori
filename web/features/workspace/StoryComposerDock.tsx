@@ -39,7 +39,6 @@ import { ContentPicker } from '../library/ContentPicker.js';
 import { DismissibleError } from '../../ui/DismissibleError.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
-import { InputTranslationControls, InputTranslationFeedback } from '../story/InputTranslation.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { NextRequestStatus } from '../story/NextRequestStatus.js';
 import { attachmentQuery, packageResolveKey } from '../story/package-resolve.js';
@@ -122,7 +121,6 @@ export function StoryComposerDock() {
     chatOptions: options,
     hasCreativeOptions,
     creativePresets,
-    inputTranslationDisabled,
     composerStatus,
     mainShortDescription,
   } = useStoryContext();
@@ -727,14 +725,6 @@ export function StoryComposerDock() {
                 {'다음 요청 미리보기'}
               </button>
             </div>
-            {!story.inputTranslation.busy && (
-              <InputTranslationControls
-                translation={story.inputTranslation}
-                disabled={inputTranslationDisabled}
-                empty={draftEmpty}
-                inMenu
-              />
-            )}
           </ComposerMore>
           {suggestion.available && !suggestion.text && (
             <IconButton
@@ -770,13 +760,6 @@ export function StoryComposerDock() {
                     ? suggestion.reopen
                     : suggestion.request
               }
-            />
-          )}
-          {story.inputTranslation.busy && (
-            <InputTranslationControls
-              translation={story.inputTranslation}
-              disabled={inputTranslationDisabled}
-              empty={draftEmpty}
             />
           )}
           {compact &&
@@ -857,12 +840,6 @@ export function StoryComposerDock() {
         <p className="composer-status" role="status">
           {suggestion.busy ? '다음 입력을 생각하고 있어요…' : suggestion.note}
         </p>
-      )}
-      {!sourceEditing && (
-        <InputTranslationFeedback
-          translation={story.inputTranslation}
-          disabled={inputTranslationDisabled}
-        />
       )}
       {sourceEditing && story.active && (
         <button

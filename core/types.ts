@@ -8,6 +8,7 @@ export type Settings = {
   partialRefusalPolicy?: import('./chat-settings.js').PartialRefusalPolicy;
   botAssets?: boolean;
   webSearch?: boolean;
+  /** @deprecated 1.x compat only; fine-grained asset guidance exclusion UI is retired (v2.0 removal). */
   excludedAssetGuidanceIds?: string[];
   /** @deprecated 1.x compat only; prompt cache optimization is always enabled. */
   promptCacheOptimizePrompt?: boolean;

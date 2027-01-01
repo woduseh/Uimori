@@ -23,6 +23,7 @@ export function stripBotAssetTagsForModel(text: string): string {
     .trim();
 }
 
+/** @deprecated Fine-grained `excludedAssetGuidanceIds` exclusion is scheduled for removal in v2.0. */
 export type BotAssetGuidanceTarget = {
   id: string;
   kind: 'phi' | 'lore';
@@ -39,6 +40,7 @@ export const assetGuidancePhiId = (packageId: string) => `phi:${packageId}`;
 export const assetGuidanceLoreId = (packageId: string, loreId: string) =>
   `lore:${packageId}:${loreId}`;
 
+/** @deprecated Fine-grained `excludedAssetGuidanceIds` exclusion is scheduled for removal in v2.0. */
 export function excludedAssetGuidanceSet(
   settings?: Pick<Settings, 'botAssets' | 'excludedAssetGuidanceIds'>
 ): ReadonlySet<string> {
@@ -79,6 +81,7 @@ function estimateGuidanceTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 3.5));
 }
 
+/** @deprecated Fine-grained `excludedAssetGuidanceIds` exclusion is scheduled for removal in v2.0. */
 export function detectBotAssetGuidanceTargets(
   packages: readonly AttachmentPackage[]
 ): BotAssetGuidanceTarget[] {

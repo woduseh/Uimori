@@ -11,7 +11,6 @@ import {
   MOBILE_WIDTH,
 } from './fixtures/browser-viewports.js';
 import {
-  createLibraryContent,
   editorChanges,
   selectEditorSection,
   navigationAction,
@@ -1075,11 +1074,9 @@ test('NARRUI05 legacy Risu bot stays uncluttered with entity graph tucked under 
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
   await page.goto('/');
 
-  await createLibraryContent(page);
-  await expect(page.locator('.editor-studio')).toBeVisible();
-  await page.goto('/');
-
   const library = page.getByTestId('library-panel');
+  await expect(library.getByRole('button', { name: '새 Risu 봇', exact: true })).toHaveCount(0);
+  await expect(library.getByRole('button', { name: '새 작품', exact: true })).toBeVisible();
   await library.getByLabel('서재 검색', { exact: true }).fill(title);
   await library.locator('.library-open-content', { hasText: title }).first().click();
   const studio = page.locator('.editor-studio');

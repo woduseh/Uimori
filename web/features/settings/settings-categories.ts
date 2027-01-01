@@ -208,13 +208,7 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       aliases: ['모델 선택', '프로바이더 선택'],
       destinations: [
         ...fields('핵심 작업', 'main', 'translation'),
-        ...fields(
-          '보조 작업',
-          'selectionRevisionModel',
-          'illustrationPrompt',
-          'auxiliary',
-          'inputSuggestionModel'
-        ),
+        ...fields('보조 작업', 'illustrationPrompt', 'auxiliary', 'inputSuggestionModel'),
         ...fields('', 'judge'),
       ],
     },
@@ -418,8 +412,7 @@ export const chatCategories = [
         'storyUi',
         'storyStyle',
         'assets',
-        'aux',
-        'guidance'
+        'aux'
       ),
       ...fields('', 'advanced'),
       ...fields('고급 실행 설정', 'mainLimit', 'retry', 'retries', 'partial'),
@@ -439,7 +432,7 @@ export const chatCategories = [
     icon: ImagesIcon,
     group: '확장',
     aliases: ['이미지 생성'],
-    destinations: fields('', 'imagePreset', 'imageManage', 'imageRef'),
+    destinations: fields('', 'imagePreset', 'imageRef'),
   },
   {
     key: 'packages',

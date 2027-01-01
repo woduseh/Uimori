@@ -79,17 +79,20 @@ export const chatEndpoints = {
     method: 'PUT',
     path: '/generation-policy',
   }),
+  /** @deprecated Manual chat-scoped image upload is scheduled for removal in v2.0. */
   uploadAsset: defineEndpoint<typeof operations.uploadAsset>()({
     operation: 'chat.uploadAsset',
     method: 'POST',
     path: '/chats/:chatId/assets',
     bodyLimit: CHAT_ASSET_BODY_MAX_BYTES,
   }),
+  /** @deprecated Manual chat-scoped image metadata update is scheduled for removal in v2.0. */
   updateAsset: defineEndpoint<typeof operations.updateAsset>()({
     operation: 'chat.updateAsset',
     method: 'PATCH',
     path: '/chats/:chatId/assets/:assetId',
   }),
+  /** @deprecated Manual chat-scoped image deletion is scheduled for removal in v2.0. */
   deleteAsset: defineEndpoint<typeof operations.deleteAsset>()({
     operation: 'chat.deleteAsset',
     method: 'DELETE',
@@ -121,6 +124,7 @@ export const chatEndpoints = {
     method: 'PATCH',
     path: '/chats/:chatId/settings',
   }),
+  /** @deprecated Fine-grained `excludedAssetGuidanceIds` target listing is scheduled for removal in v2.0. */
   listAssetGuidanceTargets: defineEndpoint<typeof operations.listAssetGuidanceTargets>()({
     operation: 'chat.listAssetGuidanceTargets',
     method: 'GET',

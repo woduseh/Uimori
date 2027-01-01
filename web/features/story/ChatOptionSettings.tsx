@@ -39,8 +39,8 @@ import { useDirtyGuard } from '../../lib/dirty-registry.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { PromptControlFields } from '../library/PromptControlFields.js';
 import { PromptOptionGroup } from '../library/PromptOptionGroup.js';
+import { Badge } from '../../ui/Badge.js';
 import { SaveButton } from '../../ui/SaveButton.js';
-import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { EditIcon, ResetIcon } from '../../ui/ui-icons.js';
 import {
@@ -48,7 +48,6 @@ import {
   optionDraftValues,
   reviewOptionDraft,
   type OptionDraft,
-  type OptionScope,
 } from './chat-option-draft.js';
 import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { useAction } from '../../lib/useAction.js';
@@ -73,14 +72,11 @@ type Props = {
 };
 type Operation =
   | { kind: 'fixed'; input: EndpointInput<typeof endpoints.saveFixedOptions> }
-  | { kind: 'oneoff'; input: EndpointInput<typeof endpoints.stageOptions> }
   | { kind: 'cancel'; input: EndpointInput<typeof endpoints.cancelStagedOptions> };
 const send = (operation: Operation) =>
   operation.kind === 'fixed'
     ? callEndpoint(endpoints.saveFixedOptions, operation.input)
-    : operation.kind === 'oneoff'
-      ? callEndpoint(endpoints.stageOptions, operation.input)
-      : callEndpoint(endpoints.cancelStagedOptions, operation.input);
+    : callEndpoint(endpoints.cancelStagedOptions, operation.input);
 const sameValues = (left: Values, right: Values) => {
   const keys = Object.keys(left);
   return (
@@ -93,9 +89,8 @@ export function ChatOptionSettings(props: Props) {
   const [base, setBase] = useState<ChatOptionState | null>(null);
   const [latest, setLatest] = useState<ChatOptionState | null>(null);
   const [draft, setDraft] = useState<OptionDraft>({});
-  const [scope, setScope] = useState<OptionScope>('fixed');
   const [clearingFixed, setClearingFixed] = useState(false);
-  const { fixed, oneoff } = base ? optionDraftValues(base, draft) : { fixed: {}, oneoff: {} };
+  const { fixed } = base ? optionDraftValues(base, draft) : { fixed: {} };
   const action = useAction();
   const { busy, error, isRunning } = action;
   const [message, setMessage] = useState<string | null>(null);
@@ -103,7 +98,6 @@ export function ChatOptionSettings(props: Props) {
   const [conflict, setConflict] = useState(false);
   const loadedPromptRevision = useRef(props.promptRevision);
   const fixedDirty = !!base && !sameValues(fixed, base.fixedValues);
-  const scopedDirty = scope === 'fixed' ? fixedDirty : Object.keys(oneoff).length > 0;
   const dirty = Object.keys(draft).length > 0;
   const current = useRef({ base, draft, dirty });
   current.current = { base, draft, dirty };
@@ -200,7 +194,6 @@ export function ChatOptionSettings(props: Props) {
         setCompletion(
           {
             fixed: '이 채팅의 고정 옵션을 저장했어요.',
-            oneoff: '다음 생성에 한 번 사용할 옵션을 예약했어요.',
             cancel: '다음 생성의 옵션 예약을 취소했어요.',
           }[operation.kind]
         );
@@ -213,7 +206,7 @@ export function ChatOptionSettings(props: Props) {
     );
   }
   function submit(
-    operation: { kind: 'fixed' | 'oneoff'; values: Values } | { kind: 'cancel'; pendingId: string }
+    operation: { kind: 'fixed'; values: Values } | { kind: 'cancel'; pendingId: string }
   ) {
     if (!base || loading) return;
     const request = {
@@ -224,7 +217,7 @@ export function ChatOptionSettings(props: Props) {
       operation.kind === 'cancel'
         ? { kind: 'cancel', input: { ...request, pendingId: operation.pendingId } }
         : {
-            kind: operation.kind,
+            kind: 'fixed',
             input: { ...request, binding: base.binding, values: operation.values },
           }
     );
@@ -274,7 +267,10 @@ export function ChatOptionSettings(props: Props) {
         {displayState.pending.map((item) => (
           <section key={item.id} aria-label={'1회 옵션 예약'} className="chat-option-record">
             <header>
-              <h3>{'1회 옵션 예약'}</h3>
+              <h3 className="ui-meta-row">
+                <span>{'1회 옵션 예약'}</span>
+                <Badge tone="warning">{'v2.0 제거 예정'}</Badge>
+              </h3>
               <button
                 type="button"
                 disabled={blocked}
@@ -291,18 +287,8 @@ export function ChatOptionSettings(props: Props) {
           </section>
         ))}
         <fieldset className="chat-options-fields" disabled={disabled}>
-          <div className="chat-options-scope-switch">
-            <SegmentedControl<OptionScope>
-              label={'옵션 적용 범위'}
-              fullWidth
-              value={scope}
-              options={[
-                { value: 'fixed', label: '이 채팅 고정' },
-                { value: 'oneoff', label: '다음 1회만' },
-              ]}
-              onChange={setScope}
-            />
-            {scope === 'fixed' && combinations.length > 0 && (
+          {combinations.length > 0 && (
+            <div className="chat-options-scope-switch">
               <label className="chat-options-preset-row">
                 <span>{'옵션 프리셋'}</span>
                 <select
@@ -338,36 +324,31 @@ export function ChatOptionSettings(props: Props) {
                   ))}
                 </select>
               </label>
-            )}
-          </div>
+            </div>
+          )}
           <section aria-label={'창작 옵션 값'}>
             <SelectiveValues
               program={base.program}
               definitions={base.controls}
-              inherited={
-                scope === 'oneoff'
-                  ? { ...base.globalValues, ...base.fixedValues }
-                  : base.globalValues
-              }
-              values={scope === 'oneoff' ? oneoff : fixed}
+              inherited={base.globalValues}
+              values={fixed}
               fixedValues={base.fixedValues}
               onChange={(values) =>
-                setDraft((previous) => editOptionDraft(base, previous, scope, values))
+                setDraft((previous) => editOptionDraft(base, previous, 'fixed', values))
               }
-              mode={scope}
+              mode="fixed"
             />
           </section>
-          {scope === 'fixed' &&
-            (Object.keys(base.fixedValues).length > 0 || displayState.conflicts.length > 0) && (
-              <button
-                type="button"
-                className="secondary chat-options-reset"
-                disabled={blocked}
-                onClick={() => setClearingFixed(true)}
-              >
-                {'고정 옵션 모두 해제'}
-              </button>
-            )}
+          {(Object.keys(base.fixedValues).length > 0 || displayState.conflicts.length > 0) && (
+            <button
+              type="button"
+              className="secondary chat-options-reset"
+              disabled={blocked}
+              onClick={() => setClearingFixed(true)}
+            >
+              {'고정 옵션 모두 해제'}
+            </button>
+          )}
         </fieldset>
         <ConfirmDialog
           open={clearingFixed}
@@ -408,11 +389,11 @@ export function ChatOptionSettings(props: Props) {
           <SaveButton
             type="button"
             className="primary"
-            label={scope === 'oneoff' ? '1회 옵션 예약' : '채팅 고정 옵션 저장'}
-            text={scope === 'oneoff' ? '예약' : '저장'}
+            label={'채팅 고정 옵션 저장'}
+            text={'저장'}
             aria-busy={busy}
-            disabled={!scopedDirty || blocked}
-            onClick={() => submit({ kind: scope, values: scope === 'oneoff' ? oneoff : fixed })}
+            disabled={!fixedDirty || blocked}
+            onClick={() => submit({ kind: 'fixed', values: fixed })}
           />
         </div>
       </footer>

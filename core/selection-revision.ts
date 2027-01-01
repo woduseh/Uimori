@@ -54,5 +54,6 @@ export function surroundingDraft(
   return near.before === before && near.after === after ? near : { ...near, excerpt: true };
 }
 
+/** @deprecated Selection AI revision (`reviseSelection`) is scheduled for removal in v2.0. */
 export const SELECTION_REVISION_CONTRACT =
   'Revise only the selected passage according to revisionInstruction and return the replacement text alone (no commentary or wrappers). Keep character names, meaning, viewpoint, tense, register, and markup consistent unless asked otherwise; use surrounding text only as context.';

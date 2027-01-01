@@ -64,7 +64,9 @@ describe('settings search', () => {
       ['응답 상세도', '프로바이더와 모델'],
     ])
       expect(searchSettings(app, query)[0]?.label, query).toBe(expected);
-    expect(searchSettings(app, '문장 다듬기')[0]?.target).toBe('selectionRevisionModel');
+    expect(searchSettings(app, '선택 문장 수정 모델')).toEqual([]);
+    expect(searchSettings(chat, '이미지 관리')).toEqual([]);
+    expect(searchSettings(chat, '에셋 지침 로어')).toEqual([]);
     for (const query of ['JEV', 'TypeSafe', 'TypeSafe AI']) {
       expect(searchSettings(app, query)[0]?.target, query).toBe('judge');
     }

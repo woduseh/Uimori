@@ -38,6 +38,7 @@ export const readerEndpoints = {
     method: 'DELETE',
     path: '/chats/:chatId/sources/:sourceId',
   }),
+  /** @deprecated Selection AI revision is scheduled for removal in v2.0. */
   reviseSelection: defineEndpoint<typeof operations.reviseSelection>()({
     operation: 'reader.reviseSelection',
     method: 'POST',
@@ -56,6 +57,7 @@ export const readerEndpoints = {
     path: '/chats/:chatId/input-suggestion',
     cache: 'no-store',
   }),
+  /** @deprecated Composer input translation is scheduled for removal in v2.0. */
   translateInput: defineEndpoint<typeof operations.translateInput>()({
     operation: 'reader.translateInput',
     method: 'POST',

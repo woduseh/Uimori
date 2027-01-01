@@ -12,11 +12,13 @@ export const chatSettingsEndpoints = {
     method: 'POST',
     path: '/chats/:chatId/options/fixed',
   }),
+  /** @deprecated One-off option staging is scheduled for removal in v2.0. */
   stageOptions: defineEndpoint<typeof operations.stageOptions>()({
     operation: 'chat-settings.stageOptions',
     method: 'POST',
     path: '/chats/:chatId/options/oneoff',
   }),
+  /** @deprecated One-off option staging is scheduled for removal in v2.0. */
   cancelStagedOptions: defineEndpoint<typeof operations.cancelStagedOptions>()({
     operation: 'chat-settings.cancelStagedOptions',
     method: 'POST',
