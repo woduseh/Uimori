@@ -65,14 +65,14 @@ const contextNotesSchema = z.strictObject({
     .max(40)
     .optional()
     .describe(
-      "notes_write uses 'author-note' (default user note) or 'imported-memory'. ledger_write uses 'fact', 'epistemic' or 'thread'."
+      "Deprecated notes_write (scheduled for v2.0 removal) uses 'author-note' or 'imported-memory'. ledger_write uses 'fact', 'epistemic' or 'thread'."
     ),
   origin: z.string().max(40).optional(),
   author: z.string().max(200).optional(),
   body: openObject
     .optional()
     .describe(
-      'Optional object wrapper for notes_write fields (prefer top-level text/replacesId/retired/kind).'
+      'Optional object wrapper for deprecated notes_write fields (prefer top-level text/replacesId/retired/kind).'
     ),
   query: z.string().max(200).optional(),
   name: z.string().optional(),
@@ -96,7 +96,9 @@ const contextNotesSchema = z.strictObject({
     ),
   atRevision: nullableId
     .optional()
-    .describe('Optional scene anchor ID for notes_write (null anchors a chat-root note).'),
+    .describe(
+      'Optional scene anchor ID for deprecated notes_write (null anchors a chat-root note).'
+    ),
   entityId: z
     .string()
     .min(1)
@@ -152,7 +154,7 @@ export const contextNotesTool: MultiActionToolDef<
   kind: 'multi',
   name: 'context_notes',
   description:
-    'Manage branch-scoped user notes and corrections (read, notes_write), Risu variables, the branch-safe narrative ledger and turn frame, NativeWork controls and 0-LLM workState, and $0 character perspective inspection (narrative_eyes). For the chat-wide authorNote, use chat_manage profile_read or profile_update.',
+    'Manage Risu variables, the branch-safe narrative ledger and turn frame, NativeWork controls and 0-LLM workState, and $0 character perspective inspection (narrative_eyes). Legacy branch-scoped user notes (read, notes_write) are deprecated for v2.0 removal and kept only for existing notes; prefer chat_manage profile_read/profile_update (authorNote) for writing guidance and ledger_write for branch-scoped facts/epistemics/threads.',
   schema: contextNotesSchema,
   actionNames: CONTEXT_NOTES_ACTIONS,
   mcpExposed: true,

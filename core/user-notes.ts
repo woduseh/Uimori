@@ -1,10 +1,18 @@
+/**
+ * @deprecated Legacy branch-scoped user notes (`chat_author_notes`) are scheduled for removal in v2.0.
+ * Retain 1.x read/edit/retire and backup compatibility only; do not add new features or couplings.
+ * Use `ChatProfile.authorNote` for chat-wide writing guidance and the narrative ledger for branch-scoped facts/epistemics/threads.
+ */
 import { validateSourceHistory, type SourceScope } from './source-history.js';
 
+/** @deprecated Scheduled for removal in v2.0. */
 export const USER_NOTES_GUIDANCE =
   'author-note records are direct author guidance overriding summaries (not automatic character knowledge); imported-memory records are background reference.';
 
+/** @deprecated Scheduled for removal in v2.0. */
 export type ImportedMemoryOrigin = { fileHash: string; entryId: string; title: string };
 // chat_author_notes에는 사용자 메모(kind: 'author-note')와 가져온 기억을 저장하며, 작가 노트는 ChatProfile.authorNote에 둔다.
+/** @deprecated Scheduled for removal in v2.0. Use `ChatProfile.authorNote` or the narrative ledger instead. */
 export type UserNote = {
   id: string;
   chatId: string;
@@ -18,12 +26,15 @@ export type UserNote = {
   | { kind: 'imported-memory'; origin: ImportedMemoryOrigin }
 );
 
+/** @deprecated Scheduled for removal in v2.0. */
 export type UserNotesSnapshot = {
   canonHash: string;
   notes: UserNote[];
 };
+/** @deprecated Scheduled for removal in v2.0. */
 export type UserNotesDetail = { notes: UserNote[]; notesRevision: number };
 
+/** @deprecated Scheduled for removal in v2.0. */
 export function modelUserNotes(notes: readonly UserNote[]) {
   return notes.map(({ declaration, ...note }) => ({
     ...note,
@@ -32,6 +43,7 @@ export function modelUserNotes(notes: readonly UserNote[]) {
   }));
 }
 
+/** @deprecated Scheduled for removal in v2.0. */
 export function validateUserNote(value: unknown, scope: SourceScope): UserNote {
   const fail = (): never => {
     throw new Error('STORY_NOTE_INVALID');
@@ -98,6 +110,7 @@ export function validateUserNote(value: unknown, scope: SourceScope): UserNote {
     return fail();
   return structuredClone(note);
 }
+/** @deprecated Scheduled for removal in v2.0. */
 export function visibleUserNotes(scope: SourceScope, notes: readonly UserNote[]) {
   validateSourceHistory(scope);
   return notes.flatMap((note) => {

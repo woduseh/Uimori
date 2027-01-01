@@ -27,6 +27,7 @@ type PanelProps = {
   refreshKey?: unknown;
 };
 
+/** @deprecated Scheduled for removal in v2.0. Shown only when legacy user notes exist in the chat. */
 export function UserNotesPanel(props: PanelProps) {
   return <UserNotesPanelEditor key={props.chatId} {...props} />;
 }
@@ -65,6 +66,7 @@ function UserNotesPanelEditor({
     enabled: active,
   });
   const detail = query.data ?? null;
+  const notes = detail?.notes ?? [];
   const error = query.error ? toUiMessage(query.error, '작업을 완료하지 못했어요.') : null;
   const reportError = useEffectEvent(onError);
   useEffect(() => {
@@ -93,6 +95,7 @@ function UserNotesPanelEditor({
     if (contextDirty && !(await contextSave.current?.())) return false;
     return true;
   });
+  if (notes.length === 0 && !error && !contextDirty) return null;
   return (
     <section className="story-panel" aria-label={'이야기 기억과 컨텍스트'}>
       {!hideHeading && <h3>{'기억과 컨텍스트'}</h3>}
@@ -103,7 +106,7 @@ function UserNotesPanelEditor({
       )}
       <UserNotesEditor
         headRevision={headRevision}
-        notes={detail?.notes ?? []}
+        notes={notes}
         revealRequest={active ? revealNotes : undefined}
         disabled={!detail}
         onSave={async (command) => {

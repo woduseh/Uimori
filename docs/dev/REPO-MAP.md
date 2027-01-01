@@ -21,7 +21,7 @@
 - HTTP 계약은 `packages/contracts/src/domains/`에서 찾는다. 에이전트 권한과 MCP 상태는 `acp/`, 사용자 메모 조회·저장은 `story/`, Risu 프리셋 가져오기는 `risu-preset/`에 있다. `tests/architecture-invariants.test.ts`가 계약과 실제 라우트의 일치를 검사한다.
 - **SQLite 스키마·마이그레이션·백업**: `server/db/schema-ddl.ts`(정본 DDL), `server/db/database-schema.ts`(`DATABASE_SCHEMA_VERSION`·마이그레이션), `server/store.ts`, `server/db/backup-service.ts`, `server/db/restore-backup.ts`, `server/db/blob-store.ts` (호환 검증: `tests/schema-migration-equivalence.test.ts`)
 - **인증·세션·MCP 접근 검사**: `server/auth-routes.ts`
-- **사용자 메모와 정정**은 `core/user-notes.ts`에 정의한다. 저장과 조회는 `server/story/user-notes-routes.ts`, `server/story/user-notes-store.ts`에서, 편집은 `web/features/story/UserNotesPanel.tsx`, `web/features/story/UserNotesEditor.tsx`에서 처리한다. 채팅의 **작가 노트**(`ChatProfile.authorNote`)는 `web/features/story/DirectingPanel.tsx`에서 따로 편집한다.
+- **사용자 메모와 정정**(`@deprecated`, **v2.0 제거 예정**)은 `core/user-notes.ts`에 정의한다. 저장과 조회는 `server/story/user-notes-routes.ts`, `server/story/user-notes-store.ts`에서, 기존 메모가 있는 채팅의 열람·수정·사용 중단은 `web/features/story/UserNotesPanel.tsx`, `web/features/story/UserNotesEditor.tsx`에서 처리한다(`1.x` 호환 유지 전용이며 새 기능이나 연동을 추가하지 않는다). 채팅의 **작가 노트**(`ChatProfile.authorNote`)는 `web/features/story/DirectingPanel.tsx`에서 따로 편집한다.
 - **본문 컨텍스트와 읽기 도구**는 `core/writer-input.ts`에서 모델 입력과 자료 목록을 구성하고 `core/writer-tools.ts`에서 도구를 실행하고 읽기 결과를 해석한다.
 - **번역 작업**: `server/execution/translation-job-bridge.ts`, `server/execution/translation-executor.ts`, `server/execution/translation-job-helpers.ts`, `core/translation-execution.ts`
 - **서재·리소스**: `server/library/workspace-routes.ts`, `server/library/product-store.ts`, `server/library/content-input.ts`(작품·페르소나·모듈의 입력 검사와 미디어 참조 변환), `web/features/library/PromptLibrary.tsx`

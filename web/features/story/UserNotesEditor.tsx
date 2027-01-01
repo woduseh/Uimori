@@ -1,16 +1,18 @@
 import { formatNumber } from '../../lib/format.js';
 import { UiError } from '../../lib/ui-error.js';
-import { TransientNotice } from '../../ui/TransientNotice.js';
+import { useTransientNotice } from '../../ui/TransientNotice.js';
 import {
   useSettingsSaveHandler,
   type SettingsSaveRegistration,
 } from '../settings/useSettingsSaveHandler.js';
 import { ChevronRight } from 'lucide-react';
-import { AddIcon, BackIcon, CloseIcon, EditIcon, PowerIcon } from '../../ui/ui-icons.js';
+import { BackIcon, CloseIcon, EditIcon, PowerIcon } from '../../ui/ui-icons.js';
 import { useEffect, useRef, useState } from 'react';
 import type { UserNote, ImportedMemoryOrigin } from '../../../core/user-notes.js';
 import { ApiError } from '../../lib/api.js';
+import { Badge } from '../../ui/Badge.js';
 import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
+import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { useAction } from '../../lib/useAction.js';
 import './context.css';
@@ -34,6 +36,7 @@ type NoteDraft = {
   origin?: ImportedMemoryOrigin;
 };
 
+/** @deprecated Scheduled for removal in v2.0. Supports inspecting, editing, and retiring existing notes only. */
 export function UserNotesEditor({
   headRevision,
   notes,
@@ -74,7 +77,7 @@ export function UserNotesEditor({
   const [draft, setDraft] = useState<NoteDraft | null>(null);
   const [retiring, setRetiring] = useState<NoteDraft | null>(null);
   const [discardOpen, setDiscardOpen] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const showNotice = useTransientNotice();
   const saveAction = useAction({
     fallbackError: '메모를 저장하지 못했어요.',
     onError: (text) => onError(text),
@@ -102,7 +105,6 @@ export function UserNotesEditor({
     requestAnimationFrame(() => editor.current?.focus());
     setRetiring(null);
     saveAction.reset();
-    setMessage(null);
   }
   async function refresh() {
     try {
@@ -127,7 +129,6 @@ export function UserNotesEditor({
       ...(retired ? { retired: true as const } : {}),
     };
     const ok = await saveAction.run(async () => {
-      setMessage(null);
       try {
         await onSave(command);
       } catch (caught) {
@@ -138,7 +139,7 @@ export function UserNotesEditor({
       if (!saveAction.isMounted()) return false;
       setDraft(null);
       setRetiring(null);
-      setMessage(
+      showNotice(
         retired
           ? '이 채팅의 이후 요청에서 이 메모를 사용하지 않아요.'
           : '메모를 저장했어요. 이후 요청부터 반영해요.'
@@ -165,21 +166,20 @@ export function UserNotesEditor({
           {`사용자 메모와 정정${notes.some((note) => note.kind === 'imported-memory') ? ', 가져온 기억' : ''}`}
         </span>
         <span className="settings-disclosure-summary-meta">
+          <Badge tone="warning">{'v2.0 제거 예정'}</Badge>
           <span>{`${formatNumber(Number(notes.length))}개`}</span>
         </span>
       </summary>
       <div className="settings-disclosure-body context-notes-body">
+        <NoticeBanner compact tone="info">
+          {
+            '사용자 메모와 정정은 v2.0에서 제거될 예정이에요. 새 지침은 작가 노트, 분기별 사실과 비밀, 떡밥은 서사 상태를 사용해 주세요.'
+          }
+        </NoticeBanner>
         {error && (
           <p className="error" role="alert">
             {error}
           </p>
-        )}
-        <TransientNotice content={message} />
-        {!editing && (
-          <button type="button" className="secondary" disabled={disabled} onClick={() => begin()}>
-            <AddIcon size={18} aria-hidden="true" />
-            {'메모 추가'}
-          </button>
         )}
         {notes.length > 0 && (
           <ul className="story-records">
@@ -210,7 +210,6 @@ export function UserNotesEditor({
                     onClick={() => {
                       setRetiring(fromNote(note));
                       saveAction.reset();
-                      setMessage(null);
                     }}
                   >
                     <PowerIcon size={18} aria-hidden="true" />
@@ -226,7 +225,7 @@ export function UserNotesEditor({
             <p>
               {originalExists ? '메모를 쓰던 장면이 바뀌었어요.' : '이 메모는 현재 장면에 없어요.'}
             </p>
-            {(draft || originalExists) && (
+            {originalExists && (
               <button
                 type="button"
                 className="secondary"
@@ -235,14 +234,14 @@ export function UserNotesEditor({
                   const next = {
                     ...editing,
                     headRevision,
-                    originalId: originalExists ? editing.originalId : null,
+                    originalId: editing.originalId,
                   };
                   if (draft) setDraft(next);
                   else setRetiring(next);
                   saveAction.reset();
                 }}
               >
-                {originalExists ? '현재 장면에서 계속하기' : '새 메모로 계속 쓰기'}
+                {'현재 장면에서 계속하기'}
               </button>
             )}
           </div>

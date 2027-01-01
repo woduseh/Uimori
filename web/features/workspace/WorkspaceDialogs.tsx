@@ -445,6 +445,7 @@ export function buildPaletteEntries({
   );
   if (storyOpen)
     for (const item of chatSettingsEntries) {
+      if (item.target === 'userNotes') continue;
       settings.push({
         id: 'chat-settings:' + item.key + ':' + item.label,
         group: 'settings',
