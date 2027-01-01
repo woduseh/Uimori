@@ -14,6 +14,8 @@ import {
 } from 'react';
 import { Inbox, MessageCircle, PanelLeftClose, PanelLeftOpen, Sparkles } from 'lucide-react';
 import { libraryCategory } from '../../../core/library-organization.js';
+import type { ReaderNavigationTarget } from '../reader/reader-navigation.js';
+import type { TaskPanelOpenOptions } from './workspace-nav-reducer.js';
 import { BotBranch, type BotNavigationProps } from './BotBranch.js';
 import {
   filterBotTree,
@@ -131,6 +133,11 @@ export const BotTreeNavigation = memo(function BotTreeNavigation(
     helperExpanded?: boolean;
     onToggleHelper?: () => void;
     onChatWorkspace?: () => void;
+    onOpenActivityTask?: (
+      chatId: string,
+      target: ReaderNavigationTarget | undefined,
+      options: TaskPanelOpenOptions
+    ) => void;
     helperNavigationRef?: (node: HTMLDivElement | null) => void;
     hasUpdateBadge?: boolean;
   }
@@ -627,6 +634,7 @@ export const BotTreeNavigation = memo(function BotTreeNavigation(
               feed={activityFeed.feed}
               error={activityFeed.error}
               onSelect={onSelect}
+              onOpenTask={props.onOpenActivityTask}
               onCopyChat={props.onCopyChat}
               copyingChats={props.copyingChats}
               onChatsChanged={props.onChatsChanged}

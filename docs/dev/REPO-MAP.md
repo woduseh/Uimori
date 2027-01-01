@@ -61,7 +61,7 @@
 
 ### 웹 패널과 설정 편집기
 
-- **작업 알림**은 `web/features/workspace/ActivityNotifications.tsx`에서 목록과 필터를, `web/features/workspace/ActivityNotificationDetail.tsx`에서 상세 조회와 작업 복구를 처리한다.
+- **작업 현황·알림**은 `web/features/story/TasksPanel.tsx`에서 목록·필터·미확인 확인·전송 불확실 요청 복구와 삽화 상세를, `web/features/story/RunTaskDetails.tsx`에서 본문·번역 상세와 복구를 처리하며, 하단 진행 막대는 `web/features/workspace/ActivityStatus.tsx`, 확인 기록 동기화는 `web/features/workspace/useChatAcknowledgements.ts`가 맡는다.
 - **삽화 환경**은 `web/features/illustration/IllustrationSettingsEditor.tsx`에서 초안과 저장을 관리한다. 엔진별 입력 항목은 `web/features/illustration/ComfyUiEnvironmentSection.tsx`와 `web/features/illustration/NovelAIEnvironmentSection.tsx`에 있다.
 - **모델 설정**은 `web/features/providers/ProviderModelFields.tsx`에서 기본 항목과 유효성 검사를, `web/features/providers/ProviderModelAdvancedSection.tsx`에서 고급 옵션과 요금을 다룬다. 공용 입력 요소와 표시 문구는 `web/features/providers/ProviderModelFieldControls.tsx`에 있다.
 - **도우미**는 `web/features/helper/HelperPanel.tsx`에서 세션과 메시지 전송을 조율한다. 초안과 첨부는 `web/features/helper/HelperComposer.tsx`, 모델 선택과 확인 창은 `web/features/helper/HelperSessionDialogs.tsx`, 이미지 읽기와 편집기 스냅샷 구성은 `web/features/helper/helper-panel-utils.ts`에서 확인한다.

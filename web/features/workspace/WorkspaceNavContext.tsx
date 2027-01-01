@@ -60,6 +60,7 @@ import {
   type ChatToolKind,
   createInitialWorkspaceNavState,
   type LibraryTab,
+  type TaskPanelOpenOptions,
   type WorkspaceNavAction,
   type WorkspaceNavState,
   type WorkspaceResourceRef,
@@ -120,8 +121,12 @@ export type WorkspaceActions = {
   openIllustrationPresetPicker: () => void;
   openReadingSettings: () => void;
   startFocusReading: () => void;
-  openTasks: () => void;
-  openActivityNotifications: () => void;
+  openTasks: (options?: TaskPanelOpenOptions) => void;
+  selectChatAndOpenTasks: (
+    chatId: string,
+    target: ReaderNavigationTarget | undefined,
+    options?: TaskPanelOpenOptions
+  ) => void;
   inspectRun: (id: string) => void;
   openChatTool: (kind: ChatToolKind) => void;
   closeChatTool: () => void;
@@ -472,6 +477,21 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     });
   };
 
+  const selectChatAndOpenTasksImpl = (
+    chatId: string,
+    target: ReaderNavigationTarget | undefined,
+    options?: TaskPanelOpenOptions
+  ) => {
+    helperResultNavigation.current++;
+    leaveLibrary(() => {
+      const openTasks: TaskPanelOpenOptions = options ?? {};
+      const commit = () => dispatch({ type: 'SELECT_STORY_CHAT', openTasks });
+      if (target) story.openTarget(target, false, commit);
+      else if (story.destination === 'story' && story.selected === chatId) commit();
+      else story.select(chatId, commit);
+    });
+  };
+
   const handleNotificationNavigation = useEffectEvent((intent: NotificationIntent) => {
     if (notificationBlocked) dispatch({ type: 'SET_PENDING_NOTIFICATION', intent });
     else selectImpl(intent.chatId, intent.target);
@@ -651,6 +671,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const selectChat = useStableHandler(selectImpl);
+  const selectChatAndOpenTasks = useStableHandler(selectChatAndOpenTasksImpl);
   const openSceneTarget = useStableHandler((target: ReaderNavigationTarget) =>
     selectImpl(target.chatId, target)
   );
@@ -872,8 +893,14 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'CLOSE_SIDE_PANEL' });
         setFocus(true);
       },
-      openTasks: () => dispatch({ type: 'OPEN_TASKS', inspectedRun: '' }),
-      openActivityNotifications: () => dispatch({ type: 'OPEN_ACTIVITY_NOTIFICATIONS' }),
+      openTasks: (options) =>
+        dispatch({
+          type: 'OPEN_TASKS',
+          inspectedRun: options?.inspectedRun ?? '',
+          initialFilter: options?.filter,
+          focusTask: options?.focusTask,
+        }),
+      selectChatAndOpenTasks,
       inspectRun: (id) => dispatch({ type: 'OPEN_TASKS', inspectedRun: id }),
       openChatTool,
       closeChatTool: () => dispatch({ type: 'CLOSE_CHAT_TOOL' }),
@@ -930,6 +957,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     }),
     [
       selectChat,
+      selectChatAndOpenTasks,
       openSceneTarget,
       showLibrary,
       editLibraryContent,

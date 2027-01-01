@@ -123,7 +123,8 @@ test('palette searches command aliases without suggesting the opposite pin actio
     ['텍스트 저장', '원고 내보내기'],
     ['모델 변경', '이 채팅의 본문 모델'],
     ['이름 바꾸기', '채팅 제목 변경'],
-    ['작업 상태', '작업 알림'],
+    ['작업 상태', '작업 현황'],
+    ['작업 알림', '작업 현황'],
     ['북마크', '장면 목록 및 책갈피'],
   ]) {
     await input.fill(alias);

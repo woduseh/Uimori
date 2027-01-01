@@ -11,12 +11,14 @@ import { PinnedChats } from './PinnedChats.js';
 import { navigationTimeLabel } from '../../lib/navigation-time.js';
 import {
   activityRepresentation,
+  parseActivityAcknowledgementKey,
   type ActivityFeed,
   type ActivityFeedItem,
 } from '../../../core/activity-feed.js';
 import type { Chat } from '../../../core/types.js';
 import type { Library } from '../../../core/product.js';
 import type { ReaderNavigationTarget } from '../reader/reader-navigation.js';
+import type { TaskPanelOpenOptions } from './workspace-nav-reducer.js';
 import { ChatActionMenu, ChatTitleDialog } from '../story/ChatActionMenu.js';
 import {
   RECENT_CHAT_WINDOW_DAYS,
@@ -35,6 +37,11 @@ type Props = {
   feed: ActivityFeed;
   error: string | null;
   onSelect: (id: string, target?: ReaderNavigationTarget) => void;
+  onOpenTask?: (
+    chatId: string,
+    target: ReaderNavigationTarget | undefined,
+    options: TaskPanelOpenOptions
+  ) => void;
   onCopyChat?: (chatId: string) => void;
   copyingChats?: string[];
   onChatsChanged: () => Promise<void>;
@@ -49,6 +56,7 @@ export function ActivityNavigation({
   feed,
   error,
   onSelect,
+  onOpenTask,
   onCopyChat,
   copyingChats,
   onChatsChanged,
@@ -105,12 +113,30 @@ export function ActivityNavigation({
   const title = (chat: Chat) => chat.title || '이름 없는 채팅';
   const botName = (chat: Chat) => bots.get(chat.botId)?.title ?? '봇';
   const openItem = (chatId: string, item: ActivityFeedItem) => {
-    if (!item.sourceId) return onSelect(chatId);
-    const target: ReaderNavigationTarget = {
-      chatId,
-      sourceId: item.sourceId,
-      representation: activityRepresentation(item.kind, item.status),
-    };
+    const target: ReaderNavigationTarget | undefined = item.sourceId
+      ? {
+          chatId,
+          sourceId: item.sourceId,
+          representation: activityRepresentation(item.kind, item.status),
+        }
+      : undefined;
+    if (item.actionable && onOpenTask) {
+      const parsed = parseActivityAcknowledgementKey(item.acknowledgementKey);
+      onOpenTask(chatId, target, {
+        filter: 'issue',
+        ...(parsed
+          ? {
+              focusTask: {
+                kind: item.kind,
+                id: parsed.id,
+                acknowledgementKey: item.acknowledgementKey,
+              },
+            }
+          : {}),
+      });
+      return;
+    }
+    if (!target) return onSelect(chatId);
     if (item.status === 'completed' && item.canAcknowledge) {
       // The mobile drawer unmounts before the selected scene appears.
       // Keep the one-shot acknowledgement with that navigation.
@@ -238,9 +264,20 @@ export function ActivityNavigation({
                     </small>
                   </span>
                 </button>
-                <span className="activity-nav-running-slot" aria-hidden="true">
-                  <RunningIcon size={16} className="activity-spinner" />
-                </span>
+                {onOpenTask ? (
+                  <IconButton
+                    className="activity-nav-running-btn"
+                    label={`${title(chat)} 진행 중인 작업 현황 열기`}
+                    title={'작업 현황'}
+                    icon={RunningIcon}
+                    size={16}
+                    onClick={() => onOpenTask(chatId, undefined, { filter: 'running' })}
+                  />
+                ) : (
+                  <span className="activity-nav-running-slot" aria-hidden="true">
+                    <RunningIcon size={16} className="activity-spinner" />
+                  </span>
+                )}
               </div>
             );
           })

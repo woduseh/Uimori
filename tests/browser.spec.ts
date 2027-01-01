@@ -783,7 +783,7 @@ test('translation task history counts a failed or running translation once with 
   await page.getByRole('button', { name: '번역 생성', exact: true }).click();
   await expect(page.getByTestId('scene-representation-control')).toContainText('번역 다시 시도');
   const panel = await openTaskHistory(page);
-  const issue = panel.getByRole('radio', { name: /오류/ });
+  const issue = panel.getByRole('radio', { name: /확인 필요/ });
   const running = panel.getByRole('radio', { name: /진행 중/ });
   const row = panel.getByTestId('run');
   await expect(issue).toContainText('1');
@@ -826,7 +826,7 @@ test('translation task history includes scenes without a writing run', async ({
   await page.getByRole('button', { name: '번역 생성', exact: true }).click();
   await expect(page.getByTestId('scene-representation-control')).toContainText('번역 다시 시도');
   const panel = await openTaskHistory(page);
-  await panel.getByRole('radio', { name: /오류/ }).click();
+  await panel.getByRole('radio', { name: /확인 필요/ }).click();
   await expect(panel.getByTestId('run')).toHaveCount(0);
   const translations = panel.getByRole('region', { name: '번역 작업 기록' });
   await expect(translations).toContainText('번역 실패');
@@ -835,6 +835,314 @@ test('translation task history includes scenes without a writing run', async ({
     translations.getByRole('button', { name: '현재 설정으로 번역 다시 시도' })
   ).toBeVisible();
   await translations.getByRole('button', { name: '원고 읽기' }).click();
+  await expect(panel).toBeHidden();
+});
+
+test('unified tasks panel absorbs acknowledgements, activity focus, sidebar sync, and mobile escape', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  const chatA = await newChat(page, '통합 작업 현황 A');
+  await control(request, 'fail-next', { point: 'translation', chatId: chatA.id });
+  await send(page, 'SYNTHETIC_FIRST: Fog drifts across the harbor.');
+  await page.getByRole('button', { name: '번역 생성', exact: true }).click();
+  await expect(page.getByTestId('scene-representation-control')).toContainText('번역 다시 시도');
+
+  // Chat menu exposes only the unified "작업 현황" entry (no duplicate "작업 알림").
+  await page.locator('.chat-menu > summary').click();
+  await expect(page.getByRole('button', { name: '작업 현황', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '작업 알림', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // Clicking the bottom ActivityBar opens "작업 현황" directly on "확인 필요" with the failed item expanded.
+  const activityDetailsBtn = page.getByRole('button', { name: '작업 상세 보기' });
+  await expect(activityDetailsBtn).toBeVisible();
+  await activityDetailsBtn.click();
+  const panel = page.getByRole('dialog', { name: '작업 현황', exact: true });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole('button', { name: '작업 알림', exact: true })).toHaveCount(0);
+  await expect(panel.getByRole('radio', { name: /확인 필요/ })).toBeChecked();
+  const row = panel.getByTestId('run').first();
+  await expect(row).toHaveAttribute('data-focused', 'true');
+  await expect(row).toHaveAttribute('data-unacknowledged', 'true');
+  await expect(row.getByRole('button', { name: '접기', exact: true })).toHaveAttribute(
+    'aria-expanded',
+    'true'
+  );
+
+  // Escape closes the modal cleanly and restores focus.
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(activityDetailsBtn).toBeFocused();
+
+  // Switch to another chat, then click Chat A's actionable alert from sidebar "활동" tab.
+  const chatB = await newChat(page, '통합 작업 현황 B');
+  expect(chatB.id).not.toBe(chatA.id);
+  const activityTab = page.getByRole('tab', { name: /^활동,/ });
+  await expect(activityTab).toContainText('1');
+  await activityTab.click();
+  const actionableLink = page
+    .locator('.activity-nav-entry.is-actionable .activity-nav-link')
+    .filter({ hasText: '통합 작업 현황 A' });
+  await expect(actionableLink).toBeVisible();
+  await actionableLink.click();
+
+  // Opens Chat A and focuses the failed task in unified "작업 현황".
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText('통합 작업 현황 A');
+  await expect(panel.getByRole('radio', { name: /확인 필요/ })).toBeChecked();
+  const focusedRow = panel.getByTestId('run').first();
+  await expect(focusedRow).toHaveAttribute('data-focused', 'true');
+  await expect(focusedRow).toHaveAttribute('data-unacknowledged', 'true');
+
+  // Acknowledging clears unread markers, ActivityBar, and sidebar unread badge while preserving history.
+  await focusedRow.getByRole('button', { name: '확인', exact: true }).click();
+  await expect(focusedRow).not.toHaveAttribute('data-unacknowledged', 'true');
+  await expect(focusedRow).toContainText('확인됨');
+  await expect(panel.getByRole('button', { name: /^모두 확인/ })).toHaveCount(0);
+  await expect(page.getByTestId('activity-status')).toHaveCount(0);
+  await expect(activityTab).not.toContainText('1');
+  await expect(focusedRow).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+
+  // Verify mobile viewport opens without horizontal overflow and closes with Escape.
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  await page.locator('.chat-menu > summary').click();
+  await page.getByRole('button', { name: '작업 현황', exact: true }).click();
+  await expect(panel).toBeVisible();
+  const overflow = await panel.evaluate((node) => node.scrollWidth - node.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(2);
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+});
+
+test('unified tasks panel recovers uncertain requests with later and confirm actions', async ({
+  page,
+}) => {
+  const chat = await newChat(page, '불확실 요청 복구');
+  const keys: string[] = [];
+  await page.route(`**/api/chats/${chat.id}/runs`, (route) => {
+    keys.push(route.request().postDataJSON().idempotencyKey);
+    return keys.length === 1 ? route.abort('connectionreset') : route.continue();
+  });
+
+  await page.getByLabel('다음 장면 요청').fill('SYNTHETIC_FIRST: An uncertain lantern glows.');
+  await page.getByRole('button', { name: '원문 생성', exact: true }).click();
+
+  const activityDetailsBtn = page.getByRole('button', { name: '작업 상세 보기' });
+  await expect(activityDetailsBtn).toBeVisible();
+  await activityDetailsBtn.click();
+
+  const panel = page.getByRole('dialog', { name: '작업 현황', exact: true });
+  await expect(panel).toBeVisible();
+  const requestCard = panel.getByTestId('activity-request-notice');
+  await expect(requestCard).toBeVisible();
+  await expect(requestCard).toContainText('장면 생성 요청');
+  await expect(requestCard.getByRole('button', { name: '접수 확인', exact: true })).toBeVisible();
+
+  // "나중에" hides the bottom ActivityBar and closes the dialog while preserving recovery.
+  await requestCard.getByRole('button', { name: '나중에', exact: true }).click();
+  await expect(panel).toBeHidden();
+  await expect(page.getByTestId('activity-status')).toHaveCount(0);
+
+  // Reopening "작업 현황" from chat menu still shows the uncertain request and recovers with the same key.
+  await openTaskHistory(page);
+  await expect(requestCard).toBeVisible();
+  await requestCard.getByRole('button', { name: '접수 확인', exact: true }).click();
+  await expect(requestCard).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('source')).toHaveCount(1);
+  expect(keys).toEqual([keys[0], keys[0]]);
+});
+
+test('unified tasks panel preserves partial run accept, translation candidate accept, and illustration reconcile', async ({
+  page,
+}) => {
+  const chat = await newChat(page, '통합 작업 복구 액션');
+  await send(page, 'SYNTHETIC_FIRST: A quiet shore.');
+  await expect(page.getByTestId('source')).toHaveCount(1);
+  const current = await detail(page.request, chat.id);
+  const source = current.sources[0];
+  const now = new Date().toISOString();
+  const partialRunId = 'run-partial-test';
+  const candidateJobId = 'job-candidate-test';
+  const illId = 'ill-comfy-test';
+
+  const calls: string[] = [];
+  await page.route(`**/api/chats/${chat.id}/reader-runs`, (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: partialRunId,
+          chatId: chat.id,
+          parentRevision: source.id,
+          settingsRevision: current.chat.settingsRevision,
+          sourceRevision: null,
+          request: '부분 응답 요청',
+          status: 'partial',
+          error: 'AUXILIARY_PROVIDER_PARTIAL',
+          partialText:
+            '여기까지 생성된 충분히 긴 본문입니다. 파도가 부두에 부딪히는 소리가 밤공기를 채웠다.',
+          canAcceptPartial: true,
+          snapshot: {},
+          usage: { modelCalls: 1, inputTokens: 100, outputTokens: 80, costUsd: 0 },
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+    })
+  );
+  await page.route(`**/api/runs/${partialRunId}`, (route) =>
+    route.fulfill({
+      json: {
+        id: partialRunId,
+        chatId: chat.id,
+        parentRevision: source.id,
+        settingsRevision: current.chat.settingsRevision,
+        sourceRevision: null,
+        request: '부분 응답 요청',
+        status: 'partial',
+        error: 'AUXILIARY_PROVIDER_PARTIAL',
+        partialText:
+          '여기까지 생성된 충분히 긴 본문입니다. 파도가 부두에 부딪히는 소리가 밤공기를 채웠다.',
+        snapshot: {
+          chatId: chat.id,
+          parentRevision: source.id,
+          settingsRevision: 1,
+          settings: current.chat.settings,
+          request: '부분 응답 요청',
+          history: [],
+          resources: [],
+        },
+        usage: { modelCalls: 1, inputTokens: 100, outputTokens: 80, costUsd: 0 },
+        inputs: [],
+        toolEvents: [],
+      },
+    })
+  );
+  await page.route(`**/api/chats/${chat.id}/jobs`, (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: candidateJobId,
+          sourceRevision: source.id,
+          kind: 'translation',
+          status: 'failed',
+          attempt: 1,
+          error: 'TRANSLATION_REFUSAL_CHECK_FAILED',
+        },
+      ],
+    })
+  );
+  await page.route(`**/api/jobs/${candidateJobId}`, (route) =>
+    route.fulfill({
+      json: {
+        id: candidateJobId,
+        chatId: chat.id,
+        sourceRevision: source.id,
+        sourceHash: source.hash,
+        kind: 'translation',
+        status: 'failed',
+        attempt: 1,
+        revision: 1,
+        error: 'TRANSLATION_REFUSAL_CHECK_FAILED',
+        judgmentRecoveryAvailable: true,
+        result: {
+          sourceRevision: source.id,
+          sourceHash: source.hash,
+          mock: false,
+          judgmentPending: true,
+          text: '고요한 해변의 밤이었다.',
+        },
+      },
+    })
+  );
+  await page.route(`**/api/chats/${chat.id}/activities?**`, (route) =>
+    route.fulfill({
+      json: {
+        illustrationCounts: { all: 1, running: 0, issue: 1 },
+        items: [
+          {
+            id: illId,
+            kind: 'illustration',
+            status: 'failed',
+            generation: 1,
+            sourceRevision: source.id,
+            sourceHash: source.hash,
+            error: 'COMFYUI_TIMEOUT',
+            createdAt: now,
+            updatedAt: now,
+            startedAt: now,
+            finishedAt: now,
+            summary: { subject: '등대 앞 장면', generator: 'comfyui', illustrationTask: 'render' },
+          },
+        ],
+        nextCursor: null,
+      },
+    })
+  );
+  await page.route(`**/api/illustrations/${illId}`, (route) =>
+    route.fulfill({
+      json: {
+        id: illId,
+        chatId: chat.id,
+        sourceRevision: source.id,
+        sourceHash: source.hash,
+        origin: 'manual',
+        status: 'failed',
+        generator: 'comfyui',
+        attempt: 1,
+        generation: 1,
+        error: 'COMFYUI_TIMEOUT',
+        images: [],
+        createdAt: now,
+        updatedAt: now,
+        diagnostic: {
+          code: 'COMFYUI_TIMEOUT',
+          stage: 'generate',
+          retries: [],
+          comfyui: { promptId: 'prompt-comfy-1', nodeErrors: [] },
+        },
+      },
+    })
+  );
+  await page.route(`**/api/illustrations/${illId}/reconcile`, (route) => {
+    calls.push('reconcile');
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.route(`**/api/jobs/${candidateJobId}/accept-translation`, (route) => {
+    calls.push('accept-translation');
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.route(`**/api/runs/${partialRunId}/accept-partial`, (route) => {
+    calls.push('accept-partial');
+    return route.fulfill({ json: { ok: true } });
+  });
+
+  const panel = await openTaskHistory(page);
+
+  // 1. Illustration reconcile action
+  const illRow = panel.getByTestId('illustration-task');
+  await illRow.getByRole('button', { name: '자세히 보기' }).click();
+  await illRow.getByRole('button', { name: '결과 확인', exact: true }).click();
+  await expect.poll(() => calls).toContain('reconcile');
+
+  // 2. Translation candidate preview + accept
+  const transRow = panel.getByTestId('translation-task');
+  await transRow.getByRole('button', { name: '자세히 보기' }).click();
+  await transRow.getByRole('button', { name: '번역 후보 확인', exact: true }).click();
+  const candidateDialog = page.getByRole('dialog', { name: '번역 후보 확인', exact: true });
+  await expect(candidateDialog).toContainText('고요한 해변의 밤이었다.');
+  await candidateDialog.getByRole('button', { name: '이 번역 사용', exact: true }).click();
+  await expect.poll(() => calls).toContain('accept-translation');
+
+  // 3. Partial run accept button
+  const runRow = panel.getByTestId('run');
+  await runRow.getByRole('button', { name: '자세히 보기' }).click();
+  await runRow.getByRole('button', { name: '본문으로 살리기', exact: true }).click();
+  await expect.poll(() => calls).toContain('accept-partial');
   await expect(panel).toBeHidden();
 });
 

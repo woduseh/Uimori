@@ -92,7 +92,6 @@ export function buildPaletteEntries({
   onOpenReadingSettings,
   onOpenSceneList,
   onOpenTasks,
-  onOpenActivityNotifications,
   onOpenModelPicker,
   onOpenModulePicker,
   onOpenIllustrationPresetPicker,
@@ -132,7 +131,6 @@ export function buildPaletteEntries({
   onOpenReadingSettings: () => void;
   onOpenSceneList?: () => void;
   onOpenTasks: () => void;
-  onOpenActivityNotifications?: () => void;
   onOpenModelPicker?: () => void;
   onOpenModulePicker: () => void;
   onOpenIllustrationPresetPicker: () => void;
@@ -274,21 +272,10 @@ export function buildPaletteEntries({
             id: 'tasks',
             group: 'commands' as const,
             label: '작업 현황',
+            aliases: ['알림', '작업 알림', '작업 상태'],
             icon: ActivityIcon,
             run: onOpenTasks,
           },
-          ...(story.detail && onOpenActivityNotifications
-            ? [
-                {
-                  id: 'activity-notifications',
-                  group: 'commands' as const,
-                  label: '작업 알림',
-                  aliases: ['알림', '작업 상태'],
-                  icon: ActivityIcon,
-                  run: onOpenActivityNotifications,
-                },
-              ]
-            : []),
           ...(story.detail && onOpenChatGallery
             ? [
                 {
@@ -519,8 +506,7 @@ export function WorkspaceDialogs() {
       onOpenChatSettings: actions.openChatSettings,
       onOpenReadingSettings: actions.openReadingSettings,
       onOpenSceneList: () => setSceneList(true),
-      onOpenTasks: actions.openTasks,
-      onOpenActivityNotifications: actions.openActivityNotifications,
+      onOpenTasks: () => actions.openTasks(),
       onOpenModelPicker: actions.openModelPicker,
       onOpenModulePicker: actions.openModulePicker,
       onOpenIllustrationPresetPicker: actions.openIllustrationPresetPicker,
@@ -926,11 +912,34 @@ export function WorkspaceDialogs() {
             state={story}
             onOpenFork={actions.selectChat}
             inspectedRun={modal.inspectedRun}
+            initialFilter={modal.initialFilter}
+            focusTask={modal.focusTask}
+            openSeq={modal.openSeq}
             onInspect={(inspectedRun) =>
               actions.dispatch({ type: 'SET_INSPECTED_RUN', inspectedRun })
             }
             onClose={actions.closeModal}
-            onOpenNotifications={actions.openActivityNotifications}
+            onJumpToScene={(sourceId, representation) => {
+              actions.closeModal();
+              if (representation) {
+                actions.openSceneTarget({ chatId: story.selected, sourceId, representation });
+              } else {
+                story.chooseSource(sourceId);
+              }
+            }}
+            onOpenSettings={(target) => {
+              if (target.scope === 'app') actions.openSettingsTab(target.tab);
+              else actions.openChatSettings(target.section);
+            }}
+            onRecoverRequest={(requestId) => {
+              if (
+                story.hasPendingRequest &&
+                story.requestActivity?.status === 'uncertain' &&
+                story.requestActivity.id === requestId &&
+                !story.submitting.includes(story.viewKey)
+              )
+                void generate();
+            }}
             onAskHelper={(kind, id) =>
               actions.askTaskHelper({ kind: 'chat', chatId: story.selected }, kind, id)
             }

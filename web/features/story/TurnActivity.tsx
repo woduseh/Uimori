@@ -67,7 +67,11 @@ function TurnActivityContent({
     ...new Map(
       jobs
         .filter(
-          (job) => source && job.sourceRevision === source.id && job.sourceHash === source.hash
+          (job) =>
+            job.kind === 'translation' &&
+            source &&
+            job.sourceRevision === source.id &&
+            job.sourceHash === source.hash
         )
         .sort((a, b) => (a.revision ?? 1) - (b.revision ?? 1))
         .map((job) => [job.kind, job])

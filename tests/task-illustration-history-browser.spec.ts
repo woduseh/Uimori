@@ -61,7 +61,7 @@ test('illustration history counts earlier failures and pages only the active fil
     });
   });
   const panel = await open(page, id);
-  const issue = panel.getByRole('radio', { name: /오류/ });
+  const issue = panel.getByRole('radio', { name: /확인 필요/ });
   await expect(issue).toContainText('1');
   await expect(panel.getByRole('radio', { name: /전체/ })).toContainText('101');
   await expect(panel.getByTestId('illustration-task')).toHaveCount(100);
@@ -101,6 +101,6 @@ test('legacy activity responses can still load illustrations after a page of onl
   const panel = await open(page, id);
   await panel.getByRole('button', { name: '이전 작업 더 보기' }).click();
   await expect(panel.getByTestId('illustration-task')).toContainText('삽화 번호 2');
-  await expect(panel.getByRole('radio', { name: /오류/ })).toContainText('1');
+  await expect(panel.getByRole('radio', { name: /확인 필요/ })).toContainText('1');
   expect(filters).toEqual(['all']);
 });

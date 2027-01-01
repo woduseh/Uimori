@@ -148,8 +148,6 @@ export const queryKeys = {
   risuInteractions: (chatId: string) => ['risu-interactions', chatId] as const,
   activityAcknowledgements: (chatId: string) => ['activity-acknowledgements', chatId] as const,
   chatActivities: (chatId: string) => ['chat-activities', chatId] as const,
-  activityNotificationDetail: (kind: string, runId: string) =>
-    ['activity-notification-detail', kind, runId] as const,
   sceneDeletionImpact: (chatId: string, sourceId: string) =>
     ['scene-deletion-impact', chatId, sourceId] as const,
   acpStatus: ['acp-status'] as const,

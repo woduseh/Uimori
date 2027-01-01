@@ -269,12 +269,21 @@
 .activity-nav-detail > .ui-meta-row > span:last-child:not(:first-child) {
   flex: none;
 }
-.activity-nav-entry > .activity-nav-confirm {
+.activity-nav-entry > .activity-nav-confirm,
+.activity-nav-entry > .activity-nav-running-btn {
   width: 32px;
   min-width: 32px;
   height: var(--control-h-compact);
   min-height: var(--control-h-compact);
   color: var(--muted);
+}
+.activity-nav-entry > .activity-nav-running-btn {
+  color: var(--accent-text);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .activity-nav-entry > .activity-nav-running-btn > svg {
+    animation: activity-spin 1.4s linear infinite;
+  }
 }
 .activity-nav-entry > .activity-nav-running-slot {
   display: inline-flex;
@@ -297,15 +306,18 @@
   font-size: var(--font-small);
 }
 @media (hover: hover) {
-  :is(.activity-nav-entry > .activity-nav-confirm, .activity-nav-acknowledge-all):hover:not(
-    :disabled
-  ) {
+  :is(
+    .activity-nav-entry > .activity-nav-confirm,
+    .activity-nav-entry > .activity-nav-running-btn,
+    .activity-nav-acknowledge-all
+  ):hover:not(:disabled) {
     color: var(--text);
     background: var(--nav-item-hover, var(--hover));
   }
 }
 @media (max-width: 1023px), (hover: none), (pointer: coarse) {
   .activity-nav-entry > .activity-nav-confirm,
+  .activity-nav-entry > .activity-nav-running-btn,
   .activity-nav-acknowledge-all {
     width: auto;
     min-width: var(--control-h);

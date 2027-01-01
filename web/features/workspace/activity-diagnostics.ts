@@ -16,13 +16,7 @@ import { rejectionMessage } from '../providers/provider-rejection.js';
 
 export type { ActivitySettingsTarget };
 
-export type ActivityNoticeKind =
-  | 'main'
-  | 'translation'
-  | 'image'
-  | 'status'
-  | 'illustration'
-  | 'request';
+export type ActivityNoticeKind = 'main' | 'translation' | 'illustration' | 'request';
 
 export type ActivityDiagnostic = {
   summary: string;

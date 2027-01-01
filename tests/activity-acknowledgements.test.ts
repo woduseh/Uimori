@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import {
   activityAcknowledgementKey,
   normalizeActivityAcknowledgementKey,
+  parseActivityAcknowledgementKey,
 } from '../core/activity-feed.js';
 import { sha256Hex } from '../core/sha256.js';
 import {
@@ -197,5 +198,20 @@ describe('activity acknowledgement key stability', () => {
       activityAcknowledgementKey({ kind: 'illustration', id: 'ill-1', generation: 2 })
     );
     expect(normalizeActivityAcknowledgementKey('request:abc')).toBe('request:abc');
+  });
+
+  test('parseActivityAcknowledgementKey parses current 3-tuple and legacy 4-tuple keys and rejects request keys', () => {
+    expect(
+      parseActivityAcknowledgementKey(
+        activityAcknowledgementKey({ kind: 'translation', id: 'job-9', generation: 2 })
+      )
+    ).toEqual({ kind: 'translation', id: 'job-9', generation: 2 });
+    expect(
+      parseActivityAcknowledgementKey(
+        JSON.stringify(['illustration', 'ill-9', 1, '2026-01-01T00:00:00.000Z'])
+      )
+    ).toEqual({ kind: 'illustration', id: 'ill-9', generation: 1 });
+    expect(parseActivityAcknowledgementKey('request:req-1')).toBeNull();
+    expect(parseActivityAcknowledgementKey('not-json')).toBeNull();
   });
 });
