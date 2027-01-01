@@ -42,7 +42,10 @@ import { recoverIllustrations } from './illustration/illustrations.js';
 import { LibraryOrganizationStore } from './library/library-organization.js';
 import { ProductStore } from './library/product-store.js';
 import { upgradeUnmodifiedBuiltinHermeneiaPresets } from './library/builtin-preset-upgrade.js';
-import { initializePromptWorkspaceReferences } from './library/prompt-workspace.js';
+import {
+  initializePromptWorkspaceReferences,
+  migrateLegacyAuxiliaryModelsOnce,
+} from './library/prompt-workspace.js';
 import { migrateLegacyJevProvider } from './execution/jev-migration.js';
 import {
   latestPromptWorkspaceUpdate,
@@ -164,6 +167,7 @@ export class Store {
       initializeDatabaseSchema(this.db, undefined, this.path);
       migrateSceneOverridesToContextOnce(this.db);
       initializePromptWorkspaceReferences(this);
+      migrateLegacyAuxiliaryModelsOnce(this);
       migrateLegacyJevProvider(this);
       upgradeUnmodifiedBuiltinHermeneiaPresets(this);
       initializeActivityFeed(this);

@@ -212,9 +212,7 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
           '보조 작업',
           'selectionRevisionModel',
           'illustrationPrompt',
-          'context',
-          'title',
-          'script',
+          'auxiliary',
           'inputSuggestionModel'
         ),
         ...fields('', 'judge'),
@@ -267,7 +265,7 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       destinations: [
         ...fields('새 채팅', 'mainLimit', 'storyUi', 'storyStyle'),
         { label: '생성과 표시', target: 'generationDisplay' },
-        ...fields('생성과 표시', 'webSearch', 'assets', 'titleLanguage'),
+        ...fields('생성과 표시', 'webSearch', 'assets', 'autoTitle', 'titleLanguage'),
         { label: '번역 정책', aliases: ['자동 번역', '번역 작업'], target: 'translationPolicy' },
         ...fields(
           '번역 정책',

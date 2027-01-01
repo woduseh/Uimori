@@ -8,11 +8,9 @@ import type { Store } from '../store.js';
 const globalRoleSettings: Record<string, string> = {
   main: 'global.mainModel',
   translation: 'global.translationModel',
-  title: 'global.titleModel',
   selectionRevision: 'global.selectionRevisionModel',
   illustrationPrompt: 'global.illustrationPromptModel',
-  context: 'global.contextModel',
-  script: 'global.scriptModel',
+  auxiliary: 'global.auxiliaryModel',
 };
 
 export function modelInUse(store: Store, modelId: string): string | null {

@@ -119,7 +119,7 @@ export function translationGuideGeneratorRoutes(
       const workspace = promptWorkspace(store);
       const selected =
         workspaceModelRef(workspace, 'translation') ??
-        workspaceModelRef(workspace, 'script') ??
+        workspaceModelRef(workspace, 'auxiliary') ??
         workspaceModelRef(workspace, 'main');
       if (!selected) throw new AppError(409, 'MODEL_REQUIRED', { role: 'translation' });
       const model = store.product.modelSnapshot(selected.id, 'translation');

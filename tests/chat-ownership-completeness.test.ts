@@ -159,7 +159,7 @@ test('deleteChat leaves zero orphan chat_id rows and passes PRAGMA foreign_key_c
   expect(leftovers).toEqual([]);
 });
 
-test('deleteLibraryItem clears main/translation/title routes while keeping selectionRevision/context/script refs', () => {
+test('deleteLibraryItem clears main/translation routes while keeping selectionRevision/auxiliary refs', () => {
   const store = createStore();
   const connection = store.product.connection({
     title: 'Role Deletion Provider',
@@ -179,10 +179,8 @@ test('deleteLibraryItem clears main/translation/title routes while keeping selec
   updateModelWorkspace(store, {
     expectedRevision: current.revision,
     routes: { main: { id: model.id }, translation: { id: model.id } },
-    titleModel: { id: model.id },
     selectionRevisionModel: { id: model.id },
-    contextModel: { id: model.id },
-    scriptModel: { id: model.id },
+    auxiliaryModel: { id: model.id },
     translationPolicy: current.translationPolicy,
   });
 
@@ -191,8 +189,6 @@ test('deleteLibraryItem clears main/translation/title routes while keeping selec
   const after = modelWorkspace(store);
   expect(after.routes.main).toBeNull();
   expect(after.routes.translation).toBeNull();
-  expect(after.titleModel).toBeNull();
   expect(after.selectionRevisionModel).toEqual({ id: model.id });
-  expect(after.contextModel).toEqual({ id: model.id });
-  expect(after.scriptModel).toEqual({ id: model.id });
+  expect(after.auxiliaryModel).toEqual({ id: model.id });
 });

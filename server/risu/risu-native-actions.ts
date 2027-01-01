@@ -319,14 +319,14 @@ export async function applyNativeRisuAction(
       if (current.models[role]) profile.models[role] = current.models[role];
       else delete profile.models[role];
     }
-    if (current.contextModel) profile.contextModel = current.contextModel;
-    else delete profile.contextModel;
-    if (current.scriptModel) profile.scriptModel = current.scriptModel;
-    else delete profile.scriptModel;
-    if (current.contextModelUnavailable) profile.contextModelUnavailable = true;
-    else delete profile.contextModelUnavailable;
-    if (current.scriptModelUnavailable) profile.scriptModelUnavailable = true;
-    else delete profile.scriptModelUnavailable;
+    if (current.auxiliaryModel) profile.auxiliaryModel = current.auxiliaryModel;
+    else delete profile.auxiliaryModel;
+    if (current.auxiliaryModelUnavailable) profile.auxiliaryModelUnavailable = true;
+    else delete profile.auxiliaryModelUnavailable;
+    delete profile.contextModel;
+    delete profile.scriptModel;
+    delete profile.contextModelUnavailable;
+    delete profile.scriptModelUnavailable;
   }
   const context = nativeRisuContext(captured.snapshot);
   if (!context) throw new HttpError(400, 'RISU_NATIVE_CARD_REQUIRED');

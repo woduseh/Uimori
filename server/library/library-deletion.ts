@@ -46,14 +46,10 @@ export function deleteLibraryItem(
     }
     store.db.prepare('INSERT INTO library_hidden(kind,id) VALUES(?,?)').run(kind, id);
     if (kind === 'model' || kind === 'connection') {
-      // Intentionally keep selectionRevision/illustrationPrompt/context/script/judgment selections
+      // Intentionally keep auxiliary/selectionRevision/illustrationPrompt/judgment selections
       // so those roles fail explicitly instead of silently redirecting paid calls.
       const workspace = promptWorkspace(store);
       let changed = false;
-      if (workspace.titleModel && store.product.isHidden('model', workspace.titleModel.id)) {
-        workspace.titleModel = null;
-        changed = true;
-      }
       for (const role of ['main', 'translation'] as const) {
         const selected = workspace.modelRoutes[role];
         if (selected && store.product.isHidden('model', selected.id)) {

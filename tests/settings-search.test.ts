@@ -71,9 +71,17 @@ describe('settings search', () => {
     for (const query of ['TypeSafe AI 연결', 'JEV 연결']) {
       expect(searchSettings(app, query)[0]?.target, query).toBe('providers');
     }
-    for (const query of ['작품 스크립트', 'askAux', '인물 프로필 추출']) {
-      expect(searchSettings(app, query)[0]?.target, query).toBe('script');
+    for (const query of [
+      '보조 모델',
+      '작품 스크립트',
+      'askAux',
+      '인물 프로필 추출',
+      '채팅 제목 모델',
+      '도구 결과 정리 모델',
+    ]) {
+      expect(searchSettings(app, query)[0]?.target, query).toBe('auxiliary');
     }
+    expect(searchSettings(app, '채팅 제목 자동 생성')[0]?.target).toBe('autoTitle');
     expect(searchSettings(chat, 'ㅈㄱㄴㅌ')[0]?.target).toBe('note');
     expect(searchSettings(chat, '작노')[0]?.target).toBe('note');
     expect(searchSettings(chat, '기억과 메모')[0]?.key).toBe('story');

@@ -54,14 +54,19 @@ const modelRoles = [
   'translation',
   'selectionRevision',
   'illustrationPrompt',
-  'context',
-  'script',
-  'title',
+  'auxiliary',
+] as const;
+/** @deprecated 1.x compatibility aliases mapped onto `global.auxiliaryModel` (scheduled for v2.0 removal). */
+const legacyAuxiliarySettings = [
+  'global.contextModel',
+  'global.scriptModel',
+  'global.titleModel',
 ] as const;
 const promptPresetSettings = ['global.mainPromptPreset', 'global.translationPromptPreset'];
 const autoTranslationSettings = ['global.autoTranslate', 'global.translationLanguage'];
 const settings = [
   ...modelRoles.map((role) => `global.${role}Model`),
+  ...legacyAuxiliarySettings,
   ...promptPresetSettings,
   ...autoTranslationSettings,
   'chat.mainModel',
@@ -76,6 +81,7 @@ const settings = [
   'newChat.storyUiStyle',
   'newChat.botAssets',
   'newChat.webSearch',
+  'newChat.autoTitle',
   'newChat.titleLanguage',
   'newChat.autoRefusalRetryEnabled',
   'newChat.autoRefusalMaxRetries',
@@ -223,7 +229,9 @@ function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId
       );
     const modelId = args.value === null ? null : text(args.value, 'model ID', 100);
     const current = modelWorkspace(store);
-    const role = setting.slice('global.'.length, -'Model'.length) as WorkspaceModelRole;
+    const rawRole = setting.slice('global.'.length, -'Model'.length) as WorkspaceModelRole;
+    const role: WorkspaceModelRole =
+      rawRole === 'context' || rawRole === 'script' || rawRole === 'title' ? 'auxiliary' : rawRole;
     const routes = { ...current.routes };
     const ref = modelId === null ? null : { id: modelId };
     const optional: Record<string, unknown> = {};

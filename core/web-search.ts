@@ -59,14 +59,17 @@ export function webSearchCapability(protocol: ProviderProtocol, modelId = '') {
 }
 
 export function resolveMainWebSearchTarget(
-  profile?: Pick<ProfileSnapshot, 'models' | 'selectionRevisionModel' | 'contextModel'> & {
+  profile?: Pick<
+    ProfileSnapshot,
+    'models' | 'selectionRevisionModel' | 'auxiliaryModel' | 'contextModel'
+  > & {
     helperModel?: ModelSnapshot;
   }
 ): ModelSnapshot | undefined {
   for (const candidate of [
     profile?.models?.main,
     profile?.selectionRevisionModel ?? profile?.helperModel,
-    profile?.contextModel,
+    profile?.auxiliaryModel ?? profile?.contextModel,
   ]) {
     if (!candidate || candidate.enabled === false || !candidate.connection.enabled) continue;
     if (webSearchCapability(candidate.connection.protocol, candidate.modelId).supported) {

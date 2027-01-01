@@ -218,11 +218,25 @@ function readJudgmentSettings(judgment: unknown, prices: unknown) {
 }
 
 function normalizeWorkspaceModels(value: Record<string, unknown>) {
-  if (!Object.hasOwn(value, 'helperModel')) return value;
-  const { helperModel, ...workspace } = value;
-  // An explicit null clears the selection even if an older backup also carries helperModel.
-  if (!Object.hasOwn(workspace, 'selectionRevisionModel'))
-    workspace.selectionRevisionModel = helperModel;
+  let workspace = value;
+  if (Object.hasOwn(workspace, 'helperModel')) {
+    const { helperModel, ...rest } = workspace;
+    workspace = rest;
+    // An explicit null clears the selection even if an older backup also carries helperModel.
+    if (!Object.hasOwn(workspace, 'selectionRevisionModel'))
+      workspace.selectionRevisionModel = helperModel;
+  }
+  if (
+    Object.hasOwn(workspace, 'titleModel') ||
+    Object.hasOwn(workspace, 'contextModel') ||
+    Object.hasOwn(workspace, 'scriptModel')
+  ) {
+    const { titleModel, contextModel, scriptModel, ...rest } = workspace;
+    workspace = rest;
+    if (!Object.hasOwn(workspace, 'auxiliaryModel')) {
+      workspace.auxiliaryModel = scriptModel ?? contextModel ?? titleModel ?? null;
+    }
+  }
   return workspace;
 }
 
@@ -238,11 +252,9 @@ export function validatePromptWorkspace(value: unknown): PromptWorkspace {
     'judgment',
     'judgmentPricing',
     'modelRoutes',
-    'titleModel',
+    'auxiliaryModel',
     'selectionRevisionModel',
     'illustrationPromptModel',
-    'contextModel',
-    'scriptModel',
   ]);
   const policy = record(b.translationPolicy);
   let checkedPolicy: TranslationPolicy;
@@ -276,7 +288,7 @@ export function validatePromptWorkspace(value: unknown): PromptWorkspace {
       ? { mainJudgmentEnabled: b.mainJudgmentEnabled as boolean }
       : {}),
     revision: number(b.revision, 'prompt workspace revision'),
-    titleModel: validateOptionalModelRef(b.titleModel ?? null, 'title model ID'),
+    auxiliaryModel: validateOptionalModelRef(b.auxiliaryModel ?? null, 'auxiliary model ID'),
     selectionRevisionModel: validateOptionalModelRef(
       b.selectionRevisionModel ?? null,
       'selection revision model ID'
@@ -289,8 +301,6 @@ export function validatePromptWorkspace(value: unknown): PromptWorkspace {
           ),
         }
       : {}),
-    contextModel: validateOptionalModelRef(b.contextModel ?? null, 'context model ID'),
-    scriptModel: validateOptionalModelRef(b.scriptModel ?? null, 'script model ID'),
     modelRoutes: validateModelRoutes(
       Object.hasOwn(b, 'modelRoutes') ? b.modelRoutes : emptyModelRoutes()
     ),
@@ -305,10 +315,8 @@ export function defaultPromptWorkspace(): PromptWorkspace {
     judgment: DEFAULT_JUDGMENT_SELECTION,
     mainJudgmentEnabled: false,
     revision: 1,
-    titleModel: null,
+    auxiliaryModel: null,
     selectionRevisionModel: null,
-    contextModel: null,
-    scriptModel: null,
     modelRoutes: emptyModelRoutes(),
     main: builtinCurrentPrompt('main'),
     translation: builtinCurrentPrompt('translation'),
@@ -517,6 +525,73 @@ export function promoteLegacyIllustrationPromptModelIfNeeded(store: Store): void
     .run(JSON.stringify({ ...saved, illustrationPromptModel: legacy }));
 }
 
+export const LEGACY_AUXILIARY_MODEL_MIGRATION_KEY = 'migration:unify-auxiliary-model:v1';
+
+/**
+ * Atomically and idempotently unifies legacy `titleModel`, `contextModel`, and
+ * `scriptModel` into `auxiliaryModel` without bumping `DATABASE_SCHEMA_VERSION`.
+ * Preserves an explicitly disabled auto-title setup (`titleModel === null` while
+ * another auxiliary role was configured) by setting `autoTitle: false` when
+ * `chat-generation-defaults` has no explicit `autoTitle` yet.
+ */
+export function migrateLegacyAuxiliaryModelsOnce(store: Store): void {
+  const done = store.db
+    .prepare('SELECT 1 FROM app_metadata WHERE key=?')
+    .get(LEGACY_AUXILIARY_MODEL_MIGRATION_KEY);
+  if (done) return;
+  store.transaction(() => {
+    const inside = store.db
+      .prepare('SELECT 1 FROM app_metadata WHERE key=?')
+      .get(LEGACY_AUXILIARY_MODEL_MIGRATION_KEY);
+    if (inside) return;
+    const row = store.db.prepare('SELECT body FROM prompt_workspace WHERE id=1').get() as
+      | { body?: unknown }
+      | undefined;
+    if (row && typeof row.body === 'string') {
+      try {
+        const saved = JSON.parse(row.body) as Record<string, unknown>;
+        const hasExplicitAuxiliary =
+          Object.hasOwn(saved, 'auxiliaryModel') && saved.auxiliaryModel !== undefined;
+        const hasLegacy =
+          Object.hasOwn(saved, 'titleModel') ||
+          Object.hasOwn(saved, 'contextModel') ||
+          Object.hasOwn(saved, 'scriptModel');
+        if (!hasExplicitAuxiliary && hasLegacy) {
+          const titleVal = saved.titleModel ?? null;
+          const contextVal = saved.contextModel ?? null;
+          const scriptVal = saved.scriptModel ?? null;
+          const promoted = scriptVal ?? contextVal ?? titleVal ?? null;
+          if (titleVal === null && (scriptVal !== null || contextVal !== null)) {
+            const genRow = store.db
+              .prepare("SELECT value FROM app_metadata WHERE key='chat-generation-defaults'")
+              .get() as { value?: unknown } | undefined;
+            const parsedGen =
+              genRow && typeof genRow.value === 'string'
+                ? (JSON.parse(genRow.value) as Record<string, unknown>)
+                : {};
+            if (!Object.hasOwn(parsedGen, 'autoTitle')) {
+              store.db
+                .prepare(
+                  "INSERT INTO app_metadata(key,value) VALUES('chat-generation-defaults',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value"
+                )
+                .run(JSON.stringify({ ...parsedGen, autoTitle: false }));
+            }
+          }
+          const { titleModel: _t, contextModel: _c, scriptModel: _s, ...rest } = saved;
+          store.db
+            .prepare('UPDATE prompt_workspace SET body=? WHERE id=1')
+            .run(JSON.stringify({ ...rest, auxiliaryModel: promoted }));
+        }
+      } catch {
+        // ignore malformed legacy row
+      }
+    }
+    store.db
+      .prepare("INSERT OR IGNORE INTO app_metadata(key,value) VALUES(?,'1')")
+      .run(LEGACY_AUXILIARY_MODEL_MIGRATION_KEY);
+  });
+}
+
 export function promptWorkspace(store: Store): PromptWorkspace {
   const saved = savedWorkspace(store);
   const judgment = readJudgmentSettings(saved.judgment, saved.judgmentPricing);
@@ -528,20 +603,27 @@ export function promptWorkspace(store: Store): PromptWorkspace {
         'illustration prompt model ID'
       )
     : readLegacyIllustrationPromptModel(store);
+  const hasExplicitAuxiliary =
+    Object.hasOwn(saved, 'auxiliaryModel') && saved.auxiliaryModel !== undefined;
+  const auxiliaryModel = validateOptionalModelRef(
+    hasExplicitAuxiliary
+      ? (saved.auxiliaryModel ?? null)
+      : (saved.scriptModel ?? saved.contextModel ?? saved.titleModel ?? null),
+    'auxiliary model ID'
+  );
+  const { titleModel: _t, contextModel: _c, scriptModel: _s, ...cleanSaved } = saved;
   return {
-    ...saved,
+    ...cleanSaved,
     judgment: judgment.selection,
     judgmentPricing: judgment.prices,
     main: resolveSelection(store, saved.main, 'main'),
     translation: resolveSelection(store, saved.translation, 'translation'),
-    titleModel: validateOptionalModelRef(saved.titleModel ?? null, 'title model ID'),
+    auxiliaryModel,
     selectionRevisionModel: validateOptionalModelRef(
       saved.selectionRevisionModel ?? null,
       'selection revision model ID'
     ),
     illustrationPromptModel,
-    contextModel: validateOptionalModelRef(saved.contextModel ?? null, 'context model ID'),
-    scriptModel: validateOptionalModelRef(saved.scriptModel ?? null, 'script model ID'),
     modelRoutes: Object.hasOwn(saved, 'modelRoutes')
       ? validateModelRoutes(saved.modelRoutes)
       : emptyModelRoutes(),
@@ -616,17 +698,16 @@ function validateModelRoutes(value: unknown): ModelWorkspace['routes'] {
 }
 export function modelWorkspace(store: Store): ModelWorkspace {
   const current = promptWorkspace(store);
+  const auxiliaryModel = workspaceModelRef(current, 'auxiliary');
   return {
     judgment: current.judgment,
     judgmentPricing: current.judgmentPricing ?? [],
     mainJudgmentEnabled: current.mainJudgmentEnabled === true,
     mainJudgmentThreshold: mainJudgmentThreshold(current.mainJudgmentThreshold),
     revision: current.revision,
-    titleModel: workspaceModelRef(current, 'title'),
+    auxiliaryModel,
     selectionRevisionModel: workspaceModelRef(current, 'selectionRevision'),
     illustrationPromptModel: workspaceModelRef(current, 'illustrationPrompt'),
-    contextModel: workspaceModelRef(current, 'context'),
-    scriptModel: workspaceModelRef(current, 'script'),
     routes: current.modelRoutes,
     translationPolicy: current.translationPolicy,
   };
@@ -682,25 +763,26 @@ export function updateModelWorkspace(store: Store, input: UpdateModelWorkspace):
           ? (input.routes.translation ?? null)
           : prior.modelRoutes.translation,
     };
+    const hasLegacyAuxiliaryInput =
+      Object.hasOwn(input, 'scriptModel') ||
+      Object.hasOwn(input, 'contextModel') ||
+      Object.hasOwn(input, 'titleModel');
+    const nextAuxiliary = Object.hasOwn(input, 'auxiliaryModel')
+      ? (input.auxiliaryModel ?? null)
+      : hasLegacyAuxiliaryInput
+        ? (input.scriptModel ?? input.contextModel ?? input.titleModel ?? null)
+        : (prior.auxiliaryModel ?? null);
     const next = validatePromptWorkspace({
       ...prior,
       ...(Object.hasOwn(input, 'judgment') ? { judgment: input.judgment } : {}),
       ...(Object.hasOwn(input, 'judgmentPricing')
         ? { judgmentPricing: input.judgmentPricing }
         : {}),
-      titleModel: Object.hasOwn(input, 'titleModel')
-        ? (input.titleModel ?? null)
-        : (prior.titleModel ?? null),
+      auxiliaryModel: nextAuxiliary,
       selectionRevisionModel: Object.hasOwn(input, 'selectionRevisionModel')
         ? (input.selectionRevisionModel ?? null)
         : (prior.selectionRevisionModel ?? null),
       ...(keepIllustrationPrompt ? { illustrationPromptModel: nextIllustrationPrompt } : {}),
-      contextModel: Object.hasOwn(input, 'contextModel')
-        ? (input.contextModel ?? null)
-        : (prior.contextModel ?? null),
-      scriptModel: Object.hasOwn(input, 'scriptModel')
-        ? (input.scriptModel ?? null)
-        : (prior.scriptModel ?? null),
       modelRoutes: nextRoutes,
       translationPolicy:
         input.translationPolicy !== undefined ? input.translationPolicy : prior.translationPolicy,
@@ -714,7 +796,7 @@ export function updateModelWorkspace(store: Store, input: UpdateModelWorkspace):
     });
     for (const role of Object.keys(emptyModelRoutes()) as (keyof ModelWorkspace['routes'])[])
       assertModelSelection(store.product, next.modelRoutes[role], prior.modelRoutes[role]);
-    assertModelSelection(store.product, next.titleModel ?? null, prior.titleModel ?? null);
+    assertModelSelection(store.product, next.auxiliaryModel ?? null, prior.auxiliaryModel ?? null);
     assertModelSelection(
       store.product,
       next.selectionRevisionModel ?? null,
@@ -727,8 +809,6 @@ export function updateModelWorkspace(store: Store, input: UpdateModelWorkspace):
         priorIllustrationPrompt
       );
     }
-    assertModelSelection(store.product, next.contextModel ?? null, prior.contextModel ?? null);
-    assertModelSelection(store.product, next.scriptModel ?? null, prior.scriptModel ?? null);
     const judgment = next.judgment;
     let judgmentConnectionProtocol: string | undefined;
     if (

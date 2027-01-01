@@ -74,6 +74,7 @@ export const updateModelWorkspaceInput = z.strictObject({
   mainJudgmentThreshold: z.unknown().optional(),
   judgment: z.unknown().optional(),
   judgmentPricing: z.unknown().optional(),
+  auxiliaryModel: optionalModel,
   titleModel: optionalModel,
   selectionRevisionModel: optionalModel,
   illustrationPromptModel: optionalModel,

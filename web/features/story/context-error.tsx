@@ -18,7 +18,7 @@ const contextFailures = {
   CONTEXT_FIXED_INPUT_TOO_LARGE:
     '고정된 입력만으로 모델의 컨텍스트 한도를 넘었어요. 프롬프트와 첨부 자료를 줄이거나 입력 한도가 더 큰 모델을 선택해 주세요.',
   CONTEXT_TOOL_COMPACTION_FIXED_INPUT_TOO_LARGE:
-    '도구 결과 정리 모델의 입력 한도가 너무 작아 정리할 수 없어요. 입력 한도가 더 큰 도구 결과 정리 모델을 선택해 주세요.',
+    '보조 모델의 입력 한도가 너무 작아 도구 결과를 정리할 수 없어요. 입력 한도가 더 큰 보조 모델을 선택해 주세요.',
   CONTEXT_DEPENDENCIES_CHANGED:
     '컨텍스트를 준비하는 동안 장면이나 설정이 바뀌었어요. 다시 요청해 주세요.',
   CONTEXT_SOURCE_HASH_MISMATCH:

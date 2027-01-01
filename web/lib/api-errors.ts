@@ -12,6 +12,8 @@ function requiredModelLabel(role: unknown) {
       return '본문';
     case 'translation':
       return '번역';
+    case 'auxiliary':
+      return '보조';
     case 'context':
       return '도구 결과 정리';
     case 'script':
