@@ -1,10 +1,6 @@
 import { providerEndpoints } from '#contracts';
-import { useState } from 'react';
-import { JEV_PROVIDER_DEFINITION } from '../../../core/jev-provider.js';
 import type { Library } from '../../../core/product.js';
 import { callEndpoint } from '../../lib/api.js';
-import { readOptionalStorage, writeOptionalStorage } from '../../lib/optional-storage.js';
-import { storageKeys } from '../../lib/storage-keys.js';
 import { DownIcon, DragHandleIcon, UpIcon } from '../../ui/ui-icons.js';
 import { useReorderableList } from '../../ui/useReorderableList.js';
 
@@ -20,14 +16,12 @@ function parseReorderKey(key: string): { kind: 'connection' | 'model'; id: strin
 
 export function useProviderDisplayOrder({
   library,
-  hasJev,
   busy,
   filter,
   perform,
   onMessage,
 }: {
   library: Library;
-  hasJev: boolean;
   busy: boolean;
   filter: string;
   perform: (
@@ -37,10 +31,6 @@ export function useProviderDisplayOrder({
   ) => Promise<boolean>;
   onMessage: (message: string | null) => void;
 }) {
-  const [jevPosition, setJevPosition] = useState(() =>
-    Math.max(0, Number(readOptionalStorage('local', storageKeys.jevDisplayPosition)) || 0)
-  );
-
   const providerIds = library.connections.map((item) => item.id);
   if (
     library.models.some(
@@ -48,8 +38,6 @@ export function useProviderDisplayOrder({
     )
   )
     providerIds.push('missing-provider');
-  if (hasJev)
-    providerIds.splice(Math.min(jevPosition, providerIds.length), 0, JEV_PROVIDER_DEFINITION.id);
 
   function moveDisplay(
     kind: 'connection' | 'model',
@@ -65,22 +53,15 @@ export function useProviderDisplayOrder({
         const regular = next.filter((value) =>
           library.connections.some((item) => item.id === value)
         );
-        if (id !== JEV_PROVIDER_DEFINITION.id) {
-          const index = regular.indexOf(id);
-          const anchor = regular[index + 1] ?? regular[index - 1];
-          if (anchor)
-            await callEndpoint(providerEndpoints.moveConnection, {
-              id,
-              targetId: anchor,
-              position: index < regular.length - 1 ? 'before' : 'after',
-              expectedOrder: library.connections.map((item) => item.id),
-            });
-        }
-        if (hasJev) {
-          const index = next.indexOf(JEV_PROVIDER_DEFINITION.id);
-          setJevPosition(index);
-          writeOptionalStorage('local', storageKeys.jevDisplayPosition, String(index));
-        }
+        const index = regular.indexOf(id);
+        const anchor = regular[index + 1] ?? regular[index - 1];
+        if (anchor)
+          await callEndpoint(providerEndpoints.moveConnection, {
+            id,
+            targetId: anchor,
+            position: index < regular.length - 1 ? 'before' : 'after',
+            expectedOrder: library.connections.map((item) => item.id),
+          });
       } else {
         const model = library.models.find((item) => item.id === id);
         const group = library.models.filter((item) => item.connectionId === model?.connectionId);

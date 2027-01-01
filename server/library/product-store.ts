@@ -37,6 +37,7 @@ import type { Theme } from '../../core/themes.js';
 import {
   VERTEX_GEMINI_DEFAULT_TIMEOUT_MS,
   isGeminiProtocol,
+  isJudgmentOnlyProtocol,
   type Content,
   type ContentRef,
   type ModelSnapshot,
@@ -608,6 +609,9 @@ export class ProductStore {
       throw new HttpError(400, 'Validation connection mismatch');
     const connection = validationConnection ?? this.writable('connection', connectionId);
     const modelId = text(b.modelId, 'model ID', 300);
+    if (isJudgmentOnlyProtocol(connection.protocol) && b.maxOutputTokens === undefined) {
+      b = { ...b, maxOutputTokens: 256 };
+    }
     validateModelGeneration(b, connection.protocol, connection.endpoint);
     const gemini = isGeminiProtocol(connection.protocol);
     const prepared: Omit<ModelPreset, 'id' | 'revision'> = {
@@ -646,8 +650,38 @@ export class ProductStore {
     return { value: prepared, expectedRevision };
   }
   model(value: unknown, id?: string) {
-    const prepared = this.prepareModel(value, id);
-    return this.save('model', prepared.value, id, prepared.expectedRevision);
+    return this.store.transaction(() => {
+      const prepared = this.prepareModel(value, id);
+      const saved = this.saveInTransaction('model', prepared.value, id, prepared.expectedRevision);
+      if (isJudgmentOnlyProtocol(saved.capabilityProtocol)) {
+        const wsRow = this.db.prepare('SELECT body FROM prompt_workspace WHERE id=1').get() as
+          | { body?: unknown }
+          | undefined;
+        if (wsRow && typeof wsRow.body === 'string') {
+          const workspace = JSON.parse(wsRow.body) as {
+            judgment?: {
+              provider?: unknown;
+              connectionId?: unknown;
+              modelId?: unknown;
+              longContext?: unknown;
+            };
+          };
+          if (
+            workspace.judgment?.provider === 'typesafe-compatible' &&
+            workspace.judgment.connectionId === saved.connectionId &&
+            workspace.judgment.modelId === saved.modelId &&
+            (workspace.judgment.longContext === true) !== (saved.longContext === true)
+          ) {
+            if (saved.longContext === true) workspace.judgment.longContext = true;
+            else workspace.judgment.longContext = false;
+            this.db
+              .prepare('UPDATE prompt_workspace SET body=? WHERE id=1')
+              .run(JSON.stringify(workspace));
+          }
+        }
+      }
+      return saved;
+    });
   }
   moveModel(id: string, value: unknown) {
     return this.moveProviderSetting('model', id, value);

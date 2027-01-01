@@ -5,6 +5,7 @@ import { parseVertexEndpoint } from '../../../core/vertex-location.js';
 import { useEffect, useRef } from 'react';
 import {
   isGeminiProtocol,
+  isJudgmentOnlyProtocol,
   supportsBatchExecution,
   type Connection,
 } from '../../../core/product.js';
@@ -47,6 +48,7 @@ export function ProviderModelFields({
   onOpenPricing?: () => void;
 }) {
   const protocol = connection?.protocol;
+  const judgmentOnly = isJudgmentOnlyProtocol(protocol);
   const batchAvailable = supportsBatchExecution(connection);
   const vertex = protocol === 'vertex-gemini-v1',
     codex = protocol === 'codex-app-server-v1';
@@ -79,7 +81,10 @@ export function ProviderModelFields({
   const bottomOptionsError =
     optionsError && optionsError !== vertexDeferredLocationError ? optionsError : null;
   const supportsProviderOptions =
-    protocol !== undefined && protocol !== 'codex-app-server-v1' && protocol !== 'fixture-sse-v1';
+    protocol !== undefined &&
+    !judgmentOnly &&
+    protocol !== 'codex-app-server-v1' &&
+    protocol !== 'fixture-sse-v1';
   const providerOptionsError =
     connection && supportsProviderOptions ? providerOptionsDraftError(value, connection) : null;
   const providerOptionsRef = useRef<HTMLTextAreaElement>(null);
@@ -143,30 +148,44 @@ export function ProviderModelFields({
           checked={value.enabled}
           onChange={(enabled) => update({ enabled })}
         />
-        <h4 className="provider-field-heading full">{'생성 설정'}</h4>
-        <label className={showVerbosity ? 'full' : undefined}>
-          {maxOutputWire ? (
-            <span className="provider-field-label" title={`API: ${maxOutputWire}`}>
-              {codex ? '출력 토큰 예산' : '최대 출력 토큰'}
-            </span>
-          ) : codex ? (
-            '출력 토큰 예산'
-          ) : (
-            '최대 출력 토큰'
-          )}
-          <input
-            aria-label={codex ? '출력 토큰 예산' : '최대 출력 토큰'}
-            type="number"
-            min={1}
-            max={500000}
-            required
-            value={value.maxOutputTokens}
-            onChange={(event) => update({ maxOutputTokens: event.target.value })}
-          />
-          {hints?.maxOutputTokens !== undefined && (
-            <small>{`상한 ${formatNumber(hints.maxOutputTokens)} 토큰`}</small>
-          )}
-        </label>
+        {judgmentOnly ? (
+          <>
+            <h4 className="provider-field-heading full">{'판단 설정'}</h4>
+            <ToggleRow
+              label={'긴 컨텍스트 (262K)'}
+              description={'기본 전체 64k, 질문별 32k에서 확장 262k 토큰으로 늘려요.'}
+              checked={value.longContext}
+              onChange={(longContext) => update({ longContext })}
+            />
+          </>
+        ) : (
+          <>
+            <h4 className="provider-field-heading full">{'생성 설정'}</h4>
+            <label className={showVerbosity ? 'full' : undefined}>
+              {maxOutputWire ? (
+                <span className="provider-field-label" title={`API: ${maxOutputWire}`}>
+                  {codex ? '출력 토큰 예산' : '최대 출력 토큰'}
+                </span>
+              ) : codex ? (
+                '출력 토큰 예산'
+              ) : (
+                '최대 출력 토큰'
+              )}
+              <input
+                aria-label={codex ? '출력 토큰 예산' : '최대 출력 토큰'}
+                type="number"
+                min={1}
+                max={500000}
+                required
+                value={value.maxOutputTokens}
+                onChange={(event) => update({ maxOutputTokens: event.target.value })}
+              />
+              {hints?.maxOutputTokens !== undefined && (
+                <small>{`상한 ${formatNumber(hints.maxOutputTokens)} 토큰`}</small>
+              )}
+            </label>
+          </>
+        )}
         {hints && (
           <ThinkingSelect hints={hints} value={value} onChange={update} full={!showVerbosity} />
         )}

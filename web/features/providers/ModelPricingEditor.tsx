@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { formatNumber, formatDate } from '../../lib/format.js';
 import { protocolServiceTiers } from '../../../core/model-capabilities.js';
 import {
+  isJudgmentOnlyProtocol,
   supportsBatchExecution,
   type Connection,
   type ModelPreset,
@@ -239,6 +240,7 @@ export function ModelPricingEditor({
     });
   }, [openSignal]);
   if (connection?.protocol === 'codex-app-server-v1') return null;
+  const judgmentOnly = isJudgmentOnlyProtocol(connection?.protocol);
   const draft = value.pricing;
   let snapshot: PricingSnapshot | undefined;
   let error = '';
@@ -318,31 +320,33 @@ export function ModelPricingEditor({
           <>
             <RateInputs
               rates={draft.rates}
-              label="Standard"
+              keys={judgmentOnly ? (['input', 'output'] as const) : undefined}
+              label={judgmentOnly ? '판단 모델' : 'Standard'}
               onChange={(rates) => onChange({ ...draft, rates })}
             />
-            {longInput('longContext', 'Standard')}
-            {(protocolServiceTiers(connection?.protocol ?? 'openai-responses-v1')?.includes(
-              'flex'
-            ) ||
-              draft.flexEnabled) && (
-              <>
-                <ToggleRow
-                  label={'Flex 요금 직접 입력'}
-                  checked={draft.flexEnabled}
-                  onChange={(flexEnabled) => onChange({ ...draft, flexEnabled })}
-                />
-                {draft.flexEnabled && (
-                  <RateInputs
-                    rates={draft.flexRates}
-                    label="Flex"
-                    onChange={(flexRates) => onChange({ ...draft, flexRates })}
+            {!judgmentOnly && longInput('longContext', 'Standard')}
+            {!judgmentOnly &&
+              (protocolServiceTiers(connection?.protocol ?? 'openai-responses-v1')?.includes(
+                'flex'
+              ) ||
+                draft.flexEnabled) && (
+                <>
+                  <ToggleRow
+                    label={'Flex 요금 직접 입력'}
+                    checked={draft.flexEnabled}
+                    onChange={(flexEnabled) => onChange({ ...draft, flexEnabled })}
                   />
-                )}
-                {draft.flexEnabled && longInput('flexLongContext', 'Flex')}
-              </>
-            )}
-            {supportsBatchExecution(connection) && (
+                  {draft.flexEnabled && (
+                    <RateInputs
+                      rates={draft.flexRates}
+                      label="Flex"
+                      onChange={(flexRates) => onChange({ ...draft, flexRates })}
+                    />
+                  )}
+                  {draft.flexEnabled && longInput('flexLongContext', 'Flex')}
+                </>
+              )}
+            {!judgmentOnly && supportsBatchExecution(connection) && (
               <>
                 <ToggleRow
                   label={
@@ -419,8 +423,10 @@ export function ModelPricingEditor({
         ) : (
           <PricingSummary
             snapshot={snapshot}
+            rateKeys={judgmentOnly ? (['input', 'output'] as const) : undefined}
             emptyMessage={
               draft.mode === 'manual' &&
+              !judgmentOnly &&
               supportsBatchExecution(connection) &&
               value.executionMode === 'batch' &&
               !draft.batchEnabled

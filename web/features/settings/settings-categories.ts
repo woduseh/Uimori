@@ -188,7 +188,11 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
           aliases: ['새 모델 프리셋', '모델 등록'],
           target: 'addModel',
         },
-        { label: '프로바이더 추가', aliases: ['새 프로바이더 입력'], target: 'providers' },
+        {
+          label: '프로바이더 추가',
+          aliases: ['새 프로바이더 입력', 'TypeSafe AI 연결', 'JEV 연결'],
+          target: 'providers',
+        },
         {
           label: 'API 키와 연결',
           aliases: ['API 키', 'API Key', 'API 연결', 'API 주소', '프로바이더 목록'],

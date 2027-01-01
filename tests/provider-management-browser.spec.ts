@@ -1956,3 +1956,137 @@ test('PMUI21 helper missing-CLI one-click auto-install and in-app Google OAuth c
   expect(submittedCode).toBe('4/0SYNTHETIC_OAUTH_CODE');
   expect(observed.errors).toEqual([]);
 });
+
+test.describe('PMUI22 unified TypeSafe AI / JEV provider registration and judgment assignment', () => {
+  preservePromptWorkspace();
+
+  test('PMUI22 registers TypeSafe AI through standard providers, pre-fills JEV with longContext, assigns judgment provider, and displays judgment test score', async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize({ width: DESKTOP_WIDTH, height: 960 });
+    const title = `PMUI22 TypeSafe ${Date.now()}`;
+    const observed = observe(page);
+
+    await settings(page);
+    await startProviderConnection(page);
+    await page
+      .getByRole('region', { name: '프로바이더 선택', exact: true })
+      .getByRole('button', { name: /TypeSafe AI/ })
+      .click();
+
+    const connectionForm = page.getByRole('form', { name: '프로바이더 편집 양식' });
+    await expect(connectionForm.getByLabel('API 기본 주소')).toHaveValue(
+      'https://api.typesafe.ai/v1'
+    );
+    await connectionForm.getByLabel('프로바이더 이름', { exact: true }).fill(title);
+    await connectionForm.getByLabel('API 키').fill('PMUI22_TYPESAFE_SYNTHETIC_KEY');
+    await connectionForm.getByRole('button', { name: '프로바이더 등록', exact: true }).click();
+
+    await expect(
+      page.getByRole('status').filter({ hasText: `${title} 프로바이더 등록됨` })
+    ).toBeVisible();
+
+    const connection = (await library(request)).connections.find((item) => item.title === title)!;
+    expect(connection).toMatchObject({
+      protocol: 'typesafe-systemone-v1',
+      endpoint: 'https://api.typesafe.ai/v1',
+      enabled: true,
+    });
+
+    const modelForm = page.getByRole('form', { name: '모델 편집 양식' });
+    await expect(modelForm.getByLabel('모델 프리셋 이름', { exact: true })).toHaveValue('JEV');
+    await expect(modelForm.getByLabel('모델 ID', { exact: true })).toHaveValue('jev-latest');
+    await expect(modelForm.getByLabel('Temperature', { exact: true })).toHaveCount(0);
+
+    const modelTitle = `${title} JEV`;
+    await modelForm.getByLabel('모델 프리셋 이름', { exact: true }).fill(modelTitle);
+    const longContextSwitch = modelForm.getByLabel('긴 컨텍스트 (262K)', { exact: true });
+    await expect(longContextSwitch).not.toBeChecked();
+    await longContextSwitch.check();
+
+    const assignJudgment = modelForm.getByRole('checkbox', {
+      name: /등록 후 판단 프로바이더로 바로 지정/,
+    });
+    await expect(assignJudgment).toBeVisible();
+    await assignJudgment.check();
+
+    await modelForm.getByRole('button', { name: '모델 프리셋 등록', exact: true }).click();
+    await expect(
+      page.getByRole('status').filter({
+        hasText: `${modelTitle} 모델 프리셋 등록됨 (판단 프로바이더로 지정됨)`,
+      })
+    ).toBeVisible();
+
+    const savedModel = (await library(request)).models.find((item) => item.title === modelTitle)!;
+    expect(savedModel).toMatchObject({
+      connectionId: connection.id,
+      modelId: 'jev-latest',
+      longContext: true,
+      enabled: true,
+    });
+
+    const workspaceAfter = await api<ModelWorkspace>(request, '/model-workspace');
+    expect(workspaceAfter.judgment).toEqual({
+      provider: 'typesafe-compatible',
+      connectionId: connection.id,
+      modelId: 'jev-latest',
+      images: false,
+      longContext: true,
+    });
+
+    // Standard model test shows judgment-specific confirmation and score
+    await page.route(`**/api/provider-management/models/${savedModel.id}/test`, (route) =>
+      route.fulfill({
+        status: 202,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: 'synthetic-jev-test',
+          modelId: savedModel.id,
+          modelRevision: savedModel.revision,
+          providerModelId: savedModel.modelId,
+          connectionId: connection.id,
+          createdAt: '2026-09-07T00:00:00.000Z',
+          finishedAt: '2026-09-07T00:00:00.020Z',
+          status: 'completed',
+          text: JSON.stringify({ scores: { relevant: 0.875 } }),
+          truncated: false,
+          latencyMs: 20,
+          error: null,
+          usage: { inputTokens: 120, outputTokens: 4, costUsd: null },
+        } satisfies ProviderTestStatus),
+      })
+    );
+    await page.getByLabel('프로바이더와 모델 검색').fill(modelTitle);
+    await expect(
+      page.getByRole('article', { name: `${modelTitle} 모델`, exact: true })
+    ).toContainText('긴 컨텍스트 (262K)');
+    await revealProviderDiagnostics(page, modelTitle);
+    await page.getByRole('button', { name: `${modelTitle} 응답 테스트`, exact: true }).click();
+    const testRegion = page.getByRole('region', {
+      name: `${modelTitle} 응답 테스트 결과`,
+      exact: true,
+    });
+    await expect(testRegion).toContainText('판단 응답을 확인했어요.');
+    await expect(testRegion).toContainText('예제 관련성: 87.5%');
+
+    // Verify 역할별 모델: excluded from 본문 모델, selected under 판단 프로바이더 with 긴 컨텍스트 checked
+    await selectSettingsSection(page, '역할별 모델');
+    const roleEditor = page.getByRole('region', { name: '역할별 모델 설정', exact: true });
+    await expect(
+      roleEditor
+        .getByLabel('본문 모델', { exact: true })
+        .locator(`option[value="${savedModel.id}"]`)
+    ).toHaveCount(0);
+    await roleEditor.locator('summary').filter({ hasText: '판단 프로바이더' }).click();
+    await expect(roleEditor.getByLabel('판단 프로바이더', { exact: true })).toHaveValue(
+      'typesafe-compatible'
+    );
+    await expect(roleEditor.getByLabel('연결', { exact: true })).toHaveValue(connection.id);
+    await expect(roleEditor.getByLabel('모델 ID', { exact: true })).toHaveValue('jev-latest');
+    await expect(roleEditor.getByLabel('긴 컨텍스트 (262K)', { exact: true })).toBeChecked();
+
+    expect(observed.errors).toEqual([]);
+    expect(observed.generations).toEqual([]);
+  });
+});

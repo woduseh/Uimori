@@ -13,8 +13,15 @@ export const PROVIDER_PROTOCOLS = [
   'deepseek-chat-v1',
   'openai-chat-v1',
   'codex-app-server-v1',
+  'typesafe-systemone-v1',
 ] as const;
 export type ProviderProtocol = (typeof PROVIDER_PROTOCOLS)[number];
+export const TYPESAFE_API_ENDPOINT = 'https://api.typesafe.ai/v1';
+export function isJudgmentOnlyProtocol(
+  protocol: string | undefined
+): protocol is 'typesafe-systemone-v1' {
+  return protocol === 'typesafe-systemone-v1';
+}
 export type OpenAIProtocol = Extract<ProviderProtocol, 'openai-responses-v1' | 'openai-chat-v1'>;
 export function isOpenAIProtocol(protocol: string | undefined): protocol is OpenAIProtocol {
   return protocol === 'openai-responses-v1' || protocol === 'openai-chat-v1';
@@ -67,6 +74,7 @@ export type ModelGeneration = {
   serviceTier?: string;
   cacheMode?: 'disabled' | 'explicit' | 'automatic';
   cacheTtl?: '5m' | '30m' | '1h';
+  longContext?: boolean;
 };
 export {
   NATIVE_WORK_FORMAT,
@@ -370,6 +378,7 @@ export function validateProviderEndpoint(protocol: ProviderProtocol, value: stri
       throw new Error('BLOCKED_METADATA_ENDPOINT');
     return geminiUrl.href.replace(/\/$/u, '');
   }
+  if (protocol === 'typesafe-systemone-v1' && !value.trim()) return TYPESAFE_API_ENDPOINT;
   const url = new URL(value);
   if (url.username || url.password || url.search || url.hash) throw new Error('INVALID_ENDPOINT');
   if (protocol === 'fixture-sse-v1') {
@@ -380,5 +389,6 @@ export function validateProviderEndpoint(protocol: ProviderProtocol, value: stri
   if (!['http:', 'https:'].includes(url.protocol)) throw new Error('HTTP_ENDPOINT_REQUIRED');
   if (isBlockedCloudMetadataHostname(url.hostname)) throw new Error('BLOCKED_METADATA_ENDPOINT');
   const normalized = url.href.replace(/\/$/u, '');
+  if (protocol === 'typesafe-systemone-v1') return normalized.replace(/\/systemone$/u, '');
   return normalized;
 }

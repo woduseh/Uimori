@@ -19,6 +19,7 @@ const PARAMETER_KEYS = [
   'reasoningContext',
   'cacheMode',
   'cacheTtl',
+  'longContext',
 ] as const;
 type ParameterKey = (typeof PARAMETER_KEYS)[number];
 

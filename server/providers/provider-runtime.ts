@@ -29,7 +29,6 @@ import { illustrationJob } from '../illustration/illustrations.js';
 import { NOVELAI_CREDENTIAL_ID } from '../illustration/illustration-settings.js';
 import { readImage } from '../illustration/image-storage.js';
 import { validateTranslationJudgmentWire } from '../execution/translation-judgment.js';
-import { JevCredentialStore } from '../execution/jev-credentials.js';
 import { assertJudgmentRuntimeWire, judgmentRuntime } from '../execution/judgment-runtime.js';
 import { runTranslationJob } from '../execution/translation-executor.js';
 import { record } from '../request-validation.js';
@@ -68,7 +67,6 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
     if (job.kind === 'translation') requireModel(snapshot.profile?.models.translation, job.kind);
   };
   const credentials = new VertexCredentialStore(store.db);
-  const jevCredentials = new JevCredentialStore(store.db);
   const codex = options.codexRuntime ?? new CodexRuntime(options.dbPath, options.codex);
   const authorizeCodex = (connection: ProviderConnection) => {
     const current = store.product.stored('connection', connection.id);
@@ -223,7 +221,7 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
       let translationStream: ReturnType<ResponseStreamStore['createWriter']> | undefined;
       try {
         const queued = store.job(id);
-        const judgment = judgmentRuntime(store, jevCredentials.resolve);
+        const judgment = judgmentRuntime(store);
         const chatId = queued.chatId;
         const batchPollIntervalMs = options.batchPollIntervalMs ?? (options.testMode ? 5 : 10_000);
         const providerBatch =
@@ -331,7 +329,6 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
       return runIllustrationJob(store, id, owner, {
         signal,
         withGeneratorSlot,
-        resolveJevCredential: jevCredentials.resolve,
         resolveCredential,
         resolveComfyCredential: (name) => process.env[name],
         resolveNovelAIToken: () => new CredentialStore(store.db).get(NOVELAI_CREDENTIAL_ID),
@@ -356,7 +353,6 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
 
   return {
     credentials,
-    jevCredentials,
     codex,
     requireModel,
     requireRequestModel,

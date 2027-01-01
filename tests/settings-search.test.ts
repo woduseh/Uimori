@@ -65,6 +65,12 @@ describe('settings search', () => {
     ])
       expect(searchSettings(app, query)[0]?.label, query).toBe(expected);
     expect(searchSettings(app, '문장 다듬기')[0]?.target).toBe('selectionRevisionModel');
+    for (const query of ['JEV', 'TypeSafe', 'TypeSafe AI']) {
+      expect(searchSettings(app, query)[0]?.target, query).toBe('judge');
+    }
+    for (const query of ['TypeSafe AI 연결', 'JEV 연결']) {
+      expect(searchSettings(app, query)[0]?.target, query).toBe('providers');
+    }
     for (const query of ['작품 스크립트', 'askAux', '인물 프로필 추출']) {
       expect(searchSettings(app, query)[0]?.target, query).toBe('script');
     }

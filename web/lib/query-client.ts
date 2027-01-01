@@ -106,7 +106,6 @@ export const queryKeys = {
   push: (clientId: string) => ['push', clientId] as const,
   codexRuntime: ['codex-runtime'] as const,
   agentCliUpdates: ['agent-cli-updates'] as const,
-  jev: ['jev'] as const,
   providerTest: (id: string) => ['provider-test', id] as const,
   connectionCatalog: (id: string, revision: number, updatedAt: string) =>
     ['connection-catalog', id, revision, updatedAt] as const,

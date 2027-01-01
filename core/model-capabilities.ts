@@ -22,6 +22,7 @@ export const GENERATION_KEYS = [
   'serviceTier',
   'cacheMode',
   'cacheTtl',
+  'longContext',
 ] as const;
 export type ModelCapability = Readonly<{
   id: string;
@@ -264,6 +265,24 @@ const capabilities: readonly ModelCapability[] = [
       'https://platform.claude.com/docs/en/models/opus-5-5/whats-new-opus-5-5',
     ],
   },
+  ...(
+    [
+      ['jev-latest', 'JEV (최신)'],
+      ['jev-1.14', 'JEV 1.14'],
+      ['jev-1.13', 'JEV 1.13'],
+    ] as const
+  ).map(
+    ([id, name]): ModelCapability => ({
+      id,
+      name,
+      protocol: 'typesafe-systemone-v1',
+      maxOutputTokens: 256,
+      temperature: false,
+      topP: false,
+      stopSequences: false,
+      sources: ['https://docs.typesafe.ai/models'],
+    })
+  ),
 ];
 // https://aistudio.google.com/docs/mid-conversation-instructions (2026-12-08):
 // Interactions API system_input is supported only on gemini-4-carbon, gemini-4-neon,
@@ -573,6 +592,7 @@ export function validateGenerationShape(value: unknown): asserts value is ModelG
   )
     reject();
   if (g.structuredOutput !== undefined && typeof g.structuredOutput !== 'boolean') reject();
+  if (g.longContext !== undefined && typeof g.longContext !== 'boolean') reject();
   const enums = { ...PROTOCOL_OPTION_VALUES, cacheTtl: ['5m', '30m', '1h'] } as const;
   for (const [key, values] of Object.entries(enums))
     if (

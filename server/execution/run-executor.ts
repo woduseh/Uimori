@@ -36,10 +36,9 @@ import {
   loreSelectionAttemptInputHashes,
   selectedLoreReceiptTokens,
 } from '../story/lore-selection.js';
-import { JudgmentError, readJudgmentRequest } from './judgment.js';
+import { JudgmentError, readJudgmentRequest, type JudgmentHooks } from './judgment.js';
 import { judgmentRuntime, assertJudgmentRuntimeWire } from './judgment-runtime.js';
 import { judgeMainRefusal, mainJudgmentInput, validateMainJudgmentWire } from './main-judgment.js';
-import { JevCredentialStore } from './jev-credentials.js';
 import { hasNativeEditRequestHook } from '../../core/creative-preset.js';
 import { resolveMainWebSearchTarget } from '../../core/web-search.js';
 import { isBatchProtocol } from '../../core/product.js';
@@ -70,7 +69,7 @@ type RunExecutorDependencies = {
   executeCodex: MainHooks['executeCodex'];
   executeCodexAgent: MainHooks['executeCodexAgent'];
   batchPollIntervalMs?: number;
-  jevCredential: JevCredentialStore['resolve'];
+  jevCredential?: JudgmentHooks['credential'];
   publish: (chatId: string) => void;
   afterSource: (runId: string, sourceId: string, replacedSourceId?: string) => void;
 };

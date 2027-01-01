@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
-import { JEV_PROVIDER_DEFINITION } from '../../../core/jev-provider.js';
 import type { LibraryConnection, ProviderProtocol } from '../../../core/product.js';
-import { PROVIDER_CHOICES } from '../../../core/provider-definitions.js';
+import { PROVIDER_DEFINITIONS } from '../../../core/provider-definitions.js';
 import {
   isVertexInteractionsLocation,
   parseVertexEndpoint,
@@ -25,12 +24,9 @@ export function ProviderConnectionsSection({
   connections,
   modelCounts,
   totalConnections,
-  hasJev,
-  jevMatches,
   busy,
   testMode,
   displayOrder,
-  onOpenJev,
   onShowConnection,
   onStartModelFor,
   onRefreshCatalog,
@@ -42,12 +38,9 @@ export function ProviderConnectionsSection({
   connections: LibraryConnection[];
   modelCounts: ReadonlyMap<string, number>;
   totalConnections: number;
-  hasJev: boolean;
-  jevMatches: boolean;
   busy: boolean;
   testMode: boolean;
   displayOrder: ProviderDisplayOrder;
-  onOpenJev: () => void;
   onShowConnection: (item: LibraryConnection, copy?: boolean) => void;
   onStartModelFor: (item: LibraryConnection) => void;
   onRefreshCatalog: (item: LibraryConnection) => void;
@@ -58,42 +51,10 @@ export function ProviderConnectionsSection({
   const { providerIds, canReorderConnections, dragAttributes, dragHandle, orderMenu } =
     displayOrder;
 
-  const jevConnectionRow = jevMatches ? (
-    <article
-      key={JEV_PROVIDER_DEFINITION.id}
-      className="provider-saved-item"
-      aria-label={'TypeSafe AI 프로바이더'}
-      {...dragAttributes('connection', JEV_PROVIDER_DEFINITION.id)}
-    >
-      <div className="provider-item-heading">
-        {dragHandle('connection', JEV_PROVIDER_DEFINITION.id, canReorderConnections)}
-        <button
-          type="button"
-          className="provider-item-open secondary"
-          disabled={busy}
-          aria-label={'TypeSafe AI 프로바이더 수정'}
-          data-provider-id={JEV_PROVIDER_DEFINITION.id}
-          onClick={onOpenJev}
-        >
-          <strong>TypeSafe AI</strong>
-          <span className="provider-item-subtitle">{'모델 1개'}</span>
-        </button>
-        <ActionMenu label={'TypeSafe AI 프로바이더 메뉴'}>
-          <button type="button" className="secondary" disabled={busy} onClick={onOpenJev}>
-            <ConnectionIcon size={18} aria-hidden="true" />
-            {'연결 설정'}
-          </button>
-          {orderMenu('connection', JEV_PROVIDER_DEFINITION.id)}
-        </ActionMenu>
-      </div>
-    </article>
-  ) : null;
-
   return (
     <section hidden={hidden} aria-label={'저장한 프로바이더'}>
       <div className="connection-list provider-saved-list settings-group-body">
         {providerIds.map((id) => {
-          if (id === JEV_PROVIDER_DEFINITION.id) return jevConnectionRow;
           const item = connections.find((value) => value.id === id);
           if (!item) return null;
           const vertexLocation =
@@ -197,7 +158,7 @@ export function ProviderConnectionsSection({
           );
         })}
 
-        {connections.length === 0 && !jevMatches && (totalConnections > 0 || hasJev) && (
+        {connections.length === 0 && totalConnections > 0 && (
           <EmptyState
             role="status"
             title={'검색 조건에 맞는 프로바이더가 없어요.'}
@@ -216,32 +177,30 @@ export function ProviderConnectionsSection({
 export function ProviderTemplatePicker({
   busy,
   testMode,
-  onOpenJev,
   onStartProvider,
 }: {
   busy: boolean;
   testMode: boolean;
-  onOpenJev: () => void;
   onStartProvider: (protocol: ProviderProtocol) => void;
 }) {
   return (
     <section className="provider-selection" aria-label={'프로바이더 선택'}>
       <div className="provider-template-grid">
-        {PROVIDER_CHOICES.filter((item) => item.id !== 'fixture-sse-v1').map((item) => (
+        {PROVIDER_DEFINITIONS.filter((item) => item.id !== 'fixture-sse-v1').map((item) => (
           <button
             type="button"
             className="secondary provider-template"
             key={item.id}
             disabled={busy}
-            onClick={() => (item.kind === 'judgment' ? onOpenJev() : onStartProvider(item.id))}
+            onClick={() => onStartProvider(item.id)}
           >
             <span className="provider-template-icon">
               <ConnectionIcon size={20} />
             </span>
-            <strong>{item.kind === 'judgment' ? item.label : providerLabel(item.id)}</strong>
+            <strong>{providerLabel(item.id)}</strong>
             <small>
-              {item.kind === 'judgment'
-                ? '서버 API 키 인증'
+              {item.id === 'typesafe-systemone-v1'
+                ? '판단 전용, 서버 API 키 인증'
                 : item.id === 'codex-app-server-v1'
                   ? '개인 ChatGPT 구독, 서버 실행'
                   : item.id === 'vertex-gemini-v1'

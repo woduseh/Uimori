@@ -14,9 +14,20 @@ export type JudgmentProvider = 'typesafe' | ExternalJudgmentProvider;
 
 export type JudgmentPricing = Extract<ModelPricing, { mode: 'manual' }>;
 
+export type JudgmentRuntimeSettings = {
+  images: boolean;
+  longContext: boolean;
+};
+
 export type JudgmentSelection =
   | { provider: 'typesafe' }
-  | { provider: ExternalJudgmentProvider; connectionId: string; modelId: string; images: boolean };
+  | {
+      provider: ExternalJudgmentProvider;
+      connectionId: string;
+      modelId: string;
+      images: boolean;
+      longContext?: boolean;
+    };
 
 export type JudgmentPriceTarget = {
   provider: JudgmentProvider;
@@ -113,6 +124,12 @@ export function isJudgmentConnection(
     return (
       connection.protocol === 'google-gemini-v1' &&
       endpoint === 'https://generativelanguage.googleapis.com/v1beta'
+    );
+  if (provider === 'typesafe-compatible')
+    return (
+      connection.protocol === 'typesafe-systemone-v1' ||
+      openAIProtocol ||
+      connection.protocol === 'vercel-chat-v1'
     );
   return openAIProtocol || connection.protocol === 'vercel-chat-v1';
 }
