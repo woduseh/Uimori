@@ -279,6 +279,7 @@ export const settingsManageTool: MultiActionToolDef<
       handler: (args, ctx) =>
         readHelperOptions(ctx.store, ctx.requireChatId(args), omitChatAndAction(args)),
     },
+    /** @deprecated One-off option staging (`options_update`) is scheduled for removal in v2.0; use `options_fix`. */
     options_update: {
       effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {

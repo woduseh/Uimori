@@ -1,6 +1,7 @@
 import { SettingLabel, settingFields } from '../settings/setting-fields.js';
 import { ChevronRight } from 'lucide-react';
 import { LoadingState } from '../../ui/LoadingState.js';
+import { Badge } from '../../ui/Badge.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import {
@@ -400,12 +401,6 @@ export function ModelWorkspaceEditor({
           <legend>{'보조 작업'}</legend>
           <div className="settings-group-body">
             {selector(
-              'selectionRevisionModel',
-              draft.selectionRevisionModel ?? null,
-              (ref) => change({ ...draft, selectionRevisionModel: ref }),
-              '본문에서 선택한 문장 다듬기용'
-            )}
-            {selector(
               'illustrationPrompt',
               draft.illustrationPromptModel ?? null,
               (ref) => change({ ...draft, illustrationPromptModel: ref }),
@@ -417,6 +412,52 @@ export function ModelWorkspaceEditor({
               (ref) => change({ ...draft, auxiliaryModel: ref }),
               '채팅과 장면 제목, 도구 결과 정리, 작품 스크립트(askAux), 카드 Lua, 인물 외형 추출, 웹 검색 폴백용'
             )}
+            {(draft.selectionRevisionModel || draft.base.selectionRevisionModel) &&
+              (() => {
+                const selected = draft.selectionRevisionModel ?? null;
+                const model = library.models.find((item) => item.id === selected?.id);
+                return (
+                  <div className="settings-row model-role-setting">
+                    <div className="settings-row-copy">
+                      <span className="ui-meta-row">
+                        <strong>{'선택 문장 수정 모델'}</strong>
+                        <Badge tone="warning">{'v2.0 제거 예정'}</Badge>
+                      </span>
+                      <small>
+                        {selected
+                          ? model
+                            ? `현재 지정: ${model.title} (선택 문장 AI 수정 기능은 종료되었어요. 해제 후 저장해 정리할 수 있어요.)`
+                            : '삭제되었거나 확인할 수 없는 모델이 지정되어 있어요. 해제 후 저장해 정리할 수 있어요.'
+                          : '저장하면 선택 문장 수정 모델 지정이 해제돼요.'}
+                      </small>
+                    </div>
+                    <div className="settings-row-control">
+                      {selected ? (
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => change({ ...draft, selectionRevisionModel: null })}
+                        >
+                          {'해제'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() =>
+                            change({
+                              ...draft,
+                              selectionRevisionModel: draft.base.selectionRevisionModel ?? null,
+                            })
+                          }
+                        >
+                          {'되돌리기'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
             {(() => {
               const effective =
                 suggestionModelDraft ??

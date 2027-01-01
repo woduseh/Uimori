@@ -199,6 +199,7 @@ export class ChatOptionsStore {
   private assertBinding(binding: OptionBinding, state: ChatOptionState): void {
     if (!isDeepStrictEqual(binding, state.binding)) throw new AppError(409, 'REVISION_CONFLICT');
   }
+  /** @deprecated One-off option staging (`chat_option_pending`) is scheduled for removal in v2.0. */
   stage(chatId: string, command: ChatOptionsCommand, requestId: string): ChatOptionState {
     return this.write(chatId, command, 'oneoff', requestId, (body, state) => {
       this.assertBinding(body.binding, state);
@@ -219,6 +220,7 @@ export class ChatOptionsStore {
     });
   }
 
+  /** @deprecated One-off option staging (`chat_option_pending`) is scheduled for removal in v2.0. */
   cancel(
     chatId: string,
     pendingId: string,

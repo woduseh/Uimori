@@ -14,6 +14,7 @@ const LANGUAGE_NAMES: Record<InputTranslationLanguage, { label: string; name: st
   de: { label: '독일어', name: 'German' },
   es: { label: '스페인어', name: 'Spanish' },
 };
+/** @deprecated Composer input translation (`translateInput`) is scheduled for removal in v2.0. */
 export const INPUT_TRANSLATION_LANGUAGES = INPUT_TRANSLATION_LANGUAGE_CODES.map((code) => ({
   code,
   ...LANGUAGE_NAMES[code],

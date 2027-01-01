@@ -69,7 +69,6 @@ export const settingFields = {
   themeManage: ['테마 관리', '테마 파일'],
   main: ['본문 모델', '원문 모델', '창작 모델', '작문 모델'],
   translation: ['번역 모델'],
-  selectionRevisionModel: ['선택 문장 수정 모델', '문장 다듬기'],
   illustrationPrompt: ['삽화 프롬프트 모델'],
   auxiliary: [
     '보조 모델',
@@ -128,10 +127,8 @@ export const settingFields = {
   userNotes: ['사용자 메모와 정정', '메모', '내 메모', '가져온 기억'],
   note: ['작가 노트', '작가 메모', '작노', 'author note'],
   aux: ['작품 스크립트 보조 모델 호출', 'askAux'],
-  guidance: ['에셋 지침 로어와 후위 지침 추가 제외', '에셋 제외'],
   advanced: ['고급 실행 설정'],
   imagePreset: ['삽화 프리셋', '프리셋 변경'],
-  imageManage: ['이미지 관리', '사진 업로드', '에셋 관리'],
   imageRef: ['삽화 참고', '참조 이미지', '참고 이미지', '인물 외형', '복장'],
 } as const;
 
@@ -143,7 +140,6 @@ export const settingParents: Partial<Record<SettingName, SettingName>> = {
   titleLanguage: 'autoTitle',
   retries: 'retry',
   fallback: 'retry',
-  guidance: 'assets',
   backupTime: 'scheduled',
   previousTokens: 'translationContext',
   translationRetries: 'providerRetry',

@@ -51,6 +51,7 @@ export class ChatAssetStore {
     if (!bytes) throw new AppError(404, 'IMAGE_NOT_FOUND');
     return { asset: parse(r.body) as Asset, bytes };
   }
+  /** @deprecated Manual chat-scoped image upload is scheduled for removal in v2.0; internal `reuseIllustration` remains active. */
   create(
     chatId: string,
     {
@@ -104,6 +105,7 @@ export class ChatAssetStore {
     upload?: StoredImage
   ) {
     const id = randomUUID();
+    /** @deprecated Legacy structured asset fields (`actor`/`outfit`/`location`) are scheduled for removal in v2.0. */
     const { actor, outfit, location, ...core } = details;
     const result: Asset = {
       id,

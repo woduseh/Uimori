@@ -143,14 +143,26 @@ for (const withPresetControl of [false, true]) {
     await page.getByRole('button', { name: '채팅 고정 옵션 저장' }).click();
     expect((await (await fixed).json()).fixedValues).toEqual({ stage: '1' });
 
-    await page.getByRole('radio', { name: '다음 1회만' }).click();
-    await options.getByText('화면', { exact: true }).click();
-    await options.getByRole('button', { name: '무대 합성 스틸 다음 생성에만 적용' }).click();
-    await stage.selectOption({ label: '켜기' });
-    await page.getByRole('button', { name: '1회 옵션 예약', exact: true }).click();
+    await expect(page.getByRole('radio', { name: '다음 1회만' })).toHaveCount(0);
+    const currentOptions = await (await request.get(`${path}/options`)).json();
+    const staged = await request.post(`${path}/options/oneoff`, {
+      data: {
+        operationId: crypto.randomUUID(),
+        expectedRevision: currentOptions.revision,
+        binding: currentOptions.binding,
+        values: { stage: '0' },
+      },
+    });
+    expect(staged.ok(), await staged.text()).toBe(true);
+    await page.reload();
+    await page.getByLabel('입력창 더보기', { exact: true }).click();
+    await page.getByRole('button', { name: '창작 옵션', exact: true }).click();
     const pending = page.getByRole('region', { name: '1회 옵션 예약' });
+    await expect(pending).toBeVisible();
     await expect(pending.locator('dt')).toHaveText('무대 합성 스틸');
     await expect(pending.locator('dd')).toHaveText('켜기');
+    await pending.getByRole('button', { name: '예약 취소' }).click();
+    await expect(pending).toHaveCount(0);
   });
 }
 

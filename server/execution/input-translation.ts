@@ -34,6 +34,7 @@ type Options = Pick<ProviderExecutionOptions, 'resolveCredential' | 'executeCode
   track: (work: Promise<void>) => void;
 };
 
+/** @deprecated Composer input translation is scheduled for removal in v2.0 (1.x HTTP API compatibility only). */
 export function inputTranslationRoutes(app: FastifyInstance, store: Store, options: Options) {
   registerEndpoint(
     app,

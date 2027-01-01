@@ -42,6 +42,7 @@ function initialLanguage(): InputTranslationLanguage {
   return inputTranslationLanguage(readOptionalStorage('local', languageKey))?.code ?? 'en';
 }
 
+/** @deprecated Composer input translation hook is scheduled for removal in v2.0. */
 export function useInputTranslation(options: Options) {
   const current = useRef(options);
   current.current = options;

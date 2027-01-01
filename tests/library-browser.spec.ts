@@ -678,6 +678,7 @@ test('EDITORRECOVERY2 uncertain registration keeps the draft and points to the l
   await page.goto('/');
   await navigationAction(page, '서재');
   const panel = page.getByTestId('library-panel');
+  await panel.getByRole('tab', { name: '페르소나' }).click();
   await createLibraryContent(page);
   const name = panel.getByLabel(/^(봇|페르소나|모듈) 이름$/u);
   const title = `EDITORRECOVERY2 ${crypto.randomUUID()}`;
@@ -1218,11 +1219,12 @@ test('Helper panel attaches open library bot context, submits on Ctrl+Enter incl
   await expect(input).toHaveValue('');
   expect(sentPayloads[1]).toMatchObject({ text: '한글 조합 중 전송 테스트' });
 
-  // Verify unified model roles & cleaned up legacy helper controls
+  // Verify unified model roles & cleaned up legacy helper/deprecated controls
   await navigationAction(page, '설정');
   await selectSettingsSection(page, '역할별 모델');
   const modelSettings = page.getByRole('region', { name: '역할별 모델 설정', exact: true });
-  await expect(modelSettings.getByLabel('선택 문장 수정 모델', { exact: true })).toBeVisible();
+  await expect(modelSettings.getByLabel('선택 문장 수정 모델', { exact: true })).toHaveCount(0);
+  await expect(modelSettings.getByLabel('보조 모델', { exact: true })).toBeVisible();
   await expect(modelSettings.getByLabel('삽화 프롬프트 모델', { exact: true })).toBeVisible();
   await expect(modelSettings.getByLabel('채팅 요약 길이', { exact: true })).toHaveCount(0);
   await expect(modelSettings.getByText('도우미 작업 제한 시간 (분)')).toHaveCount(0);

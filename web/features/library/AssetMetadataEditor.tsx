@@ -6,6 +6,7 @@ import { SaveButton } from '../../ui/SaveButton.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { useAction } from '../../lib/useAction.js';
 
+/** @deprecated Manual chat-scoped image metadata editor is scheduled for removal in v2.0. */
 export function AssetMetadataEditor({
   asset,
   onSaved,

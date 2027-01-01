@@ -25,44 +25,36 @@ async function holdFirstTurn(page: Page) {
   await expect(field(page)).toHaveValue('');
 }
 
-async function reserveTranslation(page: Page) {
-  await page.route('**/api/chats/*/input-translation', (route) =>
-    route.fulfill({ json: { text: 'I raise my lantern.' } })
-  );
-  await field(page).fill('등불을 높이 든다.');
+async function reserveQueuedRequest(page: Page) {
+  await field(page).fill('I raise my lantern.');
   await button(page, '입력창 더보기').click();
-  await button(page, '입력 번역').click();
-  await expect(field(page)).toHaveValue('I raise my lantern.');
+  await expect(button(page, '입력 번역')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await button(page, '다음 요청으로 예약').click();
   await expect(button(page, '예약 취소')).toBeVisible();
-  await expect(page.getByText('번역 전 원문 보기')).toHaveCount(0);
 }
 
 for (const cancel of ['예약 취소', '원문 생성 취소'] as const) {
-  test(`queued translation keeps its original and the following draft after ${cancel}`, async ({
+  test(`queued request keeps its text and the following draft after ${cancel}`, async ({
     page,
   }) => {
     await openChat(page);
     await holdFirstTurn(page);
-    await reserveTranslation(page);
+    await reserveQueuedRequest(page);
     await field(page).fill('그 뒤에 남긴 메모');
     await button(page, cancel).click();
     await expect(field(page)).toHaveValue('I raise my lantern.\n\n그 뒤에 남긴 메모');
-    await button(page, '되돌리기').click();
-    await expect(field(page)).toHaveValue('등불을 높이 든다.\n\n그 뒤에 남긴 메모');
   });
 }
 
-test('a parked translation becomes an editable draft on reload without triggering a new run', async ({
+test('a parked queued request becomes an editable draft on reload without triggering a new run', async ({
   page,
 }) => {
   const chat = await openChat(page);
   await holdFirstTurn(page);
-  await reserveTranslation(page);
+  await reserveQueuedRequest(page);
   await page.reload();
   await expect(field(page)).toHaveValue('I raise my lantern.');
-  await button(page, '되돌리기').click();
-  await expect(field(page)).toHaveValue('등불을 높이 든다.');
   await control(page.request, 'release', { barrier: 'run' });
   await expect(page.getByTestId('source')).toHaveCount(1);
   expect((await (await page.request.get(`/api/chats/${chat.id}/reader`)).json()).runs).toHaveLength(
@@ -70,34 +62,27 @@ test('a parked translation becomes an editable draft on reload without triggerin
   );
 });
 
-test('uncertain queued admission retains the original locally until the same key is confirmed', async ({
-  page,
-}) => {
+test('uncertain queued admission reuses the same key until confirmed', async ({ page }) => {
   const chat = await openChat(page);
   await holdFirstTurn(page);
-  await reserveTranslation(page);
+  await reserveQueuedRequest(page);
   const keys: string[] = [];
   await page.route(`**/api/chats/${chat.id}/runs`, async (route) => {
     const payload = route.request().postDataJSON();
     keys.push(payload.idempotencyKey);
-    expect(JSON.stringify(payload)).not.toContain('등불을 높이 든다.');
     const response = await route.fetch();
     if (keys.length === 1) return route.abort('connectionreset');
     await route.fulfill({ response });
   });
   await control(page.request, 'release', { barrier: 'run' });
   const previous = button(page, '이전 요청 확인');
-  const parked = () =>
-    page.evaluate((id) => sessionStorage.getItem('queued-request:' + id), chat.id);
   await expect(previous).toBeEnabled();
-  await expect.poll(parked).toContain('등불을 높이 든다.');
   await page.reload();
   await expect(previous).toBeEnabled();
   await expect(field(page)).toHaveValue('');
   expect(keys).toHaveLength(1);
   await previous.click();
   await button(page, '접수 확인 후 이어 보내기').click();
-  await expect.poll(parked).toBeNull();
   await expect(page.getByTestId('source')).toHaveCount(2);
   expect(keys).toEqual([keys[0], keys[0]]);
   expect((await (await page.request.get(`/api/chats/${chat.id}/reader`)).json()).runs).toHaveLength(

@@ -142,6 +142,7 @@ export type ModelWorkspace = {
   auxiliaryModel?: ModelRef | null;
   /** @deprecated Unified into `auxiliaryModel` (scheduled for v2.0 removal). */
   titleModel?: ModelRef | null;
+  /** @deprecated Selection AI revision (`selectionRevisionModel`) is scheduled for removal in v2.0. */
   selectionRevisionModel?: ModelRef | null;
   illustrationPromptModel?: ModelRef | null;
   /** @deprecated Unified into `auxiliaryModel` (scheduled for v2.0 removal). */
@@ -160,6 +161,7 @@ export type PromptWorkspace = {
   auxiliaryModel?: ModelRef | null;
   /** @deprecated Unified into `auxiliaryModel` (scheduled for v2.0 removal). */
   titleModel?: ModelRef | null;
+  /** @deprecated Selection AI revision (`selectionRevisionModel`) is scheduled for removal in v2.0. */
   selectionRevisionModel?: ModelRef | null;
   illustrationPromptModel?: ModelRef | null;
   /** @deprecated Unified into `auxiliaryModel` (scheduled for v2.0 removal). */

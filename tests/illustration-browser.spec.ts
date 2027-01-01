@@ -234,12 +234,19 @@ for (const width of [360]) {
     expect(remote.ok()).toBe(true);
     await dialog.locator('.chat-settings-image-management > summary').click();
     const assets = dialog.getByRole('region', { name: '이 이야기의 이미지', exact: true });
-    await assets
-      .getByLabel('이미지 파일', { exact: true })
-      .setInputFiles({ name: 'new.png', mimeType: 'image/png', buffer: image });
-    await assets.getByLabel('이미지 이름', { exact: true }).fill('새 참고');
-    await assets.getByLabel('이미지 설명', { exact: true }).fill('새 이미지');
-    await assets.getByRole('button', { name: '이미지 등록', exact: true }).click();
+    await expect(assets.getByText('v2.0 제거 예정')).toBeVisible();
+    await expect(assets.getByRole('button', { name: '이미지 등록', exact: true })).toHaveCount(0);
+    const extraUploaded = await request.post(`/api/chats/${chat.id}/assets`, {
+      data: {
+        title: '새 참고',
+        description: '새 이미지',
+        allowedUse: 'both',
+        base64: image.toString('base64'),
+      },
+    });
+    expect(extraUploaded.ok(), await extraUploaded.text()).toBe(true);
+    await assets.getByText('정보 편집', { exact: true }).first().click();
+    await assets.getByRole('button', { name: '이미지 정보 저장', exact: true }).click();
     await expect(references.getByLabel('새 참고 참고 역할')).toBeVisible();
     await expect(
       profile.getByRole('textbox', { name: '고정 외형 (머리, 눈, 체형)', exact: true })

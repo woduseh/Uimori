@@ -6,6 +6,7 @@ export type OptionBinding = { owner: string; definitionHash: string };
 export const promptOptionOwner = (prompt: { presetId?: string }): string =>
   prompt.presetId ? `preset:${prompt.presetId}` : 'workspace:main';
 
+/** @deprecated One-off option staging (`chat_option_pending`) is scheduled for removal in v2.0. */
 export type PendingChatOptions = {
   id: string;
   chatId: string;

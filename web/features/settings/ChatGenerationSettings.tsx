@@ -2,6 +2,7 @@ import { SettingLabel } from './setting-fields.js';
 import { useQuery } from '@tanstack/react-query';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
+import { Badge } from '../../ui/Badge.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
@@ -77,20 +78,19 @@ export function ChatGenerationSettings({
   const botAssetsOff =
     value.botAssets === false ||
     (value.botAssets === undefined && generationDefaults?.botAssets === false);
+  const hasExistingAssetGuidanceExclusions =
+    (current.settings.excludedAssetGuidanceIds?.length ?? 0) > 0 ||
+    (value.excludedAssetGuidanceIds?.length ?? 0) > 0;
   const assetGuidanceQuery = useQuery<{ targets: BotAssetGuidanceTarget[] }>({
     queryKey: queryKeys.assetGuidanceTargets(chat.id),
     queryFn: ({ signal }) =>
       callEndpoint(chatEndpoints.listAssetGuidanceTargets, { chatId: chat.id }, signal),
-    enabled: botAssetsOff,
+    enabled: botAssetsOff && hasExistingAssetGuidanceExclusions,
   });
   const guidanceTargets = assetGuidanceQuery.data?.targets ?? [];
   const excludedGuidanceSet = new Set(value.excludedAssetGuidanceIds ?? []);
   const selectedGuidanceTargets = guidanceTargets.filter((target) =>
     excludedGuidanceSet.has(target.id)
-  );
-  const totalGuidanceTokens = guidanceTargets.reduce(
-    (sum, target) => sum + target.estimatedTokens,
-    0
   );
   const savedGuidanceTokens = selectedGuidanceTargets.reduce(
     (sum, target) => sum + target.estimatedTokens,
@@ -103,9 +103,8 @@ export function ChatGenerationSettings({
     const list = [...next];
     update('excludedAssetGuidanceIds', list.length ? list : undefined);
   }
-  function setAllExcludedGuidance(selectAll: boolean) {
-    const list = selectAll ? guidanceTargets.map((target) => target.id) : [];
-    update('excludedAssetGuidanceIds', list.length ? list : undefined);
+  function clearExcludedGuidance() {
+    update('excludedAssetGuidanceIds', undefined);
   }
   useEffect(() => {
     onDirtyChange?.(dirty || saving);
@@ -328,43 +327,34 @@ export function ChatGenerationSettings({
                   />
                 </span>
               </div>
-              {botAssetsOff && (
+              {botAssetsOff && hasExistingAssetGuidanceExclusions && (
                 <div className="settings-row settings-row-stack asset-guidance-panel">
                   <div className="asset-guidance-header">
                     <span className="settings-row-copy">
-                      <SettingLabel name="guidance" />
+                      <span className="ui-meta-row">
+                        <strong>{'에셋 지침 로어와 후위 지침 추가 제외'}</strong>
+                        <Badge tone="warning">{'v2.0 제거 예정'}</Badge>
+                      </span>
                       <small>
                         {assetGuidanceQuery.isPending
                           ? '연결된 봇과 모듈의 에셋 출력 지침을 확인하고 있어요…'
                           : assetGuidanceQuery.isError
                             ? '에셋 출력 지침 목록을 불러오지 못했어요.'
-                            : guidanceTargets.length === 0
-                              ? '감지된 에셋 출력 지침 로어나 후위 지침이 없어요.'
-                              : selectedGuidanceTargets.length > 0
-                                ? `선택한 ${formatNumber(selectedGuidanceTargets.length)}개 항목을 제외해 약 ${formatNumber(savedGuidanceTokens)}토큰을 줄여요. 원본은 유지되며 봇 에셋을 다시 켜면 자동 복원돼요.`
-                                : `이미지 출력 규칙을 담은 로어와 후위 지침 ${formatNumber(guidanceTargets.length)}개가 감지됐어요 (최대 약 ${formatNumber(totalGuidanceTokens)}토큰 절감). 원본 봇과 로어는 수정되지 않아요.`}
+                            : selectedGuidanceTargets.length > 0
+                              ? `선택한 ${formatNumber(selectedGuidanceTargets.length)}개 항목을 제외해 약 ${formatNumber(savedGuidanceTokens)}토큰을 줄여요. 세부 제외 기능은 종료되어 기존 선택 해제만 지원해요.`
+                              : '저장하면 이 채팅의 에셋 지침 개별 제외 설정을 모두 해제해요.'}
                       </small>
                     </span>
-                    {guidanceTargets.length > 0 && (
-                      <div className="asset-guidance-actions">
-                        <button
-                          type="button"
-                          className="secondary"
-                          disabled={selectedGuidanceTargets.length === guidanceTargets.length}
-                          onClick={() => setAllExcludedGuidance(true)}
-                        >
-                          {'전체 제외'}
-                        </button>
-                        <button
-                          type="button"
-                          className="secondary"
-                          disabled={selectedGuidanceTargets.length === 0}
-                          onClick={() => setAllExcludedGuidance(false)}
-                        >
-                          {'선택 해제'}
-                        </button>
-                      </div>
-                    )}
+                    <div className="asset-guidance-actions">
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={(value.excludedAssetGuidanceIds?.length ?? 0) === 0}
+                        onClick={clearExcludedGuidance}
+                      >
+                        {'선택 해제'}
+                      </button>
+                    </div>
                   </div>
                   {guidanceTargets.length > 0 && (
                     <div
@@ -372,36 +362,42 @@ export function ChatGenerationSettings({
                       role="group"
                       aria-label={'제외할 에셋 지침 항목'}
                     >
-                      {guidanceTargets.map((target) => {
-                        const checked = excludedGuidanceSet.has(target.id);
-                        const kindLabel =
-                          target.kind === 'phi'
-                            ? '후위 지침'
-                            : target.loading === 'pinned'
-                              ? '고정 로어'
-                              : '선택 로어';
-                        return (
-                          <label key={target.id} className="asset-guidance-item">
-                            <SelectionCheckbox
-                              checked={checked}
-                              onChange={(event) =>
-                                toggleExcludedGuidance(target.id, event.target.checked)
-                              }
-                            />
-                            <span className="asset-guidance-item-body">
-                              <span className="asset-guidance-item-head">
-                                <span className="asset-guidance-title">{target.title}</span>
-                                <span className="asset-guidance-meta">
-                                  <span>{kindLabel}</span>
-                                  <span>{target.packageTitle}</span>
-                                  <span>{`약 ${formatNumber(target.estimatedTokens)}토큰`}</span>
+                      {guidanceTargets
+                        .filter(
+                          (target) =>
+                            excludedGuidanceSet.has(target.id) ||
+                            (current.settings.excludedAssetGuidanceIds ?? []).includes(target.id)
+                        )
+                        .map((target) => {
+                          const checked = excludedGuidanceSet.has(target.id);
+                          const kindLabel =
+                            target.kind === 'phi'
+                              ? '후위 지침'
+                              : target.loading === 'pinned'
+                                ? '고정 로어'
+                                : '선택 로어';
+                          return (
+                            <label key={target.id} className="asset-guidance-item">
+                              <SelectionCheckbox
+                                checked={checked}
+                                onChange={(event) =>
+                                  toggleExcludedGuidance(target.id, event.target.checked)
+                                }
+                              />
+                              <span className="asset-guidance-item-body">
+                                <span className="asset-guidance-item-head">
+                                  <span className="asset-guidance-title">{target.title}</span>
+                                  <span className="asset-guidance-meta">
+                                    <span>{kindLabel}</span>
+                                    <span>{target.packageTitle}</span>
+                                    <span>{`약 ${formatNumber(target.estimatedTokens)}토큰`}</span>
+                                  </span>
                                 </span>
+                                <span className="asset-guidance-preview">{target.preview}</span>
                               </span>
-                              <span className="asset-guidance-preview">{target.preview}</span>
-                            </span>
-                          </label>
-                        );
-                      })}
+                            </label>
+                          );
+                        })}
                     </div>
                   )}
                 </div>
