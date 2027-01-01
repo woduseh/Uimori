@@ -13,8 +13,6 @@ export type ManuscriptExportMode = 'source' | 'translation';
 export type ManuscriptExportFormat = 'markdown' | 'html' | 'epub';
 export type ManuscriptMissingTranslation = 'error' | 'fallback-source' | 'skip';
 
-export type ManuscriptExportResult = { title: string; range: string; markdown: string };
-
 export type ManuscriptExportIllustration = {
   mime: string;
   base64?: string;

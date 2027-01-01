@@ -8,7 +8,6 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, test } from 'vitest';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
 import { selectActiveCast } from '../core/cast-selection.js';
-import { CHAT_BACKUP_FORMAT, CHAT_BACKUP_VERSION, type ChatBackup } from '../core/chat-backup.js';
 import { buildCodexNativeRequest, buildCodexTurn } from '../core/codex-protocol.js';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
 import { defaultCreativePolicy, type CreativePolicy } from '../core/creative-policy.js';
@@ -29,7 +28,6 @@ import { encodeVertex } from '../core/vertex-protocol.js';
 import { createApp } from '../server/app.js';
 import {
   exportChatBackupArchive,
-  importChatBackup,
   importChatBackupArchiveRequest,
 } from '../server/chat/chat-backup.js';
 import { captureChatCopy } from '../server/chat/chat-copy.js';
@@ -56,7 +54,6 @@ import { createPackageStart } from '../server/library/package-start.js';
 import { prepareNativeArchive } from '../server/library/native-transfer-archive.js';
 import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
 import { applyWorkspacePromptPreset, promptWorkspace } from '../server/library/prompt-workspace.js';
-import { captureResourceBundle } from '../server/library/resource-bundle.js';
 import { uploadDirectory } from '../server/library/uploads.js';
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { buildTranslationNativeCbsContext } from '../server/risu/risu-native-translation.js';
@@ -410,50 +407,8 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     const copy = captureChatCopy(store, chat.id, undefined, true);
     expect(copy.state.messages?.[0]?.nativeOpening?.startId).toBe('opening-bruno-pov');
     expect(copy.state.messages?.[0]?.nativeOpening?.staging?.focalEntityId).toBe(bruno.id);
-    const jsonBackup: ChatBackup = {
-      format: CHAT_BACKUP_FORMAT,
-      version: CHAT_BACKUP_VERSION,
-      createdAt: new Date().toISOString(),
-      title: 'PR7 P0-2 JSON Backup',
-      resources: captureResourceBundle(
-        store,
-        [{ kind: 'content', id: updatedWork.id }],
-        'preserve'
-      ) as ChatBackup['resources'],
-      chats: [copy],
-    };
-    const targetJson = makeStore().store;
-    const restoredJson = await importChatBackup(targetJson, {
-      backup: jsonBackup,
-      idempotencyKey: 'p02-json-import',
-    });
-    const restoredGraph = readNarrativeGraph(targetJson.db, restoredJson.chat.botId);
-    const remappedBruno = restoredGraph.entities.find((e) => e.slug === 'bruno')!;
-    const remappedAlice = restoredGraph.entities.find((e) => e.slug === 'alice')!;
-    const jsonCtx = resolveNarrativeContext(
-      targetJson,
-      {
-        chatId: restoredJson.chat.id,
-        parentRevision: restoredJson.chat.headRevision,
-        settingsRevision: restoredJson.chat.settingsRevision,
-        settings: targetJson.chat(restoredJson.chat.id).settings,
-        request: '브루노가 부두 끝을 바라본다.',
-        history: targetJson.history(restoredJson.chat.headRevision),
-        resources: targetJson.profiles.resources(
-          restoredJson.chat.id,
-          makeSnapshotProfile(targetJson, restoredJson.chat.id)
-        ),
-        profile: makeSnapshotProfile(targetJson, restoredJson.chat.id),
-      },
-      { consumeDirection: false }
-    );
-    expect(jsonCtx?.narrativeReceipt.effectivePerspective?.focalEntityId).toBe(remappedBruno.id);
-    expect(jsonCtx?.narrative.turnFrameMd).not.toContain('CANARY_P02_OPENING_STAGING_SECRET');
-    expect(jsonCtx?.narrative.activeCastSummary.some((c) => c.entityId === remappedAlice.id)).toBe(
-      true
-    );
 
-    // (c) Archive backup round-trip preserves remapped nativeOpening.staging too!
+    // (b) Archive backup round-trip preserves remapped nativeOpening.staging!
     const archiveBytes = await readStreamBytes(exportChatBackupArchive(store, chat.id));
     const targetArchive = makeStore().store;
     const uploadId = stageArchiveUpload(targetArchive, archiveBytes);

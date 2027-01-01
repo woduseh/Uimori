@@ -1,4 +1,5 @@
 import { legacyResourceBundleFixture } from './fixtures/legacy-backup.js';
+import { stageArchiveBytes } from './fixtures/chat-archive.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import Fastify from 'fastify';
@@ -201,22 +202,41 @@ test('NATIVE01 captures nested shared modules at their effective revision and pr
   expect(globalThis.fetch).not.toHaveBeenCalled();
 });
 
-test('NATIVE02 prepare writes nothing; apply creates one identity graph without changing global selections', async () => {
+test('NATIVE02 prepare-archive writes nothing; apply-archive creates one identity graph without changing global selections', async () => {
   const source = sourceFixture(),
     target = database();
+  const exported = await source.app.inject({
+    method: 'POST',
+    url: '/api/native-transfers/export-archive',
+    payload: {
+      items: [
+        { kind: 'content', id: source.bot.id },
+        { kind: 'content', id: source.persona.id },
+        { kind: 'prompt-preset', id: source.prompt.id },
+      ],
+    },
+  });
+  expect(exported.statusCode, exported.body).toBe(200);
+  const uploadId = stageArchiveBytes(target.store, exported.rawPayload);
   const before = snapshot(target.store),
     workspace = promptWorkspace(target.store);
   const prepared = await target.app.inject({
     method: 'POST',
-    url: '/api/native-transfers/prepare',
-    payload: { file: source.file },
+    url: '/api/native-transfers/prepare-archive',
+    payload: { uploadId },
   });
-  expect(prepared.statusCode).toBe(200);
+  expect(prepared.statusCode, prepared.body).toBe(200);
   expect(snapshot(target.store)).toEqual(before);
+  const preview = prepared.json();
+  const applyPayload = {
+    preparedId: preview.preparedId,
+    digest: preview.digest,
+    idempotencyKey: 'synthetic-import',
+  };
   const response = await target.app.inject({
     method: 'POST',
-    url: '/api/native-transfers/apply',
-    payload: request(source.file),
+    url: '/api/native-transfers/apply-archive',
+    payload: applyPayload,
   });
   expect(response.statusCode, response.body).toBe(200);
   const receipt = response.json();
@@ -240,7 +260,6 @@ test('NATIVE02 prepare writes nothing; apply creates one identity graph without 
   expect(image.hash).toBe(createHash('sha256').update(image.bytes).digest('hex'));
   expect(image.mime).toBe('image/webp');
   expect(receipt.summary).toMatchObject({ images: 1, imageBytes: image.bytes.length });
-  expect(receipt.digest).not.toBe(prepared.json().digest);
   const bot = asLegacyContent(target.store.product.stored('content', importedBot.id));
   expect(bot.package!.modules![1].id).toBe(graph.attachments[2].id);
   const importedPrompt = receipt.items.find((item: any) => item.kind === 'prompt-preset');
@@ -268,8 +287,8 @@ test('NATIVE02 prepare writes nothing; apply creates one identity graph without 
   const applied = snapshot(target.store);
   const retry = await target.app.inject({
     method: 'POST',
-    url: '/api/native-transfers/apply',
-    payload: request(source.file),
+    url: '/api/native-transfers/apply-archive',
+    payload: applyPayload,
   });
   expect(retry.statusCode, retry.body).toBe(200);
   expect(retry.json()).toEqual({ ...receipt, created: false });
@@ -278,67 +297,49 @@ test('NATIVE02 prepare writes nothing; apply creates one identity graph without 
     saveImportReceipt(target.store, `unrelated-${index}`, 'digest', { index });
   const late = await target.app.inject({
     method: 'POST',
-    url: '/api/native-transfers/apply',
-    payload: { ...request(source.file), digest: 'digest-reviewed-before-an-upgrade' },
+    url: '/api/native-transfers/apply-archive',
+    payload: applyPayload,
   });
   expect(late.json()).toEqual({ ...receipt, created: false });
   expect(snapshot(target.store).versions).toEqual(applied.versions);
   expect(globalThis.fetch).not.toHaveBeenCalled();
 });
 
-test('a transfer retry succeeds only for the same file', async () => {
+test('an archive transfer retry succeeds only for the same prepared archive', async () => {
   const source = sourceFixture(),
     target = database();
-  const command = request(source.file, 'same-file-only');
+  const exported = await source.app.inject({
+    method: 'POST',
+    url: '/api/native-transfers/export-archive',
+    payload: { items: [{ kind: 'content', id: source.bot.id }] },
+  });
+  const prepare = async () => {
+    const res = await target.app.inject({
+      method: 'POST',
+      url: '/api/native-transfers/prepare-archive',
+      payload: { uploadId: stageArchiveBytes(target.store, exported.rawPayload) },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    return res.json() as { preparedId: string; digest: string };
+  };
+  const firstPrepared = await prepare();
+  const secondPrepared = await prepare();
   const apply = (payload: Record<string, unknown>) =>
-    target.app.inject({ method: 'POST', url: '/api/native-transfers/apply', payload });
+    target.app.inject({ method: 'POST', url: '/api/native-transfers/apply-archive', payload });
+  const command = {
+    preparedId: firstPrepared.preparedId,
+    digest: firstPrepared.digest,
+    idempotencyKey: 'same-file-only',
+  };
   const first = await apply(command);
   expect(first.statusCode, first.body).toBe(200);
   const applied = snapshot(target.store).versions;
-  const otherFile = structuredClone(source.file);
-  otherFile.contents[0].source.title += ' edited';
   for (const payload of [
-    { ...command, file: otherFile },
-    { ...command, file: undefined },
+    { ...command, preparedId: secondPrepared.preparedId },
+    { ...command, digest: '0'.repeat(64) },
   ])
     expect((await apply(payload)).statusCode).toBe(409);
   expect(snapshot(target.store).versions).toEqual(applied);
-});
-
-test('pre-existing UI file transfer receipt recovers with created false and rejects changed content', async () => {
-  const source = sourceFixture(),
-    target = database();
-  const command = request(source.file, 'legacy-ui-file');
-  const sha = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-  const storedReceipt = {
-    created: true,
-    digest: command.digest,
-    summary: { contents: 4, prompts: 1, combinations: 2, images: 1, imageBytes: 0 },
-    items: [],
-  };
-  saveImportReceipt(
-    target.store,
-    `transfer:${command.idempotencyKey}`,
-    sha({ file: sha(source.file), bindings: [] }),
-    storedReceipt
-  );
-  const replay = await target.app.inject({
-    method: 'POST',
-    url: '/api/native-transfers/apply',
-    payload: command,
-  });
-  expect(replay.statusCode, replay.body).toBe(200);
-  expect(replay.json()).toEqual({ ...storedReceipt, created: false });
-  expect(target.store.product.all('content')).toEqual([]);
-
-  const otherFile = structuredClone(source.file);
-  otherFile.contents[0].source.title += ' changed';
-  const conflict = await target.app.inject({
-    method: 'POST',
-    url: '/api/native-transfers/apply',
-    payload: { ...command, file: otherFile },
-  });
-  expect(conflict.statusCode).toBe(409);
 });
 
 test('NATIVE03 same installation IDs and duplicate names are copied; durable keys prevent duplicates across reopen', () => {
@@ -406,9 +407,9 @@ test.each([
   'foreign-combination',
   'unknown-field',
   'image-hash',
-] as const)('NATIVE06 invalid graphs and metadata reject before any write: %s', async (variant) => {
+] as const)('NATIVE06 invalid graphs and metadata reject before any write: %s', (variant) => {
   const source = sourceFixture(),
-    { store, app } = database(),
+    { store } = database(),
     file = structuredClone(source.file),
     before = snapshot(store);
   const root = file.contents.find((item) => item.source.kind === 'bot')!;
@@ -439,12 +440,6 @@ test.each([
     idempotencyKey: 'invalid-file',
   };
   expect(() => applyNativeTransfer(store, body)).toThrow();
-  const response = await app.inject({
-    method: 'POST',
-    url: '/api/native-transfers/apply',
-    payload: body,
-  });
-  expect(response.statusCode, response.body).toBe(400);
   expect(snapshot(store)).toEqual(before);
 });
 

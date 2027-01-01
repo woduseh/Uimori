@@ -69,7 +69,6 @@ export type RisuImportPreview = {
     | 'character-card-json'
     | 'character-card-png'
     | 'risu-module-json'
-    | 'risu-module-project-zip'
     | 'risu-module-binary';
   summary: { lore: number; starts: number; images: number };
   lore: {

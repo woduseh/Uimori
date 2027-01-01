@@ -30,7 +30,8 @@ import { inspectTransferRequirements } from '../core/native-transfer-requirement
 import { validateNativeTransfer } from '../core/native-transfer-validation.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { AppError, asAppError } from '../server/app-errors.js';
-import { exportChatBackupArchive, importChatBackup } from '../server/chat/chat-backup.js';
+import { exportChatBackupArchive } from '../server/chat/chat-backup.js';
+import { importCraftedChatArchive } from './fixtures/chat-archive.js';
 import { captureChatCopy } from '../server/chat/chat-copy.js';
 import { createChatAsync } from '../server/chat/chat-creation.js';
 import { prepareNativeArchive } from '../server/library/native-transfer-archive.js';
@@ -251,15 +252,11 @@ describe('transfer format version unification & future-version diagnostics', () 
       code: 'NATIVE_TRANSFER_UNSUPPORTED_VERSION',
     });
 
-    // 3. Future chat backup JSON version (> 1)
+    // 3. Future chat backup archive version (> 1)
     await expect(
-      importChatBackup(store, {
-        idempotencyKey: `future-chat-${randomUUID()}`,
-        backup: {
-          format: CHAT_BACKUP_FORMAT,
-          version: CHAT_BACKUP_VERSION + 1,
-          createdAt: new Date().toISOString(),
-          title: '미래 채팅 백업',
+      importCraftedChatArchive(
+        store,
+        {
           resources: {
             format: NATIVE_TRANSFER_FORMAT,
             version: NATIVE_TRANSFER_VERSION,
@@ -268,9 +265,16 @@ describe('transfer format version unification & future-version diagnostics', () 
             prompts: [],
             images: [],
           },
-          chats: [],
+          backup: {
+            format: CHAT_BACKUP_FORMAT,
+            version: CHAT_BACKUP_VERSION + 1,
+            createdAt: new Date().toISOString(),
+            title: '미래 채팅 백업',
+            chats: [],
+          },
         },
-      })
+        `future-chat-${randomUUID()}`
+      )
     ).rejects.toMatchObject({
       code: 'NATIVE_TRANSFER_UNSUPPORTED_VERSION',
     });
@@ -295,31 +299,31 @@ describe('transfer format version unification & future-version diagnostics', () 
     const zip = await collectStream(exportChatBackupArchive(store, chat.id));
     expect(zip.byteLength).toBeGreaterThan(0);
 
-    // Ensure legacy JSON backup with authoring.lore still imports cleanly
+    // Ensure legacy chat archive with authoring.lore still imports cleanly
     const resources = captureResourceBundle(store, [{ kind: 'content', id: bot.id }], 'preserve');
-    const legacyBackup = {
-      format: CHAT_BACKUP_FORMAT,
-      version: CHAT_BACKUP_VERSION,
-      createdAt: new Date().toISOString(),
-      title: chat.title,
-      resources: {
-        ...resources,
-        images: [],
-      },
-      chats: [
-        {
-          ...copy,
-          state: {
-            ...copy.state,
-            authoring: { options: {}, lore: [{ legacy: true }] },
-          },
+    const imported = await importCraftedChatArchive(
+      store,
+      {
+        source: store,
+        resources,
+        backup: {
+          format: CHAT_BACKUP_FORMAT,
+          version: CHAT_BACKUP_VERSION,
+          createdAt: new Date().toISOString(),
+          title: chat.title,
+          chats: [
+            {
+              ...copy,
+              state: {
+                ...copy.state,
+                authoring: { options: {}, lore: [{ legacy: true }] },
+              },
+            },
+          ],
         },
-      ],
-    };
-    const imported = await importChatBackup(store, {
-      idempotencyKey: `legacy-lore-${randomUUID()}`,
-      backup: legacyBackup,
-    });
+      },
+      `legacy-lore-${randomUUID()}`
+    );
     expect(imported.created).toBe(true);
   });
 });

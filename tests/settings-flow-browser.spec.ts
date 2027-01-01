@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { CHAT_BACKUP_FORMAT, CHAT_BACKUP_VERSION } from '../core/chat-backup.js';
+import { buffer } from 'node:stream/consumers';
+import { nativeArchiveStream } from '../server/library/native-transfer-archive-codec.js';
 import { DESKTOP_WIDTH, MOBILE_WIDTH } from './fixtures/browser-viewports.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 import { createReadingChat } from './fixtures/personal-workspace.js';
@@ -16,26 +17,59 @@ test('an uncertain backup can retry with the same request or immediately pick an
   await page.goto('/');
   await navigationAction(page, '설정');
   await selectSettingsSection(page, '백업과 복원');
-  const uploads: { backup: { title: string }; idempotencyKey: string }[] = [];
-  await page.route('**/api/chats/import-backup', async (route) => {
+  const uploads: { preparedId: string; digest: string; idempotencyKey: string }[] = [];
+  let nextPrepared = 0;
+  const titlesByUpload = new Map<string, string>();
+  await page.route('**/api/uploads*', async (route) => {
+    const id = `${++nextPrepared}`.padStart(32, '0');
+    const body = route.request().postDataBuffer()?.toString('utf8') ?? '';
+    const titleMatch = /"title":"([^"]+)"/u.exec(body);
+    titlesByUpload.set(id, titleMatch?.[1] ?? `Backup ${nextPrepared}`);
+    await route.fulfill({ status: 200, json: { uploadId: id } });
+  });
+  await page.route('**/api/chats/prepare-backup-archive', async (route) => {
+    const { uploadId } = route.request().postDataJSON() as { uploadId: string };
+    const title = titlesByUpload.get(uploadId) ?? 'Backup';
+    await route.fulfill({
+      status: 200,
+      json: {
+        preparedId: uploadId,
+        digest: uploadId.repeat(2),
+        summary: { contents: 1, prompts: 0, combinations: 0, images: 0, imageBytes: 0 },
+        entries: [],
+        warnings: [],
+        backup: { title, chats: 1, sources: 0 },
+      },
+    });
+  });
+  await page.route('**/api/chats/import-backup-archive', async (route) => {
     uploads.push(route.request().postDataJSON());
     await route.abort('failed');
   });
   const input = page.getByLabel('백업 파일 선택', { exact: true });
-  const choose = (title: string) =>
-    input.setInputFiles({
-      name: title + '.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(
-        JSON.stringify({
-          format: CHAT_BACKUP_FORMAT,
-          version: CHAT_BACKUP_VERSION,
-          title,
-          chats: [{ transcript: { entries: [] } }],
-          resources: { contents: [] },
-        })
-      ),
+  const choose = async (title: string) => {
+    const archive = await buffer(
+      nativeArchiveStream([
+        {
+          name: 'manifest.json',
+          read: () =>
+            Buffer.from(
+              JSON.stringify({
+                format: 'uimori-archive',
+                version: 1,
+                kind: 'chat',
+                backup: { title },
+              })
+            ),
+        },
+      ])
+    );
+    await input.setInputFiles({
+      name: title + '.chat.uimori',
+      mimeType: 'application/zip',
+      buffer: archive,
     });
+  };
   const apply = page.getByRole('button', { name: '새 채팅으로 가져오기', exact: true });
   const retry = page.getByRole('button', { name: '같은 요청으로 다시 확인', exact: true });
   await choose('A');
@@ -49,7 +83,7 @@ test('an uncertain backup can retry with the same request or immediately pick an
   await choose('B');
   await apply.click();
   await expect(retry).toBeEnabled();
-  expect(uploads.map((u) => u.backup.title)).toEqual(['A', 'A', 'B']);
+  expect(uploads.map((u) => titlesByUpload.get(u.preparedId))).toEqual(['A', 'A', 'B']);
   expect(uploads[2]!.idempotencyKey).not.toBe(uploads[0]!.idempotencyKey);
 });
 
@@ -143,4 +177,32 @@ test('illustration scope follows both picker routes and ordinary settings stay g
   await navigationAction(page, '설정');
   await selectSettingsSection(page, '삽화');
   await expect(target('전체 기본값')).toBeChecked();
+});
+
+test('manuscript export downloads Markdown through the unified download endpoint', async ({
+  page,
+  request,
+}) => {
+  const { chat } = await createReadingChat(request, '마크다운 다운로드', 1);
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/?chat=' + chat.id);
+  const requests: { url: string; body: Record<string, unknown> }[] = [];
+  await page.route(`**/api/chats/${chat.id}/manuscript-export/download`, async (route) => {
+    requests.push({
+      url: route.request().url(),
+      body: route.request().postDataJSON() as Record<string, unknown>,
+    });
+    await route.continue();
+  });
+  await page.getByLabel('채팅 메뉴', { exact: true }).click();
+  await page.getByRole('button', { name: '원고 내보내기', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '원고 내보내기', exact: true });
+  await expect(dialog).toBeVisible();
+  const downloadPromise = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Markdown 다운로드', exact: true }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/\.md$/u);
+  expect(requests).toHaveLength(1);
+  expect(requests[0]!.body).toMatchObject({ format: 'markdown', mode: 'source' });
+  await expect(dialog).toBeHidden();
 });

@@ -185,10 +185,16 @@ export async function revealProviderDiagnostics(page: Page, title: string) {
   ).toBeVisible();
 }
 export async function createLibraryContent(page: Page) {
-  await page
-    .getByTestId('library-panel')
-    .getByRole('button', { name: /^(새 봇|새 페르소나|새 모듈)$/ })
-    .click();
+  const panel = page.getByTestId('library-panel');
+  const direct = panel.getByRole('button', { name: /^(새 페르소나|새 모듈)$/ });
+  if ((await direct.count()) > 0) {
+    await direct.click();
+    return;
+  }
+  const menu = panel.getByLabel('봇 더보기', { exact: true });
+  await expect(menu).toBeVisible();
+  await openDisclosure(menu);
+  await panel.getByRole('button', { name: '새 Risu 봇', exact: true }).click();
 }
 export async function openNewStoryOptions(page: Page) {
   const options = page

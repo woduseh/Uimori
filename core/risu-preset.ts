@@ -33,7 +33,7 @@ export type RisuPresetProgramImport = {
 export type RisuPresetImportPreview = {
   digest: string;
   title: string;
-  format: 'risu-preset-json' | 'risu-preset-project-zip' | 'risu-preset-binary';
+  format: 'risu-preset-json' | 'risu-preset-binary';
   summary: { blocks: number; controls: number; regex: number };
   findings: RisuPresetFinding[];
 };

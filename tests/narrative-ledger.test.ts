@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { CHAT_BACKUP_FORMAT, CHAT_BACKUP_VERSION, type ChatBackup } from '../core/chat-backup.js';
+import { CHAT_BACKUP_FORMAT, CHAT_BACKUP_VERSION } from '../core/chat-backup.js';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
 import {
   mergeTurnDirections,
@@ -21,9 +21,9 @@ import { evaluateAcpPermission } from '../server/acp/permission-gate.js';
 import { createApp } from '../server/app.js';
 import {
   exportChatBackupArchive,
-  importChatBackup,
   importChatBackupArchiveRequest,
 } from '../server/chat/chat-backup.js';
+import { importCraftedChatArchive } from './fixtures/chat-archive.js';
 import { captureChatCopy, validatePortableNarrativeLedger } from '../server/chat/chat-copy.js';
 import { deleteChat } from '../server/chat/chat-deletion.js';
 import { forkChat } from '../server/chat/chat-fork.js';
@@ -1223,46 +1223,54 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     // Edit staleness on scene A preserved across backup/restore
     expect(restoredReplay.state.staleAuthorEventIds.length).toBeGreaterThanOrEqual(2);
 
-    // (c) JSON backup round-trip + invalid narrativeLedger rejection (400 CHAT_BACKUP_INVALID)
-    const jsonCopy = captureChatCopy(store, chat.id);
-    expect(jsonCopy.state.narrativeSceneOverrides).toEqual([
+    // (c) Crafted chat archive round-trip + invalid narrativeLedger rejection (400 CHAT_BACKUP_INVALID)
+    const copy = captureChatCopy(store, chat.id, undefined, true);
+    expect(copy.state.narrativeSceneOverrides).toEqual([
       { atSceneIndex: 0, override: { kind: 'omitted' } },
       { atSceneIndex: 2, override: { kind: 'omitted' } },
     ]);
-    expect(jsonCopy.state).not.toHaveProperty('narrativeDefaults');
+    expect(copy.state).not.toHaveProperty('narrativeDefaults');
     const resources = captureResourceBundle(store, [{ kind: 'content', id: work.id }], 'preserve');
-    const jsonBackup: ChatBackup = {
+    const archiveBackup = {
       format: CHAT_BACKUP_FORMAT,
       version: CHAT_BACKUP_VERSION,
       createdAt: new Date().toISOString(),
       title: chat.title,
-      resources: resources as ChatBackup['resources'],
-      chats: [jsonCopy],
+      chats: [copy],
     };
-    const jsonTarget = makeStore();
-    const restoredJson = await importChatBackup(jsonTarget, {
-      backup: jsonBackup,
-      idempotencyKey: 'restore-json-ledger',
-    });
+    const craftedTarget = makeStore();
+    const restoredCrafted = await importCraftedChatArchive(
+      craftedTarget,
+      { source: store, resources, backup: archiveBackup },
+      'restore-crafted-ledger'
+    );
     expect(
-      jsonTarget.narrativeLedger
-        .readReplayedState(restoredJson.chat.id)
+      craftedTarget.narrativeLedger
+        .readReplayedState(restoredCrafted.chat.id)
         .state.facts.map((f) => f.claimId)
     ).toEqual(['world-fog', 'key-owner', 'future-c']);
 
-    const invalidBackup = structuredClone(jsonBackup);
+    const invalidBackup = structuredClone(archiveBackup);
     invalidBackup.chats[0]!.state.narrativeLedger![0]!.atSceneIndex = 999;
     await expect(
-      importChatBackup(jsonTarget, { backup: invalidBackup, idempotencyKey: 'invalid-ledger-1' })
+      importCraftedChatArchive(
+        craftedTarget,
+        { source: store, resources, backup: invalidBackup },
+        'invalid-ledger-1'
+      )
     ).rejects.toMatchObject({ code: 'CHAT_BACKUP_INVALID' });
 
-    const dupSeqBackup = structuredClone(jsonBackup);
+    const dupSeqBackup = structuredClone(archiveBackup);
     dupSeqBackup.chats[0]!.state.narrativeLedger!.push({
       ...dupSeqBackup.chats[0]!.state.narrativeLedger![0]!,
       claimId: 'dup-seq',
     });
     await expect(
-      importChatBackup(jsonTarget, { backup: dupSeqBackup, idempotencyKey: 'invalid-ledger-2' })
+      importCraftedChatArchive(
+        craftedTarget,
+        { source: store, resources, backup: dupSeqBackup },
+        'invalid-ledger-2'
+      )
     ).rejects.toMatchObject({ code: 'CHAT_BACKUP_INVALID' });
 
     // (d) deleteChat cleans up narrative_ledger_events and chat_turn_frame cleanly
@@ -1709,21 +1717,23 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
         originalEventId: 'same-orig-id',
       },
     ];
-    const dupOrigBackup: ChatBackup = {
-      format: CHAT_BACKUP_FORMAT,
-      version: CHAT_BACKUP_VERSION,
-      createdAt: new Date().toISOString(),
-      title: chat.title,
-      resources: captureResourceBundle(
-        store,
-        [{ kind: 'content', id: work.id }],
-        'preserve'
-      ) as ChatBackup['resources'],
-      chats: [copyWithDupOrig],
-    };
     const dupTarget = makeStore();
     await expect(
-      importChatBackup(dupTarget, { backup: dupOrigBackup, idempotencyKey: 'dup-orig-id-backup' })
+      importCraftedChatArchive(
+        dupTarget,
+        {
+          source: store,
+          resources: captureResourceBundle(store, [{ kind: 'content', id: work.id }], 'preserve'),
+          backup: {
+            format: CHAT_BACKUP_FORMAT,
+            version: CHAT_BACKUP_VERSION,
+            createdAt: new Date().toISOString(),
+            title: chat.title,
+            chats: [copyWithDupOrig],
+          },
+        },
+        'dup-orig-id-backup'
+      )
     ).rejects.toMatchObject({ statusCode: 400, code: 'CHAT_BACKUP_INVALID' });
 
     // (5) Retry & fork-retry survive entity deletion by pruning dead entity/epistemic refs (never 404 or broadening scoped reveals)

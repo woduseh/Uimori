@@ -3,16 +3,16 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { selectActiveCast } from '../core/cast-selection.js';
-import { CHAT_BACKUP_FORMAT, CHAT_BACKUP_VERSION, type ChatBackup } from '../core/chat-backup.js';
+import { CHAT_BACKUP_FORMAT, CHAT_BACKUP_VERSION } from '../core/chat-backup.js';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
 import { replayNarrativeLedger } from '../core/narrative-ledger.js';
 import { evaluateNarrativeVisibility } from '../core/narrative-visibility.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import {
   exportChatBackupArchive,
-  importChatBackup,
   importChatBackupArchiveRequest,
 } from '../server/chat/chat-backup.js';
+import { importCraftedChatArchive, roundTripChatArchive } from './fixtures/chat-archive.js';
 import { captureChatCopy } from '../server/chat/chat-copy.js';
 import { forkChat } from '../server/chat/chat-fork.js';
 import {
@@ -301,9 +301,9 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
       expect(input.history).toHaveLength(2);
     });
 
-    test('Sia repro: chat copy (forkChat), JSON backup, and .uimori archive all preserve flashback readScope across translation, illustration, and retry without leaking Scene 2', async () => {
+    test('Sia repro: chat copy (forkChat) and .chat.uimori archive preserve flashback readScope across translation, illustration, and retry without leaking Scene 2', async () => {
       const store = makeStore();
-      const { work, chat, s1, s2, s3 } = seedFlashbackLetterWorld(store);
+      const { chat, s1, s2, s3 } = seedFlashbackLetterWorld(store);
 
       // Baseline verification on original chat: Scene 3 strictly sees [Scene 1, Scene 3], zero Scene 2.
       const origRestored = readRunSnapshot(store, s3.runId!);
@@ -433,29 +433,7 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
       });
       assertFlashbackIsolated(store, copied.id, 'forkChat');
 
-      // Path B: JSON chat backup export & restore into a brand-new Store
-      const copy = captureChatCopy(store, chat.id, undefined, true);
-      const resources = captureResourceBundle(
-        store,
-        [{ kind: 'content', id: work.id }],
-        'preserve'
-      ) as ChatBackup['resources'];
-      const backup: ChatBackup = {
-        format: CHAT_BACKUP_FORMAT,
-        version: CHAT_BACKUP_VERSION,
-        createdAt: new Date().toISOString(),
-        title: chat.title,
-        resources,
-        chats: [copy],
-      };
-      const jsonDest = makeStore();
-      const restoredJson = await importChatBackup(jsonDest, {
-        backup,
-        idempotencyKey: 'restore-flashback-json-1',
-      });
-      assertFlashbackIsolated(jsonDest, restoredJson.chat.id, 'jsonBackup');
-
-      // Path C: .chat.uimori archive export & restore into a brand-new Store
+      // Path B: .chat.uimori archive export & restore into a brand-new Store
       const archiveBytes = await readStreamBytes(exportChatBackupArchive(store, chat.id));
       const archiveDest = makeStore();
       const uploadId = stageUpload(archiveDest, archiveBytes);
@@ -476,7 +454,7 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
         store,
         [{ kind: 'content', id: work.id }],
         'preserve'
-      ) as ChatBackup['resources'];
+      );
 
       // 1. Legacy backup without readScope on state.messages restores cleanly
       const legacyCopy = structuredClone(copy);
@@ -484,17 +462,21 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
         delete msg.readScope;
       }
       const legacyDest = makeStore();
-      const restoredLegacy = await importChatBackup(legacyDest, {
-        backup: {
-          format: CHAT_BACKUP_FORMAT,
-          version: CHAT_BACKUP_VERSION,
-          createdAt: new Date().toISOString(),
-          title: chat.title,
+      const restoredLegacy = await importCraftedChatArchive(
+        legacyDest,
+        {
+          source: store,
           resources,
-          chats: [legacyCopy],
+          backup: {
+            format: CHAT_BACKUP_FORMAT,
+            version: CHAT_BACKUP_VERSION,
+            createdAt: new Date().toISOString(),
+            title: chat.title,
+            chats: [legacyCopy],
+          },
         },
-        idempotencyKey: 'legacy-no-readscope',
-      });
+        'legacy-no-readscope'
+      );
       expect(restoredLegacy.created).toBe(true);
       expect(legacyDest.history(restoredLegacy.chat.headRevision)).toHaveLength(3);
 
@@ -507,17 +489,21 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
       };
       const foreignDest = makeStore();
       await expect(
-        importChatBackup(foreignDest, {
-          backup: {
-            format: CHAT_BACKUP_FORMAT,
-            version: CHAT_BACKUP_VERSION,
-            createdAt: new Date().toISOString(),
-            title: chat.title,
+        importCraftedChatArchive(
+          foreignDest,
+          {
+            source: store,
             resources,
-            chats: [foreignCopy],
+            backup: {
+              format: CHAT_BACKUP_FORMAT,
+              version: CHAT_BACKUP_VERSION,
+              createdAt: new Date().toISOString(),
+              title: chat.title,
+              chats: [foreignCopy],
+            },
           },
-          idempotencyKey: 'crafted-foreign-readscope',
-        })
+          'crafted-foreign-readscope'
+        )
       ).rejects.toThrow(/CHAT_BACKUP_INVALID/);
 
       // 3. Crafted backup pointing readThroughRevision forward (self/later index) is rejected
@@ -529,17 +515,21 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
       };
       const forwardDest = makeStore();
       await expect(
-        importChatBackup(forwardDest, {
-          backup: {
-            format: CHAT_BACKUP_FORMAT,
-            version: CHAT_BACKUP_VERSION,
-            createdAt: new Date().toISOString(),
-            title: chat.title,
+        importCraftedChatArchive(
+          forwardDest,
+          {
+            source: store,
             resources,
-            chats: [forwardCopy],
+            backup: {
+              format: CHAT_BACKUP_FORMAT,
+              version: CHAT_BACKUP_VERSION,
+              createdAt: new Date().toISOString(),
+              title: chat.title,
+              chats: [forwardCopy],
+            },
           },
-          idempotencyKey: 'crafted-forward-readscope',
-        })
+          'crafted-forward-readscope'
+        )
       ).rejects.toThrow(/CHAT_BACKUP_INVALID/);
     });
   });
@@ -547,7 +537,7 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
   describe('Bug 2: Deleting a flashback anchor scene re-anchors safely without 404 or future spoilers', () => {
     test('Sia repro: deleting Scene 1 (no surviving predecessor) re-anchors flashback Scene 3 to explicit baseline (zero prior scenes, zero 404, zero Scene 2 leak)', async () => {
       const store = makeStore();
-      const { work, chat, s1, s2, s3 } = seedFlashbackLetterWorld(store);
+      const { chat, s1, s2, s3 } = seedFlashbackLetterWorld(store);
 
       // Delete Scene 1 with scope: 'only' (Scene 2 and flashback Scene 3 survive)
       const impact = sceneDeletionImpact(store, chat.id, s1.id);
@@ -629,24 +619,13 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
       ).toBeNull();
       expect(readRunSnapshot(store, copiedS3.runId!).history).toEqual([]);
 
-      const copy = captureChatCopy(store, chat.id, undefined, true);
-      const resources = captureResourceBundle(
-        store,
-        [{ kind: 'content', id: work.id }],
-        'preserve'
-      ) as ChatBackup['resources'];
       const dest = makeStore();
-      const restoredBackup = await importChatBackup(dest, {
-        backup: {
-          format: CHAT_BACKUP_FORMAT,
-          version: CHAT_BACKUP_VERSION,
-          createdAt: new Date().toISOString(),
-          title: chat.title,
-          resources,
-          chats: [copy],
-        },
-        idempotencyKey: 'restore-after-s1-delete',
-      });
+      const restoredBackup = await roundTripChatArchive(
+        store,
+        dest,
+        chat.id,
+        'restore-after-s1-delete'
+      );
       const restoredS3 = dest.source(dest.chat(restoredBackup.chat.id).headRevision!);
       expect(readStoredRunSnapshot(dest, restoredS3.runId!).readScope).toEqual({
         mode: 'flashback',

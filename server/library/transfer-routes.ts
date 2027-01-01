@@ -3,29 +3,17 @@ import { z } from 'zod/v4';
 import { transferEndpoints as endpoints } from '#contracts';
 import { transferOperations as operations, transferRawInputs } from '#contracts/operations';
 import type { ChatBackupImport } from '../../core/chat-backup.js';
-import {
-  exportChatBackupArchive,
-  importChatBackup,
-  importChatBackupArchiveRequest,
-} from '../chat/chat-backup.js';
+import { exportChatBackupArchive, importChatBackupArchiveRequest } from '../chat/chat-backup.js';
 import { importChatTranscript } from '../chat/chat-transcript.js';
 import { databaseBackupStream } from '../db/database-backup.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
-import {
-  exportManuscript,
-  exportManuscriptFile,
-  manuscriptExportMetadata,
-} from '../chat/manuscript-export.js';
+import { exportManuscriptFile, manuscriptExportMetadata } from '../chat/manuscript-export.js';
 import {
   applyNativeArchive,
   exportNativeArchive,
   prepareNativeArchiveRequest,
 } from './native-transfer-archive.js';
-import {
-  captureResourceBundle,
-  importNormalizedResourceBundle,
-  inspectBundle,
-} from './resource-bundle.js';
+import { captureResourceBundle } from './resource-bundle.js';
 import type { Store } from '../store.js';
 
 export function transferRoutes(
@@ -37,12 +25,6 @@ export function transferRoutes(
     if (result.created) publish(result.chat.id);
     return result;
   };
-  registerEndpoint(app, endpoints.prepareFile, operations.prepareFile, (input) =>
-    inspectBundle(input.file)
-  );
-  registerEndpoint(app, endpoints.applyFile, operations.applyFile, (input) =>
-    importNormalizedResourceBundle(store, input)
-  );
   registerEndpoint(app, endpoints.prepareArchive, operations.prepareArchive, (input, _, reply) =>
     prepareNativeArchiveRequest(store, input.uploadId, reply, 'resources')
   );
@@ -58,20 +40,11 @@ export function transferRoutes(
   registerEndpoint(app, endpoints.importChatArchive, operations.importChatArchive, (input) =>
     published<ChatBackupImport>(importChatBackupArchiveRequest(store, input))
   );
-  registerEndpoint(app, endpoints.importChatBackup, operations.importChatBackup, async (input) =>
-    published(await importChatBackup(store, input))
-  );
   registerEndpoint(app, endpoints.importTranscript, operations.importTranscript, (input) =>
     published(importChatTranscript(store, input, 'library'))
   );
   registerEndpoint(app, endpoints.readManuscript, operations.readManuscript, ({ id }) =>
     manuscriptExportMetadata(store, id)
-  );
-  registerEndpoint(
-    app,
-    endpoints.exportManuscript,
-    operations.exportManuscript,
-    ({ id, ...rest }) => exportManuscript(store, id, rest)
   );
 
   registerRawRoute(

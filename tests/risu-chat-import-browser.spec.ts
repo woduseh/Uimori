@@ -15,8 +15,8 @@ test('RISUCHATUI01 previews exclusions and imports only the selected complete Ri
   const library = page.getByTestId('library-panel');
   await library.getByLabel('서재 검색', { exact: true }).fill(bot);
   await library.getByLabel(`${bot} 메뉴`, { exact: true }).click();
-  await library.getByRole('button', { name: '이 봇으로 본문 가져오기', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '이 봇으로 본문 가져오기', exact: true });
+  await library.getByRole('button', { name: 'RisuAI 채팅 가져오기', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'RisuAI 채팅 가져오기', exact: true });
   const load = (data: unknown[]) =>
     dialog.locator('input[type=file]').setInputFiles({
       name: 'test.json',
@@ -28,6 +28,26 @@ test('RISUCHATUI01 previews exclusions and imports only the selected complete Ri
   await expect(dialog.getByRole('alert')).toContainText('작가 노트 길이가 32,000자를 넘어요.');
   const submit = dialog.getByRole('button', { name: '새 채팅으로 가져오기', exact: true });
   await expect(submit).toHaveCount(0);
+
+  // Standalone uimori-chat-transcript JSON is rejected in the RisuAI chat import UI
+  await dialog.locator('input[type=file]').setInputFiles({
+    name: 'standalone-transcript.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        format: 'uimori-chat-transcript',
+        version: 2,
+        exportedAt: new Date().toISOString(),
+        title: 'Standalone',
+        packageAttachments: [],
+        notes: [],
+        entries: [],
+      })
+    ),
+  });
+  await expect(dialog.getByRole('alert')).toContainText(
+    'RisuAI 채팅 내보내기(.json) 파일을 선택해 주세요.'
+  );
 
   const valid = { name: `검토한 대화 ${id}`, message: [{ role: 'char', data: '오프닝' }] };
   await load([

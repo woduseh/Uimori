@@ -85,10 +85,10 @@ export const TasksPanel = deferredPanel('작업 현황', async () => ({
 }));
 
 export const BotChatImportDialog = deferredPanel<ComponentProps<typeof BotChatImportDialogPanel>>(
-  '이 봇으로 본문 가져오기',
+  'RisuAI 채팅 가져오기',
   async () => ({ default: (await import('./BotChatImportDialog.js')).BotChatImportDialog }),
   (content, props) => (
-    <Dialog open title={'이 봇으로 본문 가져오기'} onClose={props.onClose}>
+    <Dialog open title={'RisuAI 채팅 가져오기'} onClose={props.onClose}>
       {content}
     </Dialog>
   )

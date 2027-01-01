@@ -112,27 +112,11 @@ function finishCharacterCard(
   const zipped =
     preparedDocument === undefined &&
     (preparedMembers !== undefined ||
-      /\.(?:charx|zip|jpg|jpeg)$/iu.test(name) ||
+      /\.(?:charx|jpg|jpeg)$/iu.test(name) ||
       bytes.readUInt16LE(0) === 0x4b50);
-  let members = preparedMembers ?? (zipped ? cardZip(bytes) : new Map<string, () => Buffer>());
-  const projectFiles = [...members.keys()].filter((path) => /(?:^|\/)module\.json$/u.test(path));
-  if (members.has('card.json') && projectFiles.length) return invalid();
-  const moduleProject = zipped && !members.has('card.json') && projectFiles.length > 0;
-  if (moduleProject && projectFiles.length !== 1) return invalid();
-  if (moduleProject) {
-    const prefix = projectFiles[0].slice(0, -'module.json'.length);
-    members = new Map(
-      [...members]
-        .filter(([path]) => path.startsWith(prefix))
-        .map(([path, read]) => [path.slice(prefix.length), read])
-    );
-  }
-  const format = moduleProject
-    ? ('risu-module-project-zip' as const)
-    : zipped
-      ? ('charx' as const)
-      : ('character-card-json' as const);
-  const cardBytes = zipped ? members.get(moduleProject ? 'module.json' : 'card.json')?.() : bytes;
+  const members = preparedMembers ?? (zipped ? cardZip(bytes) : new Map<string, () => Buffer>());
+  const format = zipped ? ('charx' as const) : ('character-card-json' as const);
+  const cardBytes = zipped ? members.get('card.json')?.() : bytes;
   if (
     preparedDocument === undefined &&
     (!cardBytes || cardBytes.length > RISU_IMPORT_MAX_JSON_BYTES)
@@ -146,63 +130,19 @@ function finishCharacterCard(
     return invalid();
   }
   const outer = record(document);
-  if ((format === 'character-card-json' || moduleProject) && outer.type === 'risuModule') {
+  if (format === 'character-card-json' && outer.type === 'risuModule') {
     if (kind === 'bot' || kind === 'persona') throw new AppError(400, 'RISU_IMPORT_KIND');
-    let assetFiles: string[] = [];
-    if (moduleProject) {
-      const markerBytes = members.get('.risutoki/workspace.json')?.();
-      if (markerBytes) {
-        if (markerBytes.length > 256 * 1024) return invalid();
-        let marker: ReturnType<typeof record>;
-        try {
-          marker = record(JSON.parse(markerBytes.toString('utf8').replace(/^\uFEFF/u, '')));
-        } catch {
-          return invalid();
-        }
-        if (marker.sourceFileType !== undefined && marker.sourceFileType !== 'risum')
-          return invalid();
-        if (marker.risumAssetFiles !== undefined) {
-          if (
-            !Array.isArray(marker.risumAssetFiles) ||
-            marker.risumAssetFiles.length > RISU_IMPORT_MAX_ASSETS
-          )
-            return invalid();
-          assetFiles = marker.risumAssetFiles;
-        }
-      }
-      if (!assetFiles.length)
-        assetFiles = [...members.keys()]
-          .filter((path) => /^\.risutoki\/risum-assets\/[^/]+\.bin$/u.test(path))
-          .sort();
-      if (
-        assetFiles.some(
-          (path) =>
-            typeof path !== 'string' ||
-            !path ||
-            path.startsWith('/') ||
-            path.includes('\\') ||
-            path.includes('\0') ||
-            path.split('/').some((part) => part === '..' || part === '.')
-        )
-      )
-        return invalid();
-    }
     return {
       source,
       hash,
-      format: moduleProject ? ('risu-module-project-zip' as const) : ('risu-module-json' as const),
+      format: 'risu-module-json' as const,
       kind: 'module' as const,
       nativeCard: {},
       nativeModule: record(outer.module),
-      card: moduleJsonDocument(
-        outer,
-        members,
-        assetFiles.map((path) => members.get(path))
-      ),
+      card: moduleJsonDocument(outer, members, []),
       members,
     };
   }
-  if (moduleProject) return invalid();
   if (
     prepared &&
     outer.spec !== undefined &&

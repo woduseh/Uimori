@@ -1,10 +1,4 @@
-import {
-  NATIVE_TRANSFER_MAX_BYTES,
-  chatEndpoints,
-  risuEndpoints,
-  risuPresetEndpoints,
-} from '#contracts';
-import { NATIVE_TRANSFER_FORMAT, type NativeTransferFile } from '../../../core/native-transfer.js';
+import { chatEndpoints, risuEndpoints, risuPresetEndpoints } from '#contracts';
 import type { ChatProfile } from '../../../core/product.js';
 import type { ContentAttachment } from '../../../core/risu-content.js';
 import { isRisuChatExportPayload } from '../../../core/risu-chat-import.js';
@@ -20,14 +14,12 @@ import {
 import type { RisuPresetImportPreview, RisuPresetImportResult } from '../../../core/risu-preset.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { formatNumber } from '../../lib/format.js';
-import { readJsonFile } from '../../lib/json-input.js';
 import { UiError } from '../../lib/ui-error.js';
 import { readImportSource, readLargeImportSource } from './import-source.js';
 import {
   applyUimoriResourceSelection,
   isUimoriBackupFileName,
   prepareUimoriBackupFile,
-  prepareUimoriJsonFile,
   type UimoriBackupGuidance,
   type UimoriResourceSelection,
 } from './UimoriBackupImport.js';
@@ -67,10 +59,10 @@ export type PreparedSingleFile =
   | { kind: 'redirect'; guidance: UimoriBackupGuidance };
 
 export const UNIFIED_IMPORT_ACCEPT =
-  '.charx,.jpg,.jpeg,.png,.risum,.risup,.risupreset,.json,.zip,.uimori,application/json,application/zip,image/png,image/jpeg';
+  '.charx,.jpg,.jpeg,.png,.risum,.risup,.risupreset,.json,.uimori,application/json,image/png,image/jpeg';
 
 const PRESET_ONLY_EXT_RE = /\.(risup|risupreset)$/i;
-const CARD_OR_MODULE_EXT_RE = /\.(charx|jpe?g|png|risum|json|zip)$/i;
+const CARD_OR_MODULE_EXT_RE = /\.(charx|jpe?g|png|risum|json)$/i;
 
 function decodeBase64Json(base64: string): unknown {
   try {
@@ -97,28 +89,6 @@ export async function prepareUnifiedSingleFile(
     return { kind: 'uimori', selection: prepared.selection };
   }
 
-  // Legacy Uimori transfers are JSON files. Check the marker so an ordinary
-  // Risu card or preset with this suffix can still use its normal import path.
-  if (/\.uimori\.json$/i.test(file.name)) {
-    if (file.size > NATIVE_TRANSFER_MAX_BYTES)
-      throw new UiError(
-        `JSON 백업은 ${formatNumber(NATIVE_TRANSFER_MAX_BYTES / 1024 / 1024)} MiB 이하 파일을 사용해 주세요.`
-      );
-    const data = await readJsonFile(file);
-    signal.throwIfAborted();
-    if (
-      data &&
-      typeof data === 'object' &&
-      'format' in data &&
-      data.format === NATIVE_TRANSFER_FORMAT
-    ) {
-      return {
-        kind: 'uimori',
-        selection: await prepareUimoriJsonFile(file.name, data as NativeTransferFile, signal),
-      };
-    }
-  }
-
   if (PRESET_ONLY_EXT_RE.test(file.name)) {
     if (file.size > RISU_IMPORT_MAX_BYTES) {
       throw new UiError(
@@ -136,7 +106,7 @@ export async function prepareUnifiedSingleFile(
 
   if (!CARD_OR_MODULE_EXT_RE.test(file.name)) {
     throw new UiError(
-      'CHARX, JPEG, PNG, JSON, .risum, .risup, 프로젝트 ZIP 또는 .uimori 자료 백업을 선택해 주세요.'
+      'CHARX, JPEG, PNG, JSON, .risum, .risup 또는 .uimori 자료 백업을 선택해 주세요.'
     );
   }
 
@@ -151,7 +121,7 @@ export async function prepareUnifiedSingleFile(
     const parsed = decodeBase64Json(source.base64);
     if (isRisuChatExportPayload(parsed)) {
       throw new UiError(
-        '이 파일은 RisuAI 채팅 대화 기록이에요. 서재 또는 봇 목록에서 대상 봇 메뉴의 ‘이 봇으로 본문 가져오기’에서 불러와 주세요.'
+        '이 파일은 RisuAI 채팅 대화 기록이에요. 서재 또는 봇 목록에서 대상 봇 메뉴의 ‘RisuAI 채팅 가져오기’에서 불러와 주세요.'
       );
     }
     try {
@@ -200,28 +170,6 @@ export async function prepareUnifiedSingleFile(
   } catch (cardErr) {
     if ('uploadId' in nextSource) {
       void callEndpoint(risuEndpoints.discard, { uploadId: nextSource.uploadId }).catch(() => {});
-    }
-    if (
-      /\.zip$/i.test(file.name) &&
-      !('uploadId' in nextSource && nextSource.uploadId) &&
-      cardErr instanceof ApiError &&
-      cardErr.status >= 400 &&
-      cardErr.status < 500
-    ) {
-      try {
-        const presetPreview = (await callEndpoint(
-          risuPresetEndpoints.prepare,
-          { source: nextSource as RisuImportSource },
-          signal
-        )) as RisuPresetImportPreview;
-        return {
-          kind: 'preset',
-          source: nextSource as RisuImportSource,
-          preview: presetPreview,
-        };
-      } catch {
-        throw cardErr;
-      }
     }
     throw cardErr;
   }

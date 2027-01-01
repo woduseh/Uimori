@@ -30,7 +30,6 @@ const risuImportPreviewOutput = z.looseObject({
     'character-card-json',
     'character-card-png',
     'risu-module-json',
-    'risu-module-project-zip',
     'risu-module-binary',
   ]),
   summary: z.strictObject({

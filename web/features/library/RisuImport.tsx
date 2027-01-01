@@ -1,5 +1,6 @@
 import { risuEndpoints, risuPresetEndpoints } from '#contracts';
 import { type DragEvent, useEffect, useEffectEvent, useRef, useState } from 'react';
+import type { PromptPreset } from '../../../core/product.js';
 import { RISU_IMPORT_MAX_UPLOAD_BYTES } from '../../../core/risu-import.js';
 import { NATIVE_ARCHIVE_MAX_BYTES } from '../../../core/native-archive.js';
 import type {
@@ -60,6 +61,7 @@ export function RisuImport({
   openRequest = 0,
   reload,
   onContinueChat,
+  onImportedPreset,
   onOpenBackups,
 }: {
   showTrigger?: boolean;
@@ -67,6 +69,7 @@ export function RisuImport({
   openRequest?: number;
   reload: () => Promise<void>;
   onContinueChat?: (chatId: string) => void;
+  onImportedPreset?: (preset: PromptPreset) => void;
   onOpenBackups?: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -593,7 +596,7 @@ export function RisuImport({
                     ? presetSource?.name
                     : uimoriSelection
                       ? uimoriSelection.name
-                      : `CHARX, PNG, JPEG, .risum, .risup, JSON, ZIP, .uimori (여러 파일 동시 드롭 가능, Risu 최대 ${formatNumber(RISU_IMPORT_MAX_UPLOAD_BYTES / 1024 ** 2)} MiB, .uimori 백업 최대 ${NATIVE_ARCHIVE_MAX_BYTES / 1024 ** 3} GiB)`}
+                      : `CHARX, PNG, JPEG, .risum, .risup, JSON, .uimori (여러 파일 동시 드롭 가능, Risu 최대 ${formatNumber(RISU_IMPORT_MAX_UPLOAD_BYTES / 1024 ** 2)} MiB, .uimori 백업 최대 ${NATIVE_ARCHIVE_MAX_BYTES / 1024 ** 3} GiB)`}
             </span>
             <input
               type="file"
@@ -663,6 +666,14 @@ export function RisuImport({
                 selectionChanged();
               }}
               onApply={() => void applyPreset()}
+              onEditPreset={
+                onImportedPreset
+                  ? (preset) => {
+                      setOpen(false);
+                      onImportedPreset(preset);
+                    }
+                  : undefined
+              }
               onDiscard={discardAndClose}
             />
           )}

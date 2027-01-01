@@ -2,8 +2,7 @@ import { createDecipheriv, createHash } from 'node:crypto';
 import { gunzipSync, inflateRawSync, inflateSync } from 'node:zlib';
 import { unpack } from '../../core/msgpack.js';
 import { RISU_IMPORT_MAX_BYTES, type RisuImportSource } from '../../core/risu-import.js';
-import { cardZip } from './character-card-file.js';
-import { hasControl, readImportEnvelope } from '../library/import-envelope.js';
+import { readImportEnvelope } from '../library/import-envelope.js';
 import { HttpError, record } from '../request-validation.js';
 import { decodeRPack } from './compat/rpack.js';
 import { AppError } from '../app-errors.js';
@@ -11,16 +10,16 @@ import { AppError } from '../app-errors.js';
 const invalid = (): never => {
   throw new AppError(400, 'RISU_PRESET_INVALID_FILE');
 };
-const textFields = new Map([
-  ['mainPrompt.md', 'mainPrompt'],
-  ['jailbreak.md', 'jailbreak'],
-  ['globalNote.md', 'globalNote'],
-  ['instructChatTemplate.md', 'instructChatTemplate'],
-  ['JinjaTemplate.md', 'JinjaTemplate'],
-  ['autoSuggestPrompt.md', 'autoSuggestPrompt'],
-  ['groupTemplate.md', 'groupTemplate'],
-  ['systemContentReplacement.md', 'systemContentReplacement'],
-]);
+const presetTextFields = [
+  'mainPrompt',
+  'jailbreak',
+  'globalNote',
+  'instructChatTemplate',
+  'JinjaTemplate',
+  'autoSuggestPrompt',
+  'groupTemplate',
+  'systemContentReplacement',
+] as const;
 
 function utf8(bytes: Buffer): string {
   if (bytes.length > RISU_IMPORT_MAX_BYTES)
@@ -58,7 +57,7 @@ function presetDocument(value: Record<string, unknown>): Record<string, unknown>
           (item) => !item || typeof item !== 'object' || Array.isArray(item)
         ))) ||
     (result.regex !== undefined && !Array.isArray(result.regex)) ||
-    ['customPromptTemplateToggle', 'templateDefaultVariables', ...textFields.values()].some(
+    ['customPromptTemplateToggle', 'templateDefaultVariables', ...presetTextFields].some(
       (key) => result[key] !== undefined && typeof result[key] !== 'string'
     )
   )
@@ -127,7 +126,7 @@ export function readRisuPresetFile(value: unknown): {
   preset: Record<string, unknown>;
   source: RisuImportSource;
   hash: string;
-  format: 'risu-preset-json' | 'risu-preset-project-zip' | 'risu-preset-binary';
+  format: 'risu-preset-json' | 'risu-preset-binary';
 } {
   const {
     name,
@@ -136,7 +135,7 @@ export function readRisuPresetFile(value: unknown): {
     source,
   } = readImportEnvelope(value, {
     maxBytes: RISU_IMPORT_MAX_BYTES,
-    extensions: /\.(?:risup(?:reset)?|zip|json|preset)$/iu,
+    extensions: /\.(?:risup(?:reset)?|json|preset)$/iu,
     invalid: 'RISU_PRESET_INVALID_FILE',
     minBytes: 2,
   });
@@ -147,34 +146,5 @@ export function readRisuPresetFile(value: unknown): {
       hash,
       format: 'risu-preset-binary',
     };
-  if (!/\.zip$/iu.test(name))
-    return { preset: presetDocument(json(bytes)), source, hash, format: 'risu-preset-json' };
-  const members = cardZip(bytes);
-  const paths = [...members.keys()];
-  if (paths.some((path) => hasControl(path) || /[:\ufffd]/u.test(path))) return invalid();
-  const presets = paths.filter((path) => /(?:^|\/)preset\.json$/u.test(path));
-  if (presets.length !== 1 || paths.some((path) => /(?:^|\/)(?:card|module)\.json$/u.test(path)))
-    return invalid();
-  const prefix = presets[0].slice(0, -'preset.json'.length);
-  const manifestBytes = members.get(`${prefix}manifest.json`)?.();
-  if (!manifestBytes) return invalid();
-  const manifest = json(manifestBytes);
-  const markerBytes = members.get(`${prefix}.risutoki/workspace.json`)?.();
-  if (markerBytes) {
-    const marker = json(markerBytes);
-    if (marker.version !== 1 || marker.sourceFileType !== 'risup') return invalid();
-  }
-  const preset = presetDocument(json(members.get(presets[0])!()));
-  let expanded = 0;
-  for (const [path, field] of Object.entries(manifest)) {
-    if (typeof field !== 'string' || textFields.get(path) !== field) return invalid();
-    const read = members.get(`${prefix}${path}`);
-    if (!read) return invalid();
-    const bytes = read();
-    expanded += bytes.length;
-    if (expanded > RISU_IMPORT_MAX_BYTES)
-      throw new AppError(413, 'RISU_IMPORT_TOO_LARGE', { maxBytes: RISU_IMPORT_MAX_BYTES });
-    preset[field] = utf8(bytes);
-  }
-  return { preset, source, hash, format: 'risu-preset-project-zip' };
+  return { preset: presetDocument(json(bytes)), source, hash, format: 'risu-preset-json' };
 }

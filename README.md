@@ -110,7 +110,7 @@ Use [Uifumi](https://github.com/woduseh/Uifumi) to edit RisuAI cards, modules an
 | [Reading position and bookmarks](docs/READING-STATE.md) · [Manuscript search](docs/MANUSCRIPT-SEARCH.md) | Per-device resume reading, panel reflow preservation, bookmarks, full-text search and bulk replace |
 | [Scene illustrations](docs/ILLUSTRATIONS.md) | Per-response illustrations via Codex image generation, remote ComfyUI or NovelAI; style previews, gallery, retries and limits |
 | [Helper tools](docs/HELPER-TOOLS.md) · [Attachments](docs/HELPER-ATTACHMENTS.md) · [Codex connection](docs/CODEX.md) | Antigravity helper, partial reads and edits, settings and task control, MCP tools, Codex provider connection |
-| [Transcript import](docs/CHAT-TRANSCRIPT.md) · [Chat backup & export](docs/CHAT-BACKUP.md) · [Native transfer](docs/NATIVE-TRANSFER.md) | Transcript JSON, portable `.chat.uimori` chat backups, Markdown/HTML/EPUB manuscript export, and `.uimori` resource bundles |
+| [RisuAI chat import](docs/CHAT-TRANSCRIPT.md) · [Chat backup & export](docs/CHAT-BACKUP.md) · [Native transfer](docs/NATIVE-TRANSFER.md) | RisuAI chat JSON import, portable `.chat.uimori` chat backups, Markdown/HTML/EPUB manuscript export, and `.uimori` resource bundles |
 | [Workspace usage](docs/USAGE-REPORT.md) | Calls, tokens and reported/estimated costs by day, model and purpose |
 | [App install and notifications](docs/PWA.md) | PWA install, a service worker without manuscript caching, explicit per-device Web Push |
 

@@ -1,4 +1,4 @@
-import { legacyChatBackupFixture } from './fixtures/legacy-backup.js';
+import { importCraftedChatArchive, roundTripChatArchive } from './fixtures/chat-archive.js';
 import { afterEach, describe, expect, test } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
@@ -8,7 +8,9 @@ import { Store } from '../server/store.js';
 import { HttpError } from '../server/request-validation.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { exportChatTranscript, importChatTranscript } from '../server/chat/chat-transcript.js';
-import { importChatBackup } from '../server/chat/chat-backup.js';
+import { captureChatCopy } from '../server/chat/chat-copy.js';
+import { captureResourceBundle } from '../server/library/resource-bundle.js';
+import { CHAT_BACKUP_FORMAT, CHAT_BACKUP_VERSION } from '../core/chat-backup.js';
 import { CHAT_TRANSCRIPT_FORMAT, validateChatTranscript } from '../core/chat-transcript.js';
 import { editTranslation } from '../server/chat/source-editing.js';
 import { successfulTranslation } from '../server/execution/translation-artifacts.js';
@@ -16,7 +18,10 @@ import { forkChat } from '../server/chat/chat-fork.js';
 import { createApp } from '../server/app.js';
 import type { Content } from '../core/product.js';
 import type { RunSnapshot } from '../core/types.js';
-import { exportManuscript, manuscriptExportMetadata } from '../server/chat/manuscript-export.js';
+import {
+  exportManuscriptFile,
+  manuscriptExportMetadata,
+} from '../server/chat/manuscript-export.js';
 import { readerDetail } from '../server/chat/reader.js';
 import { deleteLibraryItem } from '../server/library/library-deletion.js';
 import { softDeleteLibraryItem } from './fixtures/soft-delete.js';
@@ -158,51 +163,68 @@ describe('Markdown manuscript export', () => {
       expectedRevision: 0,
       text: '<p>Edited scene.</p>\nStatus: ready',
     });
-    const body = { mode: 'source' as const, expectedHeadRevision: second.id };
-    expect(exportManuscript(store, chat.id, body)).toEqual({
-      title: 'Original story',
-      range: '',
-      markdown: '<p>Edited scene.</p>\nStatus: ready\n\nScene two.\n',
-    });
-    const selected = exportManuscript(store, chat.id, { ...body, fromScene: 2, toScene: 2 });
-    expect(selected.markdown).toBe('Scene two.\n');
-    expect(selected).toMatchObject({ title: 'Original story', range: '-2-2' });
-    expect(selected.markdown).not.toMatch(/Continue|Keep the narrator|modelCalls|request/);
-    expect(() => exportManuscript(store, chat.id, { ...body, fromScene: 2, toScene: 1 })).toThrow(
-      'MANUSCRIPT_RANGE_INVALID'
+    const body = {
+      format: 'markdown' as const,
+      mode: 'source' as const,
+      expectedHeadRevision: second.id,
+    };
+    const full = exportManuscriptFile(store, chat.id, body);
+    expect(full.filename).toBe('Original story-원문.md');
+    expect(full.contentType).toBe('text/markdown; charset=utf-8');
+    expect(full.body.toString('utf8')).toBe('<p>Edited scene.</p>\nStatus: ready\n\nScene two.\n');
+    const selected = exportManuscriptFile(store, chat.id, { ...body, fromScene: 2, toScene: 2 });
+    expect(selected.body.toString('utf8')).toBe('Scene two.\n');
+    expect(selected.filename).toBe('Original story-2-2-원문.md');
+    expect(selected.body.toString('utf8')).not.toMatch(
+      /Continue|Keep the narrator|modelCalls|request/
     );
-    expect(() => exportManuscript(store, chat.id, { ...body, fromScene: 3 })).toThrow(
-      'MANUSCRIPT_RANGE_INVALID'
-    );
-    expect(() => exportManuscript(store, chat.id, { ...body, fromScene: '1' })).toThrow(
+    expect(() =>
+      exportManuscriptFile(store, chat.id, { ...body, fromScene: 2, toScene: 1 })
+    ).toThrow('MANUSCRIPT_RANGE_INVALID');
+    expect(() => exportManuscriptFile(store, chat.id, { ...body, fromScene: 3 })).toThrow(
       'MANUSCRIPT_RANGE_INVALID'
     );
     expect(() =>
-      exportManuscript(store, chat.id, { ...body, expectedHeadRevision: first.id, fromScene: '1' })
+      exportManuscriptFile(store, chat.id, { ...body, fromScene: '1' as unknown as number })
+    ).toThrow('MANUSCRIPT_RANGE_INVALID');
+    expect(() =>
+      exportManuscriptFile(store, chat.id, {
+        ...body,
+        expectedHeadRevision: first.id,
+        fromScene: '1' as unknown as number,
+      })
     ).toThrow('MANUSCRIPT_RANGE_CHANGED');
   });
 
   test('saved translations must match each current source and never fall back to source', async () => {
     const store = await database();
     const { chat, first, second } = authoredChat(store);
-    const body = { mode: 'translation' as const, expectedHeadRevision: second.id };
-    expect(() => exportManuscript(store, chat.id, body)).toThrow(
+    const body = {
+      format: 'markdown' as const,
+      mode: 'translation' as const,
+      expectedHeadRevision: second.id,
+    };
+    expect(() => exportManuscriptFile(store, chat.id, body)).toThrow(
       expect.objectContaining({
         code: 'MANUSCRIPT_TRANSLATION_MISSING',
         params: { scenes: '2', total: 1 },
       })
     );
-    expect(exportManuscript(store, chat.id, { ...body, fromScene: 1, toScene: 1 }).markdown).toBe(
-      '첫 장면.\n'
-    );
+    expect(
+      exportManuscriptFile(store, chat.id, { ...body, fromScene: 1, toScene: 1 }).body.toString(
+        'utf8'
+      )
+    ).toBe('첫 장면.\n');
     editTranslation(store, second.id, {
       text: '둘째 장면.',
       expectedRevision: 0,
       expectedSourceHash: second.hash,
     });
-    expect(exportManuscript(store, chat.id, body).markdown).toBe('첫 장면.\n\n둘째 장면.\n');
+    expect(exportManuscriptFile(store, chat.id, body).body.toString('utf8')).toBe(
+      '첫 장면.\n\n둘째 장면.\n'
+    );
     store.editSource(first.id, { expectedRevision: 0, text: 'Changed source.' });
-    expect(() => exportManuscript(store, chat.id, body)).toThrow(
+    expect(() => exportManuscriptFile(store, chat.id, body)).toThrow(
       expect.objectContaining({
         code: 'MANUSCRIPT_TRANSLATION_MISSING',
         params: { scenes: '1', total: 1 },
@@ -214,7 +236,9 @@ describe('Markdown manuscript export', () => {
       expectedRevision: store.source(first.id).translationRevision,
       expectedSourceHash: current.hash,
     });
-    expect(exportManuscript(store, chat.id, body).markdown).toBe('고친 장면.\n\n둘째 장면.\n');
+    expect(exportManuscriptFile(store, chat.id, body).body.toString('utf8')).toBe(
+      '고친 장면.\n\n둘째 장면.\n'
+    );
   });
 
   test('the opening is scene 0, scene numbers agree with Reader and metadata excludes manuscript bodies', async () => {
@@ -234,17 +258,22 @@ describe('Markdown manuscript export', () => {
       /Scene one|Scene two|Open the story|Keep the narrator/
     );
     expect(
-      exportManuscript(store, chat.id, {
+      exportManuscriptFile(store, chat.id, {
+        format: 'markdown',
         mode: 'source',
         expectedHeadRevision: second.id,
         fromScene: 0,
         toScene: 0,
-      }).markdown
+      }).body.toString('utf8')
     ).toBe('Scene one.\n');
     const empty = createFixtureChat(store, 'Empty');
     expect(manuscriptExportMetadata(store, empty.id).scenes).toEqual([]);
     expect(() =>
-      exportManuscript(store, empty.id, { mode: 'source', expectedHeadRevision: null })
+      exportManuscriptFile(store, empty.id, {
+        format: 'markdown',
+        mode: 'source',
+        expectedHeadRevision: null,
+      })
     ).toThrow('MANUSCRIPT_EMPTY');
   });
 });
@@ -317,10 +346,7 @@ describe('chat transcript export and import', () => {
       idempotencyKey: 'shared-roles-fork',
     });
     const destination = await database();
-    const restored = await importChatBackup(destination, {
-      backup: legacyChatBackupFixture(store, chat.id),
-      idempotencyKey: 'shared-roles-backup',
-    });
+    const restored = await roundTripChatArchive(store, destination, chat.id, 'shared-roles-backup');
     for (const [owner, copied] of [
       [store, imported.chat],
       [store, fork],
@@ -349,16 +375,11 @@ describe('chat transcript export and import', () => {
         expectedHeadRevision: null,
         idempotencyKey: `note-${index}`,
       });
-    const backup = legacyChatBackupFixture(store, chat.id);
-    expect(backup.chats[0].transcript.notes).toHaveLength(501);
+    const expectedNotes = exportChatTranscript(store, chat.id).notes;
+    expect(expectedNotes).toHaveLength(501);
     const destination = await database();
-    const restored = await importChatBackup(destination, {
-      backup,
-      idempotencyKey: 'many-notes',
-    });
-    expect(exportChatTranscript(destination, restored.chat.id).notes).toEqual(
-      backup.chats[0].transcript.notes
-    );
+    const restored = await roundTripChatArchive(store, destination, chat.id, 'many-notes');
+    expect(exportChatTranscript(destination, restored.chat.id).notes).toEqual(expectedNotes);
   });
 
   test('export keeps current edits and matching translations while respecting note and source scope', async () => {
@@ -431,9 +452,8 @@ describe('chat transcript export and import', () => {
       ).toMatchObject({ kind: 'imported-memory', origin, atRevision: null });
       expect(exportChatTranscript(store, copied.id).notes).toEqual(transcript.notes);
     }
-    const backup = legacyChatBackupFixture(store, imported.chat.id);
     const fresh = await database();
-    const restored = await importChatBackup(fresh, { backup, idempotencyKey: 'memory-backup' });
+    const restored = await roundTripChatArchive(store, fresh, imported.chat.id, 'memory-backup');
     expect(exportChatTranscript(fresh, restored.chat.id).notes).toEqual(transcript.notes);
     expect(() =>
       validateChatTranscript({
@@ -590,12 +610,33 @@ describe('chat transcript export and import', () => {
       expectedRevision: profile.revision,
       pinned: { mainPromptPresetId: prompt.id },
     });
-    const backup = legacyChatBackupFixture(store, chat.id);
-    const pinned = backup.resources.prompts.find((entry) => entry.source.id === prompt.id)!;
+    const copy = captureChatCopy(store, chat.id, undefined, true);
+    const items = [
+      ...new Map(
+        copy.transcript.packageAttachments.map(({ id }) => [id, { kind: 'content' as const, id }])
+      ).values(),
+      { kind: 'prompt-preset' as const, id: prompt.id },
+    ];
+    const resources = captureResourceBundle(store, items, 'preserve');
+    const pinned = resources.prompts.find((entry) => entry.source.id === prompt.id)!;
     pinned.source.role = 'translation';
     const destination = await database();
     await expect(
-      importChatBackup(destination, { backup, idempotencyKey: 'translation-pinned' })
+      importCraftedChatArchive(
+        destination,
+        {
+          source: store,
+          resources,
+          backup: {
+            format: CHAT_BACKUP_FORMAT,
+            version: CHAT_BACKUP_VERSION,
+            createdAt: new Date().toISOString(),
+            title: chat.title,
+            chats: [copy],
+          },
+        },
+        'translation-pinned'
+      )
     ).rejects.toThrow('PINNED_PROMPT_NOT_MAIN');
     expect(destination.chats()).toEqual([]);
   });
@@ -721,10 +762,7 @@ describe('chat transcript export and import', () => {
       'library'
     );
     const fresh = await database();
-    const restored = await importChatBackup(fresh, {
-      backup: legacyChatBackupFixture(store, first.chat.id),
-      idempotencyKey: 'restore',
-    });
+    const restored = await roundTripChatArchive(store, fresh, first.chat.id, 'restore');
     const historical = fresh.db
       .prepare('SELECT kind,entity_id FROM events WHERE chat_id=? AND kind LIKE ? ORDER BY seq')
       .all(restored.chat.id, 'chat.transcript-import%');
@@ -801,9 +839,13 @@ test('the transcript routes download the file and create the chat over HTTP', as
     const transcript = exportChatTranscript(app.store, chat.id);
     const manuscript = await app.inject({
       method: 'POST',
-      url: `/api/chats/${chat.id}/manuscript`,
+      url: `/api/chats/${chat.id}/manuscript-export/download`,
       headers,
-      payload: { mode: 'translation', expectedHeadRevision: app.store.chat(chat.id).headRevision },
+      payload: {
+        format: 'markdown',
+        mode: 'translation',
+        expectedHeadRevision: app.store.chat(chat.id).headRevision,
+      },
     });
     expect(manuscript.statusCode).toBe(409);
     expect(manuscript.json()).toEqual({
@@ -843,15 +885,34 @@ test('a backup restores its profile, drops retired image flags and refuses a mal
     expectedRevision: profile.revision,
     authorNote: 'Keep the harbor bell.',
   });
-  const backup = legacyChatBackupFixture(store, chat.id);
+  const copy = captureChatCopy(store, chat.id, undefined, true);
+  const resources = captureResourceBundle(
+    store,
+    copy.transcript.packageAttachments.map(({ id }) => ({ kind: 'content' as const, id })),
+    'preserve'
+  );
   const restore = async (state: Record<string, unknown>, key: string) => {
     const destination = await database();
-    const copy = structuredClone(backup);
-    copy.chats[0]!.state.profile = state as never;
-    const result = importChatBackup(destination, { backup: copy, idempotencyKey: key });
+    const nextCopy = structuredClone(copy);
+    nextCopy.state.profile = state as never;
+    const result = importCraftedChatArchive(
+      destination,
+      {
+        source: store,
+        resources,
+        backup: {
+          format: CHAT_BACKUP_FORMAT,
+          version: CHAT_BACKUP_VERSION,
+          createdAt: new Date().toISOString(),
+          title: chat.title,
+          chats: [nextCopy],
+        },
+      },
+      key
+    );
     return { destination, result };
   };
-  const saved = backup.chats[0]!.state.profile;
+  const saved = copy.state.profile;
   const { destination, result } = await restore(
     { ...saved, image: true, imageTranslation: false },
     'kept'

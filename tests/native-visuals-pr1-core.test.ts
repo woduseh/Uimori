@@ -59,7 +59,7 @@ import {
   exportChatBackupArchive,
   importChatBackupArchiveRequest,
 } from '../server/chat/chat-backup.js';
-import { exportManuscript, exportManuscriptFile } from '../server/chat/manuscript-export.js';
+import { exportManuscriptFile } from '../server/chat/manuscript-export.js';
 import { readerDetail } from '../server/chat/reader.js';
 import { executionSnapshot } from '../server/execution/execution-snapshot.js';
 import { readStoredRunSnapshot } from '../server/execution/run-projections.js';
@@ -1394,13 +1394,9 @@ describe('PR 1.3: Bug fixes — case-folding compression, direct blob URL leak c
     const chat = createFixtureChat(store, 'Export Test');
     completedSource(store, chat.id, sceneText);
 
-    const mdResult = exportManuscript(store, chat.id, { mode: 'source' });
-    expect(mdResult.markdown).not.toContain('{{img::동아리방/밤}}');
-    expect(mdResult.markdown).not.toContain('{{img::하나/웃음}}');
-    expect(mdResult.markdown).toContain('`{{img::keep_in_code}}`');
-
     const mdFile = exportManuscriptFile(store, chat.id, { mode: 'source', format: 'markdown' });
     expect(mdFile.body.toString('utf8')).not.toContain('{{img::동아리방/밤}}');
+    expect(mdFile.body.toString('utf8')).not.toContain('{{img::하나/웃음}}');
     expect(mdFile.body.toString('utf8')).toContain('`{{img::keep_in_code}}`');
 
     const htmlFile = exportManuscriptFile(store, chat.id, { mode: 'source', format: 'html' });

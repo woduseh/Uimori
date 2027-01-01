@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { QueryClient } from '@tanstack/react-query';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, test } from 'vitest';
-import { CHAT_BACKUP_FORMAT, CHAT_BACKUP_VERSION, type ChatBackup } from '../core/chat-backup.js';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
 import {
   createEmptyNativeCreativeProgram,
@@ -21,8 +20,7 @@ import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { executeTool } from '../core/writer-tools.js';
 import { isSemanticProviderPrompt } from '../core/provider-prompt.js';
 import { createApp } from '../server/app.js';
-import { importChatBackup } from '../server/chat/chat-backup.js';
-import { captureChatCopy } from '../server/chat/chat-copy.js';
+import { roundTripChatArchive } from './fixtures/chat-archive.js';
 import {
   readChatVariables,
   writeChatVariablesInTransaction,
@@ -1572,27 +1570,9 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
       },
     });
 
-    const copy = captureChatCopy(store, chat.id, undefined, true);
-    const resources = captureResourceBundle(
-      store,
-      [{ kind: 'content', id: work.id }],
-      'preserve'
-    ) as ChatBackup['resources'];
-    const backup: ChatBackup = {
-      format: CHAT_BACKUP_FORMAT,
-      version: CHAT_BACKUP_VERSION,
-      createdAt: new Date().toISOString(),
-      title: chat.title,
-      resources,
-      chats: [copy],
-    };
-
     const dest = createTestStore();
     stores.push(dest);
-    const restored = await importChatBackup(dest, {
-      backup,
-      idempotencyKey: 'restore-dup-relations-1',
-    });
+    const restored = await roundTripChatArchive(store, dest, chat.id, 'restore-dup-relations-1');
     const restoredChat = dest.chat(restored.chat.id);
     const restoredGraph = readNarrativeGraph(dest.db, restoredChat.botId);
     const restoredPublic = restoredGraph.relations.find(

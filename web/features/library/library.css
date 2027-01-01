@@ -707,9 +707,6 @@
   .library-page > .destination-header {
     padding-inline: 6px;
   }
-  .library-page .library-new-bot {
-    padding-inline: 6px;
-  }
 }
 @container destination-header (max-width: 299px) {
   .library-page .destination-header > h1 {

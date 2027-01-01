@@ -135,7 +135,7 @@ export function OnboardingGuideDialog({
             <div className="onboarding-mapping-row">
               <dt>
                 {'모듈'}
-                <small>{'.risum, module.json, ZIP'}</small>
+                <small>{'.risum, module.json'}</small>
               </dt>
               <dd>
                 <strong>{'서재 → 모듈 → 자료 가져오기'}</strong>

@@ -83,31 +83,6 @@ export function ManuscriptExportDialog({
       const controller = new AbortController();
       abortRef.current = controller;
       try {
-        if (format === 'markdown') {
-          const result = await callEndpoint(
-            transferEndpoints.exportManuscript,
-            {
-              id: chatId,
-              mode,
-              ...(mode === 'translation' ? { missingTranslation } : {}),
-              expectedHeadRevision: metadata.headRevision,
-              ...(range ? { fromScene: from, toScene: to } : {}),
-            },
-            controller.signal
-          );
-          if (active.current !== generation || controller.signal.aborted) return;
-          const url = URL.createObjectURL(
-            new Blob([result.markdown], { type: 'text/markdown;charset=utf-8' })
-          );
-          const link = document.createElement('a');
-          link.href = url;
-          link.download = `${result.title || '원고'}${result.range}-${mode === 'source' ? '원문' : '번역'}.md`;
-          link.click();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-          onClose();
-          return;
-        }
-
         const response = await fetch(
           `/api/chats/${encodeURIComponent(chatId)}/manuscript-export/download`,
           {
@@ -117,7 +92,7 @@ export function ManuscriptExportDialog({
               format,
               mode,
               ...(mode === 'translation' ? { missingTranslation } : {}),
-              includeIllustrations,
+              ...(format !== 'markdown' ? { includeIllustrations } : {}),
               expectedHeadRevision: metadata.headRevision,
               ...(range ? { fromScene: from, toScene: to } : {}),
             }),
@@ -128,7 +103,8 @@ export function ManuscriptExportDialog({
         const blob = await response.blob();
         if (active.current !== generation || controller.signal.aborted) return;
         const encodedName = response.headers.get('X-Export-Filename');
-        const fallbackName = `${metadata.title || '원고'}-${mode === 'source' ? '원문' : '번역'}.${format}`;
+        const fallbackExt = format === 'markdown' ? 'md' : format;
+        const fallbackName = `${metadata.title || '원고'}-${mode === 'source' ? '원문' : '번역'}.${fallbackExt}`;
         const filename = encodedName ? decodeURIComponent(encodedName) : fallbackName;
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');

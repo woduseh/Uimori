@@ -62,12 +62,6 @@ export const transferRawInputs = {
 };
 
 const reviewedDigest = nonBlank(64);
-const applyFileInput = z.strictObject({
-  file: z.unknown().optional(),
-  digest: reviewedDigest,
-  idempotencyKey: nonBlank(200),
-});
-export type ApplyNativeTransfer = z.infer<typeof applyFileInput>;
 const applyArchiveInput = z.strictObject({
   preparedId: stagedId,
   digest: reviewedDigest,
@@ -80,11 +74,6 @@ const importChatArchiveInput = z.strictObject({
   idempotencyKey: nonBlank(100),
 });
 export type ImportChatBackupArchive = z.infer<typeof importChatArchiveInput>;
-const importChatBackupInput = z.strictObject({
-  backup: z.unknown(),
-  idempotencyKey: nonBlank(100),
-});
-export type ImportChatBackup = z.infer<typeof importChatBackupInput>;
 const importTranscriptInput = z.strictObject({
   transcript: z.unknown(),
   title: z
@@ -96,23 +85,8 @@ const importTranscriptInput = z.strictObject({
   idempotencyKey: nonBlank(160),
 });
 export type ImportChatTranscript = z.infer<typeof importTranscriptInput>;
-const exportManuscriptInput = z.strictObject({
-  id: nonBlank(100),
-  mode: z.enum(['source', 'translation']),
-  missingTranslation: z.enum(['error', 'fallback-source', 'skip']).optional(),
-  fromScene: z.unknown().optional(),
-  toScene: z.unknown().optional(),
-  expectedHeadRevision: z.string().nullable().optional(),
-});
-export type ExportManuscript = z.infer<typeof exportManuscriptInput>;
 
 export const transferOperations = {
-  prepareFile: defineOperation(
-    'transfer.prepareFile',
-    z.strictObject({ file: z.unknown() }),
-    z.strictObject(preview)
-  ),
-  applyFile: defineOperation('transfer.applyFile', applyFileInput, receipt),
   prepareArchive: defineOperation(
     'transfer.prepareArchive',
     z.strictObject({ uploadId: stagedId }),
@@ -129,11 +103,6 @@ export const transferOperations = {
     importChatArchiveInput,
     chatBackupImport
   ),
-  importChatBackup: defineOperation(
-    'transfer.importChatBackup',
-    importChatBackupInput,
-    chatBackupImport
-  ),
   importTranscript: defineOperation(
     'transfer.importTranscript',
     importTranscriptInput,
@@ -147,10 +116,5 @@ export const transferOperations = {
       headRevision: z.string().nullable(),
       scenes: z.array(z.strictObject({ number: count })),
     })
-  ),
-  exportManuscript: defineOperation(
-    'transfer.exportManuscript',
-    exportManuscriptInput,
-    z.strictObject({ title: z.string(), range: z.string(), markdown: z.string() })
   ),
 };
