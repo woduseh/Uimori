@@ -239,7 +239,7 @@
 ### Settings, diagnostics and task control
 
 - After `settings_manage` (`update`) commits, the helper invalidates the shared `settings` stream so open browser tabs refresh immediately.
-- `task_control` (`list`, `inspect`, `cancel`, `retry`) operates on `run`, `job`, and `illustration` tasks.
+- `task_control` (`list`, `inspect`, `cancel`, `retry`) operates on `run`, `job`, and `illustration` tasks. Passing `includeDiagnostics: true` on `inspect` returns per-attempt streaming timings (`elapsedMs`, `firstByteMs`, `firstTextMs`, `firstThoughtMs`, `streamMs`), cached/reasoning tokens, tool logs, and `prefixXray` diffs (for `run` tasks); full per-block prefix fingerprints remain queryable via `db_query` on `attempts`.
 - Unsaved settings and editor drafts keep their existing conflict behavior.
 - What the recorded attempt and tool diagnostics cover, how long they are kept and what stays unknown for older tasks is documented in [문제 확인과 실행 상세](DIAGNOSTICS.md#진단-기록과-해석).
 

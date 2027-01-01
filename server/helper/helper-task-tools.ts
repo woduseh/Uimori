@@ -1,7 +1,7 @@
 import type { IllustrationDiagnostic, IllustrationJobInput } from '../../core/illustration.js';
 import { textTokenExcerpt } from '../../core/text-tokens.js';
 import { HelperToolError } from '../app-errors.js';
-import { attemptUsageDetails } from '../execution/task-trace.js';
+import { attemptUsageDetails, chatTraceCalls } from '../execution/task-trace.js';
 import { HttpError, choice, fields, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
 
@@ -149,7 +149,8 @@ function recordedDiagnostics(
   kind: Kind,
   id: string,
   attemptsOffset: number,
-  toolsOffset: number
+  toolsOffset: number,
+  chatId?: string | null
 ) {
   const attemptWhere = {
     run: 'a.run_id=?',
@@ -167,13 +168,38 @@ function recordedDiagnostics(
     json_extract(a.request,'$.protocol') AS protocol,
     json_extract(a.response,'$.executionDiagnostic.purpose') AS detailPurpose,
     json_extract(a.response,'$.executionDiagnostic.finishedAt') AS finishedAt,
-    json_extract(a.response,'$.executionDiagnostic.elapsedMs') AS elapsedMs
+    json_extract(a.response,'$.executionDiagnostic.elapsedMs') AS elapsedMs,
+    json_extract(a.response,'$.executionDiagnostic.firstByteMs') AS firstByteMs,
+    json_extract(a.response,'$.executionDiagnostic.firstTextMs') AS firstTextMs,
+    json_extract(a.response,'$.executionDiagnostic.firstThoughtMs') AS firstThoughtMs,
+    json_extract(a.response,'$.executionDiagnostic.streamMs') AS streamMs
     FROM attempts a WHERE ${attemptWhere} ORDER BY a.rowid LIMIT 20 OFFSET ?`)
     .all(id, attemptsOffset) as Row[];
+  const traceXrayById =
+    kind === 'run' && chatId
+      ? new Map(
+          chatTraceCalls(store, chatId, id)
+            .filter((call) => call.prefixXray)
+            .map((call) => [call.id, call.prefixXray!])
+        )
+      : null;
   const attemptItems = attemptRows.map((item) => {
     const { rawUsage, protocol, ...projection } = item;
     const raw = rawUsage ? object(JSON.parse(String(rawUsage))) : {};
     const { cachedInputTokens, reasoningTokens } = attemptUsageDetails(protocol, raw);
+    const xray = traceXrayById?.get(String(item.id));
+    const inputTokens = typeof item.inputTokens === 'number' ? item.inputTokens : null;
+    const prefixMatched =
+      xray?.diff != null &&
+      (xray.diff.reason === 'identical' ||
+        xray.diff.reason === 'appended' ||
+        xray.diff.matchRatio >= 0.9);
+    const lowProviderCacheHit =
+      prefixMatched &&
+      inputTokens !== null &&
+      inputTokens > 0 &&
+      cachedInputTokens !== null &&
+      cachedInputTokens / inputTokens < 0.2;
     return {
       ...projection,
       errorCode:
@@ -182,6 +208,30 @@ function recordedDiagnostics(
           : null,
       cachedInputTokens,
       reasoningTokens,
+      ...(xray
+        ? {
+            prefixXray: {
+              previousAttemptId: xray.previousAttemptId,
+              previousSameRun: xray.previousSameRun,
+              startGapMs: xray.startGapMs,
+              idleGapMs: xray.idleGapMs,
+              ...(xray.diff
+                ? {
+                    reason: xray.diff.reason,
+                    matchRatio: xray.diff.matchRatio,
+                    matchedBytes: xray.diff.matchedBytes,
+                    currentBytes: xray.diff.currentBytes,
+                    matchedBlocks: xray.diff.matchedBlocks,
+                    currentBlocks: xray.diff.currentBlocks,
+                    divergedAtIndex: xray.diff.divergedAtIndex,
+                    divergedBlockId: xray.diff.divergedBlockId,
+                    divergedKey: xray.diff.divergedKey,
+                  }
+                : {}),
+              lowProviderCacheHit,
+            },
+          }
+        : {}),
       nativeActivity: nativeActivitySummary(raw),
     };
   });
@@ -317,7 +367,16 @@ function inspect(
             },
       usage,
       ...(includeDiagnostics
-        ? { diagnostics: recordedDiagnostics(store, target, id, attemptsOffset, toolsOffset) }
+        ? {
+            diagnostics: recordedDiagnostics(
+              store,
+              target,
+              id,
+              attemptsOffset,
+              toolsOffset,
+              String(run.chat_id)
+            ),
+          }
         : {}),
       canCancel: active,
       canRetry: !active && !authored,
@@ -343,7 +402,16 @@ function inspect(
       error: job.error,
       usage: attemptUsage(store, 'job_id', id),
       ...(includeDiagnostics
-        ? { diagnostics: recordedDiagnostics(store, target, id, attemptsOffset, toolsOffset) }
+        ? {
+            diagnostics: recordedDiagnostics(
+              store,
+              target,
+              id,
+              attemptsOffset,
+              toolsOffset,
+              String(job.chat_id)
+            ),
+          }
         : {}),
       canCancel: active,
       canRetry: eligible && job.kind !== 'status',
