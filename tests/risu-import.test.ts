@@ -395,8 +395,7 @@ test('module envelopes retain their explicit kind and malformed embedded section
   expect(() => prepareRisuImport({ source })).toThrow('RISU_IMPORT_INVALID_FILE');
 });
 
-test('module project ZIP reads ordered asset files within one project folder without RPack', async () => {
-  const store = createTestStore();
+test('RisuToki module project ZIP archives are rejected', () => {
   const png = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQImWNI293xHwAF3QKpuamA4gAAAABJRU5ErkJggg==',
     'base64'
@@ -425,63 +424,8 @@ test('module project ZIP reads ordered asset files within one project folder wit
     ['Project/.risutoki/workspace.json', marker],
     ['Project/.risutoki/risum-assets/custom.bin', png],
   ]);
-  const source = { name: 'module-project.zip', base64: bytes.toString('base64') };
-  const preview = prepareRisuImport({ source });
-  expect(preview).toMatchObject({
-    kind: 'module',
-    format: 'risu-module-project-zip',
-    summary: { lore: 1, starts: 0, images: 1 },
-  });
-  expect(preview.findings.some((item) => item.level === 'unsupported')).toBe(false);
-  const result = await applyRisuImport(store, {
-    source,
-    digest: preview.digest,
-    allowPartial: false,
-    idempotencyKey: 'module-project',
-  });
-  const content = asLegacyContent(store.product.stored('content', result.receipt.items[0].id));
-  expect(content.package!.lore[0].text).toBe('{{image::green}}');
-  expect(content.package!.nativeRisu!.assets).toEqual([
-    expect.objectContaining({ name: 'green', imageId: 'image-0' }),
-  ]);
-  expect(content.package!.images).toHaveLength(1);
-  expect(result.chat).toBeNull();
-
-  const missing = {
-    name: source.name,
-    base64: zip([
-      ['module.json', moduleJson],
-      ['.risutoki/workspace.json', marker],
-    ]).toString('base64'),
-  };
-  expect(prepareRisuImport({ source: missing }).findings).toContainEqual(
-    expect.objectContaining({ code: 'asset-unavailable', level: 'unsupported' })
-  );
-});
-
-test('module project refuses paths outside its folder and multiple module definitions', () => {
-  const document = Buffer.from(
-    JSON.stringify({
-      type: 'risuModule',
-      module: { name: 'Project', description: '', assets: [['image', '', 'png']] },
-    })
-  );
-  const bytes = zip([
-    ['module.json', document],
-    [
-      '.risutoki/workspace.json',
-      Buffer.from(JSON.stringify({ risumAssetFiles: ['../outside.png'] })),
-    ],
-  ]);
   expect(() =>
-    prepareRisuImport({ source: { name: 'project.zip', base64: bytes.toString('base64') } })
-  ).toThrow('RISU_IMPORT_INVALID_FILE');
-  const ambiguous = zip([
-    ['one/module.json', document],
-    ['two/module.json', document],
-  ]);
-  expect(() =>
-    prepareRisuImport({ source: { name: 'projects.zip', base64: ambiguous.toString('base64') } })
+    prepareRisuImport({ source: { name: 'module-project.zip', base64: bytes.toString('base64') } })
   ).toThrow('RISU_IMPORT_INVALID_FILE');
 });
 

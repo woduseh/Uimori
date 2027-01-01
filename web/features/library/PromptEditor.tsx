@@ -1,6 +1,4 @@
 import { deletionEndpoints } from '#contracts';
-import { UiError } from '../../lib/ui-error.js';
-
 import { toUiMessage } from '../../lib/api-errors.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import {
@@ -30,16 +28,8 @@ import { useResourceAnchor } from './resource-anchor.js';
 import { ResourceExportButton } from './ResourceExportButton.js';
 import { RisuExportButton } from './RisuExportButton.js';
 import { UifumiOpenButton } from './UifumiOpenButton.js';
-import type {
-  ContentRef,
-  Library,
-  PromptPreset,
-  PromptPresetSummary,
-  PromptRole,
-} from '../../../core/product.js';
-import { DEFAULT_MAIN_PROMPT, DEFAULT_TRANSLATION_PROMPT } from '../../../core/prompts.js';
+import type { Library, PromptPreset, PromptRole } from '../../../core/product.js';
 import { reconcilePromptValues } from '../../../core/risu-prompt.js';
-import { createDefaultRisuPrompt } from '../../../core/prompt-defaults.js';
 import {
   ResourceEditorProvider,
   ResourceEditorStatus,
@@ -53,61 +43,40 @@ import { editableResource, type PromptEditModel } from '../../../core/resource-e
 import { ResourceEditorSession } from './resource-editor-session.js';
 import './prompt-editor.css';
 
-const defaults: Record<PromptRole, string> = {
-  main: DEFAULT_MAIN_PROMPT,
-  translation: DEFAULT_TRANSLATION_PROMPT,
-};
-const roles = ['main', 'translation'] as const;
-const keyOf = (value: ContentRef) => `${value.id}@${value.revision}`;
 type Props = {
   heading?: ReactNode;
   headingRef?: Ref<HTMLHeadingElement>;
   headingTrailing?: ReactNode;
   initialRole?: PromptRole;
-  initialPreset?: PromptPreset | null;
-  initialProgramKind?: 'risu' | 'native-semantic' | 'native-translation-v1';
+  initialPreset: PromptPreset | null;
   onSaved?: (
     preset: PromptPreset,
     created: boolean,
     creationOrganizationRevision: number | null
   ) => Promise<boolean>;
+  onDeleted?: () => void;
   library: Library;
   reload?: () => Promise<void>;
   onError: (error: string | null) => void;
   onDirtyChange?: (dirty: boolean) => void;
 };
-function defaultNewProgramKind(role: PromptRole): 'native-semantic' | 'native-translation-v1' {
-  return role === 'translation' ? 'native-translation-v1' : 'native-semantic';
-}
-function createSession(
-  role: PromptRole,
-  preset?: PromptPreset | PromptPresetSummary | null,
-  programKind: 'risu' | 'native-semantic' | 'native-translation-v1' = defaultNewProgramKind(role)
-) {
-  const nativeNew = programKind !== 'risu';
+
+function createSession(role: PromptRole, preset: PromptPreset | null) {
   return new ResourceEditorSession({
-    editorKey: preset
-      ? `prompt-preset:${preset.id}`
-      : `new:prompt-preset:${role}:${nativeNew ? 'new-native' : preset === null ? 'new' : 'builtin'}`,
+    editorKey: preset ? `prompt-preset:${preset.id}` : `new:prompt-preset:${role}:new-native`,
     kind: 'prompt-preset',
     targetId: preset?.id ?? null,
-    initialModel:
-      preset && 'program' in preset
-        ? editableResource('prompt-preset', preset)
-        : {
-            title:
-              preset?.title ??
-              (preset === null
-                ? ''
-                : `${String(role) === 'main' ? '창작' : '번역'} 사용자 프롬프트`),
-            role,
-            program: nativeNew
-              ? role === 'translation'
-                ? createEmptyNativeTranslationProgram()
-                : createEmptyNativeCreativeProgram('novel')
-              : createDefaultRisuPrompt(defaults[role], role),
-            values: {},
-          },
+    initialModel: preset
+      ? editableResource('prompt-preset', preset)
+      : {
+          title: '',
+          role,
+          program:
+            role === 'translation'
+              ? createEmptyNativeTranslationProgram()
+              : createEmptyNativeCreativeProgram('novel'),
+          values: {},
+        },
   });
 }
 
@@ -117,36 +86,17 @@ export function PromptEditor({
   headingTrailing,
   initialRole = 'main',
   initialPreset,
-  initialProgramKind,
   onSaved,
+  onDeleted,
   library,
   reload,
   onError,
   onDirtyChange,
 }: Props) {
   const [role, setRole] = useState<PromptRole>(initialRole);
-  const [localPresets, setLocalPresets] = useState<PromptPreset[]>([]);
-  const [selectedSessions, setSelectedSessions] = useState<
-    Record<PromptRole, ResourceEditorSession>
-  >(
-    () =>
-      Object.fromEntries(
-        roles.map((role) => [
-          role,
-          createSession(
-            role,
-            role === initialRole ? initialPreset : initialPreset === null ? null : undefined,
-            role === initialRole
-              ? (initialProgramKind ?? defaultNewProgramKind(role))
-              : defaultNewProgramKind(role)
-          ),
-        ])
-      ) as Record<PromptRole, ResourceEditorSession>
+  const [session, setSession] = useState<ResourceEditorSession>(() =>
+    createSession(initialRole, initialPreset)
   );
-  const cache = useRef(
-    new Map(Object.values(selectedSessions).map((session) => [session.editorKey, session]))
-  );
-  const session = selectedSessions[role];
   const shared = useResourceEditor<PromptEditModel>(session);
   const { model, state, setModel } = shared;
   const commands = useResourceEditorCommands(shared);
@@ -193,7 +143,6 @@ export function PromptEditor({
   const draft = {
     ...model,
     base,
-    source: base ? keyOf(base) : session.options.editorKey.split(':').at(-1)!,
     dirty: state.dirty,
   };
   const [placing, setPlacing] = useState(false);
@@ -202,29 +151,18 @@ export function PromptEditor({
   const [error, setError] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
-  const presets = [
-    ...new Map(
-      [...(library.promptPresets ?? []), ...localPresets]
-        .sort((a, b) => a.revision - b.revision)
-        .map((item) => [item.id, item])
-    ).values(),
-  ];
-  const dirty = [...cache.current.values()].some((session) => {
-    const state = session.snapshot();
-    return state.dirty;
-  });
   useEffect(() => {
-    onDirtyChange?.(dirty || busy);
-  }, [dirty, busy, onDirtyChange]);
+    onDirtyChange?.(state.dirty || busy);
+  }, [state.dirty, busy, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   useEffect(() => {
     const document = session.snapshot().document;
-    const latest = [...(library.promptPresets ?? []), ...localPresets].find(
+    const latest = (library.promptPresets ?? []).find(
       (item) => item.id === document.targetId && item.revision > (document.baseRevision ?? 0)
     );
     if (latest && document.baseRevision !== null)
       void session.refresh().catch((cause) => setError(toUiMessage(cause)));
-  }, [session, library.promptPresets, localPresets]);
+  }, [session, library.promptPresets]);
   const edit = (
     action: Partial<PromptEditModel> | ((current: PromptEditModel) => PromptEditModel)
   ) => {
@@ -234,25 +172,11 @@ export function PromptEditor({
     setError(null);
     setStatus(null);
   };
-  function choose(source: string) {
-    if (pendingTemplate || busy) return;
-    const preset = presets.find((item) => item.role === role && keyOf(item) === source);
-    const key = preset ? `prompt-preset:${preset.id}` : `new:prompt-preset:${role}:${source}`;
-    let next = cache.current.get(key);
-    if (!next) {
-      next = createSession(role, source === 'new' ? null : preset);
-      cache.current.set(next.editorKey, next);
-    }
-    setSelectedSessions((current) => ({ ...current, [role]: next }));
-    setError(null);
-    setStatus(null);
-  }
   async function save(update: boolean) {
     if (busy || !state.ready || !model.title.trim() || (update && !base)) return false;
     setError(null);
     setStatus(null);
     try {
-      const previousKey = session.editorKey;
       const result = await session.save(
         {
           ...model,
@@ -262,12 +186,6 @@ export function PromptEditor({
         { copy: !update && !!base }
       );
       const accepted = result.saved as PromptPreset;
-      cache.current.delete(previousKey);
-      cache.current.set(session.editorKey, session);
-      setLocalPresets((current) => [
-        ...current.filter((item) => item.id !== accepted.id),
-        accepted,
-      ]);
       setStatus('프롬프트를 저장했어요.');
       setPlacing(true);
       const warnings: string[] = [];
@@ -324,8 +242,6 @@ ${warnings[1]}`;
       requestTitle();
       return Promise.resolve(false);
     }
-    if ([...cache.current.values()].some((other) => other !== session && other.snapshot().dirty))
-      throw new UiError('다른 역할이나 프리셋에도 미저장 초안이 있어요.');
     return save(!!base);
   });
   if (!state.ready) return <ResourceEditorStatus value={shared} />;
@@ -393,24 +309,12 @@ ${warnings[1]}`;
                 disabled={busy}
                 onError={onError}
                 onDeleted={async () => {
-                  const removed = draft.base!.id;
-                  setLocalPresets((current) => current.filter((item) => item.id !== removed));
-                  for (const [key, cached] of cache.current) {
-                    if (cached.snapshot().document.targetId === removed) cache.current.delete(key);
-                  }
-                  setSelectedSessions(
-                    (current) =>
-                      Object.fromEntries(
-                        roles.map((role) => {
-                          if (current[role].snapshot().document.targetId !== removed)
-                            return [role, current[role]];
-                          const next = createSession(role);
-                          cache.current.set(next.editorKey, next);
-                          return [role, next];
-                        })
-                      ) as Record<PromptRole, ResourceEditorSession>
-                  );
                   await reload?.();
+                  if (onDeleted) {
+                    onDeleted();
+                    return;
+                  }
+                  setSession(createSession(role, null));
                   setStatus('프롬프트를 삭제했어요.');
                 }}
               />
@@ -427,10 +331,12 @@ ${warnings[1]}`;
           {'역할'}
           <select
             aria-label={'프롬프트 역할'}
-            disabled={busy || pendingTemplate || !!initialPreset || !!base}
+            disabled={busy || pendingTemplate || !!base}
             value={role}
             onChange={(event) => {
-              setRole(event.target.value as PromptRole);
+              const nextRole = event.target.value as PromptRole;
+              setRole(nextRole);
+              setSession(createSession(nextRole, null));
               setError(null);
               setStatus(null);
             }}
@@ -439,41 +345,6 @@ ${warnings[1]}`;
             <option value="translation">{'번역'}</option>
           </select>
         </label>
-        {initialPreset === undefined && (
-          <label>
-            {'불러올 프롬프트'}
-            <select
-              aria-label={'불러올 프롬프트'}
-              disabled={busy || pendingTemplate}
-              value={draft.source === 'builtin' || draft.source === 'new' ? '' : draft.source}
-              onChange={(event) => choose(event.target.value)}
-            >
-              <option value="" disabled>
-                {'저장된 프롬프트 선택'}
-              </option>
-              {presets
-                .filter((item) => item.role === role)
-                .map((item) => (
-                  <option key={keyOf(item)} value={keyOf(item)}>
-                    {item.title}
-                  </option>
-                ))}
-              {draft.base && !presets.some((item) => keyOf(item) === draft.source) && (
-                <option value={draft.source}>{`${draft.title}, 편집 중`}</option>
-              )}
-            </select>
-          </label>
-        )}
-        {initialPreset === undefined && (
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy || pendingTemplate}
-            onClick={() => choose('new')}
-          >
-            {'새 프롬프트 생성'}
-          </button>
-        )}
       </div>
     </div>
   );
@@ -567,7 +438,6 @@ ${warnings[1]}`;
           }
         >
           <fieldset className="prompt-editor-fields" disabled={busy}>
-            {initialPreset === undefined && metadata}
             <fieldset className="prompt-composer-frame">
               {isNativeCreativeProgram(draft.program) ? (
                 <NativeCreativePresetEditor
@@ -575,7 +445,7 @@ ${warnings[1]}`;
                   program={draft.program}
                   values={model.values}
                   onValuesChange={(values) => edit({ values })}
-                  metadata={initialPreset !== undefined ? metadata : undefined}
+                  metadata={metadata}
                   onChange={(program) =>
                     edit((current) => ({
                       ...current,
@@ -590,7 +460,7 @@ ${warnings[1]}`;
                   program={draft.program}
                   values={model.values}
                   onValuesChange={(values) => edit({ values })}
-                  metadata={initialPreset !== undefined ? metadata : undefined}
+                  metadata={metadata}
                   onChange={(program) =>
                     edit((current) => ({
                       ...current,
@@ -607,7 +477,7 @@ ${warnings[1]}`;
                   onSelect={selectSection}
                   idPrefix={sectionId}
                   program={draft.program}
-                  metadata={initialPreset !== undefined ? metadata : undefined}
+                  metadata={metadata}
                   values={model.values}
                   onValuesChange={(values) => edit({ values })}
                   onChange={(program) =>

@@ -296,7 +296,7 @@ export function BotBranch(props: BotBranchProps) {
                   onClick={(event) => openFromMenu(event, () => props.onImportChat?.(bot))}
                 >
                   <LibraryIcon size={18} aria-hidden="true" />
-                  {'이 봇으로 본문 가져오기'}
+                  {'RisuAI 채팅 가져오기'}
                 </button>
               )}
             </div>

@@ -483,11 +483,6 @@ test('RISUBUNDLEUI01 imports a multi-file Risu bot+module+preset set into a wire
       ),
     },
     { name: 'restored.uimori', mimeType: 'application/zip', buffer: archive },
-    {
-      name: 'legacy.uimori.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify(backupPreset(`구형 ${stamp}`))),
-    },
   ]);
 
   const batchList = dialog.getByRole('list', { name: '가져올 자료 목록', exact: true });
@@ -508,7 +503,6 @@ test('RISUBUNDLEUI01 imports a multi-file Risu bot+module+preset set into a wire
     `후보페르소나 ${stamp}`,
     `후보프리셋 ${stamp}`,
     'restored.uimori',
-    'legacy.uimori.json',
   ]) {
     await expect(row(name)).toContainText('서재에만 등록');
   }
@@ -533,7 +527,7 @@ test('RISUBUNDLEUI01 imports a multi-file Risu bot+module+preset set into a wire
   expect(importedModule).toBeTruthy();
   expect(importedPreset).toBeTruthy();
   expect(lib.contents.some((item) => item.title === `후보페르소나 ${stamp}`)).toBe(true);
-  for (const title of [`후보프리셋 ${stamp}`, `복원 ${stamp}`, `구형 ${stamp}`]) {
+  for (const title of [`후보프리셋 ${stamp}`, `복원 ${stamp}`]) {
     expect(lib.promptPresets.some((item) => item.title === title)).toBe(true);
   }
 
@@ -560,9 +554,9 @@ test('RISUBUNDLEUI01 imports a multi-file Risu bot+module+preset set into a wire
   // Import a RisuAI risuChat v2 JSON export onto the imported bot
   const nav = await visibleNavigation(page);
   await nav.getByLabel(`${botTitle} 관리`, { exact: true }).click();
-  await nav.getByRole('button', { name: '이 봇으로 본문 가져오기', exact: true }).click();
+  await nav.getByRole('button', { name: 'RisuAI 채팅 가져오기', exact: true }).click();
   const chatImportDialog = page.getByRole('dialog', {
-    name: '이 봇으로 본문 가져오기',
+    name: 'RisuAI 채팅 가져오기',
     exact: true,
   });
   await chatImportDialog.locator('input[type="file"]').setInputFiles({
@@ -616,15 +610,15 @@ test('RISUBUNDLEUI01 imports a multi-file Risu bot+module+preset set into a wire
   ).json()) as { values: Record<string, string> };
   expect(migratedVars.values.hp).toBe('77');
 
-  // Verify Library bot item menu also exposes '이 봇으로 본문 가져오기' directly
+  // Verify Library bot item menu also exposes 'RisuAI 채팅 가져오기' directly
   await navigationAction(page, '서재');
   const libraryPanel = page.getByTestId('library-panel');
   await libraryPanel.getByRole('tab', { name: '봇', exact: true }).click();
   await libraryPanel.getByLabel('서재 검색', { exact: true }).fill(botTitle);
   await libraryPanel.getByLabel(`${botTitle} 메뉴`, { exact: true }).click();
-  await libraryPanel.getByRole('button', { name: '이 봇으로 본문 가져오기', exact: true }).click();
+  await libraryPanel.getByRole('button', { name: 'RisuAI 채팅 가져오기', exact: true }).click();
   const fromLibraryDialog = page.getByRole('dialog', {
-    name: '이 봇으로 본문 가져오기',
+    name: 'RisuAI 채팅 가져오기',
     exact: true,
   });
   await expect(fromLibraryDialog).toBeVisible();
@@ -655,4 +649,35 @@ test('RISUWELCOMEUI01 empty workspace welcome board opens Risu import dialog in 
   await expect(board).toBeVisible();
   await board.getByRole('button', { name: 'Risu 파일 가져오기', exact: true }).click();
   await expect(page.getByRole('dialog', { name: '자료 가져오기', exact: true })).toBeVisible();
+});
+
+test('PromptLibrary opens the unified RisuImport dialog and lets the user edit the imported preset', async ({
+  page,
+}) => {
+  const presetTitle = `통합프리셋 ${Date.now()}`;
+  await page.goto('/');
+  await navigationAction(page, '프롬프트');
+  const promptLibrary = page.getByTestId('prompt-library');
+  await expect(promptLibrary).toBeVisible();
+  await promptLibrary.getByLabel('프롬프트 메뉴', { exact: true }).click();
+  await promptLibrary.getByRole('button', { name: '프롬프트 가져오기', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '자료 가져오기', exact: true });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('Risu 파일 선택', { exact: true }).setInputFiles({
+    name: 'preset.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        name: presetTitle,
+        promptTemplate: [{ type: 'plain', role: 'system', text: 'Write carefully.' }],
+      })
+    ),
+  });
+  await expect(dialog.getByRole('heading', { name: presetTitle, exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: '창작 프롬프트로 저장', exact: true }).click();
+  await dialog.getByRole('button', { name: '가져온 프롬프트 편집', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  const editor = page.getByTestId('prompt-editor');
+  await expect(editor).toBeVisible();
+  await expect(editor.getByLabel('프롬프트 이름', { exact: true })).toHaveValue(presetTitle);
 });

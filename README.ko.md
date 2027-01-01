@@ -107,7 +107,7 @@ RisuAI 카드·모듈·프리셋을 평문 폴더로 편집할 때는 [우이후
 | [읽기 위치·책갈피](docs/READING-STATE.md) · [원고 검색](docs/MANUSCRIPT-SEARCH.md) | 기기별 이어 읽기, 패널 전환 시 위치 보존, 책갈피, 본문 검색과 일괄 찾아 바꾸기 |
 | [장면 삽화](docs/ILLUSTRATIONS.md) | Codex 이미지 생성·원격 ComfyUI·NovelAI로 응답별 삽화 생성, 스타일 미리보기·갤러리·재요청·한도 |
 | [도우미 도구](docs/HELPER-TOOLS.md) · [첨부](docs/HELPER-ATTACHMENTS.md) · [Codex 연결](docs/CODEX.md) | Antigravity 도우미, 부분 조회·편집, 설정·작업 제어와 MCP 도구, Codex 프로바이더 연결 |
-| [본문 가져오기](docs/CHAT-TRANSCRIPT.md) · [독립 채팅 백업](docs/CHAT-BACKUP.md) · [독립 자료 교환](docs/NATIVE-TRANSFER.md) | 본문 JSON, 휴대용 `.chat.uimori` 백업, Markdown·HTML·EPUB 원고 내보내기, `.uimori` 자료 묶음 |
+| [RisuAI 채팅 가져오기](docs/CHAT-TRANSCRIPT.md) · [독립 채팅 백업](docs/CHAT-BACKUP.md) · [독립 자료 교환](docs/NATIVE-TRANSFER.md) | RisuAI 채팅 JSON 가져오기, 휴대용 `.chat.uimori` 백업, Markdown·HTML·EPUB 원고 내보내기, `.uimori` 자료 묶음 |
 | [작업실 사용량](docs/USAGE-REPORT.md) | 일별·모델별·용도별 호출·토큰·보고/추정 비용 |
 | [앱 설치·완료 알림](docs/PWA.md) | PWA 설치, 원고 캐시 없는 서비스 워커, 명시적 기기별 Web Push |
 

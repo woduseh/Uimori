@@ -296,12 +296,6 @@ test('persona import rejects standalone modules and malformed cards', () => {
   const sources = [
     sourceOf(document),
     { name: 'module.risum', base64: writeEmbeddedRisuModule(module, []).toString('base64') },
-    {
-      name: 'project.zip',
-      base64: writeRisuZip(
-        new Map([['module.json', Buffer.from(JSON.stringify(document))]])
-      ).toString('base64'),
-    },
   ];
   for (const source of sources) {
     expect(prepareRisuImport({ source }).kind).toBe('module');

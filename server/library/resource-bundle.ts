@@ -47,12 +47,15 @@ import {
   validatePackageMediaBytes,
   validateTransferMediaBlob,
 } from './package-media.js';
-import { normalizeTransferImages } from './transfer-images.js';
 import { independentTextMedia } from '../chat/chat-media.js';
 import { AppError } from '../app-errors.js';
-import type { ApplyNativeTransfer } from '#contracts/operations';
 
-type BundleCommand = Pick<ApplyNativeTransfer, 'idempotencyKey'>;
+export type ResourceBundleImportInput = {
+  file?: unknown;
+  digest: string;
+  idempotencyKey: string;
+};
+type BundleCommand = Pick<ResourceBundleImportInput, 'idempotencyKey'>;
 
 export const bundleDigest = (value: unknown) =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -295,7 +298,7 @@ export function captureResourceBundle(
   return file;
 }
 
-function prepareImport(input: ApplyNativeTransfer) {
+function prepareImport(input: ResourceBundleImportInput) {
   const bundle = prepareBundle(input.file);
   if (input.digest !== bundle.preview.digest)
     throw new AppError(409, 'NATIVE_TRANSFER_DRAFT_CHANGED');
@@ -310,7 +313,7 @@ export type ImportedGraphIdMaps = {
 
 export function importResourceBundle(
   store: Store,
-  input: ApplyNativeTransfer,
+  input: ResourceBundleImportInput,
   graphIdMapsOut?: Map<string, ImportedGraphIdMaps>
 ): NativeTransferReceipt {
   const bundle = prepareImport(input);
@@ -321,18 +324,6 @@ export function importResourceBundle(
     undefined,
     graphIdMapsOut
   );
-}
-
-export async function importNormalizedResourceBundle(
-  store: Store,
-  input: ApplyNativeTransfer
-): Promise<NativeTransferReceipt> {
-  const receipt = bundleReceipt(input, bundleDigest(input.file ?? null), 'transfer:');
-  const prior = readImportReceipt<NativeTransferReceipt>(store, receipt.key, receipt.digest);
-  if (prior) return { ...prior, created: false };
-  const bundle = prepareImport(input);
-  const converted = await normalizeTransferImages(bundle.checked.file);
-  return applyPreparedBundle(store, receipt, prepareBundle(converted));
 }
 
 type BundleReceipt = { key: string; digest: string };

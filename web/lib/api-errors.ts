@@ -237,9 +237,8 @@ export const appErrorMessages = {
     '자동 이식할 수 없는 부분을 확인하고 부분 가져오기에 동의해 주세요.',
   RISU_IMPORT_BUSY: '다른 자료를 준비하는 중이에요. 완료된 후 진행할 수 있어요.',
   RISU_PRESET_INVALID_FILE:
-    '지원하는 Risu 프리셋 파일인지 확인해 주세요. 프로젝트 ZIP에는 preset.json, manifest.json과 분리된 텍스트 파일이 함께 있어야 해요.',
-  RISU_PRESET_VERSION_UNSUPPORTED:
-    '이 프리셋 바이너리 버전은 아직 지원하지 않아요. RisuToki에서 프로젝트로 추출한 ZIP도 가져올 수 있어요.',
+    '지원하는 Risu 프리셋 파일(.risup, .risupreset 또는 프리셋 JSON)인지 확인해 주세요.',
+  RISU_PRESET_VERSION_UNSUPPORTED: '이 프리셋 바이너리 버전은 아직 지원하지 않아요.',
   UPLOAD_TOO_LARGE: (p) => `올릴 수 있는 파일은 ${p.maxBytes ?? ''} 이하예요.`,
   UPLOAD_EMPTY: '빈 파일은 올릴 수 없어요. 파일을 다시 선택해 주세요.',
   UPLOAD_NOT_FOUND:

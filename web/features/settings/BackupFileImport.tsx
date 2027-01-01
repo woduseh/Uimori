@@ -1,28 +1,21 @@
 import { SettingLabel } from './setting-fields.js';
 import { formatNumber } from '../../lib/format.js';
-import { UiError } from '../../lib/ui-error.js';
 
 import { useEffect, useRef, useState } from 'react';
-import { CHAT_BACKUP_VERSION, type ChatBackup } from '../../../core/chat-backup.js';
 import type { NativeArchivePrepare } from '../../../core/native-archive.js';
-import type { NativeTransferFile, NativeTransferPrepare } from '../../../core/native-transfer.js';
 import { transferEndpoints } from '#contracts';
 import { callEndpoint, definiteImportFailure } from '../../lib/api.js';
-import { chatBackupPolicyWarning, inspectBackupFile, uploadBackupArchive } from './backup-file.js';
+import { inspectBackupFile, uploadBackupArchive } from './backup-file.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { useAction } from '../../lib/useAction.js';
 import './backup-file-import.css';
 
-type Selection = { key: string } & (
-  | {
-      kind: 'resources';
-      preview: NativeTransferPrepare;
-      file?: NativeTransferFile;
-      preparedId?: string;
-    }
-  | { kind: 'chat'; backup?: ChatBackup; archive?: NativeArchivePrepare; warning?: string }
-);
+type Selection = {
+  key: string;
+  kind: 'resources' | 'chat';
+  preview: NativeArchivePrepare;
+};
 
 export function BackupFileImport({
   onImported,
@@ -34,9 +27,7 @@ export function BackupFileImport({
   disabled?: boolean;
 }) {
   const [selection, setSelection] = useState<Selection | null>(null);
-  const preview = selection?.kind === 'resources' ? selection.preview : selection?.archive;
-  const warnings = new Set(preview?.warnings.map((warning) => warning.message));
-  if (selection?.kind === 'chat' && selection.warning) warnings.add(selection.warning);
+  const warnings = new Set(selection?.preview.warnings.map((warning) => warning.message));
   const [database, setDatabase] = useState(false);
   const [phase, setPhase] = useState<'read' | 'restore'>('read');
   const [uncertain, setUncertain] = useState(false);
@@ -76,43 +67,14 @@ export function BackupFileImport({
         return;
       }
       const key = crypto.randomUUID();
-      if (contents.archive) {
-        const upload = await uploadBackupArchive(file);
-        const preview = (await callEndpoint(
-          contents.kind === 'chat'
-            ? transferEndpoints.prepareChatArchive
-            : transferEndpoints.prepareArchive,
-          { uploadId: upload.uploadId }
-        )) as NativeArchivePrepare;
-        if (current === version.current)
-          setSelection(
-            contents.kind === 'chat'
-              ? { kind: 'chat', archive: preview, key }
-              : { kind: 'resources', preview, preparedId: preview.preparedId, key }
-          );
-      } else if (contents.kind === 'resources') {
-        const preview = (await callEndpoint(transferEndpoints.prepareFile, {
-          file: contents.file,
-        })) as NativeTransferPrepare;
-        if (current === version.current)
-          setSelection({ kind: 'resources', file: contents.file, preview, key });
-      } else {
-        const backup = contents.backup;
-        if (backup.version !== CHAT_BACKUP_VERSION)
-          throw new UiError(
-            '이 버전의 채팅 백업은 지원하지 않아요. 파일을 만든 버전에 맞는 앱에서 확인해 주세요.'
-          );
-        if (!Array.isArray(backup.chats) || !backup.chats.length || !backup.resources)
-          throw new UiError('채팅 백업의 필수 정보가 없어요.');
-        if (
-          typeof backup.title !== 'string' ||
-          !backup.chats.every((chat) => Array.isArray(chat?.transcript?.entries))
-        )
-          throw new UiError(
-            '채팅 백업의 제목 또는 본문 목록이 올바르지 않아요. 원본 파일을 확인해 주세요.'
-          );
-        setSelection({ kind: 'chat', backup, key, warning: chatBackupPolicyWarning(backup) });
-      }
+      const upload = await uploadBackupArchive(file);
+      const preview = (await callEndpoint(
+        contents.kind === 'chat'
+          ? transferEndpoints.prepareChatArchive
+          : transferEndpoints.prepareArchive,
+        { uploadId: upload.uploadId }
+      )) as NativeArchivePrepare;
+      if (current === version.current) setSelection({ kind: contents.kind, preview, key });
     });
   }
 
@@ -123,30 +85,16 @@ export function BackupFileImport({
     await action.run(
       async () => {
         setNotice(null);
+        const command = {
+          preparedId: target.preview.preparedId,
+          digest: target.preview.digest,
+          idempotencyKey: target.key,
+        };
         if (target.kind === 'resources') {
-          const command = {
-            digest: target.preview.digest,
-            idempotencyKey: target.key,
-          };
-          const result = target.preparedId
-            ? await callEndpoint(transferEndpoints.applyArchive, {
-                ...command,
-                preparedId: target.preparedId,
-              })
-            : await callEndpoint(transferEndpoints.applyFile, { ...command, file: target.file });
+          const result = await callEndpoint(transferEndpoints.applyArchive, command);
           setNotice(`자료 ${formatNumber(Number(result.items.length))}개를 추가했어요.`);
         } else {
-          const idempotencyKey = target.key;
-          const result = target.archive
-            ? await callEndpoint(transferEndpoints.importChatArchive, {
-                preparedId: target.archive.preparedId,
-                digest: target.archive.digest,
-                idempotencyKey,
-              })
-            : await callEndpoint(transferEndpoints.importChatBackup, {
-                backup: target.backup,
-                idempotencyKey,
-              });
+          const result = await callEndpoint(transferEndpoints.importChatArchive, command);
           setNotice(
             `${Number(result.chats.length) === 1 ? `‘${result.chat.title}’ 채팅과 본문 ${formatNumber(Number(result.sources))}개를 복원했어요.` : `‘${result.chat.title}’ 채팅을 포함해 채팅 ${formatNumber(Number(result.chats.length))}개와 본문 ${formatNumber(Number(result.sources))}개를 복원했어요.`}`
           );
@@ -185,7 +133,7 @@ export function BackupFileImport({
             <input
               ref={input}
               type="file"
-              accept=".json,application/json,.uimori,.zip,application/zip,.sqlite,.sqlite3,.db"
+              accept=".uimori,.sqlite,.sqlite3,.db"
               aria-label={'백업 파일 선택'}
               disabled={disabled || busy || reading}
               onChange={(event) => void read(event.currentTarget.files?.[0])}
@@ -207,19 +155,9 @@ export function BackupFileImport({
                 {`자료 백업: 자료 ${formatNumber(Number(selection.preview.summary.contents))}개, 프리셋 ${formatNumber(Number(selection.preview.summary.prompts))}개, 이미지 ${formatNumber(Number(selection.preview.summary.images))}개`}
               </p>
             ) : (
-              <>
-                <p>
-                  {`채팅 백업, ${selection.archive?.backup?.title ?? selection.backup!.title}, 채팅 ${formatNumber(Number(selection.archive?.backup?.chats ?? selection.backup!.chats.length))}개, 본문 ${formatNumber(
-                    Number(
-                      selection.archive?.backup?.sources ??
-                        selection.backup!.chats.reduce(
-                          (sum, chat) => sum + chat.transcript.entries.length,
-                          0
-                        )
-                    )
-                  )}개`}
-                </p>
-              </>
+              <p>
+                {`채팅 백업, ${selection.preview.backup!.title}, 채팅 ${formatNumber(Number(selection.preview.backup!.chats))}개, 본문 ${formatNumber(Number(selection.preview.backup!.sources))}개`}
+              </p>
             )}
             {warnings.size > 0 && (
               <NoticeBanner label="가져오기 전 확인">

@@ -34,56 +34,17 @@ test('raw JSON and the explicit RisuToki document envelope preserve preset field
   }
 });
 
-test('project ZIP restores all eight manifest text fields inside a containing folder', () => {
-  const names = [
-    'mainPrompt',
-    'jailbreak',
-    'globalNote',
-    'instructChatTemplate',
-    'JinjaTemplate',
-    'autoSuggestPrompt',
-    'groupTemplate',
-    'systemContentReplacement',
-  ];
-  const preset = { ...document(), ...Object.fromEntries(names.map((name) => [name, ''])) };
-  const manifest = Object.fromEntries(names.map((name) => [`${name}.md`, name]));
+test('project ZIP archives are rejected as unsupported preset files', () => {
   const source = file(
     zip([
-      ['sample/preset.json', encode(preset)],
-      ['sample/manifest.json', encode(manifest)],
+      ['sample/preset.json', encode(document())],
+      ['sample/manifest.json', encode({ 'mainPrompt.md': 'mainPrompt' })],
       ['sample/.risutoki/workspace.json', encode({ version: 1, sourceFileType: 'risup' })],
-      ...names.map((name): [string, Buffer] => [
-        `sample/${name}.md`,
-        Buffer.from(`\n${name} 한글\n`),
-      ]),
+      ['sample/mainPrompt.md', Buffer.from('Main prompt')],
     ]),
     'project.zip'
   );
-  const result = readRisuPresetFile(source);
-  expect(result.format).toBe('risu-preset-project-zip');
-  expect(result.source).toEqual(source);
-  expect(result.preset).toEqual({
-    ...preset,
-    ...Object.fromEntries(names.map((name) => [name, `\n${name} 한글\n`])),
-  });
-});
-
-test('project ZIP refuses missing references, path escapes, ambiguous projects, and wrong markers', () => {
-  const base: [string, Buffer][] = [['preset.json', encode(document())]];
-  const cases: [string, Buffer][][] = [
-    base,
-    [...base, ['manifest.json', encode({ 'mainPrompt.md': 'mainPrompt' })]],
-    [...base, ['manifest.json', encode({ '../mainPrompt.md': 'mainPrompt' })]],
-    [...base, ['manifest.json', encode({ 'mainPrompt.md': '__proto__' })]],
-    [...base, ['manifest.json', encode({})], ['other/preset.json', encode(document())]],
-    [
-      ...base,
-      ['manifest.json', encode({})],
-      ['.risutoki/workspace.json', encode({ version: 1, sourceFileType: 'risum' })],
-    ],
-  ];
-  for (const entries of cases)
-    expect(() => readRisuPresetFile(file(zip(entries), 'project.zip'))).toThrow();
+  expect(() => readRisuPresetFile(source)).toThrow('RISU_PRESET_INVALID_FILE');
 });
 
 test('file validation rejects malformed names, base64, UTF-8, JSON shapes and foreign documents', () => {
@@ -176,16 +137,4 @@ test('binary decoding refuses unsupported versions, damaged authentication, over
   expect(() => read(Buffer.alloc(RISU_IMPORT_MAX_BYTES + 1, 0x61))).toThrow(
     'RISU_IMPORT_TOO_LARGE'
   );
-});
-
-test('expanded project text obeys the import byte limit', () => {
-  const source = file(
-    zip([
-      ['preset.json', encode(document())],
-      ['manifest.json', encode({ 'mainPrompt.md': 'mainPrompt' })],
-      ['mainPrompt.md', Buffer.alloc(RISU_IMPORT_MAX_BYTES + 1, 0x61)],
-    ]),
-    'project.zip'
-  );
-  expect(() => readRisuPresetFile(source)).toThrow('RISU_IMPORT_TOO_LARGE');
 });

@@ -5,12 +5,10 @@ import {
   type ManuscriptExportIllustration,
   type ManuscriptExportMetadata,
   type ManuscriptExportMode,
-  type ManuscriptExportResult,
   type ManuscriptMissingTranslation,
   parseManuscriptSceneContent,
   renderManuscriptHtmlBook,
 } from '../../core/manuscript-export.js';
-import type { ExportManuscript } from '#contracts/operations';
 import { AppError } from '../app-errors.js';
 import { readExternalBlob } from '../db/blob-store.js';
 import { captureIllustrations } from '../illustration/illustration-copy.js';
@@ -151,7 +149,7 @@ function collectSelectedManuscript(
     toScene,
     expectedHeadRevision,
     missingTranslation = 'error',
-  }: Omit<ExportManuscript, 'id'> & { missingTranslation?: ManuscriptMissingTranslation }
+  }: Omit<ExportManuscriptFileInput, 'format' | 'includeIllustrations'>
 ) {
   const chat = store.chat(chatId);
   if (expectedHeadRevision !== undefined && expectedHeadRevision !== chat.headRevision)
@@ -232,20 +230,6 @@ function collectSelectedManuscript(
     texts,
     sourcesById,
     translationsBySourceHash,
-  };
-}
-
-export function exportManuscript(
-  store: Store,
-  chatId: string,
-  input: Omit<ExportManuscript, 'id'>
-): ManuscriptExportResult {
-  const { safeTitle, range, texts } = collectSelectedManuscript(store, chatId, input);
-  const cleanedTexts = texts.map(cleanManuscriptMarkdownText);
-  return {
-    title: safeTitle,
-    range,
-    markdown: `${cleanedTexts.join('\n\n')}\n`,
   };
 }
 

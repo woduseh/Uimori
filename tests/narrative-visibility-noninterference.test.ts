@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
 import { collectInlineBotAssets } from '../core/bot-asset-placement.js';
 import { buildCodexNativeRequest } from '../core/codex-protocol.js';
-import { CHAT_BACKUP_FORMAT, CHAT_BACKUP_VERSION, type ChatBackup } from '../core/chat-backup.js';
+import { CHAT_BACKUP_FORMAT, CHAT_BACKUP_VERSION } from '../core/chat-backup.js';
 import {
   isLegacyRisuContent,
   isNativeWorkContent,
@@ -30,7 +30,7 @@ import { translationReader } from '../core/translation-context.js';
 import type { ProviderRequest } from '../core/transport.js';
 import type { RunSnapshot } from '../core/types.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
-import { importChatBackup } from '../server/chat/chat-backup.js';
+import { importCraftedChatArchive } from './fixtures/chat-archive.js';
 import { captureChatCopy } from '../server/chat/chat-copy.js';
 import { forkChat } from '../server/chat/chat-fork.js';
 import { captureNativeMessageChanges } from '../server/chat/native-message-changes.js';
@@ -1603,10 +1603,10 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       expect(forkedPromptJson).not.toContain('SECRET_RESTRICTED_PROSE_7711');
       expect(forkedPromptJson).not.toContain('SECRET_OMITTED_PROSE_8822');
 
-      // 2. JSON backup export + import into fresh Store preserves & remaps sceneOverrides cleanly!
-      const jsonCopy = captureChatCopy(store, chat.id);
-      expect(jsonCopy.state).not.toHaveProperty('narrativeDefaults');
-      expect(jsonCopy.state.narrativeSceneOverrides).toEqual([
+      // 2. Chat archive export + import into fresh Store preserves & remaps sceneOverrides cleanly!
+      const copy = captureChatCopy(store, chat.id, undefined, true);
+      expect(copy.state).not.toHaveProperty('narrativeDefaults');
+      expect(copy.state.narrativeSceneOverrides).toEqual([
         { atSceneIndex: 1, override: { kind: 'omitted' } },
         { atSceneIndex: 2, override: { kind: 'omitted' } },
       ]);
@@ -1615,19 +1615,19 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
         [{ kind: 'content', id: work.id }],
         'preserve'
       );
-      const jsonBackup: ChatBackup = {
+      const archiveBackup = {
         format: CHAT_BACKUP_FORMAT,
         version: CHAT_BACKUP_VERSION,
         createdAt: new Date().toISOString(),
         title: chat.title,
-        resources: resources as ChatBackup['resources'],
-        chats: [jsonCopy],
+        chats: [copy],
       };
       const { store: targetStore } = makeStore();
-      const restored = await importChatBackup(targetStore, {
-        backup: jsonBackup,
-        idempotencyKey: 'restore-scene-overrides',
-      });
+      const restored = await importCraftedChatArchive(
+        targetStore,
+        { source: store, resources, backup: archiveBackup },
+        'restore-scene-overrides'
+      );
       const restoredHistory = targetStore.history(restored.chat.headRevision);
       const restoredFrame = targetStore.narrativeLedger.readFrame(restored.chat.id);
       expect(restoredFrame.defaults.sceneOverrides).toEqual({
@@ -1636,10 +1636,14 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       });
 
       // Invalid out-of-range atSceneIndex in backup is rejected with 400 CHAT_BACKUP_INVALID
-      const badBackup = structuredClone(jsonBackup);
+      const badBackup = structuredClone(archiveBackup);
       badBackup.chats[0]!.state.narrativeSceneOverrides![0]!.atSceneIndex = 99;
       await expect(
-        importChatBackup(targetStore, { backup: badBackup, idempotencyKey: 'bad-scene-override' })
+        importCraftedChatArchive(
+          targetStore,
+          { source: store, resources, backup: badBackup },
+          'bad-scene-override'
+        )
       ).rejects.toMatchObject({ code: 'CHAT_BACKUP_INVALID' });
       expect(s1.id).toBeTruthy();
     });

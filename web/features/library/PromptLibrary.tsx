@@ -50,7 +50,7 @@ import { callEndpoint } from '../../lib/api.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
 import { PromptEditor } from './PromptEditor.js';
-import { RisuPresetImport } from './RisuPresetImport.js';
+import { RisuImport } from './RisuImport.js';
 import { PromptTemplatesDialog, type PromptTemplate } from './PromptTemplatesDialog.js';
 import { usePromptWorkspace } from './usePromptWorkspace.js';
 import {
@@ -153,7 +153,6 @@ export function PromptLibrary({
   const [editing, setEditing] = useState<{
     preset: PromptPreset | null;
     role: PromptRole;
-    programKind?: 'risu' | 'native-semantic' | 'native-translation-v1';
   } | null>(null);
   const pendingEditing = useRef<typeof editing>(null);
   useEffect(() => {
@@ -198,7 +197,7 @@ export function PromptLibrary({
   const [readingPreset, setReadingPreset] = useState(false);
   const busy = mutation.busy || readingPreset;
   const [templatesOpen, setTemplatesOpen] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
+  const [importRequest, setImportRequest] = useState(0);
   const createdPresetFocus = useRef<string | null>(null);
   const editorHeading = useRef<HTMLHeadingElement>(null);
   const { workspace, refresh: refreshWorkspace } = usePromptWorkspace();
@@ -384,7 +383,6 @@ export function PromptLibrary({
     changeEditing({
       preset: null,
       role: nextRole,
-      programKind: nextRole === 'translation' ? 'native-translation-v1' : 'native-semantic',
     });
   }
   const leaveEditorForList = useEffectEvent(() => {
@@ -694,7 +692,11 @@ ${warnings[1]}`
                     <TemplateIcon size={18} aria-hidden="true" />
                     {'템플릿'}
                   </button>
-                  <button type="button" className="secondary" onClick={() => setImportOpen(true)}>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => setImportRequest((count) => count + 1)}
+                  >
                     <UploadIcon size={18} aria-hidden="true" />
                     {'프롬프트 가져오기'}
                   </button>
@@ -712,13 +714,12 @@ ${warnings[1]}`
           )
         }
       />
-      <RisuPresetImport
+      <RisuImport
         showTrigger={false}
-        open={importOpen}
-        onOpenChange={setImportOpen}
+        openRequest={importRequest}
         reload={reload}
         onOpenBackups={onOpenBackups}
-        onImported={(preset) => {
+        onImportedPreset={(preset) => {
           createdPresetFocus.current = preset.id;
           changeEditing({ preset, role: preset.role });
         }}
@@ -805,15 +806,18 @@ ${warnings[1]}`
             key={
               editing.preset
                 ? `${editing.preset.id}@${editing.preset.revision}`
-                : `new-${editing.role}-${editing.programKind ?? 'native'}`
+                : `new-${editing.role}`
             }
             library={library}
             reload={reload}
             onError={onError}
             onDirtyChange={setDirty}
+            onDeleted={() => {
+              setDirty(false);
+              setEditing(null);
+            }}
             initialRole={editing.role}
             initialPreset={editing.preset}
-            initialProgramKind={editing.programKind}
             onSaved={placeCreated}
           />
         </div>

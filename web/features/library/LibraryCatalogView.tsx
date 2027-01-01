@@ -216,7 +216,7 @@ export function LibraryCatalogView({
               onClick={() => onImportChat(item)}
             >
               <LibraryIcon size={18} aria-hidden="true" />
-              {'이 봇으로 본문 가져오기'}
+              {'RisuAI 채팅 가져오기'}
             </button>
           )}
           {tab === 'bot' && item.kind === 'bot' && onBotTheme && (
@@ -502,12 +502,8 @@ export function LibraryCatalogView({
                   {'새 작품'}
                 </button>
               )}
-              {!query && (
-                <button
-                  type="button"
-                  className={onOpenNewWork ? 'secondary' : undefined}
-                  onClick={onOpenNew}
-                >
+              {!query && !onOpenNewWork && (
+                <button type="button" onClick={onOpenNew}>
                   <AddIcon size={20} aria-hidden="true" />
                   {`${contentLabelKeys[tab]} 만들기`}
                 </button>

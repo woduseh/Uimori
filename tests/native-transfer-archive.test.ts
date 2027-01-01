@@ -1,4 +1,4 @@
-import { legacyChatBackupFixture, legacyChatBackupWithBot } from './fixtures/legacy-backup.js';
+import { importCraftedChatArchive } from './fixtures/chat-archive.js';
 import { expect, test } from 'vitest';
 import Fastify from 'fastify';
 import { createHash, randomBytes } from 'node:crypto';
@@ -25,12 +25,11 @@ import {
 import { bundleDigest, captureResourceBundle } from '../server/library/resource-bundle.js';
 import { queueImageCleanup } from '../server/db/unused-data.js';
 import { planUnusedData } from '../server/db/unused-data-scan.js';
-import type { ChatCopy } from '../core/chat-backup.js';
+import { CHAT_BACKUP_FORMAT, CHAT_BACKUP_VERSION, type ChatCopy } from '../core/chat-backup.js';
 import { readNativeArchive } from '../server/library/native-transfer-archive-codec.js';
 import {
   exportChatBackupArchive,
   importChatBackupArchiveRequest,
-  importChatBackup,
 } from '../server/chat/chat-backup.js';
 import { isNativeWorkContent, NATIVE_WORK_FORMAT } from '../core/content-model.js';
 import { defaultCreativePolicy } from '../core/creative-policy.js';
@@ -47,7 +46,7 @@ import { exportChatTranscript, importChatTranscript } from '../server/chat/chat-
 import { restoreIllustrations } from '../server/illustration/illustration-copy.js';
 import type { Content } from '../core/product.js';
 import { prepareStoredRisuImport } from '../server/risu/risu-import-prepared.js';
-import { readImportReceipt, saveImportReceipt } from '../server/library/import-operations.js';
+import { saveImportReceipt } from '../server/library/import-operations.js';
 import { startImportStagingCleanup } from '../server/library/import-staging-cleanup.js';
 import { captureChatCopy, restoreChatCopy } from '../server/chat/chat-copy.js';
 import { resolveVisibleContextForChat } from '../server/story/narrative-context.js';
@@ -63,7 +62,7 @@ import { nativePrompt } from './fixtures/native-prompt.js';
 import { createPackageStart } from '../server/library/package-start.js';
 import { completedSource, createTestStore } from './fixtures/story.js';
 import { readerDetail } from '../server/chat/reader.js';
-import { exportManuscript } from '../server/chat/manuscript-export.js';
+import { exportManuscriptFile } from '../server/chat/manuscript-export.js';
 import { ManuscriptSearch } from '../server/chat/manuscript-search.js';
 import type { ManuscriptSearchInput } from '#contracts/operations';
 import type { ReaderRun } from '../core/types.js';
@@ -350,12 +349,13 @@ test('a restored authored opening reads, numbers, exports and searches like the 
             modelTitle: run.modelTitle ?? null,
           };
         }),
-        firstScene: exportManuscript(store, chatId, {
+        firstScene: exportManuscriptFile(store, chatId, {
+          format: 'markdown',
           mode: 'source',
           fromScene: 1,
           toScene: 1,
           expectedHeadRevision: head,
-        }).markdown,
+        }).body.toString('utf8'),
         search: (
           await search.search({
             query: 'comet',
@@ -421,8 +421,7 @@ test('old chat backups and copies omit restricted scenes without exposing their 
   const chat = createFixtureChat(source, '옛 설정이 있는 채팅');
   const first = completedSource(source, chat.id, '숨겨 둔 원문');
   const second = completedSource(source, chat.id, '공개 장면');
-  const legacy = legacyChatBackupFixture(source, chat.id);
-  const copy = legacy.chats[0]!;
+  const copy = captureChatCopy(source, chat.id, undefined, true);
   Object.assign(copy.state, {
     narrativeDefaults: {
       defaultPerspective: { person: 'first' },
@@ -437,8 +436,20 @@ test('old chat backups and copies omit restricted scenes without exposing their 
       },
     ],
   });
-  const { resources, ...backup } = legacy;
-  const archive = await bytes(exportNativeArchive(source, resources, backup));
+  const resources = captureResourceBundle(
+    source,
+    copy.transcript.packageAttachments.map(({ id }) => ({ kind: 'content' as const, id })),
+    'preserve'
+  );
+  const archive = await bytes(
+    exportNativeArchive(source, resources, {
+      format: CHAT_BACKUP_FORMAT,
+      version: CHAT_BACKUP_VERSION,
+      createdAt: new Date().toISOString(),
+      title: chat.title,
+      chats: [copy],
+    })
+  );
   const target = createTestStore();
   const preview = await prepareNativeArchive(target, upload(target, archive), 'chat');
   const restored = importChatBackupArchiveRequest(target, {
@@ -446,14 +457,10 @@ test('old chat backups and copies omit restricted scenes without exposing their 
     digest: preview.digest,
     idempotencyKey: 'legacy-scenes-archive',
   }).chat;
-  const jsonChat = (
-    await importChatBackup(target, { backup: legacy, idempotencyKey: 'legacy-scenes-json' })
-  ).chat;
   const local = restoreChatCopy(source, copy, 'legacy-scenes-copy');
   for (const [store, result] of [
     [source, local],
     [target, restored],
-    [target, jsonChat],
   ] as const) {
     const [hidden, publicScene] = store.history(result.headRevision);
     expect(hidden.revision).not.toBe(first.id);
@@ -480,13 +487,32 @@ test('invalid portable hiding rules reject the entire restore even when the back
   const target = createTestStore();
   const hidden = { atSceneIndex: 0, override: { kind: 'omitted' } };
   for (const rules of [[hidden, hidden], [{ atSceneIndex: 0, override: { kind: 'unknown' } }]]) {
-    const backup = legacyChatBackupFixture(source, chat.id);
-    Object.assign(backup.chats[0]!.state, {
+    const copy = captureChatCopy(source, chat.id, undefined, true);
+    const resources = captureResourceBundle(
+      source,
+      copy.transcript.packageAttachments.map(({ id }) => ({ kind: 'content' as const, id })),
+      'preserve'
+    );
+    Object.assign(copy.state, {
       narrativeDefaults: { autoExtract: false },
       narrativeSceneOverrides: rules,
     });
     await expect(
-      importChatBackup(target, { backup, idempotencyKey: 'bad-rules' })
+      importCraftedChatArchive(
+        target,
+        {
+          source,
+          resources,
+          backup: {
+            format: CHAT_BACKUP_FORMAT,
+            version: CHAT_BACKUP_VERSION,
+            createdAt: new Date().toISOString(),
+            title: chat.title,
+            chats: [copy],
+          },
+        },
+        'bad-rules'
+      )
     ).rejects.toMatchObject({
       code: 'CHAT_BACKUP_INVALID',
     });
@@ -549,17 +575,7 @@ test('chat copies and backups preserve character appearances and remap only thei
     digest: preview.digest,
     idempotencyKey: 'characters-archive',
   }).chat;
-  const jsonTarget = createTestStore();
-  const jsonChat = (
-    await importChatBackup(jsonTarget, {
-      backup: legacyChatBackupFixture(source, chat.id),
-      idempotencyKey: 'characters-json',
-    })
-  ).chat;
-  for (const [owner, result] of [
-    [target, restored],
-    [jsonTarget, jsonChat],
-  ] as const) {
+  for (const [owner, result] of [[target, restored]] as const) {
     const saved = illustrationReferences(owner, result.id);
     const importedBot = owner.profiles
       .get(result.id)
@@ -664,34 +680,7 @@ test('native archive cancellation releases the shared preparation budget before 
   await app.close();
 });
 
-test('an explicit v1 JSON backup still restores without a JSON output endpoint', async () => {
-  const source = createTestStore();
-  const chat = createFixtureChat(source, 'Legacy input');
-  const botId = source.profiles
-    .get(chat.id)
-    .packageAttachments!.find((ref) => ref.role === 'bot')!.id;
-  const owner = source.product.stored('content', botId);
-  const backup = legacyChatBackupWithBot(owner, chat.settings, {
-    title: 'Archived JSON conversation',
-    text: 'The old manuscript stays readable.',
-    translation: '예전 원고를 계속 읽을 수 있어요.',
-  });
-  const target = createTestStore();
-  const command = { backup, idempotencyKey: 'legacy-json-input' };
-  const restored = await importChatBackup(target, command);
-  expect(restored.created).toBe(true);
-  expect(exportChatTranscript(target, restored.chat.id).entries).toEqual([
-    {
-      request: 'Write',
-      text: 'The old manuscript stays readable.',
-      translation: '예전 원고를 계속 읽을 수 있어요.',
-    },
-  ]);
-  expect((await importChatBackup(target, command)).created).toBe(false);
-  expect(target.chats()).toHaveLength(1);
-});
-
-test('legacy JSON restores a native work with sparse policy while retaining the original chat receipt', async () => {
+test('chat archive restores a native work with legacy policy into sparse policy and replays its receipt', async () => {
   const source = createTestStore();
   const owner = source.product.content({
     kind: 'bot',
@@ -702,26 +691,35 @@ test('legacy JSON restores a native work with sparse policy while retaining the 
   });
   const chat = createFixtureChat(source, 'Legacy chat', { botId: owner.id });
   completedSource(source, chat.id, 'Original manuscript.');
-  const backup = legacyChatBackupFixture(source, chat.id);
-  const entry = backup.resources.contents[0]!.source;
+  const copy = captureChatCopy(source, chat.id, undefined, true);
+  const resources = captureResourceBundle(source, [{ kind: 'content', id: owner.id }], 'preserve');
+  const entry = resources.contents[0]!.source;
   if (!isNativeWorkContent(entry)) throw new Error('expected native work');
   const defaultPolicy = defaultCreativePolicy('novel');
   defaultPolicy.context.epistemicMode = 'strict';
   Object.assign(entry.work, { defaultPolicy, policyInheritance: { form: true } });
-  const digest = bundleDigest(backup);
-  // Historical chat receipts discarded retired guides before hashing, but kept the wire policy.
-  Object.assign(backup.chats[0]!.state, {
+  Object.assign(copy.state, {
     storyGuide: 'Retired',
     storyGuideCards: [],
     storyGuidePolicyHash: 'old',
     illustrationContinuity: [{ scenes: [0], text: 'Retired manual range note' }],
   });
   const target = createTestStore();
-  const command = { backup, idempotencyKey: 'legacy-native-policy' };
-  const received = JSON.parse(JSON.stringify(command)) as typeof command;
-  const original = structuredClone(received);
-  const restored = await importChatBackup(target, received);
-  expect(received).toStrictEqual(original);
+  const restored = await importCraftedChatArchive(
+    target,
+    {
+      source,
+      resources,
+      backup: {
+        format: CHAT_BACKUP_FORMAT,
+        version: CHAT_BACKUP_VERSION,
+        createdAt: new Date().toISOString(),
+        title: chat.title,
+        chats: [copy],
+      },
+    },
+    'legacy-native-policy'
+  );
   expect(restored.created).toBe(true);
   expect(target.history(restored.chat.headRevision)[0].text).toBe('Original manuscript.');
   const botId = target.profiles
@@ -733,18 +731,8 @@ test('legacy JSON restores a native work with sparse policy while retaining the 
     ...createEmptyNativeWork(),
     policy: { context: { epistemicMode: 'strict' } },
   });
-  expect(readImportReceipt(target, 'chat:legacy-native-policy', digest)).toEqual({
-    chatIds: [restored.chat.id],
-    sources: 1,
-  });
-  const retry = await importChatBackup(target, command);
-  expect(retry.created).toBe(false);
-  expect(retry.chat.id).toBe(restored.chat.id);
   expect(target.chats()).toHaveLength(1);
   expect(target.product.all('content')).toHaveLength(1);
-  // This changes only the wire data, not the resulting sparse policy.
-  defaultPolicy.authorship.userCharacter = 'reserved';
-  await expect(importChatBackup(target, command)).rejects.toMatchObject({ statusCode: 409 });
 });
 
 test('a chat backup carries the deleted library items its chat holds and restores them live', async () => {
@@ -887,19 +875,23 @@ test('a chat archive with a prompt preset in a bot slot is refused whole, a bot 
   expect(target.product.isLive('content', bot.id)).toBe(true);
 });
 
-test('concurrent copies of the same chat backup return one committed result', async () => {
+test('replayed chat archive requests return one committed result', async () => {
   const store = createTestStore();
   const chat = createFixtureChat(store, 'Concurrent backup');
   completedSource(store, chat.id, 'Original manuscript.');
-  const body = { backup: legacyChatBackupFixture(store, chat.id), idempotencyKey: 'same-copy' };
-  const [first, second] = await Promise.all([
-    importChatBackup(store, body),
-    importChatBackup(store, body),
-  ]);
-  expect([first.created, second.created].sort()).toEqual([false, true]);
+  const archive = await bytes(exportChatBackupArchive(store, chat.id));
+  const preview = await prepareNativeArchive(store, upload(store, archive), 'chat');
+  const command = {
+    preparedId: preview.preparedId,
+    digest: preview.digest,
+    idempotencyKey: 'same-copy',
+  };
+  const first = importChatBackupArchiveRequest(store, command);
+  const second = importChatBackupArchiveRequest(store, command);
+  expect(first.created).toBe(true);
+  expect(second.created).toBe(false);
   expect(first.chat.id).toBe(second.chat.id);
   expect(store.chats()).toHaveLength(2);
-  expect((await importChatBackup(store, body)).created).toBe(false);
 });
 
 test('script-only package URLs survive image conversion, collection and re-export', async () => {

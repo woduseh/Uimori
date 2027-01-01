@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { CHAT_BACKUP_FORMAT, CHAT_BACKUP_VERSION } from '../core/chat-backup.js';
-import { importChatBackup } from '../server/chat/chat-backup.js';
+import { importCraftedChatArchive } from './fixtures/chat-archive.js';
 import { captureChatCopy } from '../server/chat/chat-copy.js';
 import {
   pruneExpiredExecutionInputs,
@@ -184,17 +184,21 @@ describe('Execution retention and legacy chat backup import', () => {
       };
       (copy.state as Record<string, unknown>).sceneMemos = [{ atIndex: 0, memo: '옛 메모' }];
 
-      const imported = await importChatBackup(store, {
-        backup: {
-          format: CHAT_BACKUP_FORMAT,
-          version: CHAT_BACKUP_VERSION,
-          createdAt: new Date().toISOString(),
-          title: chat.title,
+      const imported = await importCraftedChatArchive(
+        store,
+        {
+          source: store,
           resources,
-          chats: [copy],
+          backup: {
+            format: CHAT_BACKUP_FORMAT,
+            version: CHAT_BACKUP_VERSION,
+            createdAt: new Date().toISOString(),
+            title: chat.title,
+            chats: [copy],
+          },
         },
-        idempotencyKey: 'legacy-lore-import-key',
-      });
+        'legacy-lore-import-key'
+      );
       expect(imported.created).toBe(true);
       expect(imported.chats).toHaveLength(1);
       const restoredProfile = store.profiles.get(imported.chats[0]!.id);

@@ -383,6 +383,17 @@ export async function prepareNativeArchive(
     )
       invalid();
     const manifest = raw as NativeArchiveManifest;
+    if (
+      manifest.backup &&
+      typeof manifest.backup === 'object' &&
+      !Array.isArray(manifest.backup) &&
+      manifest.backup.format === CHAT_BACKUP_FORMAT &&
+      typeof manifest.backup.version === 'number' &&
+      Number.isSafeInteger(manifest.backup.version) &&
+      manifest.backup.version > CHAT_BACKUP_VERSION
+    ) {
+      throw new AppError(400, 'NATIVE_TRANSFER_UNSUPPORTED_VERSION');
+    }
     const rawMedia = manifest.media ?? [];
     const initialResources = validatePreparedNativeTransfer(manifest.resources);
     manifest.resources = initialResources.file;

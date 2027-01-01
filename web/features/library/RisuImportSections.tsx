@@ -1,3 +1,4 @@
+import type { PromptPreset } from '../../../core/product.js';
 import type { RisuImportKind, RisuImportPreview } from '../../../core/risu-import.js';
 import type { RisuPresetImportPreview, RisuPresetImportResult } from '../../../core/risu-preset.js';
 import { formatNumber } from '../../lib/format.js';
@@ -41,6 +42,7 @@ export function RisuPresetReviewSection({
   uncertain,
   onAllowPartialChange,
   onApply,
+  onEditPreset,
   onDiscard,
 }: {
   preview: RisuPresetImportPreview;
@@ -53,6 +55,7 @@ export function RisuPresetReviewSection({
   uncertain: boolean;
   onAllowPartialChange: (checked: boolean) => void;
   onApply: () => void;
+  onEditPreset?: (preset: PromptPreset) => void;
   onDiscard: () => void;
 }) {
   return (
@@ -112,6 +115,11 @@ export function RisuPresetReviewSection({
           <h3>{'창작 프롬프트를 가져왔어요'}</h3>
           <p className="muted">{result.preset.title}</p>
           <p role="status">{'서재의 프롬프트 목록과 채팅 설정에서 바로 선택할 수 있어요.'}</p>
+          {onEditPreset && (
+            <button type="button" disabled={busy} onClick={() => onEditPreset(result.preset)}>
+              {'가져온 프롬프트 편집'}
+            </button>
+          )}
         </div>
       ) : (
         <button type="button" disabled={busy || !ready} onClick={onApply}>

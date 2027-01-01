@@ -37,11 +37,8 @@ import {
   type WorkValues,
 } from '../core/work-fields.js';
 import { AppError } from '../server/app-errors.js';
-import {
-  exportChatBackupArchive,
-  importChatBackup,
-  importPreparedChatBackup,
-} from '../server/chat/chat-backup.js';
+import { exportChatBackupArchive, importPreparedChatBackup } from '../server/chat/chat-backup.js';
+import { importCraftedChatArchive } from './fixtures/chat-archive.js';
 import { captureChatCopy } from '../server/chat/chat-copy.js';
 import { createChat } from '../server/chat/chat-creation.js';
 import { forkChat } from '../server/chat/chat-fork.js';
@@ -874,49 +871,33 @@ describe('Copy, Fork, Backup, Handover, .uimori v4 & MCP', () => {
     expect(restoredS1State.values.slow_burn).toBe(false);
     expect(restoredS1State.values.tone).toBe('black-comic');
 
-    // 6. JSON importChatBackup also round-trips (and legacy backup without workSession/workControls stays compatible)
-    const jsonStore = createTestStore();
-    const copy = captureChatCopy(store, chat.id);
-    const jsonImport = await importChatBackup(jsonStore, {
-      idempotencyKey: 'json-import-1',
-      backup: {
-        format: 'uimori-personal-chat',
-        version: 1,
-        createdAt: new Date().toISOString(),
-        title: chat.title,
-        resources: captureResourceBundle(
-          store,
-          [{ kind: 'content', id: updatedBot.id }],
-          'preserve'
-        ),
-        chats: [copy],
-      },
-    });
-    expect(readChatWorkControls(jsonStore, jsonImport.chat.id).values.genre).toEqual({
-      customText: '사이버 펑크',
-    });
-
-    // Legacy backup without workSession/rootWorkControls/workControls imports cleanly
+    // 6. Legacy chat archive without workSession/rootWorkControls/workControls stays compatible
+    const legacyStore = createTestStore();
+    const copy = captureChatCopy(store, chat.id, undefined, true);
     const legacyCopy = structuredClone(copy);
     delete legacyCopy.state.workSession;
     delete legacyCopy.state.rootWorkControls;
     for (const m of legacyCopy.state.messages ?? []) delete m.workControls;
-    const legacyImport = await importChatBackup(jsonStore, {
-      idempotencyKey: 'json-import-legacy',
-      backup: {
-        format: 'uimori-personal-chat',
-        version: 1,
-        createdAt: new Date().toISOString(),
-        title: '레거시 백업',
+    const legacyImport = await importCraftedChatArchive(
+      legacyStore,
+      {
+        source: store,
         resources: captureResourceBundle(
           store,
           [{ kind: 'content', id: updatedBot.id }],
           'preserve'
         ),
-        chats: [legacyCopy],
+        backup: {
+          format: 'uimori-personal-chat',
+          version: 1,
+          createdAt: new Date().toISOString(),
+          title: '레거시 백업',
+          chats: [legacyCopy],
+        },
       },
-    });
-    expect(readChatWorkControls(jsonStore, legacyImport.chat.id).workSession).toBeNull();
+      'archive-import-legacy'
+    );
+    expect(readChatWorkControls(legacyStore, legacyImport.chat.id).workSession).toBeNull();
   });
 });
 

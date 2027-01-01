@@ -1,6 +1,5 @@
 import { transferEndpoints } from '#contracts';
 import type { NativeArchivePrepare } from '../../../core/native-archive.js';
-import type { NativeTransferFile, NativeTransferPrepare } from '../../../core/native-transfer.js';
 import { callEndpoint } from '../../lib/api.js';
 import { formatNumber } from '../../lib/format.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
@@ -9,9 +8,8 @@ import { inspectBackupFile, uploadBackupArchive } from '../settings/backup-file.
 
 export type UimoriResourceSelection = {
   name: string;
-  preview: NativeTransferPrepare;
-  file?: NativeTransferFile;
-  preparedId?: string;
+  preview: NativeArchivePrepare;
+  preparedId: string;
   idempotencyKey: string;
 };
 
@@ -39,60 +37,31 @@ export async function prepareUimoriBackupFile(
   if (contents.kind === 'chat' || contents.kind === 'database') {
     return { kind: 'redirect', guidance: { name: file.name, kind: contents.kind } };
   }
-  if (contents.archive) {
-    const upload = await uploadBackupArchive(file, signal);
-    const preview = (await callEndpoint(
-      transferEndpoints.prepareArchive,
-      { uploadId: upload.uploadId },
-      signal
-    )) as NativeArchivePrepare;
-    return {
-      kind: 'resources',
-      selection: {
-        name: file.name,
-        preview,
-        preparedId: preview.preparedId,
-        idempotencyKey: crypto.randomUUID(),
-      },
-    };
-  }
+  const upload = await uploadBackupArchive(file, signal);
+  const preview = (await callEndpoint(
+    transferEndpoints.prepareArchive,
+    { uploadId: upload.uploadId },
+    signal
+  )) as NativeArchivePrepare;
   return {
     kind: 'resources',
-    selection: await prepareUimoriJsonFile(file.name, contents.file, signal),
-  };
-}
-
-export async function prepareUimoriJsonFile(
-  name: string,
-  file: NativeTransferFile,
-  signal?: AbortSignal
-): Promise<UimoriResourceSelection> {
-  const preview = (await callEndpoint(
-    transferEndpoints.prepareFile,
-    { file },
-    signal
-  )) as NativeTransferPrepare;
-  return {
-    name,
-    preview,
-    file,
-    idempotencyKey: crypto.randomUUID(),
+    selection: {
+      name: file.name,
+      preview,
+      preparedId: preview.preparedId,
+      idempotencyKey: crypto.randomUUID(),
+    },
   };
 }
 
 export async function applyUimoriResourceSelection(
   selection: UimoriResourceSelection
 ): Promise<{ count: number }> {
-  const command = {
+  const result = await callEndpoint(transferEndpoints.applyArchive, {
+    preparedId: selection.preparedId,
     digest: selection.preview.digest,
     idempotencyKey: selection.idempotencyKey,
-  };
-  const result = selection.preparedId
-    ? await callEndpoint(transferEndpoints.applyArchive, {
-        ...command,
-        preparedId: selection.preparedId,
-      })
-    : await callEndpoint(transferEndpoints.applyFile, { ...command, file: selection.file });
+  });
   return { count: result.items.length };
 }
 

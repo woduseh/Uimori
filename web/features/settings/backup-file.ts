@@ -1,26 +1,18 @@
-import { legacyWorkPolicyWarning } from '../../../core/native-work-policy-compat.js';
-import { isNativeWorkContent } from '../../../core/content-model.js';
 import { UiError } from '../../lib/ui-error.js';
 import { apiBinary } from '../../lib/api.js';
-import { parseJsonInput, readJsonFile } from '../../lib/json-input.js';
-import {
-  CHAT_BACKUP_FORMAT,
-  CHAT_BACKUP_MAX_BYTES,
-  type ChatBackup,
-} from '../../../core/chat-backup.js';
+import { parseJsonInput } from '../../lib/json-input.js';
 import {
   NATIVE_ARCHIVE_MAX_BYTES,
   NATIVE_ARCHIVE_METADATA_MAX_BYTES,
 } from '../../../core/native-archive.js';
-import { NATIVE_TRANSFER_FORMAT, type NativeTransferFile } from '../../../core/native-transfer.js';
 
 export type BackupFileContents =
   | { kind: 'database' }
-  | { kind: 'resources' | 'chat'; archive: true }
-  | { kind: 'resources'; archive: false; file: NativeTransferFile }
-  | { kind: 'chat'; archive: false; backup: ChatBackup };
+  | { kind: 'resources' | 'chat'; archive: true };
 const invalid = (): never => {
-  throw new UiError('Uimori 자료 백업, 채팅 백업 또는 전체 작업실 백업 파일을 선택해 주세요.');
+  throw new UiError(
+    'Uimori 자료 백업(.uimori), 채팅 백업(.chat.uimori) 또는 전체 작업실 백업 파일을 선택해 주세요.'
+  );
 };
 const decoder = new TextDecoder();
 
@@ -67,7 +59,7 @@ export async function inspectBackupFile(file: File): Promise<BackupFileContents>
         if (local.getUint32(0, true) !== 0x04034b50 || dataStart + bytes > start) invalid();
         const manifest = parseJsonInput(
           await file.slice(dataStart, dataStart + bytes).text(),
-          'Uimori 자료 백업, 채팅 백업 또는 전체 작업실 백업 파일을 선택해 주세요.'
+          'Uimori 자료 백업(.uimori), 채팅 백업(.chat.uimori) 또는 전체 작업실 백업 파일을 선택해 주세요.'
         ) as { format?: unknown; version?: unknown; kind?: unknown } | null;
         const kind = manifest?.kind;
         if (
@@ -82,28 +74,5 @@ export async function inspectBackupFile(file: File): Promise<BackupFileContents>
     }
     return invalid();
   }
-  if (file.size > CHAT_BACKUP_MAX_BYTES)
-    throw new UiError('JSON 백업은 256MiB 이하 파일을 사용해 주세요.');
-  const value = await readJsonFile(
-    file,
-    '백업 파일의 형식을 읽지 못했어요. 원본 파일을 확인해 주세요.'
-  );
-  if (!value || typeof value !== 'object') return invalid();
-  const format = (value as { format?: unknown }).format;
-  if (format === NATIVE_TRANSFER_FORMAT)
-    return { kind: 'resources', archive: false, file: value as NativeTransferFile };
-  if (format === CHAT_BACKUP_FORMAT)
-    return { kind: 'chat', archive: false, backup: value as ChatBackup };
   return invalid();
-}
-
-// JSON chat backups are inspected locally. Avoid uploading the entire resource
-// bundle twice just to display the same policy notice as an archive preview.
-export function chatBackupPolicyWarning(backup: ChatBackup): string | undefined {
-  if (!Array.isArray(backup.resources?.contents)) return;
-  for (const entry of backup.resources.contents) {
-    if (!isNativeWorkContent(entry?.source)) continue;
-    const message = legacyWorkPolicyWarning(entry.source.work);
-    if (message) return message;
-  }
 }

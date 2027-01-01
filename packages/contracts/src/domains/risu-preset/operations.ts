@@ -10,7 +10,7 @@ export const prepareRisuPresetInput = z.strictObject({
 const prepareRisuPresetOutput = z.strictObject({
   digest: z.string(),
   title: z.string(),
-  format: z.enum(['risu-preset-json', 'risu-preset-project-zip', 'risu-preset-binary']),
+  format: z.enum(['risu-preset-json', 'risu-preset-binary']),
   summary: z.strictObject({
     blocks: z.int().nonnegative(),
     controls: z.int().nonnegative(),

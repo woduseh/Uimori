@@ -3,8 +3,6 @@ import {
   checkedPortableIllustrationReferences,
   remapIllustrationPackageReferences,
 } from '../illustration/illustration-reference-copy.js';
-import { mapCopiedMessageTexts } from './chat-copy-messages.js';
-import { rewriteTranscriptMedia, remapTranscriptRequestImages } from './chat-media.js';
 import type { Store } from '../store.js';
 import {
   CHAT_BACKUP_FORMAT,
@@ -22,25 +20,15 @@ import {
 } from './chat-copy.js';
 import { inspectTransferRequirements } from '../../core/native-transfer-requirements.js';
 import type { PortableNarrativeGraph } from '../../core/narrative-entities.js';
-import {
-  mapLedgerPayloadTexts,
-  remapLedgerPayloadIds,
-  validateNarrativeReadScope,
-} from '../../core/narrative-ledger.js';
+import { remapLedgerPayloadIds, validateNarrativeReadScope } from '../../core/narrative-ledger.js';
 import type { NativeOpeningStaging } from '../../core/native-work.js';
-import { mapJsonStrings } from '../../core/portable-media-refs.js';
-import { sha256Hex } from '../../core/sha256.js';
 import { readNarrativeGraph } from '../library/narrative-graph-store.js';
 import {
   captureResourceBundle,
   type ImportedGraphIdMaps,
   importPreparedResourceBundle,
-  importResourceBundle,
-  prepareBundle,
   bundleDigest,
 } from '../library/resource-bundle.js';
-import { convertTransferImages } from '../library/transfer-images.js';
-import { processImage } from '../illustration/image-processing.js';
 import { validateChatTranscript } from '../../core/chat-transcript.js';
 import { validateChatVariableState } from '../../core/chat-variables.js';
 import { fields, record } from '../request-validation.js';
@@ -53,7 +41,7 @@ import {
   type PreparedArchive,
 } from '../library/native-transfer-archive.js';
 import { AppError } from '../app-errors.js';
-import type { ImportChatBackup, ImportChatBackupArchive } from '#contracts/operations';
+import type { ImportChatBackupArchive } from '#contracts/operations';
 
 type ImportedEntries = { key: string; source: { id: string } }[];
 type ImportedContentEntries = {
@@ -412,120 +400,4 @@ export function importChatBackupArchiveRequest(
   });
   deletePreparedArchive(store, id);
   return result;
-}
-
-export async function importChatBackup(
-  store: Store,
-  input: ImportChatBackup
-): Promise<ChatBackupImport> {
-  const key = `chat:${input.idempotencyKey}`;
-  const original = checkedBackup(input.backup);
-  const digest = bundleDigest(original);
-  const previous = (): ChatBackupImport | undefined => {
-    const saved = readImportReceipt<{ chatIds: string[]; sources: number }>(store, key, digest);
-    if (!saved) return undefined;
-    const chats = saved.chatIds.map((id) => store.chat(id));
-    return {
-      chat: chats[0]!,
-      chats,
-      created: false,
-      sources: saved.sources,
-    };
-  };
-  const prior = previous();
-  if (prior) return prior;
-  // Chat receipts identify the original wire resources. Only the resource import
-  // uses the normalized file, including any policies migrated during validation.
-  const convertedResources = await convertTransferImages(
-    prepareBundle(original.resources).checked.file
-  );
-  const file = convertedResources.file;
-  const copies: ChatCopy[] = [];
-  for (const originalCopy of original.chats) {
-    const copy = structuredClone(originalCopy);
-    remapTranscriptRequestImages(copy.transcript, (hash) => {
-      const image = convertedResources.imagesBySourceHash.get(hash);
-      if (!image) throw new AppError(400, 'CHAT_BACKUP_INVALID');
-      return image.hash;
-    });
-    const preHashes = copy.transcript.entries.map((entry) => sha256Hex(entry.text));
-    const rewriteBlobUrl = (text: string) =>
-      text.replace(/\/api\/package-image-blobs\/([a-f0-9]{64})/gu, (url, hash) => {
-        const image = convertedResources.imagesBySourceHash.get(hash);
-        return image ? `/api/package-image-blobs/${image.hash}` : url;
-      });
-    copy.transcript = rewriteTranscriptMedia(copy.transcript, (kind, hash) => {
-      const image =
-        kind === 'package-image-blobs' && convertedResources.imagesBySourceHash.get(hash);
-      return image ? `/api/package-image-blobs/${image.hash}` : undefined;
-    });
-    const postHashes = copy.transcript.entries.map((entry) => sha256Hex(entry.text));
-    if (copy.state.messages) mapCopiedMessageTexts(copy.state.messages, rewriteBlobUrl);
-    if (copy.state.rootWorkState !== undefined) {
-      copy.state.rootWorkState = mapJsonStrings(copy.state.rootWorkState, rewriteBlobUrl);
-    }
-    if (copy.state.rootWorkControls !== undefined) {
-      copy.state.rootWorkControls = mapJsonStrings(copy.state.rootWorkControls, rewriteBlobUrl);
-    }
-    if (copy.state.workSession !== undefined) {
-      copy.state.workSession = mapJsonStrings(copy.state.workSession, rewriteBlobUrl);
-    }
-    if (copy.state.narrativeLedger?.length)
-      copy.state.narrativeLedger = copy.state.narrativeLedger.map((ev) => ({
-        ...ev,
-        ...(ev.sourceTextHash !== undefined
-          ? {
-              sourceTextHash:
-                ev.atSceneIndex !== null && ev.sourceTextHash === preHashes[ev.atSceneIndex]
-                  ? postHashes[ev.atSceneIndex]
-                  : ev.sourceTextHash,
-            }
-          : {}),
-        payload: mapLedgerPayloadTexts(ev.payload, rewriteBlobUrl),
-      }));
-    copy.illustrations = [];
-    for (const image of originalCopy.illustrations) {
-      const converted = await processImage(Buffer.from(image.base64, 'base64'));
-      copy.illustrations.push({
-        ...image,
-        mime: converted.mime,
-        base64: converted.bytes.toString('base64'),
-      });
-    }
-    if (copy.state.illustrationReferences)
-      for (const image of checkedPortableIllustrationReferences(copy.state.illustrationReferences)
-        .images) {
-        const converted = await processImage(Buffer.from(image.base64, 'base64'));
-        image.mime = converted.mime;
-        image.base64 = converted.bytes.toString('base64');
-      }
-    copies.push(copy);
-  }
-  return store.transaction(() => {
-    const concurrent = previous();
-    if (concurrent) return concurrent;
-    const graphIdMaps = new Map<string, ImportedGraphIdMaps>();
-    const receipt = importResourceBundle(
-      store,
-      {
-        file,
-        digest: bundleDigest(file),
-        idempotencyKey: `resources:${key}`,
-      },
-      graphIdMaps
-    );
-    const imported = new Map(receipt.items.map((item) => [item.key, item.id]));
-    const chats = copies.map((copy, index) => {
-      remapRestoredResources(store, copy, file, imported, graphIdMaps);
-      return restoreChatCopy(store, copy, `restore:${key}:${index}`);
-    });
-    const sources = copies.reduce((sum, copy) => sum + copy.transcript.entries.length, 0);
-    saveImportReceipt(store, key, digest, { chatIds: chats.map((chat) => chat.id), sources });
-    return {
-      chat: chats[0]!,
-      chats,
-      created: true,
-      sources,
-    };
-  });
 }

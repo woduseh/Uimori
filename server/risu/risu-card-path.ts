@@ -305,7 +305,7 @@ export async function readCardPath(path: string, name: string, workspaceDirector
     if (
       signature.readUInt16LE(0) === 0x4b50 ||
       signature.readUInt16BE(0) === 0xffd8 ||
-      /\.(?:charx|zip)$/iu.test(name)
+      /\.charx$/iu.test(name)
     )
       return { envelope, members: readCardZip(size, file.read) };
     if (!workspaceDirectory)

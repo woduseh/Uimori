@@ -31,6 +31,7 @@ import {
   saveActiveEditor,
 } from './resource-editor.js';
 import { UiError } from '../../lib/ui-error.js';
+import { ActionMenu } from '../../ui/ActionMenu.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { IconButton } from '../../ui/IconButton.js';
@@ -585,14 +586,19 @@ ${warnings[1]}`
               />
               {tab === 'bot' ? (
                 <>
-                  <button
-                    type="button"
-                    className="secondary library-new-bot"
-                    title="Risu 카드(.charx) 형식의 새 봇 만들기"
-                    onClick={openNew}
-                  >
-                    {'새 봇'}
-                  </button>
+                  <ActionMenu label={'봇 더보기'}>
+                    <div className="action-menu-group">
+                      <button
+                        type="button"
+                        className="secondary"
+                        title="Risu 카드(.charx) 형식의 새 봇 만들기"
+                        onClick={openNew}
+                      >
+                        <AddIcon size={18} aria-hidden="true" />
+                        {'새 Risu 봇'}
+                      </button>
+                    </div>
+                  </ActionMenu>
                   <IconButton
                     className="primary"
                     icon={WorkIcon}
