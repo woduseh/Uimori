@@ -289,9 +289,9 @@ export type Asset = {
   mime: string;
   hash: string;
   description: string;
-  actor: string;
-  outfit: string;
-  location: string;
+  actor?: string;
+  outfit?: string;
+  location?: string;
   allowedUse: 'profile' | 'inline' | 'both';
   url: string;
 };

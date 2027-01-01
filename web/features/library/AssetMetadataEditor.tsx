@@ -23,26 +23,13 @@ export function AssetMetadataEditor({
       asset.revision <= accepted.current.revision ||
       draft.title !== accepted.current.title ||
       draft.description !== accepted.current.description ||
-      draft.actor !== accepted.current.actor ||
-      draft.outfit !== accepted.current.outfit ||
-      draft.location !== accepted.current.location ||
       draft.allowedUse !== accepted.current.allowedUse
     )
       return;
     accepted.current = asset;
     setDraft(asset);
     resetSave();
-  }, [
-    asset,
-    busy,
-    draft.title,
-    draft.description,
-    draft.actor,
-    draft.outfit,
-    draft.location,
-    draft.allowedUse,
-    resetSave,
-  ]);
+  }, [asset, busy, draft.title, draft.description, draft.allowedUse, resetSave]);
   return (
     <details aria-busy={busy}>
       <summary>{'정보 편집'}</summary>
@@ -64,36 +51,6 @@ export function AssetMetadataEditor({
           value={draft.description}
           maxLength={2000}
           onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-        />
-      </label>
-      <label>
-        {'인물'}
-        <input
-          aria-label={'업로드한 이미지 인물'}
-          disabled={busy}
-          value={draft.actor}
-          maxLength={200}
-          onChange={(event) => setDraft({ ...draft, actor: event.target.value })}
-        />
-      </label>
-      <label>
-        {'의상'}
-        <input
-          aria-label={'업로드한 이미지 의상'}
-          disabled={busy}
-          value={draft.outfit}
-          maxLength={200}
-          onChange={(event) => setDraft({ ...draft, outfit: event.target.value })}
-        />
-      </label>
-      <label>
-        {'장소'}
-        <input
-          aria-label={'업로드한 이미지 장소'}
-          disabled={busy}
-          value={draft.location}
-          maxLength={200}
-          onChange={(event) => setDraft({ ...draft, location: event.target.value })}
         />
       </label>
       <label>
@@ -125,9 +82,6 @@ export function AssetMetadataEditor({
               assetId: asset.id,
               title: draft.title,
               description: draft.description,
-              actor: draft.actor,
-              outfit: draft.outfit,
-              location: draft.location,
               allowedUse: draft.allowedUse,
             })) as Asset;
             accepted.current = saved;

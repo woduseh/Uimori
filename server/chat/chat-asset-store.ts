@@ -90,9 +90,6 @@ export class ChatAssetStore {
     const asset = this.insert(chatId, image.mime, image.hash, {
       title: caption.slice(0, 200).replace(/[\uD800-\uDBFF]$/u, '') || '삽화',
       description: caption.slice(0, 2000).replace(/[\uD800-\uDBFF]$/u, ''),
-      actor: '',
-      outfit: '',
-      location: '',
       allowedUse: 'profile',
     });
     this.store.event(chatId, 'asset.created', asset.id);
@@ -107,11 +104,15 @@ export class ChatAssetStore {
     upload?: StoredImage
   ) {
     const id = randomUUID();
+    const { actor, outfit, location, ...core } = details;
     const result: Asset = {
       id,
       chatId,
       revision: 1,
-      ...details,
+      ...core,
+      ...(actor ? { actor } : {}),
+      ...(outfit ? { outfit } : {}),
+      ...(location ? { location } : {}),
       mime,
       hash,
       url: `/api/assets/${id}`,

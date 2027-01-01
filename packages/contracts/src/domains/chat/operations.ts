@@ -245,9 +245,9 @@ const assetText = (max: number) => z.string().max(max);
 const assetDetails = {
   title: nonBlank(200),
   description: assetText(2000),
-  actor: assetText(200),
-  outfit: assetText(200),
-  location: assetText(200),
+  actor: assetText(200).optional(),
+  outfit: assetText(200).optional(),
+  location: assetText(200).optional(),
   allowedUse: z.enum(['profile', 'inline', 'both']),
 };
 export const uploadChatAssetInput = z.strictObject({
@@ -263,9 +263,9 @@ export const updateChatAssetInput = z.strictObject({
   expectedRevision: z.int().positive().optional(),
   title: assetDetails.title,
   description: assetDetails.description,
-  actor: assetDetails.actor.optional(),
-  outfit: assetDetails.outfit.optional(),
-  location: assetDetails.location.optional(),
+  actor: assetDetails.actor,
+  outfit: assetDetails.outfit,
+  location: assetDetails.location,
   allowedUse: assetDetails.allowedUse.optional(),
 });
 const asset = z.looseObject({ id: z.string(), chatId: z.string(), revision, url: z.string() });

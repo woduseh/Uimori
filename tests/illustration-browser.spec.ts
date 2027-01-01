@@ -1219,9 +1219,9 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
       'maxlength',
       '8000'
     );
-    await profile.locator('.illustration-outfit-parts-disclosure > summary').click();
-    await profile.getByLabel('상의 (top)', { exact: true }).fill('navy blazer, white shirt');
-    await profile.getByLabel('신발 (feet)', { exact: true }).fill('brown loafers');
+    await profile
+      .getByLabel('복장 프롬프트', { exact: true })
+      .fill('navy blazer, white shirt, brown loafers');
     expect(await profile.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     await references.getByRole('button', { name: '삽화 참고 저장', exact: true }).click();
     await expect(
@@ -1496,6 +1496,9 @@ test('ILUI-CHARX-OUTFITS inherited charx profiles surface gender and 1-click out
   await editor
     .getByRole('combobox', { name: '편집할 복장', exact: true })
     .selectOption('Nightwear');
+  await expect(editor.getByRole('textbox', { name: '복장 설명', exact: true })).toHaveValue(
+    'sheer silk camisole negligee, matching silk tap pants'
+  );
   await editor
     .getByRole('textbox', { name: '복장 설명', exact: true })
     .fill('navy cotton nightwear');
@@ -1508,9 +1511,16 @@ test('ILUI-CHARX-OUTFITS inherited charx profiles surface gender and 1-click out
   expect(savedProfile.ok(), await savedProfile.text()).toBe(true);
   const profileCard = (await savedProfile.json()).saved.package.nativeRisu.card;
   const edited = readIllustrationAppearanceProfiles(profileCard)[0]!;
-  expect(edited.outfits?.find((slot) => slot.id === 'Nightwear')).toMatchObject({
+  expect(edited.outfits?.find((slot) => slot.id === 'SaintessGown')).toEqual({
+    id: 'SaintessGown',
+    label: '성검 현현 예복',
+    prompt:
+      'lace veil, ivory halter gown, translucent lace veil, pale gold filigree shawl, long slit ivory skirt',
+  });
+  expect(edited.outfits?.find((slot) => slot.id === 'Nightwear')).toEqual({
+    id: 'Nightwear',
+    label: '심야 나이트웨어',
     prompt: 'navy cotton nightwear',
-    parts: { bottom: 'matching silk tap pants' },
   });
   expect(edited.activeOutfitId).toBe('SaintessGown');
   expect(await editor.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);

@@ -2,13 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import {
   MAX_ILLUSTRATION_PROFILES,
+  readIllustrationAppearanceProfiles,
   resolveIllustrationGender,
   selectIllustrationSceneProfiles,
   validateIllustrationAppearanceProfiles,
   validateIllustrationOutfits,
 } from '../core/illustration-profiles.js';
+import { sceneCharacterProfile } from '../core/illustration.js';
 import { updateIllustrationReferencesInput } from '../packages/contracts/src/domains/illustrations/operations.js';
-import { checkedPortableIllustrationReferences } from '../server/illustration/illustration-reference-copy.js';
+import {
+  checkedPortableIllustrationReferences,
+  restoreIllustrationReferences,
+} from '../server/illustration/illustration-reference-copy.js';
 import { sanitizeExtractedIllustrationProfiles } from '../server/illustration/illustration-profile-extractor.js';
 import { illustrationManageTool } from '../server/helper/actions/illustration-actions.js';
 import { saveIllustrationProfiles } from '../server/helper/helper-illustration-profiles.js';
@@ -302,5 +307,188 @@ describe('illustration character profiles 256 limit & scene selection', () => {
       })
     );
     expect(extracted[0]?.outfits).toHaveLength(16);
+  });
+
+  it('promotes legacy outfit parts losslessly into single prompt on read/validation and rejects parts in new helper schema', () => {
+    const validated = validateIllustrationOutfits([
+      {
+        id: 'parts-only',
+        label: '교복',
+        prompt: '',
+        parts: { head: 'cream beret', top: 'navy blazer, white blouse', feet: 'brown loafers' },
+      },
+      {
+        id: 'prompt-and-parts',
+        label: '사복',
+        prompt: 'navy blazer, white blouse',
+        parts: { top: 'navy blazer, white blouse', bottom: 'pleated skirt' },
+      },
+    ]);
+    expect(validated).toEqual([
+      {
+        id: 'parts-only',
+        label: '교복',
+        prompt: 'cream beret, navy blazer, white blouse, brown loafers',
+      },
+      {
+        id: 'prompt-and-parts',
+        label: '사복',
+        prompt: 'navy blazer, white blouse, pleated skirt',
+      },
+    ]);
+
+    const card = {
+      extensions: {
+        uimori: {
+          illustrationProfiles: [
+            {
+              id: 'mira',
+              name: 'Mira',
+              appearance: 'silver hair',
+              activeOutfitId: 'legacy',
+              outfits: [
+                {
+                  id: 'legacy',
+                  label: '코트',
+                  prompt: 'red coat',
+                  parts: { top: 'red coat', feet: 'black boots' },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+    const readProfiles = readIllustrationAppearanceProfiles(card);
+    expect(readProfiles[0]?.outfits?.[0]).toEqual({
+      id: 'legacy',
+      label: '코트',
+      prompt: 'red coat, black boots',
+    });
+    expect(
+      validateIllustrationAppearanceProfiles(card.extensions.uimori.illustrationProfiles)[0]
+        ?.outfits?.[0]
+    ).toEqual({
+      id: 'legacy',
+      label: '코트',
+      prompt: 'red coat, black boots',
+    });
+    expect(
+      sceneCharacterProfile({
+        name: 'Mira',
+        appearance: 'silver hair',
+        activeOutfitId: 'raw',
+        outfits: [
+          {
+            id: 'raw',
+            label: '교복',
+            prompt: '',
+            parts: { top: 'white blouse', bottom: 'navy skirt' },
+          } as unknown as { id: string; label: string; prompt: string },
+        ],
+      })
+    ).toEqual({
+      name: 'Mira',
+      appearance: 'silver hair',
+      activeOutfit: { label: '교복', prompt: 'white blouse, navy skirt' },
+    });
+
+    const extracted = sanitizeExtractedIllustrationProfiles(
+      JSON.stringify({
+        profiles: [
+          {
+            name: 'Mira',
+            appearance: 'silver hair',
+            outfits: [
+              {
+                label: '교복',
+                prompt: 'white blouse',
+                parts: { bottom: 'pleated skirt' },
+              },
+            ],
+          },
+        ],
+      })
+    );
+    expect(extracted[0]?.outfits?.[0]).toMatchObject({
+      label: '교복',
+      prompt: 'white blouse, pleated skirt',
+    });
+    expect(extracted[0]?.outfits?.[0]).not.toHaveProperty('parts');
+
+    // New helper/MCP schema rejects legacy parts and retired manual continuity actions.
+    expect(
+      illustrationManageTool.schema.safeParse({
+        action: 'profiles_save',
+        profiles: [
+          {
+            name: 'Mira',
+            appearance: 'silver hair',
+            outfits: [{ label: '교복', prompt: 'blazer', parts: { top: 'blazer' } }],
+          },
+        ],
+      }).success
+    ).toBe(false);
+    expect(illustrationManageTool.schema.safeParse({ action: 'continuity_read' }).success).toBe(
+      false
+    );
+    expect(
+      illustrationManageTool.schema.safeParse({
+        action: 'continuity_save',
+        edits: [{ text: 'legacy' }],
+      }).success
+    ).toBe(false);
+  });
+
+  it('accepts backup reference images both with and without retired actor/outfit/location fields', () => {
+    const store = createTestStore();
+    const chatA = createFixtureChat(store, 'Legacy asset backup');
+    const chatB = createFixtureChat(store, 'Clean asset backup');
+
+    const withLegacyFields = {
+      references: [{ ref: 'img-1', role: 'style' as const }],
+      characterProfiles: [],
+      images: [
+        {
+          ref: 'img-1',
+          title: 'Style ref',
+          description: '',
+          actor: 'Mira',
+          outfit: 'coat',
+          location: 'pier',
+          allowedUse: 'both' as const,
+          mime: 'image/png',
+          base64: PNG_BASE64,
+        },
+      ],
+    };
+    const withoutLegacyFields = {
+      references: [{ ref: 'img-2', role: 'style' as const }],
+      characterProfiles: [],
+      images: [
+        {
+          ref: 'img-2',
+          title: 'Style ref 2',
+          description: '',
+          allowedUse: 'profile' as const,
+          mime: 'image/png',
+          base64: PNG_BASE64,
+        },
+      ],
+    };
+
+    expect(() => checkedPortableIllustrationReferences(withLegacyFields)).not.toThrow();
+    expect(() => checkedPortableIllustrationReferences(withoutLegacyFields)).not.toThrow();
+
+    restoreIllustrationReferences(store, chatA.id, withLegacyFields);
+    restoreIllustrationReferences(store, chatB.id, withoutLegacyFields);
+    expect(store.assets.list(chatA.id)[0]).toMatchObject({
+      title: 'Style ref',
+      allowedUse: 'both',
+    });
+    expect(store.assets.list(chatB.id)[0]).toMatchObject({
+      title: 'Style ref 2',
+      allowedUse: 'profile',
+    });
   });
 });

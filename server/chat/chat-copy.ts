@@ -1,10 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { captureIllustrations, restoreIllustrations } from '../illustration/illustration-copy.js';
 import {
-  captureIllustrationContinuity,
-  restoreIllustrationContinuity,
-} from '../illustration/illustration-continuity.js';
-import {
   captureIllustrationReferences,
   restoreIllustrationReferences,
 } from '../illustration/illustration-reference-copy.js';
@@ -191,7 +187,6 @@ export function captureChatCopy(
   return {
     transcript,
     state: {
-      illustrationContinuity: captureIllustrationContinuity(store, chatId, history),
       sceneTitles: history.flatMap((source, atIndex) => {
         const title = titles.get(source.revision);
         return title ? [{ atIndex, title }] : [];
@@ -554,7 +549,6 @@ function restoreCopiedState(
       ? validatePortableWorkState(copy.state.rootWorkState)!
       : undefined;
   store.settings(chatId, chat.settingsRevision, copy.state.settings);
-  restoreIllustrationContinuity(store, chatId, history, copy.state.illustrationContinuity);
   const restoredNotesRow = store.db
     .prepare(
       'SELECT revision, notes, updated_at AS updatedAt FROM chat_author_notes WHERE chat_id=?'

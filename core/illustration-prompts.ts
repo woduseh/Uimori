@@ -138,7 +138,7 @@ export function appendIllustrationContractNote(contract: string, note: string): 
 
 export const ILLUSTRATION_VISUAL_DIRECTION = [
   'Translate the authored literary passage into a faithful, evocative illustration prompt. Trust your artistic eye to capture the scene’s true mood, visual tension, chemistry, and sensory presence—conveying the passage’s full tone and heat naturally through expressive framing, gaze, lighting, posture, and concise visual cues.',
-  'Reference priority: characterProfiles, visualCanon, and appearance notes supply stable identity only; the current scene always wins for attire, accessories, injuries, and setting. Include only activeOutfit.parts zones visible in frame, and never write removed items negatively in a positive prompt (e.g. "without glasses")—omit them or suppress stubborn defaults in negatives.',
+  'Reference priority: characterProfiles, visualCanon, and appearance notes supply stable identity only; the current scene always wins for attire, accessories, injuries, and setting. Include only activeOutfit details visible in frame, and never write removed items negatively in a positive prompt (e.g. "without glasses")—omit them or suppress stubborn defaults in negatives.',
   'Known IP vs original: for established franchises, lead with the official series/copyright tag and each canon character’s standard Danbooru tag (plus fitting official variant tags) instead of re-describing iconic canon designs; for original characters or personas, state concrete visible traits.',
 ].join('\n\n');
 

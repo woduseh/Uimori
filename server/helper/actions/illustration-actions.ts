@@ -7,10 +7,6 @@ import {
   MAX_ILLUSTRATION_OUTFIT_PROMPT_CHARS,
   MAX_ILLUSTRATION_OUTFITS,
 } from '#contracts';
-import {
-  readIllustrationContinuity,
-  saveIllustrationContinuity,
-} from '../../illustration/illustration-continuity.js';
 import type { AgentActionContext, MultiActionToolDef } from '../agent-action-types.js';
 import {
   deleteIllustrationCut,
@@ -40,8 +36,6 @@ const ILLUSTRATION_ACTIONS = [
   'scene_read',
   'profiles_read',
   'profiles_save',
-  'continuity_read',
-  'continuity_save',
   'references_save',
   'images_list',
   'image_read',
@@ -63,7 +57,6 @@ const outfitSlotSchema = z.strictObject({
   id: z.string().max(100).optional(),
   label: z.string().max(MAX_ILLUSTRATION_OUTFIT_LABEL_CHARS),
   prompt: z.string().max(MAX_ILLUSTRATION_OUTFIT_PROMPT_CHARS),
-  parts: z.record(z.string(), z.string().max(500)).optional(),
   referenceRef: z.string().max(300).optional(),
   referenceImageId: z
     .string()
@@ -85,14 +78,6 @@ const illustrationProfileEditSchema = z.strictObject({
   referenceCrop: cropRectSchema.nullable().optional(),
   outfits: z.array(outfitSlotSchema).max(MAX_ILLUSTRATION_OUTFITS).nullable().optional(),
   activeOutfitId: z.string().max(100).nullable().optional(),
-});
-
-const continuityEditSchema = z.strictObject({
-  id: itemId.optional(),
-  remove: z.boolean().optional(),
-  fromSourceId: itemId.optional(),
-  toSourceId: itemId.optional(),
-  text: z.string().max(8_000).optional(),
 });
 
 const referenceAssignmentSchema = z.strictObject({
@@ -140,7 +125,7 @@ const illustrationManageSchema = z.strictObject({
   maxBlockChars: z.int().min(100).max(32_000).optional(),
   expectedRevision: nonNegInt
     .optional()
-    .describe('Optional revision check for profiles_save/continuity_save/references_save.'),
+    .describe('Optional revision check for profiles_save/references_save.'),
   expectedSourceHash: hash64
     .optional()
     .describe('Optional scene hash check for scene_read/cut_redraw/cut_revise/cut_delete.'),
@@ -161,7 +146,6 @@ const illustrationManageSchema = z.strictObject({
     'cut_redraw only. Require a compatible stored prompt or fail without queueing. Image generation is still paid.'
   ),
   profiles: z.array(illustrationProfileEditSchema).min(1).max(32).optional(),
-  edits: z.array(continuityEditSchema).min(1).max(100).optional(),
   assignments: z.array(referenceAssignmentSchema).min(1).max(64).optional(),
   moments: z.array(illustrationMomentSchema).min(1).max(ILLUSTRATION_MAX_PER_SOURCE).optional(),
   placements: z
@@ -182,7 +166,7 @@ export const illustrationManageTool: MultiActionToolDef<
   kind: 'multi',
   name: 'illustration_manage',
   description:
-    'Inspect or update chat illustrations, appearance profiles, continuity, references, and cut placement, delete cuts, or run paid generate/redraw/revise. cut_redraw accepts presetId, directingMode, reusePrompt, keepSeed, aspectOverride and img2imgStrength. Codex does not support the last three.',
+    'Inspect or update chat illustrations, appearance profiles, references, and cut placement, delete cuts, or run paid generate/redraw/revise. cut_redraw accepts presetId, directingMode, reusePrompt, keepSeed, aspectOverride and img2imgStrength. Codex does not support the last three.',
   schema: illustrationManageSchema,
   actionNames: ILLUSTRATION_ACTIONS,
   mcpExposed: true,
@@ -237,26 +221,6 @@ export const illustrationManageTool: MultiActionToolDef<
           saveIllustrationProfiles(ctx.store, chatId, omitChatAndAction(args))
         );
         if (result.changed) ctx.effects.chatChanged(chatId);
-        return result;
-      },
-    },
-    continuity_read: {
-      effects: { readOnly: true, receipt: false, mcp: 'read', chatScoped: true },
-      handler: (args, ctx) =>
-        readIllustrationContinuity(
-          ctx.store,
-          requireIllustrationChat(ctx, args),
-          omitChatAndAction(args)
-        ),
-    },
-    continuity_save: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
-        const chatId = ctx.requireChatId(args);
-        const result = ctx.runMutation('illustration_manage', rawArgs, chatId, () =>
-          saveIllustrationContinuity(ctx.store, chatId, omitChatAndAction(args))
-        );
-        if (result.changedNotes.length > 0) ctx.effects.chatChanged(chatId);
         return result;
       },
     },

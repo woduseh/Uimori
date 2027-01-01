@@ -36,9 +36,6 @@ export function captureIllustrationReferences(
       ref: item.id,
       title: item.title,
       description: item.description,
-      actor: item.actor,
-      outfit: item.outfit,
-      location: item.location,
       allowedUse: item.allowedUse,
       mime: item.mime,
       base64: binary
@@ -118,9 +115,9 @@ export function checkedPortableIllustrationReferences(value: unknown): PortableR
     seen.add(ref);
     text(image.title, 'image title', 200);
     text(image.description, 'image description', 2000, true);
-    text(image.actor, 'image actor', 200, true);
-    text(image.outfit, 'image outfit', 200, true);
-    text(image.location, 'image location', 200, true);
+    if (image.actor !== undefined) text(image.actor, 'image actor', 200, true);
+    if (image.outfit !== undefined) text(image.outfit, 'image outfit', 200, true);
+    if (image.location !== undefined) text(image.location, 'image location', 200, true);
     text(image.mime, 'image mime', 100);
     text(image.base64, 'image bytes', 90 * 1024 * 1024);
     if (!['profile', 'inline', 'both'].includes(image.allowedUse))
@@ -138,12 +135,18 @@ export function restoreIllustrationReferences(
   const copy = checkedPortableIllustrationReferences(raw);
   const remap = new Map<string, string>();
   for (const image of copy.images) {
-    const { ref, ...asset } = image;
+    const { ref, actor, outfit, location, ...asset } = image;
     const base64 = image.base64.startsWith('archive:')
       ? readBinary?.(image.base64).toString('base64')
       : image.base64;
     if (!base64) throw new AppError(400, 'CHAT_BACKUP_INVALID');
-    const created = store.assets.create(chatId, { ...asset, base64 });
+    const created = store.assets.create(chatId, {
+      ...asset,
+      ...(actor ? { actor } : {}),
+      ...(outfit ? { outfit } : {}),
+      ...(location ? { location } : {}),
+      base64,
+    });
     remap.set(ref, created.id);
   }
   updateIllustrationReferences(

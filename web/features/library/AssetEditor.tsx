@@ -22,9 +22,6 @@ import { useAction } from '../../lib/useAction.js';
 const emptyFields = {
   title: '',
   description: '',
-  actor: '',
-  outfit: '',
-  location: '',
   allowedUse: 'both' as Asset['allowedUse'],
 };
 const imageUseLabelKeys: Record<Asset['allowedUse'], string> = {
@@ -63,9 +60,6 @@ export function AssetEditor({
     file !== null ||
     value.title.length > 0 ||
     value.description.length > 0 ||
-    value.actor.length > 0 ||
-    value.outfit.length > 0 ||
-    value.location.length > 0 ||
     value.allowedUse !== 'both';
   useEffect(() => {
     onDirtyChange?.(hasUnsavedChanges);
@@ -125,11 +119,7 @@ export function AssetEditor({
                 {!asset.packageOwner && <AssetMetadataEditor asset={asset} onSaved={refresh} />}
                 {asset.title}
                 <small className="ui-meta-row">
-                  {[asset.actor, asset.outfit, asset.location, imageUseLabelKeys[asset.allowedUse]]
-                    .filter(Boolean)
-                    .map((value, index) => (
-                      <span key={index}>{value}</span>
-                    ))}
+                  <span>{imageUseLabelKeys[asset.allowedUse]}</span>
                 </small>
                 {!asset.packageOwner && asset.url === `/api/assets/${asset.id}` && (
                   <DeleteButton
@@ -210,30 +200,6 @@ export function AssetEditor({
               maxLength={2000}
               value={value.description}
               onChange={(event) => setValue({ ...value, description: event.target.value })}
-            />
-          </label>
-          <label>
-            {'인물'}
-            <input
-              aria-label={'이미지 인물'}
-              value={value.actor}
-              onChange={(event) => setValue({ ...value, actor: event.target.value })}
-            />
-          </label>
-          <label>
-            {'의상'}
-            <input
-              aria-label={'이미지 의상'}
-              value={value.outfit}
-              onChange={(event) => setValue({ ...value, outfit: event.target.value })}
-            />
-          </label>
-          <label>
-            {'장소'}
-            <input
-              aria-label={'이미지 장소'}
-              value={value.location}
-              onChange={(event) => setValue({ ...value, location: event.target.value })}
             />
           </label>
           <label>

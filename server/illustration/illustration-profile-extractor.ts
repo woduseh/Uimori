@@ -7,11 +7,9 @@ import { contextBudgetForModel } from '../../core/context-budget.js';
 import {
   ILLUSTRATION_ADULT_FICTION_CONTEXT,
   ILLUSTRATION_CONTEXT_GUARD,
-  OUTFIT_PARTS,
-  outfitPartsSummary,
+  promoteLegacyOutfitPrompt,
   sanitizeIllustrationRefusalReason,
   type IllustrationCharacterProfile,
-  type IllustrationOutfitParts,
   type IllustrationOutfitSlot,
 } from '../../core/illustration.js';
 import {
@@ -46,10 +44,10 @@ const EXTRACTOR_CONTRACT = [
   ILLUSTRATION_CONTEXT_GUARD,
   [
     'Return strictly a single JSON object (no markdown fences, no commentary):',
-    '{"profiles": [{"name": string, "gender": "girl"|"boy"|"other", "appearance": string, "outfits": [{"label": string, "prompt": string, "parts": {"head"?: string, "top"?: string, "bottom"?: string, "legs"?: string, "feet"?: string}}]}]}',
+    '{"profiles": [{"name": string, "gender": "girl"|"boy"|"other", "appearance": string, "outfits": [{"label": string, "prompt": string}]}]}',
     'Rules:',
     '- Put immutable physical identity traits in `appearance` (lower-case English visual tags with spaces: hair color/length/style, eye color, build, distinctive permanent features). Do NOT put removable clothes in `appearance`.',
-    '- Put distinct clothing sets in `outfits` (e.g. label "기본 복장", "교복", "사복", "잠옷"). Fill `parts` cleanly by body zone (`head` hats/hairpins/glasses, `top` shirts/jackets/dresses, `bottom` skirts/pants/belts, `legs` socks/tights/stockings, `feet` shoes/boots; omit unworn zones) so framing filters can hide unseen parts, and mirror the concise summary in `prompt`.',
+    '- Put distinct clothing sets in `outfits` (e.g. label "기본 복장", "교복", "사복", "잠옷") with concise lower-case English visual tags in `prompt` (headwear, tops, bottoms, legwear, footwear, accessories).',
     '- Extract all recurring visible characters (main bot character(s), supporting cast, and persona if described). Omit unstated traits rather than inventing contradictions.',
   ].join('\n'),
   ILLUSTRATION_ADULT_FICTION_CONTEXT,
@@ -90,27 +88,13 @@ export function sanitizeExtractedIllustrationProfiles(raw: string): Illustration
         if (!rawSlot || typeof rawSlot !== 'object' || Array.isArray(rawSlot)) continue;
         const slot = rawSlot as Record<string, unknown>;
         const label = typeof slot.label === 'string' ? slot.label.trim().slice(0, 100) : '';
-        const rawParts =
-          slot.parts && typeof slot.parts === 'object' && !Array.isArray(slot.parts)
-            ? (slot.parts as Record<string, unknown>)
-            : null;
-        const parts: IllustrationOutfitParts = {};
-        if (rawParts) {
-          for (const part of OUTFIT_PARTS) {
-            const value =
-              typeof rawParts[part] === 'string' ? rawParts[part].trim().slice(0, 500) : '';
-            if (value) parts[part] = value;
-          }
-        }
-        const hasParts = Object.keys(parts).length > 0;
         const rawPrompt = typeof slot.prompt === 'string' ? slot.prompt.trim().slice(0, 2_000) : '';
-        const prompt = rawPrompt || (hasParts ? outfitPartsSummary(parts).slice(0, 2_000) : '');
-        if (!label || (!prompt && !hasParts)) continue;
+        const prompt = promoteLegacyOutfitPrompt(rawPrompt, slot.parts, 2_000);
+        if (!label || !prompt) continue;
         outfits.push({
           id: randomUUID().slice(0, 8),
           label,
           prompt,
-          ...(hasParts ? { parts } : {}),
         });
         if (outfits.length >= 16) break;
       }

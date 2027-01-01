@@ -165,7 +165,7 @@ function frozenInput(
   };
   if (generator === 'codex') {
     if (!settings.codex.model) throw new AppError(409, 'ILLUSTRATION_MODEL_REQUIRED');
-    const promptModelRef = resolveIllustrationPromptModel(store, settings, 'codex');
+    const promptModelRef = resolveIllustrationPromptModel(store);
     if (!promptModelRef) throw new AppError(409, 'ILLUSTRATION_PROMPT_MODEL_REQUIRED');
     const model = store.product.modelSnapshot(settings.codex.model.id, 'illustration');
     if (model.connection.protocol !== 'codex-app-server-v1')
@@ -194,7 +194,7 @@ function frozenInput(
       if (error instanceof IllustrationError) throw new AppError(409, 'COMFYUI_WORKFLOW_INVALID');
       throw error;
     }
-    const promptModelRef = resolveIllustrationPromptModel(store, settings, 'comfyui');
+    const promptModelRef = resolveIllustrationPromptModel(store);
     if (!promptModelRef) throw new AppError(409, 'ILLUSTRATION_PROMPT_MODEL_REQUIRED');
     const promptModel = store.product.modelSnapshot(promptModelRef.id, 'illustration');
     const placeholders = detectComfyWorkflowPlaceholders(parsedWorkflow);
@@ -229,12 +229,11 @@ function frozenInput(
     };
   }
   if (generator === 'novelai') {
-    const promptModelRef = resolveIllustrationPromptModel(store, settings, 'novelai');
+    const promptModelRef = resolveIllustrationPromptModel(store);
     if (!promptModelRef) throw new AppError(409, 'ILLUSTRATION_PROMPT_MODEL_REQUIRED');
     if (!new CredentialStore(store.db).status(NOVELAI_CREDENTIAL_ID).configured)
       throw new AppError(409, 'NOVELAI_TOKEN_MISSING');
     const {
-      promptModel: _legacyPromptModel,
       characterReference,
       referenceMode,
       referencePreferSameOutfit,

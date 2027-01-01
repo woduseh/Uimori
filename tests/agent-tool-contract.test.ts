@@ -857,15 +857,6 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
         profiles: [{ name: 'Mira', appearance: 'silver hair, green eyes' }],
       }),
     },
-    continuity_read: { args: (fx) => ({ action: 'continuity_read', chatId: fx.chatId }) },
-    continuity_save: {
-      args: (fx) => ({
-        action: 'continuity_save',
-        chatId: fx.chatId,
-        expectedRevision: 0,
-        edits: [{ fromSourceId: fx.sceneId, toSourceId: fx.sceneId, text: 'Mira wears a coat.' }],
-      }),
-    },
     references_save: {
       args: (fx) => ({
         action: 'references_save',

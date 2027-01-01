@@ -54,6 +54,7 @@ import {
   fixtureSettings,
   PNG_BASE64,
   reserveIllustration,
+  setIllustrationPromptModel,
 } from './fixtures/illustration.js';
 import { chatWithSource, completedSource, createTestStore } from './fixtures/story.js';
 
@@ -444,11 +445,14 @@ describe('NovelAI illustration settings and jobs', () => {
       resolveNovelAIToken,
     };
   }
-  const novelAISettings = (promptModelId: string): IllustrationSettings => ({
-    ...fixtureSettings({ maxAutoRetries: 5 }),
-    generator: undefined,
-    novelai: { ...render, promptModel: { id: promptModelId } },
-  });
+  const novelAISettings = (store: Store, promptModelId: string): IllustrationSettings => {
+    setIllustrationPromptModel(store, promptModelId);
+    return {
+      ...fixtureSettings({ maxAutoRetries: 5 }),
+      generator: undefined,
+      novelai: { ...render },
+    };
+  };
 
   test('stores the token only in the credential table; omission keeps it and null removes it', () => {
     const store = createTestStore();
@@ -476,7 +480,7 @@ describe('NovelAI illustration settings and jobs', () => {
       generator: 'novelai',
       novelai: { negativeGuidance: 'watermark' },
     });
-    const settings = novelAISettings(model.id);
+    const settings = novelAISettings(store, model.id);
     expect(() => reserveIllustration(store, source, 'manual', { settings })).toThrow(
       'NOVELAI_TOKEN_MISSING'
     );
@@ -541,10 +545,11 @@ describe('NovelAI illustration settings and jobs', () => {
     fixtureIllustrationPreset(store, { generator: 'novelai' });
     new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-saved');
 
+    setIllustrationPromptModel(store, model.id);
     const defaultRetrySettings: IllustrationSettings = {
       ...fixtureSettings({ maxAutoRetries: 1 }),
       generator: undefined,
-      novelai: { ...render, promptModel: { id: model.id } },
+      novelai: { ...render },
     };
     const busyJob = reserveIllustration(store, source, 'manual', {
       settings: defaultRetrySettings,
@@ -577,7 +582,7 @@ describe('NovelAI illustration settings and jobs', () => {
     const noRetrySettings: IllustrationSettings = {
       ...fixtureSettings({ maxAutoRetries: 0 }),
       generator: undefined,
-      novelai: { ...render, promptModel: { id: model.id } },
+      novelai: { ...render },
     };
     const disabledJob = reserveIllustration(store, source, 'manual', { settings: noRetrySettings });
     remainingBusy = 1;
@@ -611,12 +616,11 @@ describe('NovelAI illustration settings and jobs', () => {
     const reserve = (novelaiModel: string) =>
       reserveIllustration(store, source, 'manual', {
         settings: {
-          ...novelAISettings(model.id),
+          ...novelAISettings(store, model.id),
           novelai: {
             ...render,
             model: novelaiModel,
             characterReference: true,
-            promptModel: { id: model.id },
           },
         },
       });
@@ -775,7 +779,7 @@ describe('NovelAI illustration settings and jobs', () => {
     });
     new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-saved');
     const job = reserveIllustration(store, source, 'manual', {
-      settings: novelAISettings(model.id),
+      settings: novelAISettings(store, model.id),
     });
     const sent = novelAI(() => zip());
     const outcome = await runIllustrationJob(
@@ -863,10 +867,11 @@ describe('NovelAI illustration settings and jobs', () => {
 
     fixtureIllustrationPreset(store, { generator: 'novelai' });
     new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-synthetic');
+    setIllustrationPromptModel(store, model.id);
     const settings: IllustrationSettings = {
       ...fixtureSettings({ maxAutoRetries: 0 }),
       generator: undefined,
-      novelai: { ...defaultIllustrationSettings().novelai, promptModel: { id: model.id } },
+      novelai: { ...defaultIllustrationSettings().novelai },
     };
     const job = reserveIllustration(store, source, 'manual', { settings });
     const sent = novelAI(() => zip());
@@ -888,10 +893,11 @@ describe('NovelAI illustration settings and jobs', () => {
       { refusal: 'SAFETY' },
       { modelId: 'fixture-safety' }
     );
+    setIllustrationPromptModel(store, codeModel.id);
     const codeSettings: IllustrationSettings = {
       ...fixtureSettings({ maxAutoRetries: 0 }),
       generator: undefined,
-      novelai: { ...defaultIllustrationSettings().novelai, promptModel: { id: codeModel.id } },
+      novelai: { ...defaultIllustrationSettings().novelai },
     };
     const codeJob = reserveIllustration(store, source, 'manual', { settings: codeSettings });
     const codeOutcome = await runIllustrationJob(store, codeJob.id, 'worker', {
@@ -975,7 +981,7 @@ describe('NovelAI illustration settings and jobs', () => {
     new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-saved');
     const job = reserveIllustration(store, source, 'manual', {
       settings: {
-        ...novelAISettings(model.id),
+        ...novelAISettings(store, model.id),
         novelai: {
           ...render,
           characterReference: true,
@@ -983,7 +989,6 @@ describe('NovelAI illustration settings and jobs', () => {
           referencePreferSameOutfit: true,
           referenceStrength: 0.85,
           referenceSelection: 'female',
-          promptModel: { id: model.id },
         },
       },
     });
@@ -1055,11 +1060,12 @@ describe('NovelAI illustration settings and jobs', () => {
       modelId: 'fixture-reroll',
     });
     new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-saved');
+    setIllustrationPromptModel(store, model.id);
     const { revision: settingsRev, ...currentSettingsView } = illustrationSettingsView(store);
     const savedSettings = updateIllustrationSettings(store, {
       ...currentSettingsView,
       expectedRevision: settingsRev,
-      novelai: { ...render, promptModel: { id: model.id } },
+      novelai: { ...render },
     });
     const block = splitSource(source)[0]!;
     const [firstJob] = reserveSelectedIllustrations(
@@ -1207,6 +1213,7 @@ describe('NovelAI illustration settings and jobs', () => {
     const { provider, model } = await promptModel(store, () => JSON.stringify(novelaiReply), {
       modelId: 'fixture-writer',
     });
+    setIllustrationPromptModel(store, model.id);
     const { revision: settingsRev, ...currentSettingsView } = illustrationSettingsView(store);
     const savedSettings = updateIllustrationSettings(store, {
       ...currentSettingsView,
@@ -1215,7 +1222,6 @@ describe('NovelAI illustration settings and jobs', () => {
       novelai: {
         ...render,
         model: 'nai-diffusion-5-full',
-        promptModel: { id: model.id },
         characterReference: true,
         referenceSelection: 'female',
       },
@@ -1340,12 +1346,20 @@ describe('NovelAI illustration settings and jobs', () => {
       temperature: null,
     }) as ModelPreset;
 
-    const { revision, ...initialSettings } = illustrationSettingsView(store);
-    updateIllustrationSettings(store, {
-      ...initialSettings,
-      expectedRevision: revision,
-      novelai: { ...initialSettings.novelai, promptModel: { id: legacyModel.id } },
-    });
+    // Simulate a legacy DB row that stored novelai.promptModel before unification.
+    const rawSettings = JSON.parse(
+      String(
+        (
+          store.db.prepare('SELECT body FROM illustration_settings WHERE id=1').get() as {
+            body: string;
+          }
+        ).body
+      )
+    ) as Record<string, Record<string, unknown>>;
+    rawSettings.novelai.promptModel = { id: legacyModel.id };
+    store.db
+      .prepare('UPDATE illustration_settings SET body=? WHERE id=1')
+      .run(JSON.stringify(rawSettings));
 
     expect(modelWorkspace(store).illustrationPromptModel).toEqual({ id: legacyModel.id });
     expect(managementImpact(store.product, 'model', legacyModel.id).globalRoles).toContain(
@@ -1355,15 +1369,31 @@ describe('NovelAI illustration settings and jobs', () => {
       'illustrationPrompt'
     );
     expect(illustrationSettingsView(store).promptModel).toEqual({ id: legacyModel.id });
-    expect(resolveIllustrationPromptModel(store, undefined, 'codex')).toEqual({
+    expect(resolveIllustrationPromptModel(store)).toEqual({
       id: legacyModel.id,
     });
-    expect(resolveIllustrationPromptModel(store, undefined, 'comfyui')).toEqual({
-      id: legacyModel.id,
+    expect(illustrationSettingsView(store).novelai).not.toHaveProperty('promptModel');
+
+    // Saving an unrelated illustration setting must promote and preserve the legacy promptModel.
+    const beforeSave = illustrationSettingsView(store);
+    const { revision: saveRev, ...saveBody } = beforeSave;
+    updateIllustrationSettings(store, {
+      ...saveBody,
+      expectedRevision: saveRev,
+      automatic: true,
     });
-    expect(resolveIllustrationPromptModel(store, undefined, 'novelai')).toEqual({
-      id: legacyModel.id,
-    });
+    expect(modelWorkspace(store).illustrationPromptModel).toEqual({ id: legacyModel.id });
+    expect(resolveIllustrationPromptModel(store)).toEqual({ id: legacyModel.id });
+    const storedAfterSave = JSON.parse(
+      String(
+        (
+          store.db.prepare('SELECT body FROM illustration_settings WHERE id=1').get() as {
+            body: string;
+          }
+        ).body
+      )
+    ) as Record<string, Record<string, unknown>>;
+    expect(storedAfterSave.novelai).not.toHaveProperty('promptModel');
 
     const mw = modelWorkspace(store);
     const updated = updateModelWorkspace(store, {
@@ -1381,10 +1411,7 @@ describe('NovelAI illustration settings and jobs', () => {
     );
     const afterSettings = illustrationSettingsView(store);
     expect(afterSettings.promptModel).toEqual({ id: unifiedModel.id });
-    expect(afterSettings.novelai.promptModel).toBeNull();
-    expect(afterSettings.comfyui.promptModel).toBeNull();
-    expect(afterSettings.codex.promptModel).toBeNull();
-    expect(resolveIllustrationPromptModel(store, undefined, 'codex')).toEqual({
+    expect(resolveIllustrationPromptModel(store)).toEqual({
       id: unifiedModel.id,
     });
 
@@ -1399,6 +1426,6 @@ describe('NovelAI illustration settings and jobs', () => {
       'illustrationPrompt'
     );
     expect(illustrationSettingsView(store).promptModel).toBeNull();
-    expect(resolveIllustrationPromptModel(store, undefined, 'novelai')).toBeNull();
+    expect(resolveIllustrationPromptModel(store)).toBeNull();
   });
 });

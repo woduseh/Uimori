@@ -202,27 +202,13 @@ export function presetPreviewLine(preset: IllustrationPreset): string {
   return guidance.length > 110 ? `${guidance.slice(0, 109)}…` : guidance;
 }
 
-function resolvedEnvironmentPromptModel(
-  generator: IllustrationPresetGenerator,
-  environment: IllustrationSettingsView
-) {
-  if (environment.promptModel !== undefined) return environment.promptModel;
-  return (
-    environment[generator].promptModel ??
-    environment.novelai.promptModel ??
-    environment.comfyui.promptModel ??
-    environment.codex.promptModel ??
-    null
-  );
-}
-
 export function generatorEnvironmentStatus(
   generator: IllustrationPresetGenerator,
   library: Library | null | undefined,
   environment: IllustrationSettingsView | null | undefined
 ): { ready: boolean; note: string } {
   if (!environment || !library) return { ready: true, note: '' };
-  const promptModelRef = resolvedEnvironmentPromptModel(generator, environment);
+  const promptModelRef = environment.promptModel;
   const promptModel = library.models.find((item) => item.id === promptModelRef?.id);
   const promptReady =
     !!promptModel && isModelSelectable(promptModel, library.models, library.connections);
@@ -254,7 +240,7 @@ export function presetReadinessMessage(
 ): string {
   if (!environment || !library) return '';
   if (!preset) return '적용된 삽화 프리셋이 없어요. 사용할 프리셋을 선택해 주세요.';
-  const promptModelRef = resolvedEnvironmentPromptModel(preset.generator, environment);
+  const promptModelRef = environment.promptModel;
   const promptModel = library.models.find((item) => item.id === promptModelRef?.id);
   const promptModelReady =
     !!promptModel && isModelSelectable(promptModel, library.models, library.connections);

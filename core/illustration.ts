@@ -69,7 +69,6 @@ export {
 export {
   ILLUSTRATION_ASPECT_SIZES,
   DEFAULT_ALLOWED_ASPECTS,
-  OUTFIT_PARTS,
   ILLUSTRATION_DIRECTING_MODES,
   isIllustrationAspectSizeId,
   isIllustrationDirectingMode,
@@ -77,7 +76,7 @@ export {
   normalizeIllustrationCropRect,
   resolveIllustrationAspectSize,
   outfitPartsSummary,
-  hasOutfitParts,
+  promoteLegacyOutfitPrompt,
   fixNovelAIEmphasisSpacing,
   splitPromptSegments,
   dedupeTagSegments,
@@ -89,17 +88,14 @@ export {
   type IllustrationAspectMode,
   type IllustrationCropRect,
   type IllustrationDirectingMode,
-  type OutfitPart,
-  type IllustrationOutfitParts,
   type CompileIllustrationOptions,
 } from './illustration-compiler.js';
 import {
-  hasOutfitParts,
+  promoteLegacyOutfitPrompt,
   type IllustrationAspectMode,
   type IllustrationAspectSizeId,
   type IllustrationCropRect,
   type IllustrationDirectingMode,
-  type IllustrationOutfitParts,
 } from './illustration-compiler.js';
 import type { IllustrationCharacterGender } from './illustration-profiles.js';
 import type { Usage } from './types.js';
@@ -177,19 +173,14 @@ export type IllustrationSettings = {
     model: ModelRef | null;
     useReferences: boolean;
     refinePrompt: boolean;
-    promptModel: ModelRef | null;
   };
   comfyui: {
     baseUrl: string;
     authorizationEnv: string;
     timeoutMs: number;
     pollIntervalMs: number;
-    promptModel: ModelRef | null;
   };
-  novelai: NovelAIRenderSettings &
-    NovelAIReferenceSettings & {
-      promptModel: ModelRef | null;
-    };
+  novelai: NovelAIRenderSettings & NovelAIReferenceSettings;
 };
 export type IllustrationSettingsView = IllustrationSettings & {
   novelaiTokenConfigured: boolean;
@@ -206,13 +197,12 @@ export function defaultIllustrationSettings(): IllustrationSettings {
     maxAutoRetries: 1,
     refusalFallbackModel: null,
     storyboardFallbackModel: null,
-    codex: { model: null, useReferences: true, refinePrompt: false, promptModel: null },
+    codex: { model: null, useReferences: true, refinePrompt: false },
     comfyui: {
       baseUrl: '',
       authorizationEnv: '',
       timeoutMs: 300_000,
       pollIntervalMs: 1000,
-      promptModel: null,
     },
     novelai: {
       model: 'nai-diffusion-5-full',
@@ -228,7 +218,6 @@ export function defaultIllustrationSettings(): IllustrationSettings {
       varietyPlus: false,
       effort: 'high',
       timeoutMs: 120_000,
-      promptModel: null,
       characterReference: false,
       referenceMode: 'character',
       referencePreferSameOutfit: false,
@@ -243,7 +232,18 @@ export function normalizeIllustrationSettings(
 ): IllustrationSettings {
   const defaults = defaultIllustrationSettings();
   if (!raw || typeof raw !== 'object') return defaults;
-  const rawNai = (raw.novelai ?? {}) as Record<string, unknown>;
+  const { promptModel: _codexPromptModel, ...rawCodex } = (raw.codex ?? {}) as Record<
+    string,
+    unknown
+  >;
+  const { promptModel: _comfyPromptModel, ...rawComfy } = (raw.comfyui ?? {}) as Record<
+    string,
+    unknown
+  >;
+  const { promptModel: _naiPromptModel, ...rawNai } = (raw.novelai ?? {}) as Record<
+    string,
+    unknown
+  >;
   const sampler = NOVELAI_SAMPLERS.includes(rawNai.sampler as NovelAISampler)
     ? (rawNai.sampler as NovelAISampler)
     : defaults.novelai.sampler;
@@ -273,11 +273,11 @@ export function normalizeIllustrationSettings(
     ...raw,
     refusalFallbackModel: raw.refusalFallbackModel ?? null,
     storyboardFallbackModel: raw.storyboardFallbackModel ?? null,
-    codex: { ...defaults.codex, ...(raw.codex ?? {}) },
-    comfyui: { ...defaults.comfyui, ...(raw.comfyui ?? {}) },
+    codex: { ...defaults.codex, ...(rawCodex as Partial<IllustrationSettings['codex']>) },
+    comfyui: { ...defaults.comfyui, ...(rawComfy as Partial<IllustrationSettings['comfyui']>) },
     novelai: {
       ...defaults.novelai,
-      ...(raw.novelai ?? {}),
+      ...(rawNai as Partial<IllustrationSettings['novelai']>),
       sampler,
       noiseSchedule,
       ucPreset,
@@ -319,7 +319,6 @@ export type IllustrationOutfitSlot = {
   id: string;
   label: string;
   prompt: string;
-  parts?: IllustrationOutfitParts;
   referenceRef?: string;
   referenceImageId?: string;
   referenceCrop?: IllustrationCropRect;
@@ -341,8 +340,7 @@ export type IllustrationSceneCharacterProfile = {
   appearance: string;
   activeOutfit?: {
     label: string;
-    parts?: IllustrationOutfitParts;
-    prompt?: string;
+    prompt: string;
   };
 };
 
@@ -352,15 +350,15 @@ export function sceneCharacterProfile(
     'name' | 'gender' | 'appearance' | 'outfits' | 'activeOutfitId'
   >
 ): IllustrationSceneCharacterProfile {
-  const activeOutfit = profile.outfits?.find(
-    (slot) =>
-      slot.id === profile.activeOutfitId && (slot.prompt.trim() || hasOutfitParts(slot.parts))
-  );
-  const formattedOutfit = activeOutfit
-    ? hasOutfitParts(activeOutfit.parts)
-      ? { label: activeOutfit.label, parts: activeOutfit.parts }
-      : { label: activeOutfit.label, prompt: activeOutfit.prompt.trim() }
-    : undefined;
+  const activeSlot = profile.outfits?.find((slot) => slot.id === profile.activeOutfitId);
+  const outfitPrompt = activeSlot
+    ? promoteLegacyOutfitPrompt(
+        activeSlot.prompt,
+        (activeSlot as IllustrationOutfitSlot & { parts?: unknown }).parts
+      )
+    : '';
+  const formattedOutfit =
+    activeSlot && outfitPrompt ? { label: activeSlot.label, prompt: outfitPrompt } : undefined;
   return {
     name: profile.name,
     ...(profile.gender ? { gender: profile.gender } : {}),

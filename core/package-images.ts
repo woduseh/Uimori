@@ -87,9 +87,6 @@ export function packageImages(
         description: image.description,
         hash: image.blobHash,
         mime: image.mime,
-        actor: '',
-        outfit: '',
-        location: '',
         allowedUse: image.allowedUse,
         url: `/api/package-image-blobs/${image.blobHash}`,
         packageOwner: {
@@ -113,9 +110,6 @@ export function packageImages(
       description: image.description,
       hash: image.blobHash,
       mime: image.mime,
-      actor: '',
-      outfit: '',
-      location: '',
       allowedUse: image.allowedUse,
       url: `/api/package-image-blobs/${image.blobHash}`,
       packageOwner: {
