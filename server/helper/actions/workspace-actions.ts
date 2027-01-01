@@ -4,6 +4,7 @@ import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import { HelperToolError } from '../../app-errors.js';
 import { executeDbQueryAsync } from '../../db/db-query.js';
 import type { MultiActionToolDef, SingleToolDef } from '../agent-action-types.js';
+import { previewNextRequest } from '../../execution/request-preview.js';
 import { invokeHelperGuideTool } from '../helper-guide-tools.js';
 import { requestHelperScene, translateHelperScene } from '../helper-scene-generation-tools.js';
 import { inspectHelperTask, listHelperTasks } from '../helper-task-tools.js';
@@ -73,6 +74,7 @@ export const guideReadTool: SingleToolDef<typeof guideReadSchema> = {
 const TASK_ACTIONS = [
   'list',
   'inspect',
+  'preview',
   'cancel',
   'retry',
   'scene_request',
@@ -93,7 +95,16 @@ const taskControlSchema = z.strictObject({
   attemptsOffset: nonNegInt.optional(),
   toolsOffset: nonNegInt.optional(),
   includePrompt: z.boolean().optional(),
-  request: z.string().min(1).max(REQUEST_TEXT_MAX_CHARS).optional(),
+  loreContextReset: z
+    .boolean()
+    .optional()
+    .describe('For preview: simulate excluding retained lookup lore entries.'),
+  request: z
+    .string()
+    .min(1)
+    .max(REQUEST_TEXT_MAX_CHARS)
+    .optional()
+    .describe('Scene request text for scene_request, or optional draft text for preview.'),
   expectedHeadRevision: nullableId.optional(),
   expectedSettingsRevision: posInt.optional(),
   turnDirection: openObject
@@ -113,7 +124,7 @@ export const taskControlTool: MultiActionToolDef<
   kind: 'multi',
   name: 'task_control',
   description:
-    'List, inspect, cancel, or retry runs, jobs, and illustrations, or trigger scene generation and translation.',
+    'List, inspect, preview next-request context/cache/delivery diagnostics, cancel, or retry runs, jobs, and illustrations, or trigger scene generation and translation.',
   schema: taskControlSchema,
   actionNames: TASK_ACTIONS,
   mcpExposed: true,
@@ -125,6 +136,19 @@ export const taskControlTool: MultiActionToolDef<
     inspect: {
       effects: { readOnly: true, receipt: false, mcp: 'read' },
       handler: (args, ctx) => inspectHelperTask(ctx.store, omitAction(args)),
+    },
+    preview: {
+      effects: { readOnly: true, receipt: false, mcp: 'read', chatScoped: true },
+      handler: (args, ctx) => {
+        const targetChat = ctx.requireChatId(args);
+        return previewNextRequest(
+          ctx.store,
+          targetChat,
+          args.request ?? '현재 컨텍스트 확인',
+          args.loreContextReset === true,
+          []
+        );
+      },
     },
     cancel: {
       effects: { readOnly: false, receipt: true, mcp: 'full' },

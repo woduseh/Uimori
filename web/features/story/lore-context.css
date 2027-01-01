@@ -61,18 +61,12 @@
   word-break: keep-all;
 }
 .lore-context-result {
-  padding-block: 12px;
+  padding-block: 8px;
 }
-.lore-context-stats {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin: 0;
-}
-.lore-context-stats > div {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
+.lore-context-summary {
+  color: var(--muted);
+  font-size: var(--font-small);
+  font-variant-numeric: tabular-nums;
 }
 .request-lore-groups {
   display: grid;
@@ -137,30 +131,37 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-.lore-context-stats dt {
-  font-size: var(--font-small);
-  color: var(--muted);
-}
-.lore-context-stats dd {
-  margin: 0;
-  font-size: var(--font-body);
-}
 .lore-context-entries,
 .lore-context-messages {
-  padding-left: 24px;
-  margin: 10px 0 0;
+  padding-left: 0;
+  list-style: none;
+  margin: 0;
   min-width: 0;
 }
 .lore-context-entries > li {
-  padding-block: 6px;
+  padding-block: 4px;
 }
 .lore-context-entries > li + li {
   border-top: var(--hairline) solid var(--line);
 }
 .lore-context-entries > li > details > summary {
-  min-height: var(--control-h);
-  align-content: center;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control-h-compact);
+  padding-block: 4px;
+  font-size: var(--font-small);
   cursor: pointer;
+}
+.lore-context-entry-title {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.lore-context-entry-meta {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .lore-context-entries > li > details > :not(summary) {
   margin-top: 6px;
@@ -182,6 +183,8 @@
 .lore-context-reasons {
   padding-left: 20px;
   margin: 0;
+  color: var(--muted);
+  font-size: var(--font-small);
 }
 @media (max-width: 640px) {
   .lore-context-policy-grid {

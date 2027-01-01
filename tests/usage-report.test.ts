@@ -5,6 +5,7 @@ import type { Store } from '../server/store.js';
 import { usageReport, usageCsv, usageReportDate } from '../server/providers/usage-report.js';
 import {
   bucketLabel,
+  groupUsageKinds,
   usageBuckets,
   usageCost,
   usageCostNote,
@@ -571,4 +572,64 @@ test('usageReport separates unreported refused/cancelled/error calls from unpric
   });
   expect(buckets[0]).toMatchObject({ unknown: 0, excluded: 2 });
   expect(bucketLabel(buckets[0]!)).toBe('2026-09-27, 비용 미포함, 2회, 미포함 2회');
+});
+
+test('groupUsageKinds aggregates raw usage kinds into clean display buckets without losing counts', () => {
+  const mk = (kind: UsageKind, calls: number, reportedUsd: number, inputTokens: number) => ({
+    kind,
+    calls,
+    inputTokens,
+    outputTokens: calls * 100,
+    unknownInputCalls: 0,
+    unknownOutputCalls: 0,
+    reportedUsd,
+    estimatedUsd: 0,
+    partialUsd: 0,
+    partialCalls: 0,
+    unknownCostCalls: 0,
+    runningCalls: 0,
+    unreportedRefusedCalls: 0,
+    unreportedCancelledCalls: 0,
+    unreportedErrorCalls: 0,
+  });
+  const grouped = groupUsageKinds([
+    mk('writing', 4, 0.4, 4000),
+    mk('web-search', 1, 0.05, 500),
+    mk('translation', 2, 0.1, 2000),
+    mk('input-translation', 1, 0.01, 200),
+    mk('input-suggestion', 3, 0.03, 900),
+    mk('judgment', 5, 0.002, 1000),
+    mk('title', 2, 0.001, 300),
+  ]);
+  expect(grouped.map((g) => g.id)).toEqual(['writing', 'translation', 'suggestion', 'other']);
+  expect(grouped[0]).toMatchObject({
+    id: 'writing',
+    label: '본문 작성',
+    calls: 5,
+    inputTokens: 4500,
+    members: [
+      { kind: 'writing', calls: 4 },
+      { kind: 'web-search', calls: 1 },
+    ],
+  });
+  expect(grouped[1]).toMatchObject({
+    id: 'translation',
+    label: '번역',
+    calls: 3,
+    inputTokens: 2200,
+  });
+  expect(grouped[2]).toMatchObject({
+    id: 'suggestion',
+    label: '다음 입력 제안',
+    calls: 3,
+  });
+  expect(grouped[3]).toMatchObject({
+    id: 'other',
+    label: '보조 및 기타',
+    calls: 7,
+    members: [
+      { kind: 'judgment', calls: 5 },
+      { kind: 'title', calls: 2 },
+    ],
+  });
 });

@@ -9,29 +9,9 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import {
   CREATIVE_MODE_LABELS,
   DISCLOSURE_POLICY_LABELS,
-  SEMANTIC_ZONE_INFO,
-  formatAdapterLabel,
   formatCastReference,
   formatPerspectiveSummary,
-  type SemanticZoneKey,
 } from './narrative-labels.js';
-
-const ZONE_ORDER: readonly SemanticZoneKey[] = [
-  'constitution',
-  'canon',
-  'workingMemory',
-  'immutableTranscript',
-  'turnFrameContext',
-  'turnFrameDirectives',
-  'currentInput',
-];
-
-function breakpointMatchesZone(zoneKey: SemanticZoneKey, bpZone: string): boolean {
-  if (zoneKey === 'turnFrameContext' || zoneKey === 'turnFrameDirectives') {
-    return bpZone === 'turnFrame';
-  }
-  return bpZone === zoneKey;
-}
 
 const DELIVERY_STATUS_LABELS: Record<RequestPreviewDeliveryStatus, string> = {
   applied: '적용됨',
@@ -64,13 +44,18 @@ export function RequestPreviewSemanticSection({
     [narrative?.activeCast]
   );
 
-  if (!semantic && !narrative && !receipt) return null;
+  const hasReceiptEntries = Boolean(receipt && receipt.entries.length > 0);
+  if (!semantic?.creativePolicy && !narrative && !hasReceiptEntries) return null;
 
-  const adapterLabel = formatAdapterLabel(semantic?.adapter);
   const hybridStrictUnverified =
     preview.caveats.includes('HYBRID_STRICT_UNVERIFIED') ||
     Boolean(narrative?.hybridStrictUnverified);
   const epistemicMode = narrative?.epistemicMode ?? semantic?.creativePolicy?.context.epistemicMode;
+  const showEpistemicMode = Boolean(epistemicMode && epistemicMode !== 'dramatic_irony');
+  const hasEpistemicSignals =
+    showEpistemicMode ||
+    (narrative?.withheldSecretCount ?? 0) > 0 ||
+    (narrative?.authorizedSecretCount ?? 0) > 0;
   const povText =
     narrative?.povLabel ??
     formatPerspectiveSummary(
@@ -79,22 +64,24 @@ export function RequestPreviewSemanticSection({
     );
   const writingMode = semantic?.creativePolicy?.mode;
 
-  const nonZeroZones = semantic ? ZONE_ORDER.filter((key) => semantic.zones[key] > 0) : [];
+  const receiptSummaryMeta = receipt
+    ? receipt.entries.every((entry) => entry.status === 'applied')
+      ? '모두 적용됨'
+      : receipt.entries.some((entry) => entry.status === 'fallback')
+        ? `${formatNumber(receipt.entries.length)}개 항목 (호환 경로 포함)`
+        : `${formatNumber(receipt.entries.length)}개 항목`
+    : null;
 
   return (
     <section
       className="request-preview-semantic"
-      aria-label="Turn Frame과 캐시 경계"
+      aria-label="이번 장면 설정"
       data-testid="request-preview-semantic"
     >
       <div className="request-preview-semantic-head">
-        <strong>{'Turn Frame과 캐시 경계'}</strong>
-        <div className="request-preview-semantic-badges">
-          {semantic?.compilerVersion === 'uimori-semantic-ir-1' && (
-            <Badge tone="accent">{'Semantic IR'}</Badge>
-          )}
-          {adapterLabel && <Badge tone="outline">{adapterLabel}</Badge>}
-          {narrative?.readScopeMode === 'flashback' && (
+        <strong>{'이번 장면 설정'}</strong>
+        {narrative?.readScopeMode === 'flashback' && (
+          <div className="request-preview-semantic-badges">
             <Badge tone="info" data-testid="request-preview-flashback-badge">
               {anchorPoint
                 ? `회상: ${anchorPoint}`
@@ -102,8 +89,8 @@ export function RequestPreviewSemanticSection({
                   ? '회상: 초기 설정 기준'
                   : '회상 시점'}
             </Badge>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {narrative?.readScopeMode === 'flashback' && (
@@ -146,14 +133,12 @@ export function RequestPreviewSemanticSection({
               </dd>
             </div>
           )}
-          {(epistemicMode ||
-            (narrative?.withheldSecretCount ?? 0) > 0 ||
-            (narrative?.authorizedSecretCount ?? 0) > 0) && (
+          {hasEpistemicSignals && (
             <div>
               <dt>{'인식 경계'}</dt>
               <dd className="request-preview-semantic-epistemic">
                 <div className="request-preview-semantic-chips">
-                  {epistemicMode && (
+                  {showEpistemicMode && epistemicMode && (
                     <Badge tone="outline">{DISCLOSURE_POLICY_LABELS[epistemicMode]}</Badge>
                   )}
                   {(narrative?.withheldSecretCount ?? 0) > 0 && (
@@ -194,112 +179,61 @@ export function RequestPreviewSemanticSection({
       )}
 
       {receipt && receipt.entries.length > 0 && (
-        <div
-          className="request-preview-receipt-section"
-          data-testid="request-preview-delivery-receipt"
-        >
-          <strong id={receiptCaptionId} className="request-preview-receipt-heading">
-            {'창작 의도 전달 영수증'}
-          </strong>
-          <div
-            tabIndex={0}
-            role="region"
-            aria-labelledby={receiptCaptionId}
-            className="request-preview-receipt-wrap"
-          >
-            <table className="request-preview-receipt-table" aria-labelledby={receiptCaptionId}>
-              <thead>
-                <tr>
-                  <th scope="col">{'설정 항목'}</th>
-                  <th scope="col">{'선택값'}</th>
-                  <th scope="col">{'전달 결과'}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {receipt.entries.map((entry) => (
-                  <tr key={entry.key} data-delivery-status={entry.status}>
-                    <th scope="row">{entry.label}</th>
-                    <td>{entry.setting}</td>
-                    <td>
-                      <span className="request-preview-delivery-status" data-status={entry.status}>
-                        {DELIVERY_STATUS_LABELS[entry.status]}
-                      </span>
-                      {entry.detail && (
-                        <small className="request-preview-delivery-detail">{entry.detail}</small>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {receipt.epistemics && receipt.epistemics.deliveredTitles.length > 0 && (
-            <p className="request-preview-delivered-secrets">
-              <span className="muted">{'집필 모델 전달 진실: '}</span>
-              {receipt.epistemics.deliveredTitles
-                .map((item) => `${item.title} (${DELIVERED_SECRET_MODE_LABELS[item.mode]})`)
-                .join(', ')}
-            </p>
-          )}
-        </div>
-      )}
-
-      {semantic && nonZeroZones.length > 0 && (
-        <div className="request-preview-zones-wrap">
-          <table className="request-preview-zones">
-            <caption className="sr-only">{'프롬프트 구간별 추정 토큰과 캐시 경계'}</caption>
-            <thead>
-              <tr>
-                <th scope="col">{'구간'}</th>
-                <th scope="col">{'안정성'}</th>
-                <th scope="col" className="is-numeric">
-                  {'토큰'}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {nonZeroZones.map((zoneKey) => {
-                const info = SEMANTIC_ZONE_INFO[zoneKey];
-                const hasBreakpoint = semantic.cacheBreakpoints.some((bp) =>
-                  breakpointMatchesZone(zoneKey, bp.zone)
-                );
-                return (
-                  <tr key={zoneKey}>
-                    <td>
-                      <span className="request-preview-zone-cell">
-                        <span>{info.label}</span>
-                        {hasBreakpoint && <Badge tone="accent">{'캐시 경계'}</Badge>}
-                      </span>
-                    </td>
-                    <td className="muted">{info.stability}</td>
-                    <td className="is-numeric">{formatNumber(semantic.zones[zoneKey])}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-
-          <div className="request-preview-cache-summary">
-            <span className="muted">
-              {`캐시 앵커 ${formatNumber(semantic.cacheBreakpoints.length)}곳`}
+        <details className="request-preview-fold" data-testid="request-preview-delivery-receipt">
+          <summary className="request-preview-fold-summary">
+            <span id={receiptCaptionId} className="request-preview-fold-title">
+              {'설정 반영 확인'}
             </span>
-            {semantic.diagnostics.length === 0 ? (
-              <Badge tone="success">{'네이티브 프로토콜 배치 정상'}</Badge>
-            ) : (
-              <details className="request-preview-diagnostics">
-                <summary>{`프로토콜 배치 참고 ${formatNumber(semantic.diagnostics.length)}건`}</summary>
-                <ul>
-                  {semantic.diagnostics.map((diag, idx) => (
-                    <li key={`${diag.code}:${diag.blockId}:${idx}`}>
-                      <code>{diag.code}</code>
-                      {` (${diag.blockId}, ${diag.status === 'mapped' ? '적용됨' : '미적용'})`}
-                    </li>
+            {receiptSummaryMeta && (
+              <span className="request-preview-fold-meta">{receiptSummaryMeta}</span>
+            )}
+          </summary>
+          <div className="request-preview-fold-body">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-labelledby={receiptCaptionId}
+              className="request-preview-receipt-wrap"
+            >
+              <table className="request-preview-receipt-table" aria-labelledby={receiptCaptionId}>
+                <thead>
+                  <tr>
+                    <th scope="col">{'항목'}</th>
+                    <th scope="col">{'설정'}</th>
+                    <th scope="col">{'반영 상태'}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {receipt.entries.map((entry) => (
+                    <tr key={entry.key} data-delivery-status={entry.status}>
+                      <th scope="row">{entry.label}</th>
+                      <td>{entry.setting}</td>
+                      <td>
+                        <span
+                          className="request-preview-delivery-status"
+                          data-status={entry.status}
+                        >
+                          {DELIVERY_STATUS_LABELS[entry.status]}
+                        </span>
+                        {entry.detail && (
+                          <small className="request-preview-delivery-detail">{entry.detail}</small>
+                        )}
+                      </td>
+                    </tr>
                   ))}
-                </ul>
-              </details>
+                </tbody>
+              </table>
+            </div>
+            {receipt.epistemics && receipt.epistemics.deliveredTitles.length > 0 && (
+              <p className="request-preview-delivered-secrets">
+                <span className="muted">{'이번 장면에 반영되는 정보: '}</span>
+                {receipt.epistemics.deliveredTitles
+                  .map((item) => `${item.title} (${DELIVERED_SECRET_MODE_LABELS[item.mode]})`)
+                  .join(', ')}
+              </p>
             )}
           </div>
-        </div>
+        </details>
       )}
     </section>
   );

@@ -6,9 +6,11 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { formatNumber } from '../../lib/format.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { Badge } from '../../ui/Badge.js';
+import { InlineMarkdown } from '../../ui/InlineMarkdown.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { DisplayIcon, VoiceIcon } from '../../ui/ui-icons.js';
+import { koreanSubjectParticle } from '../reader/scene-ledger-strip-model.js';
 import {
   DISCLOSURE_POLICY_LABELS,
   formatVoiceChannelLabel,
@@ -22,13 +24,19 @@ export function NarrativeEyesPanel({
   defaultEntityId,
   anchorSourceId,
   anchorPoint,
+  collapsible = false,
+  foldTestId,
 }: {
   chatId: string;
   botId?: string;
   defaultEntityId?: string;
   anchorSourceId?: string | null;
   anchorPoint?: string | null;
+  collapsible?: boolean;
+  foldTestId?: string;
 }) {
+  const [expanded, setExpanded] = useState(false);
+
   const graphQuery = useQuery({
     queryKey: queryKeys.narrativeGraph(botId ?? ''),
     queryFn: ({ signal }) => callEndpoint(narrativeEndpoints.readGraph, { id: botId! }, signal),
@@ -70,7 +78,7 @@ export function NarrativeEyesPanel({
         },
         signal
       ),
-    enabled: Boolean(chatId && effectiveEntityId),
+    enabled: Boolean(chatId && effectiveEntityId && (!collapsible || expanded)),
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[1] === chatId ? keepPreviousData(previousData) : undefined,
   });
@@ -82,35 +90,39 @@ export function NarrativeEyesPanel({
     ? toUiMessage(eyesQuery.error, '인물의 시선 정보를 불러오지 못했어요.')
     : null;
 
-  return (
+  const panelContent = (
     <section
-      className="narrative-eyes-panel"
+      className={collapsible ? 'narrative-eyes-panel is-embedded' : 'narrative-eyes-panel'}
       aria-label="인물의 눈으로 보기"
       data-testid="narrative-eyes-panel"
     >
-      <div className="narrative-eyes-head">
-        <span className="narrative-eyes-title">
-          <DisplayIcon size={16} aria-hidden="true" />
-          <strong>{'인물의 눈으로 보기'}</strong>
-        </span>
-        {anchorSourceId && (
-          <button
-            type="button"
-            className="ghost narrative-eyes-scope-toggle"
-            data-testid="narrative-eyes-anchor-toggle"
-            aria-pressed={followAnchor}
-            onClick={() => setFollowAnchor((cur) => !cur)}
-          >
-            <Badge tone={followAnchor ? 'info' : 'outline'}>
-              {followAnchor
-                ? anchorPoint
-                  ? `회상: ${anchorPoint}`
-                  : '회상 시점 기준'
-                : '현재 시점 기준'}
-            </Badge>
-          </button>
-        )}
-      </div>
+      {(!collapsible || anchorSourceId) && (
+        <div className="narrative-eyes-head">
+          {!collapsible && (
+            <span className="narrative-eyes-title">
+              <DisplayIcon size={16} aria-hidden="true" />
+              <strong>{'인물의 눈으로 보기'}</strong>
+            </span>
+          )}
+          {anchorSourceId && (
+            <button
+              type="button"
+              className="ghost narrative-eyes-scope-toggle"
+              data-testid="narrative-eyes-anchor-toggle"
+              aria-pressed={followAnchor}
+              onClick={() => setFollowAnchor((cur) => !cur)}
+            >
+              <Badge tone={followAnchor ? 'info' : 'outline'}>
+                {followAnchor
+                  ? anchorPoint
+                    ? `회상: ${anchorPoint}`
+                    : '회상 시점 기준'
+                  : '현재 시점 기준'}
+              </Badge>
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="narrative-eyes-selector">
         <label>
@@ -138,7 +150,9 @@ export function NarrativeEyesPanel({
       {data && (
         <div className="narrative-eyes-body" data-testid="narrative-eyes-body">
           <div className="narrative-eyes-summary">
-            <Badge tone="outline">{DISCLOSURE_POLICY_LABELS[data.epistemicMode]}</Badge>
+            {data.epistemicMode !== 'dramatic_irony' && (
+              <Badge tone="outline">{DISCLOSURE_POLICY_LABELS[data.epistemicMode]}</Badge>
+            )}
             {data.mode === 'flashback' &&
               anchorPoint &&
               data.anchorSourceId === effectiveAnchorId && (
@@ -148,12 +162,12 @@ export function NarrativeEyesPanel({
               tone={data.hiddenSecretCount > 0 ? 'warning' : 'outline'}
               data-testid="narrative-eyes-hidden-count"
             >
-              {`비공개로 유지되는 항목 ${formatNumber(data.hiddenSecretCount)}개`}
+              {`비공개 항목 ${formatNumber(data.hiddenSecretCount)}개`}
             </Badge>
           </div>
 
           <div className="narrative-eyes-group" data-testid="narrative-eyes-known-facts">
-            <h4>{`${data.entityName}이(가) 알고 있는 사실`}</h4>
+            <h4>{`${data.entityName}${koreanSubjectParticle(data.entityName)} 알고 있는 사실`}</h4>
             {data.knownFacts.length === 0 ? (
               <p className="narrative-eyes-empty">{'아직 확정된 사실이 없어요.'}</p>
             ) : (
@@ -163,7 +177,9 @@ export function NarrativeEyesPanel({
                     <Badge tone={fact.kind === 'epistemic' ? 'accent' : 'outline'}>
                       {fact.title}
                     </Badge>
-                    <span>{fact.textMd}</span>
+                    <span>
+                      <InlineMarkdown text={fact.textMd} />
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -178,7 +194,8 @@ export function NarrativeEyesPanel({
                   <li key={`${belief.epistemicId ?? 'hidden'}:${idx}`}>
                     <Badge tone="outline">{HOLDER_STATE_LABELS[belief.state]}</Badge>
                     <span>
-                      {belief.title ? `${belief.title}: ${belief.perceivedMd}` : belief.perceivedMd}
+                      {belief.title ? `${belief.title}: ` : ''}
+                      <InlineMarkdown text={belief.perceivedMd} />
                     </span>
                   </li>
                 ))}
@@ -194,9 +211,11 @@ export function NarrativeEyesPanel({
                   <li key={`${cue.holderEntityId}:${idx}`}>
                     <Badge tone="outline">{cue.holderName}</Badge>
                     <span>
-                      {[cue.observableBehaviorMd, cue.coverStoryMd, cue.permittedCluesMd]
-                        .filter(Boolean)
-                        .join(' / ')}
+                      <InlineMarkdown
+                        text={[cue.observableBehaviorMd, cue.coverStoryMd, cue.permittedCluesMd]
+                          .filter(Boolean)
+                          .join(' / ')}
+                      />
                     </span>
                   </li>
                 ))}
@@ -212,8 +231,14 @@ export function NarrativeEyesPanel({
                   <li key={rel.id}>
                     <Badge tone="outline">{`${rel.partnerName} (${rel.relationKind})`}</Badge>
                     <span>
-                      {rel.summaryMd}
-                      {rel.voiceHintMd ? ` (${rel.voiceHintMd})` : ''}
+                      <InlineMarkdown text={rel.summaryMd} />
+                      {rel.voiceHintMd && (
+                        <>
+                          {' ('}
+                          <InlineMarkdown text={rel.voiceHintMd} />
+                          {')'}
+                        </>
+                      )}
                     </span>
                   </li>
                 ))}
@@ -228,14 +253,18 @@ export function NarrativeEyesPanel({
                 <span>{'이번 장면의 말투'}</span>
               </h4>
               {data.voicePreview.baselineMd && (
-                <p className="narrative-eyes-voice-base">{data.voicePreview.baselineMd}</p>
+                <p className="narrative-eyes-voice-base">
+                  <InlineMarkdown text={data.voicePreview.baselineMd} />
+                </p>
               )}
               {data.voicePreview.selectedSeeds.length > 0 && (
                 <ul className="narrative-eyes-list">
                   {data.voicePreview.selectedSeeds.map((seed) => (
                     <li key={seed.id}>
                       <Badge tone="outline">{formatVoiceChannelLabel(seed.channel)}</Badge>
-                      <span>{seed.textMd}</span>
+                      <span>
+                        <InlineMarkdown text={seed.textMd} />
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -245,5 +274,26 @@ export function NarrativeEyesPanel({
         </div>
       )}
     </section>
+  );
+
+  if (!collapsible) return panelContent;
+
+  return (
+    <details
+      className="request-preview-fold"
+      data-testid={foldTestId}
+      open={expanded}
+      onToggle={(event) => setExpanded(event.currentTarget.open)}
+    >
+      <summary className="request-preview-fold-summary">
+        <span className="request-preview-fold-title">{'인물의 눈으로 보기'}</span>
+        <span className="request-preview-fold-meta">
+          {anchorSourceId && anchorPoint
+            ? `회상: ${anchorPoint}`
+            : `${formatNumber(characters.length)}명`}
+        </span>
+      </summary>
+      {expanded && <div className="request-preview-fold-body">{panelContent}</div>}
+    </details>
   );
 }

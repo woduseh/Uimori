@@ -5,8 +5,8 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 1rem;
-  margin-bottom: 0.75rem;
+  gap: 16px;
+  margin-bottom: 12px;
 }
 .request-preview-heading button {
   flex-shrink: 0;
@@ -17,8 +17,8 @@
 .request-preview-facts > div {
   display: grid;
   grid-template-columns: minmax(5rem, 0.7fr) minmax(0, 1.6fr);
-  gap: 0.75rem;
-  padding-block: 0.6rem;
+  gap: 12px;
+  padding-block: 10px;
 }
 .request-preview-facts > div + div {
   border-top: var(--hairline) solid var(--line);
@@ -36,49 +36,51 @@
 }
 .request-preview-facts dd small {
   display: block;
-  margin-top: 0.2rem;
+  margin-top: 4px;
   color: var(--muted);
 }
 .request-preview-budget {
-  padding-block: 0.75rem;
+  padding-block: 12px;
   overflow-wrap: anywhere;
 }
 .request-preview-budget p {
-  margin-block: 0 0.4rem;
+  margin-block: 0 6px;
+  font-variant-numeric: tabular-nums;
 }
 .request-preview-budget meter {
   display: block;
   width: 100%;
   accent-color: var(--accent);
-  margin-bottom: 0.4rem;
+  margin-bottom: 6px;
 }
 .request-preview-budget > small {
   display: block;
-  margin-block: 0.25rem;
+  margin-block: 4px;
 }
 .request-preview-diff {
-  margin-top: 0.75rem;
-  padding-top: 0.75rem;
+  margin-top: 12px;
+  padding-top: 12px;
   border-top: var(--hairline) solid var(--line);
   display: grid;
-  gap: 0.5rem;
+  gap: 8px;
 }
 .request-preview-diff > p {
   margin: 0;
 }
 .request-preview-diff-body {
   display: grid;
-  gap: 0.4rem;
+  gap: 6px;
 }
 .request-preview-diff-list {
   margin: 0;
-  padding-left: 1.1rem;
+  padding-left: 16px;
   display: grid;
-  gap: 0.2rem;
+  gap: 4px;
+  font-size: var(--font-small);
 }
 .request-preview-diff-lore {
   margin: 0;
-  font-size: var(--font-small, 0.85rem);
+  font-size: var(--font-small);
   overflow-wrap: anywhere;
 }
 .request-preview-diff-lore.is-added {
@@ -135,65 +137,36 @@
   display: grid;
   gap: 4px;
 }
-.request-preview-zones-wrap {
-  display: grid;
-  gap: 8px;
+.request-preview-fold {
+  min-width: 0;
+  border-top: var(--hairline) solid var(--line);
 }
-.request-preview-zones {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--font-small);
-}
-.request-preview-zones th,
-.request-preview-zones td {
-  padding: 6px 8px;
-  text-align: left;
-  border-bottom: var(--hairline) solid var(--line);
-}
-.request-preview-zones th {
-  color: var(--muted);
-  font-weight: var(--weight-medium);
-}
-.request-preview-zones .is-numeric {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.request-preview-zone-cell {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.request-preview-cache-summary {
+.request-preview-fold-summary {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 4px 10px;
+  min-height: var(--control-h-compact);
+  padding-block: 6px;
+  color: var(--text);
   font-size: var(--font-small);
-}
-.request-preview-diagnostics {
-  width: 100%;
-}
-.request-preview-diagnostics > summary {
   cursor: pointer;
+}
+.request-preview-fold-title {
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+.request-preview-fold-meta {
+  margin-inline-start: auto;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-.request-preview-diagnostics ul {
-  margin: 6px 0 0;
-  padding-left: 16px;
+.request-preview-fold-body {
   display: grid;
-  gap: 4px;
-}
-.request-preview-diagnostics code {
-  font-family: var(--font-mono);
-}
-.request-preview-receipt-section {
-  display: grid;
-  gap: 6px;
-  padding-top: 8px;
-  border-top: var(--hairline) solid var(--line);
+  gap: 8px;
+  min-width: 0;
+  padding-bottom: 10px;
 }
 .request-preview-receipt-wrap {
   overflow-x: auto;
@@ -201,17 +174,12 @@
   container-type: inline-size;
 }
 .request-preview-receipt-table {
-  --label-2: "선택값";
-  --label-3: "전달 결과";
+  --label-2: "설정";
+  --label-3: "반영 상태";
   width: 100%;
   border-collapse: collapse;
   font-size: var(--font-small);
   font-variant-numeric: tabular-nums;
-}
-.request-preview-receipt-heading {
-  font-size: var(--font-small);
-  font-weight: var(--weight-semibold);
-  color: var(--text);
 }
 .request-preview-receipt-table th,
 .request-preview-receipt-table td {

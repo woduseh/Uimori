@@ -258,24 +258,29 @@
   margin-top: 16px;
 }
 .usage-suggestion-stats {
-  display: grid;
-  gap: 6px;
+  padding-top: 8px;
 }
-.usage-suggestion-stats-header {
+.usage-suggestion-summary {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
-}
-.usage-suggestion-stats-header h4 {
+  align-items: center;
+  gap: 6px 10px;
+  min-height: var(--control-h-compact);
+  padding-block: 6px;
   font-size: var(--font-body);
-  font-weight: var(--weight-medium);
 }
-.usage-suggestion-stats-header span {
+.usage-suggestion-title {
+  font-weight: var(--weight-medium);
+  color: var(--text);
+}
+.usage-suggestion-meta {
+  margin-inline-start: auto;
   font-size: var(--font-small);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+.usage-suggestion-detail {
+  padding-bottom: 6px;
 }
 .usage-table-wrap {
   overflow-x: auto;

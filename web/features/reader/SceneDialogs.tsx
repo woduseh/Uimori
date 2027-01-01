@@ -7,6 +7,7 @@ import { readOptionalStorage, writeOptionalStorage } from '../../lib/optional-st
 import { Dialog } from '../../ui/Dialog.js';
 import { RefreshIcon } from '../../ui/ui-icons.js';
 import { StoredRequestImages } from '../story/RequestImages.js';
+import { CopyTextButton } from '../story/TaskHistory.js';
 import { JobCard } from './SceneJobWidgets.js';
 
 export function SceneRewriteDialog({
@@ -166,18 +167,27 @@ export function SceneInfoDialog({
               ))}
             </div>
           )}
-          <div className="inspector">
-            <dl>
-              <dt>{'수정 번호'}</dt>
-              <dd>{source.id}</dd>
-              <dt>{'이전 수정 번호'}</dt>
-              <dd>{source.parentRevision || '시작'}</dd>
-              <dt>SHA-256</dt>
-              <dd>{source.hash}</dd>
-            </dl>
-            <details>
-              <summary>{'현재 원문'}</summary>
-              <pre data-testid="source-raw">{source.text}</pre>
+          <div className="inspector source-info-inspector">
+            <div className="source-info-raw-head">
+              <strong>{'현재 원문'}</strong>
+              <CopyTextButton
+                text={() => source.text}
+                label="원문 복사"
+                copiedLabel="원문 복사됨"
+                onFailure={() => onReportActionError('원문을 복사하지 못했어요.')}
+              />
+            </div>
+            <pre data-testid="source-raw">{source.text}</pre>
+            <details className="source-info-ids">
+              <summary>{'연결 식별자 (ID, SHA-256)'}</summary>
+              <dl>
+                <dt>{'수정 번호'}</dt>
+                <dd>{source.id}</dd>
+                <dt>{'이전 수정 번호'}</dt>
+                <dd>{source.parentRevision || '시작'}</dd>
+                <dt>SHA-256</dt>
+                <dd>{source.hash}</dd>
+              </dl>
             </details>
           </div>
         </>

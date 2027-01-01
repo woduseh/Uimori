@@ -9,20 +9,27 @@ import { Dialog } from '../../ui/Dialog.js';
 import { formatNumber } from '../../lib/format.js';
 import { parseOwnJson } from '../../lib/json.js';
 import { queryKeys } from '../../lib/query-client.js';
+import { usageCompact } from '../../lib/usage-display.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { LoreContextDiagnostics } from './LoreContextDiagnostics.js';
 import { NarrativeEyesPanel } from './NarrativeEyesPanel.js';
 import { flashbackPoint } from './flashback.js';
 import { RequestPreviewSemanticSection } from './RequestPreviewSemanticSection.js';
-import { formatPrefixBlockLabel, formatPrefixDiffBadge } from './task-trace.js';
 import './request-preview.css';
 import { Badge } from '../../ui/Badge.js';
 
 const amount = (value: number | null) => (value === null ? '미확인' : formatNumber(value));
+const compactAmount = (value: number | null) => (value === null ? '미확인' : usageCompact(value));
 const entries = (value: number | null) =>
   value === null ? '미확인' : `${formatNumber(Number(value))}개`;
 const noImages: readonly RequestImagePreview[] = [];
+
+function formatSignedTokens(delta: number): string {
+  const abs = Math.abs(delta);
+  const sign = delta >= 0 ? '+' : '-';
+  return `${sign}${usageCompact(abs)}`;
+}
 
 export function RequestPreviewDialog({
   open,
@@ -91,6 +98,29 @@ export function RequestPreviewDialog({
       ? (tokens.estimatedInputTokens / tokens.inputTokenLimit) * 100
       : null;
 
+  const diffSummary = (() => {
+    const diff = preview?.diffFromLastTurn;
+    if (!diff || !diff.hasPreviousTurn) return null;
+    const items: string[] = [];
+    if (diff.modelChanged) items.push(`모델: ${diff.modelChanged.from} → ${diff.modelChanged.to}`);
+    if (diff.promptChanged)
+      items.push(`프롬프트: ${diff.promptChanged.from} → ${diff.promptChanged.to}`);
+    if (diff.personaChanged)
+      items.push(`페르소나: ${diff.personaChanged.from} → ${diff.personaChanged.to}`);
+    if (diff.compactedSourcesDelta)
+      items.push(
+        `요약 장면: ${diff.compactedSourcesDelta > 0 ? `+${diff.compactedSourcesDelta}` : diff.compactedSourcesDelta}`
+      );
+    const hasTokenDelta = diff.inputTokensDelta !== null && diff.inputTokensDelta !== 0;
+    const hasAnyChange =
+      items.length > 0 ||
+      diff.addedLoreTitles.length > 0 ||
+      diff.removedLoreTitles.length > 0 ||
+      hasTokenDelta;
+    if (!hasAnyChange) return null;
+    return { diff, items, hasTokenDelta };
+  })();
+
   return (
     <Dialog
       open={open}
@@ -139,32 +169,40 @@ export function RequestPreviewDialog({
                   <dt>{'프롬프트'}</dt>
                   <dd>{preview.selected.prompt?.title ?? '기본 프롬프트'}</dd>
                 </div>
+                {preview.selected.persona && (
+                  <div>
+                    <dt>{'페르소나'}</dt>
+                    <dd>{preview.selected.persona.title}</dd>
+                  </div>
+                )}
                 <div>
-                  <dt>{'페르소나'}</dt>
-                  <dd>{preview.selected.persona?.title ?? '없음'}</dd>
-                </div>
-                <div>
-                  <dt>{'로어 준비'}</dt>
+                  <dt>{'참고 로어'}</dt>
                   <dd>
                     {`고정 ${entries(preview.lore.pinnedEntries)}, 유지 ${entries(preview.lore.retainedEntries)}`}
                     {preview.lore.selectionPending && <small>{'추가 로어 선별 예정'}</small>}
-                    {preview.lore.resetRequested && <small>{'이번 요청에서 조회 로어 제외'}</small>}
+                    {preview.lore.resetRequested && <small>{'이번 요청에서 유지 로어 제외'}</small>}
                   </dd>
                 </div>
-                <div>
-                  <dt>{'이전 장면 범위'}</dt>
-                  <dd>
-                    {(preview.summary.compactedSources ?? 0) > 0
-                      ? `도구 조회로 전환된 이전 장면: ${amount(preview.summary.compactedSources)}개`
-                      : '전체 장면 포함'}
-                  </dd>
-                </div>
+                {(preview.summary.compactedSources ?? 0) > 0 && (
+                  <div>
+                    <dt>{'이전 장면 범위'}</dt>
+                    <dd>
+                      {`도구로 조회하는 이전 장면 ${amount(preview.summary.compactedSources)}개`}
+                    </dd>
+                  </div>
+                )}
               </dl>
               <div className="request-preview-budget">
-                <p>
+                <p
+                  title={
+                    tokens?.estimatedInputTokens == null
+                      ? undefined
+                      : `추정 입력 ${amount(tokens.estimatedInputTokens)} / 한도 ${amount(tokens.inputTokenLimit)} 토큰`
+                  }
+                >
                   {tokens?.estimatedInputTokens == null
                     ? '입력량 미확인'
-                    : `입력 약 ${amount(tokens.estimatedInputTokens)} / ${amount(tokens.inputTokenLimit)} 토큰`}
+                    : `입력 약 ${compactAmount(tokens.estimatedInputTokens)} / ${compactAmount(tokens.inputTokenLimit)} 토큰`}
                   {percent !== null && ` (${formatNumber(percent, { maximumFractionDigits: 1 })}%)`}
                 </p>
                 {percent !== null && tokens?.inputTokenLimit && (
@@ -177,7 +215,7 @@ export function RequestPreviewDialog({
                 )}
                 {!!tokens?.imageCount && (
                   <small className="muted">
-                    {`참고 이미지 ${tokens.imageCount}장, 이미지 입력 약 ${amount(tokens.estimatedImageTokens ?? null)}토큰 포함`}
+                    {`참고 이미지 ${tokens.imageCount}장, 이미지 입력 약 ${compactAmount(tokens.estimatedImageTokens ?? null)}토큰 포함`}
                   </small>
                 )}
                 {tokens?.tokenizerInfo?.fallback && (
@@ -201,20 +239,27 @@ export function RequestPreviewDialog({
               <RequestPreviewSemanticSection preview={preview} anchorPoint={anchorPoint} />
               {preview.loreContext && (
                 <details
-                  className="request-preview-lore-details"
+                  className="request-preview-fold"
                   data-testid="request-preview-lore-diagnostics"
                 >
-                  <summary>
-                    {`조회 로어 유지 상세 (${formatNumber(preview.loreContext.stats.retainedEntries)} / ${formatNumber(preview.loreContext.policy.maxRetainedEntries)}개)`}
+                  <summary className="request-preview-fold-summary">
+                    <span className="request-preview-fold-title">{'유지 중인 참고 로어'}</span>
+                    <span className="request-preview-fold-meta">
+                      {`${formatNumber(preview.loreContext.stats.retainedEntries)} / ${formatNumber(preview.loreContext.policy.maxRetainedEntries)}개`}
+                    </span>
                   </summary>
-                  <LoreContextDiagnostics
-                    snapshot={preview.loreContext}
-                    reset={preview.lore.resetRequested}
-                    label={'다음 요청 조회 로어 유지'}
-                  />
+                  <div className="request-preview-fold-body">
+                    <LoreContextDiagnostics
+                      snapshot={preview.loreContext}
+                      reset={preview.lore.resetRequested}
+                      label={'유지 중인 참고 로어'}
+                      hideHeading
+                    />
+                  </div>
                 </details>
               )}
               <NarrativeEyesPanel
+                key={`${chatId}:${open ? 'open' : 'closed'}`}
                 chatId={chatId}
                 botId={botId}
                 defaultEntityId={
@@ -222,90 +267,45 @@ export function RequestPreviewDialog({
                 }
                 anchorSourceId={anchor?.sourceId}
                 anchorPoint={anchorPoint}
+                collapsible
+                foldTestId="request-preview-eyes-fold"
               />
-              {preview.diffFromLastTurn && (
+              {diffSummary && (
                 <section
                   className="request-preview-diff"
-                  aria-label={'직전 턴 대비 변경점'}
+                  aria-label={'이전 장면과 달라진 점'}
                   data-testid="request-preview-diff"
                 >
-                  <strong>{'직전 턴 대비 변경점'}</strong>
-                  {!preview.diffFromLastTurn.hasPreviousTurn ? (
-                    <p className="muted">
-                      {'직전 완료된 집필 기록이 없어 첫 요청으로 계산했어요.'}
-                    </p>
-                  ) : (
-                    (() => {
-                      const diff = preview.diffFromLastTurn;
-                      const items: string[] = [];
-                      if (diff.modelChanged)
-                        items.push(`모델: ${diff.modelChanged.from} → ${diff.modelChanged.to}`);
-                      if (diff.promptChanged)
-                        items.push(
-                          `프롬프트: ${diff.promptChanged.from} → ${diff.promptChanged.to}`
-                        );
-                      if (diff.personaChanged)
-                        items.push(
-                          `페르소나: ${diff.personaChanged.from} → ${diff.personaChanged.to}`
-                        );
-                      if (diff.compactedSourcesDelta)
-                        items.push(
-                          `요약 장면: ${diff.compactedSourcesDelta > 0 ? `+${diff.compactedSourcesDelta}` : diff.compactedSourcesDelta}`
-                        );
-                      const hasStructuralChange =
-                        items.length > 0 ||
-                        diff.addedLoreTitles.length > 0 ||
-                        diff.removedLoreTitles.length > 0;
-                      return (
-                        <div className="request-preview-diff-body">
-                          {diff.inputTokensDelta !== null && (
-                            <Badge tone="outline">
-                              {`추정 입력 토큰 ${diff.inputTokensDelta >= 0 ? `+${formatNumber(diff.inputTokensDelta)}` : formatNumber(diff.inputTokensDelta)}`}
-                            </Badge>
-                          )}
-                          {preview.prefixDiff && (
-                            <Badge
-                              tone={
-                                preview.prefixDiff.diff.reason === 'identical' ||
-                                preview.prefixDiff.diff.reason === 'appended'
-                                  ? 'accent'
-                                  : 'outline'
-                              }
-                            >
-                              {formatPrefixDiffBadge(preview.prefixDiff.diff)}
-                            </Badge>
-                          )}
-                          {preview.prefixDiff &&
-                            preview.prefixDiff.diff.reason !== 'identical' &&
-                            preview.prefixDiff.diff.reason !== 'appended' && (
-                              <small className="muted">
-                                {`첫 변경 지점: ${formatPrefixBlockLabel(preview.prefixDiff.diff.divergedBlockId ?? preview.prefixDiff.diff.previousBlockId, preview.prefixDiff.diff.divergedKey ?? preview.prefixDiff.diff.previousKey)}`}
-                              </small>
-                            )}
-                          {!hasStructuralChange && (
-                            <span className="muted">{'모델, 프롬프트, 로어 변동 없음'}</span>
-                          )}
-                          {items.length > 0 && (
-                            <ul className="request-preview-diff-list">
-                              {items.map((entry) => (
-                                <li key={entry}>{entry}</li>
-                              ))}
-                            </ul>
-                          )}
-                          {diff.addedLoreTitles.length > 0 && (
-                            <p className="request-preview-diff-lore is-added">
-                              {`+ 로어: ${diff.addedLoreTitles.join(', ')}`}
-                            </p>
-                          )}
-                          {diff.removedLoreTitles.length > 0 && (
-                            <p className="request-preview-diff-lore is-removed">
-                              {`- 로어: ${diff.removedLoreTitles.join(', ')}`}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })()
-                  )}
+                  <strong>{'이전 장면과 달라진 점'}</strong>
+                  <div className="request-preview-diff-body">
+                    {diffSummary.hasTokenDelta && diffSummary.diff.inputTokensDelta !== null && (
+                      <div>
+                        <Badge
+                          tone="outline"
+                          title={`입력 변화 ${diffSummary.diff.inputTokensDelta >= 0 ? `+${formatNumber(diffSummary.diff.inputTokensDelta)}` : formatNumber(diffSummary.diff.inputTokensDelta)}토큰`}
+                        >
+                          {`추정 입력 ${formatSignedTokens(diffSummary.diff.inputTokensDelta)}토큰`}
+                        </Badge>
+                      </div>
+                    )}
+                    {diffSummary.items.length > 0 && (
+                      <ul className="request-preview-diff-list">
+                        {diffSummary.items.map((entry) => (
+                          <li key={entry}>{entry}</li>
+                        ))}
+                      </ul>
+                    )}
+                    {diffSummary.diff.addedLoreTitles.length > 0 && (
+                      <p className="request-preview-diff-lore is-added">
+                        {`+ 로어: ${diffSummary.diff.addedLoreTitles.join(', ')}`}
+                      </p>
+                    )}
+                    {diffSummary.diff.removedLoreTitles.length > 0 && (
+                      <p className="request-preview-diff-lore is-removed">
+                        {`- 로어: ${diffSummary.diff.removedLoreTitles.join(', ')}`}
+                      </p>
+                    )}
+                  </div>
                 </section>
               )}
             </div>

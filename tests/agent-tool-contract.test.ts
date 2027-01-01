@@ -1163,6 +1163,9 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
   task_control: {
     list: { args: () => ({ action: 'list' }) },
     inspect: { args: (fx) => ({ action: 'inspect', kind: 'run', id: fx.runId }) },
+    preview: {
+      args: (fx) => ({ action: 'preview', chatId: fx.chatId, request: '다음 장면 확인' }),
+    },
     cancel: {
       args: (fx) => ({ action: 'cancel', kind: 'run', id: fx.runId }),
       expect: 'TASK_NOT_CANCELLABLE',

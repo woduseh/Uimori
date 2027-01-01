@@ -96,6 +96,21 @@
   gap: 6px;
 }
 
+.narrative-ledger-head-actions {
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.narrative-card-action {
+  min-height: var(--control-h-inline);
+  padding: 2px 6px;
+  font-size: var(--font-small);
+  color: var(--muted);
+}
+
 .narrative-ledger-card-text {
   margin: 0;
   color: var(--text);
@@ -103,6 +118,16 @@
   line-height: var(--leading-normal);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.narrative-ledger-card-text code,
+.narrative-ledger-card-meta code,
+.narrative-recap-list code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  padding: 1px 4px;
+  border-radius: var(--radius-small);
+  background: var(--settings-surface-subtle);
 }
 
 .narrative-ledger-card-meta {

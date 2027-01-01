@@ -21,6 +21,7 @@ import { queryKeys } from '../../lib/query-client.js';
 import { Badge } from '../../ui/Badge.js';
 import { Switch } from '../../ui/BooleanControls.js';
 import { EmptyState } from '../../ui/EmptyState.js';
+import { InlineMarkdown } from '../../ui/InlineMarkdown.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
@@ -407,7 +408,7 @@ export function NarrativeStateTab({
       state.resolvedThreads.length === 0);
 
   const epistemicSection =
-    state && (allEpistemicHolders.length > 0 || epistemics.length > 0) ? (
+    state && allEpistemicHolders.length > 0 ? (
       <section className="narrative-section-block" aria-label="인식과 비밀">
         <div className="narrative-section-head">
           <h3>{`인식과 비밀 (${changedEpistemics.length})`}</h3>
@@ -447,11 +448,42 @@ export function NarrativeStateTab({
                   {holder.sourceEditedAfterEvent && (
                     <Badge tone="warning">{'원문 수정 확인 필요'}</Badge>
                   )}
+                  {editingEpKey !== key && (
+                    <span className="narrative-ledger-head-actions">
+                      <button
+                        type="button"
+                        className="ghost narrative-card-action"
+                        disabled={busy}
+                        onClick={() => {
+                          setEditingEpKey(key);
+                          setEditingEpOriginalState(holder.state);
+                          setEditingEpOriginalPerceived(holder.perceivedMd ?? '');
+                          setEditingEpState(holder.state);
+                          setEditingEpPerceived(holder.perceivedMd ?? '');
+                          setEditingEpPerceivedTouched(false);
+                        }}
+                      >
+                        {'변경'}
+                      </button>
+                      {holder.claimId !== null && (
+                        <button
+                          type="button"
+                          className="ghost narrative-card-action"
+                          disabled={busy}
+                          onClick={() => void retractEpistemicHolder(holder)}
+                        >
+                          {'철회'}
+                        </button>
+                      )}
+                    </span>
+                  )}
                 </div>
                 {holder.perceivedMd && (
-                  <p className="narrative-ledger-card-text">{holder.perceivedMd}</p>
+                  <p className="narrative-ledger-card-text">
+                    <InlineMarkdown text={holder.perceivedMd} />
+                  </p>
                 )}
-                {editingEpKey === key ? (
+                {editingEpKey === key && (
                   <div className="narrative-inline-edit">
                     <select
                       value={editingEpState}
@@ -498,34 +530,6 @@ export function NarrativeStateTab({
                         {'취소'}
                       </button>
                     </div>
-                  </div>
-                ) : (
-                  <div className="narrative-ledger-card-actions">
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={busy}
-                      onClick={() => {
-                        setEditingEpKey(key);
-                        setEditingEpOriginalState(holder.state);
-                        setEditingEpOriginalPerceived(holder.perceivedMd ?? '');
-                        setEditingEpState(holder.state);
-                        setEditingEpPerceived(holder.perceivedMd ?? '');
-                        setEditingEpPerceivedTouched(false);
-                      }}
-                    >
-                      {'변경'}
-                    </button>
-                    {holder.claimId !== null && (
-                      <button
-                        type="button"
-                        className="ghost"
-                        disabled={busy}
-                        onClick={() => void retractEpistemicHolder(holder)}
-                      >
-                        {'철회'}
-                      </button>
-                    )}
                   </div>
                 )}
               </article>
@@ -579,7 +583,9 @@ export function NarrativeStateTab({
                 <span className="narrative-recap-label">{'최근 사건'}</span>
                 <ul className="narrative-recap-list">
                   {recentFacts.map((fact) => (
-                    <li key={fact.claimId}>{fact.textMd}</li>
+                    <li key={fact.claimId}>
+                      <InlineMarkdown text={fact.textMd} />
+                    </li>
                   ))}
                 </ul>
               </div>
@@ -591,7 +597,12 @@ export function NarrativeStateTab({
                   {recapThreads.map((thread) => (
                     <li key={thread.claimId}>
                       <strong>{thread.title}</strong>
-                      {thread.summaryMd ? ` — ${thread.summaryMd}` : ''}
+                      {thread.summaryMd && (
+                        <>
+                          {' — '}
+                          <InlineMarkdown text={thread.summaryMd} />
+                        </>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -705,14 +716,12 @@ export function NarrativeStateTab({
       ) : (
         state && (
           <>
-            <section className="narrative-section-block" aria-label="확정 사건">
-              <div className="narrative-section-head">
-                <h3>{`확정 사건 (${state.facts.length})`}</h3>
-              </div>
-              {state.facts.length === 0 ? (
-                <p className="narrative-ledger-card-meta">{'기록된 확정 사건이 없어요.'}</p>
-              ) : (
-                state.facts.map((fact) => (
+            {state.facts.length > 0 && (
+              <section className="narrative-section-block" aria-label="확정 사건">
+                <div className="narrative-section-head">
+                  <h3>{`확정 사건 (${state.facts.length})`}</h3>
+                </div>
+                {state.facts.map((fact) => (
                   <article
                     key={fact.claimId}
                     className="narrative-ledger-card"
@@ -733,9 +742,35 @@ export function NarrativeStateTab({
                       )}
                       {fact.origin === 'reanchored' && <Badge tone="info">{'이관됨'}</Badge>}
                       {fact.origin === 'writer' && <Badge tone="accent">{'집필 반영'}</Badge>}
+                      {editingFactId !== fact.claimId && (
+                        <span className="narrative-ledger-head-actions">
+                          <button
+                            type="button"
+                            className="ghost narrative-card-action"
+                            disabled={busy}
+                            onClick={() => {
+                              setEditingFactId(fact.claimId);
+                              setEditingFactOriginalText(fact.textMd);
+                              setEditingFactText(fact.textMd);
+                            }}
+                          >
+                            {'수정'}
+                          </button>
+                          <button
+                            type="button"
+                            className="ghost narrative-card-action"
+                            disabled={busy}
+                            onClick={() => void retractFact(fact)}
+                          >
+                            {'철회'}
+                          </button>
+                        </span>
+                      )}
                     </div>
-                    <p className="narrative-ledger-card-text">{fact.textMd}</p>
-                    {editingFactId === fact.claimId ? (
+                    <p className="narrative-ledger-card-text">
+                      <InlineMarkdown text={fact.textMd} />
+                    </p>
+                    {editingFactId === fact.claimId && (
                       <div className="narrative-inline-edit">
                         <textarea
                           rows={2}
@@ -761,152 +796,139 @@ export function NarrativeStateTab({
                           </button>
                         </div>
                       </div>
-                    ) : (
-                      <div className="narrative-ledger-card-actions">
-                        <button
-                          type="button"
-                          className="secondary"
-                          disabled={busy}
-                          onClick={() => {
-                            setEditingFactId(fact.claimId);
-                            setEditingFactOriginalText(fact.textMd);
-                            setEditingFactText(fact.textMd);
-                          }}
-                        >
-                          {'수정'}
-                        </button>
-                        <button
-                          type="button"
-                          className="ghost"
-                          disabled={busy}
-                          onClick={() => void retractFact(fact)}
-                        >
-                          {'철회'}
-                        </button>
-                      </div>
                     )}
                   </article>
-                ))
-              )}
-            </section>
+                ))}
+              </section>
+            )}
 
             {epistemicSection}
 
-            <section className="narrative-section-block" aria-label="열린 떡밥">
-              <div className="narrative-section-head">
-                <h3>{`열린 떡밥 (${state.openThreads.length})`}</h3>
-              </div>
-              {state.openThreads.length === 0 ? (
-                <p className="narrative-ledger-card-meta">{'열려 있는 떡밥이 없어요.'}</p>
-              ) : (
-                state.openThreads.map((thread) => (
-                  <article
-                    key={thread.claimId}
-                    className="narrative-ledger-card"
-                    data-testid="ledger-thread-item"
-                  >
-                    <div className="narrative-ledger-card-head">
-                      <strong>{thread.title}</strong>
-                      {thread.visibility && thread.visibility.kind !== 'public' && (
-                        <Badge tone="info">{VISIBILITY_KIND_LABELS[thread.visibility.kind]}</Badge>
-                      )}
-                      {thread.sourceEditedAfterEvent && (
-                        <Badge tone="warning">{'원문 수정 확인 필요'}</Badge>
-                      )}
-                      {thread.origin === 'reanchored' && <Badge tone="info">{'이관됨'}</Badge>}
-                      {thread.origin === 'writer' && <Badge tone="accent">{'집필 반영'}</Badge>}
+            {(state.openThreads.length > 0 || state.resolvedThreads.length > 0) && (
+              <section className="narrative-section-block" aria-label="열린 떡밥">
+                {state.openThreads.length > 0 && (
+                  <>
+                    <div className="narrative-section-head">
+                      <h3>{`열린 떡밥 (${state.openThreads.length})`}</h3>
                     </div>
-                    <p className="narrative-ledger-card-text">{thread.summaryMd}</p>
-                    {resolvingThreadId === thread.claimId ? (
-                      <div className="narrative-inline-edit">
-                        <input
-                          type="text"
-                          placeholder="해결 메모 (선택)"
-                          value={resolutionText}
-                          onChange={(event) => setResolutionText(event.target.value)}
-                        />
-                        <div className="narrative-ledger-card-actions">
-                          <button
-                            type="button"
-                            className="primary"
-                            disabled={busy}
-                            onClick={() => void resolveThread(thread)}
-                          >
-                            {'확인'}
-                          </button>
-                          <button
-                            type="button"
-                            className="secondary"
-                            disabled={saving}
-                            onClick={() => setResolvingThreadId(null)}
-                          >
-                            {'취소'}
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="narrative-ledger-card-actions">
-                        <button
-                          type="button"
-                          className="secondary"
-                          disabled={busy}
-                          onClick={() => {
-                            setResolvingThreadId(thread.claimId);
-                            setResolutionText('');
-                          }}
-                        >
-                          {'해결'}
-                        </button>
-                        <button
-                          type="button"
-                          className="ghost"
-                          disabled={busy}
-                          onClick={() => void retractThread(thread)}
-                        >
-                          {'철회'}
-                        </button>
-                      </div>
-                    )}
-                  </article>
-                ))
-              )}
-
-              {state.resolvedThreads.length > 0 && (
-                <details className="narrative-resolved-group">
-                  <summary>{`해결된 떡밥 (${state.resolvedThreads.length})`}</summary>
-                  <div className="narrative-resolved-list">
-                    {state.resolvedThreads.map((thread) => (
+                    {state.openThreads.map((thread) => (
                       <article
                         key={thread.claimId}
                         className="narrative-ledger-card"
-                        data-testid="ledger-resolved-thread-item"
+                        data-testid="ledger-thread-item"
                       >
                         <div className="narrative-ledger-card-head">
                           <strong>{thread.title}</strong>
-                          <Badge tone="success">{'해결됨'}</Badge>
+                          {thread.visibility && thread.visibility.kind !== 'public' && (
+                            <Badge tone="info">
+                              {VISIBILITY_KIND_LABELS[thread.visibility.kind]}
+                            </Badge>
+                          )}
+                          {thread.sourceEditedAfterEvent && (
+                            <Badge tone="warning">{'원문 수정 확인 필요'}</Badge>
+                          )}
+                          {thread.origin === 'reanchored' && <Badge tone="info">{'이관됨'}</Badge>}
+                          {thread.origin === 'writer' && <Badge tone="accent">{'집필 반영'}</Badge>}
+                          {resolvingThreadId !== thread.claimId && (
+                            <span className="narrative-ledger-head-actions">
+                              <button
+                                type="button"
+                                className="ghost narrative-card-action"
+                                disabled={busy}
+                                onClick={() => {
+                                  setResolvingThreadId(thread.claimId);
+                                  setResolutionText('');
+                                }}
+                              >
+                                {'해결'}
+                              </button>
+                              <button
+                                type="button"
+                                className="ghost narrative-card-action"
+                                disabled={busy}
+                                onClick={() => void retractThread(thread)}
+                              >
+                                {'철회'}
+                              </button>
+                            </span>
+                          )}
                         </div>
-                        <p className="narrative-ledger-card-text">{thread.summaryMd}</p>
-                        {thread.resolutionMd && (
-                          <p className="narrative-ledger-card-meta">
-                            {`해결 메모: ${thread.resolutionMd}`}
-                          </p>
+                        <p className="narrative-ledger-card-text">
+                          <InlineMarkdown text={thread.summaryMd} />
+                        </p>
+                        {resolvingThreadId === thread.claimId && (
+                          <div className="narrative-inline-edit">
+                            <input
+                              type="text"
+                              placeholder="해결 메모 (선택)"
+                              value={resolutionText}
+                              onChange={(event) => setResolutionText(event.target.value)}
+                            />
+                            <div className="narrative-ledger-card-actions">
+                              <button
+                                type="button"
+                                className="primary"
+                                disabled={busy}
+                                onClick={() => void resolveThread(thread)}
+                              >
+                                {'확인'}
+                              </button>
+                              <button
+                                type="button"
+                                className="secondary"
+                                disabled={saving}
+                                onClick={() => setResolvingThreadId(null)}
+                              >
+                                {'취소'}
+                              </button>
+                            </div>
+                          </div>
                         )}
-                        <div className="narrative-ledger-card-actions">
-                          <button
-                            type="button"
-                            className="ghost"
-                            disabled={busy}
-                            onClick={() => void retractThread(thread)}
-                          >
-                            {'철회'}
-                          </button>
-                        </div>
                       </article>
                     ))}
-                  </div>
-                </details>
-              )}
-            </section>
+                  </>
+                )}
+
+                {state.resolvedThreads.length > 0 && (
+                  <details className="narrative-resolved-group">
+                    <summary>{`해결된 떡밥 (${state.resolvedThreads.length})`}</summary>
+                    <div className="narrative-resolved-list">
+                      {state.resolvedThreads.map((thread) => (
+                        <article
+                          key={thread.claimId}
+                          className="narrative-ledger-card"
+                          data-testid="ledger-resolved-thread-item"
+                        >
+                          <div className="narrative-ledger-card-head">
+                            <strong>{thread.title}</strong>
+                            <Badge tone="success">{'해결됨'}</Badge>
+                            <span className="narrative-ledger-head-actions">
+                              <button
+                                type="button"
+                                className="ghost narrative-card-action"
+                                disabled={busy}
+                                onClick={() => void retractThread(thread)}
+                              >
+                                {'철회'}
+                              </button>
+                            </span>
+                          </div>
+                          <p className="narrative-ledger-card-text">
+                            <InlineMarkdown text={thread.summaryMd} />
+                          </p>
+                          {thread.resolutionMd && (
+                            <p className="narrative-ledger-card-meta">
+                              {'해결 메모: '}
+                              <InlineMarkdown text={thread.resolutionMd} />
+                            </p>
+                          )}
+                        </article>
+                      ))}
+                    </div>
+                  </details>
+                )}
+              </section>
+            )}
           </>
         )
       )}
