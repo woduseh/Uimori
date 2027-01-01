@@ -16,50 +16,28 @@ import './lore-context.css';
 import '../../ui/settings-layout.css';
 import { DEFAULT_JEV_JUDGMENT } from '../../../core/judgment.js';
 
-const tokenFields = () =>
-  [
-    {
-      key: 'maxRetainedTokens',
-      label: settingFields.maxRetainedTokens[0],
-      min: 0,
-      max: 200_000,
-      unit: '추정 토큰',
-    },
-    {
-      key: 'maxRetainedEntries',
-      label: settingFields.maxRetainedEntries[0],
-      min: 0,
-      max: 256,
-      unit: '구간',
-    },
-    {
-      key: 'maxPinnedTokens',
-      label: settingFields.maxPinnedTokens[0],
-      min: 1,
-      max: 1_000_000,
-      unit: '추정 토큰',
-    },
-  ] as const;
 type PolicyDraft = {
   enabled: boolean;
   maxRetainedTokens: string;
-  maxRetainedEntries: string;
-  maxPinnedTokens: string;
-  threshold?: string;
-  maxSelectedTokens?: string;
-  maxInputTokens?: string;
+  maxRetainedEntries: number;
+  maxPinnedTokens: number;
+  threshold: string;
+  maxSelectedTokens: string;
+  maxInputTokens: number;
 };
+
 const draftOf = (policy: LoreContextPolicy): PolicyDraft => ({
   enabled: policy.enabled,
   maxRetainedTokens: String(policy.maxRetainedTokens),
-  maxPinnedTokens: String(policy.maxPinnedTokens),
-  maxRetainedEntries: String(policy.maxRetainedEntries),
+  maxRetainedEntries: policy.maxRetainedEntries,
+  maxPinnedTokens: policy.maxPinnedTokens,
   threshold: String(policy.judgment?.threshold ?? DEFAULT_JEV_JUDGMENT.threshold),
   maxSelectedTokens: String(
     policy.judgment?.maxSelectedTokens ?? DEFAULT_JEV_JUDGMENT.maxSelectedTokens
   ),
-  maxInputTokens: String(policy.judgment?.maxInputTokens ?? DEFAULT_JEV_JUDGMENT.maxInputTokens),
+  maxInputTokens: policy.judgment?.maxInputTokens ?? DEFAULT_JEV_JUDGMENT.maxInputTokens,
 });
+
 class PolicyDraftError extends UiError {
   readonly field?: string;
   constructor(message: string, field?: string) {
@@ -67,50 +45,52 @@ class PolicyDraftError extends UiError {
     this.field = field;
   }
 }
+
 function policyError(message: string, field?: string): Error {
   return new PolicyDraftError(message, field);
 }
 
 function parseLorePolicyDraft(draft: PolicyDraft): LoreContextPolicy {
-  for (const field of tokenFields()) {
-    const raw = draft[field.key];
-    const number = Number(raw);
-    if (!raw.trim() || !Number.isSafeInteger(number) || number < field.min || number > field.max)
-      throw policyError(
-        `${field.label}: ${formatNumber(field.min)}~${formatNumber(field.max)} 사이의 정수를 입력해 주세요.`,
-        field.key
-      );
-  }
-  if (!draft.threshold?.trim() || !draft.maxSelectedTokens?.trim() || !draft.maxInputTokens?.trim())
+  const maxRetainedTokens = Number(draft.maxRetainedTokens);
+  if (
+    !draft.maxRetainedTokens.trim() ||
+    !Number.isSafeInteger(maxRetainedTokens) ||
+    maxRetainedTokens < 0 ||
+    maxRetainedTokens > 200_000
+  )
+    throw policyError(
+      `${settingFields.maxRetainedTokens[0]}: 0~${formatNumber(200_000)} 사이의 정수를 입력해 주세요.`,
+      'maxRetainedTokens'
+    );
+  if (!draft.threshold.trim() || !draft.maxSelectedTokens.trim())
     throw policyError('판단 기준값과 토큰 한도를 입력해 주세요.');
-  {
-    const threshold = Number(draft.threshold);
-    if (!Number.isFinite(threshold) || threshold < 0 || threshold > 1)
-      throw policyError('판단 기준값은 0~1 사이의 숫자로 입력해 주세요.');
-    for (const [key, label, min, max] of [
-      ['maxSelectedTokens', '선택 로어 토큰 한도', 0, 100000],
-      ['maxInputTokens', '판단 입력 토큰 한도', 1000, 262000],
-    ] as const) {
-      const value = Number(draft[key]);
-      if (!Number.isSafeInteger(value) || value < min || value > max)
-        throw policyError(
-          `${label}: ${formatNumber(min)}~${formatNumber(max)} 사이의 정수를 입력해 주세요.`
-        );
-    }
-  }
+  const threshold = Number(draft.threshold);
+  if (!Number.isFinite(threshold) || threshold < 0 || threshold > 1)
+    throw policyError('판단 기준값은 0~1 사이의 숫자로 입력해 주세요.', 'threshold');
+  const maxSelectedTokens = Number(draft.maxSelectedTokens);
+  if (
+    !Number.isSafeInteger(maxSelectedTokens) ||
+    maxSelectedTokens < 0 ||
+    maxSelectedTokens > 100_000
+  )
+    throw policyError(
+      `${settingFields.selectedTokens[0]}: 0~${formatNumber(100_000)} 사이의 정수를 입력해 주세요.`,
+      'maxSelectedTokens'
+    );
   return validateLoreContextPolicy({
     enabled: draft.enabled,
     tokenEstimator: LORE_TOKEN_ESTIMATOR,
-    maxRetainedTokens: Number(draft.maxRetainedTokens),
-    maxRetainedEntries: Number(draft.maxRetainedEntries),
-    maxPinnedTokens: Number(draft.maxPinnedTokens),
+    maxRetainedTokens,
+    maxRetainedEntries: draft.maxRetainedEntries,
+    maxPinnedTokens: draft.maxPinnedTokens,
     judgment: {
-      threshold: Number(draft.threshold),
-      maxSelectedTokens: Number(draft.maxSelectedTokens),
-      maxInputTokens: Number(draft.maxInputTokens),
+      threshold,
+      maxSelectedTokens,
+      maxInputTokens: draft.maxInputTokens,
     },
   });
 }
+
 export function LoreContextPolicyEditor({
   value,
   onChange,
@@ -201,28 +181,21 @@ export function LoreContextPolicyEditor({
         </summary>
         <div className="settings-disclosure-body">
           <div className="settings-subblock">
-            <p className="settings-subblock-title">{'컨텍스트 유지 한도'}</p>
+            <p className="settings-subblock-title">{'유지와 선별 한도'}</p>
             <div className="settings-field-grid cols-3 lore-context-policy-grid">
-              {tokenFields().map((field) => (
-                <label key={field.key} data-setting={field.key} className="settings-field-cell">
-                  <span className="settings-field-label">
-                    <span>{field.label}</span>
-                    <small>{field.unit}</small>
-                  </span>
-                  <input
-                    aria-label={field.label}
-                    inputMode="numeric"
-                    value={draft[field.key]}
-                    onChange={(event) => change({ ...draft, [field.key]: event.target.value })}
-                    aria-invalid={invalidField === field.key}
-                  />
-                </label>
-              ))}
-            </div>
-          </div>
-          <div className="settings-subblock">
-            <p className="settings-subblock-title">{'관련성 판단'}</p>
-            <div className="settings-field-grid cols-3 lore-context-policy-grid">
+              <label data-setting="maxRetainedTokens" className="settings-field-cell">
+                <span className="settings-field-label">
+                  <span>{settingFields.maxRetainedTokens[0]}</span>
+                  <small>{'추정 토큰'}</small>
+                </span>
+                <input
+                  aria-label={settingFields.maxRetainedTokens[0]}
+                  inputMode="numeric"
+                  value={draft.maxRetainedTokens}
+                  onChange={(event) => change({ ...draft, maxRetainedTokens: event.target.value })}
+                  aria-invalid={invalidField === 'maxRetainedTokens'}
+                />
+              </label>
               <label className="settings-field-cell">
                 <span className="settings-field-label">
                   <SettingLabel name="threshold" as="span" />
@@ -236,6 +209,7 @@ export function LoreContextPolicyEditor({
                   step="0.05"
                   value={draft.threshold}
                   onChange={(event) => change({ ...draft, threshold: event.target.value })}
+                  aria-invalid={invalidField === 'threshold'}
                 />
               </label>
               <label className="settings-field-cell">
@@ -250,20 +224,7 @@ export function LoreContextPolicyEditor({
                   max="100000"
                   value={draft.maxSelectedTokens}
                   onChange={(event) => change({ ...draft, maxSelectedTokens: event.target.value })}
-                />
-              </label>
-              <label className="settings-field-cell">
-                <span className="settings-field-label">
-                  <SettingLabel name="inputTokens" as="span" />
-                  <small>{'추정 토큰'}</small>
-                </span>
-                <input
-                  aria-label={'판단 입력 토큰 한도'}
-                  type="number"
-                  min="1000"
-                  max="262000"
-                  value={draft.maxInputTokens}
-                  onChange={(event) => change({ ...draft, maxInputTokens: event.target.value })}
+                  aria-invalid={invalidField === 'maxSelectedTokens'}
                 />
               </label>
             </div>

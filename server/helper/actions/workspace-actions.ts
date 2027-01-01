@@ -93,10 +93,13 @@ const taskControlSchema = z.strictObject({
   attemptsOffset: nonNegInt.optional(),
   toolsOffset: nonNegInt.optional(),
   includePrompt: z.boolean().optional(),
+  /** @deprecated 1.x compat only (v2.0 removal). */
   loreContextReset: z
     .boolean()
     .optional()
-    .describe('For preview: simulate excluding retained lookup lore entries.'),
+    .describe(
+      'Deprecated (v2.0 removal). For preview: simulate excluding retained lookup lore entries.'
+    ),
   request: z
     .string()
     .min(1)

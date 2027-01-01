@@ -458,7 +458,6 @@ export function WorkspaceShell() {
                 navigation={story.detail.reader.navigation}
                 draft={story.composerDraft}
                 requestImages={story.requestImagePreviews}
-                loreContextReset={story.loreContextReset}
                 refreshKey={`${story.detail.chat.headRevision}:${story.detail.chat.settingsRevision}:${story.detail.profile?.revision}:${story.promptWorkspace?.revision}:${story.pinnedPromptRevision}:${story.nativeInteractionRevision}`}
                 unavailable={
                   !!story.active ||

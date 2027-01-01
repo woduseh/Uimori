@@ -106,7 +106,9 @@ export function ChatSettingsPanel({
   const startSection =
     requestedSection === 'models'
       ? 'prompts'
-      : requestedSection === 'packages' && !initialSection && state.detail?.reader.isNativeWork
+      : (requestedSection === 'packages' || requestedSection === 'story') &&
+          !initialSection &&
+          state.detail?.reader.isNativeWork
         ? 'characters'
         : requestedSection;
   const [active, setActive] = useState<Section>(startSection);
@@ -317,10 +319,13 @@ export function ChatSettingsPanel({
         Boolean(variablesQuery.data.variableDefaultsError))
   );
   const showChatVariables = !isNativeOnly || hasChatVariables || variablesDirty;
+  const showLoreContext =
+    !isNativeOnly || Boolean(detail?.reader.hasLoreDocuments) || userNotesCount > 0;
   const searchEntries = chatSettingsEntries.filter(
     (entry) =>
       (userNotesCount > 0 || entry.target !== 'userNotes') &&
-      (showChatVariables || entry.key !== 'packages')
+      (showChatVariables || entry.key !== 'packages') &&
+      (showLoreContext || entry.key !== 'story')
   );
   useEffect(() => {
     if (
@@ -333,6 +338,12 @@ export function ChatSettingsPanel({
       setProfileTab('characters');
     }
   }, [showChatVariables, variablesQuery.isPending, variablesDirty, active]);
+  useEffect(() => {
+    if (!showLoreContext && !userNotesQuery.isPending && active === 'story') {
+      setActive('characters');
+      setProfileTab('characters');
+    }
+  }, [showLoreContext, userNotesQuery.isPending, active]);
   const illustrationPresetsQuery = useQuery<IllustrationPresetCatalog>({
     queryKey: queryKeys.illustrationPresets,
     queryFn: ({ signal }) =>
@@ -356,9 +367,10 @@ export function ChatSettingsPanel({
       setIllustrationPickerOpen(false);
     }
   }, [state.selected]);
-  const visibleCategories = showChatVariables
-    ? categories
-    : categories.filter((item) => item.id !== 'packages');
+  const visibleCategories = categories.filter(
+    (item) =>
+      (showChatVariables || item.id !== 'packages') && (showLoreContext || item.id !== 'story')
+  );
   const profileSectionTitle = categories.find((item) => item.id === profileTab)?.title;
   return (
     <>

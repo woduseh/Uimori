@@ -1,5 +1,4 @@
 import { isImeCompositionEvent } from '../../lib/keyboard-submit.js';
-import { Switch } from '../../ui/BooleanControls.js';
 import { SHEET_MEDIA } from '../../ui/ActionMenu.js';
 import {
   createClickSwallower,
@@ -9,39 +8,14 @@ import {
   supportsPopover,
 } from '../../ui/popover.js';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Ellipsis, X } from 'lucide-react';
+import { Ellipsis } from 'lucide-react';
 import './composer-more.css';
 
-type Props = { selected: boolean; disabled: boolean; onChange: (value: boolean) => void };
-
-export function LoreResetChip({ selected, disabled, onChange }: Props) {
-  return selected ? (
-    <div className="composer-request-chips">
-      <button
-        type="button"
-        className="lore-reset-chip"
-        disabled={disabled}
-        aria-label={'조회 로어 다시 포함'}
-        onClick={() => onChange(false)}
-      >
-        {'조회 로어 제외'}
-        <X size={14} aria-hidden="true" />
-      </button>
-    </div>
-  ) : null;
-}
-
-export function ComposerMore({
-  selected,
-  disabled,
-  onChange,
-  children,
-}: Props & { children?: ReactNode }) {
+export function ComposerMore({ disabled, children }: { disabled: boolean; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null),
     trigger = useRef<HTMLButtonElement>(null),
-    panel = useRef<HTMLDivElement>(null),
-    choice = useRef<HTMLInputElement>(null);
+    panel = useRef<HTMLDivElement>(null);
   const clickSwallower = useRef<ReturnType<typeof createClickSwallower> | null>(null);
   if (!clickSwallower.current) clickSwallower.current = createClickSwallower();
   const id = useId();
@@ -59,7 +33,7 @@ export function ComposerMore({
         '.composer-extra-settings button, .composer-extra-settings select'
       ) ?? []),
     ].find((node) => !node.matches(':disabled') && node.checkVisibility());
-    (first ?? choice.current)?.focus();
+    first?.focus();
     const outside = (event: PointerEvent) => {
       clickSwallower.current?.disarm();
       const node = root.current;
@@ -139,18 +113,6 @@ export function ComposerMore({
               {children}
             </div>
           )}
-          <label className="composer-lore-toggle">
-            <span className="composer-lore-copy">{'다음 생성에서 조회 로어 제외'}</span>
-            <Switch
-              ref={choice}
-              checked={selected}
-              onChange={(event) => {
-                onChange(event.target.checked);
-                setOpen(false);
-                trigger.current?.focus();
-              }}
-            />
-          </label>
         </div>
       )}
     </div>

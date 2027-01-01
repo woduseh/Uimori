@@ -142,6 +142,7 @@ export type RunSnapshot = {
     inputTokenLimit?: number;
   };
   loreContext?: import('./lore-context.js').LoreContextSnapshot;
+  /** @deprecated 1.x compat only; UI toggle retired (v2.0 removal). */
   loreContextReset?: boolean;
   packageStart?: import('./package-start.js').PackageStartSnapshot;
   executionClock?: { iso: string; unix: number };
@@ -395,6 +396,7 @@ export type ReaderDetail = Omit<ChatDetail, 'runs' | 'attempts'> & {
     canChangePackageStart?: boolean;
     risuOnboarding?: import('./risu-onboarding.js').ReaderRisuOnboarding;
     isNativeWork?: boolean;
+    hasLoreDocuments?: boolean;
     hasNarrativeGraph?: boolean;
     workPresentation?: import('./native-work.js').ReaderWorkPresentation;
     workPresentationHash?: string;

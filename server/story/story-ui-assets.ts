@@ -65,6 +65,7 @@ export function resolveChatNativeWorkState(
   nativeWork: NativeWorkContent | null;
   hasLegacyRisuAttachment: boolean;
   isNativeWorkOnly: boolean;
+  hasLoreDocuments: boolean;
 } {
   const resolvedChat = chat ?? store.chat(chatId);
   const resolvedProfile = profile ?? store.profiles.get(chatId);
@@ -84,6 +85,7 @@ export function resolveChatNativeWorkState(
     nativeWork = tryLoadNativeWork(botAttachment?.id);
   }
   let hasLegacyRisuAttachment = false;
+  let hasLoreDocuments = Boolean(nativeWork?.work.documents?.length);
   if (nativeWork && resolvedProfile.packageAttachments?.length) {
     const extraRoots = [
       ...(nativeWork.work.modules ?? []).map((mod) => ({ ...mod, role: 'module' as const })),
@@ -95,6 +97,9 @@ export function resolveChatNativeWorkState(
       try {
         const resolved = resolvePackageModules(store.product, extraRoots, { latest: true });
         hasLegacyRisuAttachment = resolved.packages.some((pkg) => Boolean(pkg.nativeRisu));
+        if (!hasLoreDocuments) {
+          hasLoreDocuments = resolved.packages.some((pkg) => pkg.lore.length > 0);
+        }
       } catch {
         for (const attachment of extraRoots) {
           try {
@@ -112,6 +117,7 @@ export function resolveChatNativeWorkState(
     nativeWork,
     hasLegacyRisuAttachment,
     isNativeWorkOnly: Boolean(nativeWork) && !hasLegacyRisuAttachment,
+    hasLoreDocuments,
   };
 }
 

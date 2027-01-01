@@ -1,13 +1,16 @@
 import { isDeepStrictEqual } from 'node:util';
+import type { ContextPlan } from '../../core/context-plan.js';
 import type { LoreContextSnapshot, LoreDependency, RetainedLore } from '../../core/lore-context.js';
 import { sha256Hex } from '../../core/sha256.js';
-import type { Run, Source } from '../../core/types.js';
+import type { Run, RunSnapshot, Source } from '../../core/types.js';
 import type { Store } from '../store.js';
 
 export type LoreCompactionRetention = {
   dependencyKey: string;
   inputTokenLimit: number;
 };
+
+export type InheritedCompactionState = NonNullable<RunSnapshot['inheritedCompaction']>;
 
 // Older workspaces store the full ordered list. It is only compared, never replayed:
 // the next run builds its own dependencies from the current scene history.
@@ -23,6 +26,10 @@ function dependencyDigest(history: LoreDependency[]) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// 1. Lore Retention Persistence (per-chat latest state in `chat_lore_state`)
+// ---------------------------------------------------------------------------
+
 export function matchesRetainedHistory(context: RetainedContext, history: LoreDependency[]) {
   return context.dependencyDigest === undefined
     ? isDeepStrictEqual(context.dependencies, history)
@@ -34,7 +41,7 @@ export type LoreRetentionState = {
   sourceHash: string;
   context: RetainedContext;
   reads: RetainedLore[];
-  compacted?: import('../../core/context-plan.js').ContextPlan['compacted'];
+  compacted?: ContextPlan['compacted'];
   compaction?: LoreCompactionRetention;
 };
 
@@ -77,4 +84,42 @@ export function retainCompletedLore(
     .prepare(`INSERT INTO chat_lore_state(chat_id,source_id,body) VALUES(?,?,?)
     ON CONFLICT(chat_id) DO UPDATE SET source_id=excluded.source_id,body=excluded.body`)
     .run(run.chatId, source.id, JSON.stringify(body));
+}
+
+// ---------------------------------------------------------------------------
+// 2. Long-Context Compaction Boundary Inheritance
+//    Stored alongside lore state in `chat_lore_state` (same schema v36 table)
+//    so consecutive turns reuse the prefix-cache-friendly sliding-window cut.
+// ---------------------------------------------------------------------------
+
+export function compactionAdvanced(
+  snapshot: Pick<RunSnapshot, 'contextPlan'>,
+  retained: Pick<LoreRetentionState, 'compacted'> | undefined
+): boolean {
+  if (!retained) return false;
+  const compacted = snapshot.contextPlan?.compacted ?? [];
+  return compacted.length > (retained.compacted?.length ?? 0);
+}
+
+export function extractInheritedCompaction(
+  snapshot: Pick<RunSnapshot, 'readScope'>,
+  retained: Pick<LoreRetentionState, 'compacted' | 'compaction'> | undefined,
+  parentEligible: boolean
+): InheritedCompactionState | undefined {
+  if (
+    snapshot.readScope?.mode === 'flashback' ||
+    !parentEligible ||
+    !retained?.compacted ||
+    retained.compacted.length === 0
+  )
+    return undefined;
+  return {
+    compacted: structuredClone(retained.compacted),
+    ...(retained.compaction
+      ? {
+          dependencyKey: retained.compaction.dependencyKey,
+          inputTokenLimit: retained.compaction.inputTokenLimit,
+        }
+      : {}),
+  };
 }

@@ -53,6 +53,8 @@ Uimori는 개인 창작자가 한 번 만든 원고, 서사 그래프, 네이티
   - 입력창의 입력 번역 UI를 종료했어요(`1.x` HTTP API 호환만 유지). 저장된 사용자 요청 복사는 계속 유지해요.
 - **레거시 Risu 빈 자료 직접 생성 UI 및 에셋 지침 세부 제외 (`새 Risu 봇`, `excludedAssetGuidanceIds`, `GET /api/chats/:chatId/asset-guidance-targets`)**:
   - 서재의 빈 `새 Risu 봇` 생성 메뉴와 `excludedAssetGuidanceIds` 신규 선택 UI를 종료했어요(기존 제외 설정이 있는 채팅에서는 확인·해제 가능). Risu `.charx`/PNG/JSON/프리셋 가져오기·실행·편집·내보내기와 온보딩 가이드는 그대로 유지해요.
+- **요청별 조회 로어 비우기 토글 (`loreContextReset`) 및 고급 로어 수치 입력 3종 (`maxRetainedEntries`, `maxPinnedTokens`, `judgment.maxInputTokens`)**:
+  - 입력창의 `다음 생성에서 조회 로어 제외` 토글과 로어 정책 편집기의 세부 수치 3종 UI를 정리했어요. `1.x`에서는 기존 저장값·HTTP API·MCP `loreContextReset` 입력·과거 실행 상세 표시 호환을 유지하며, 로어 유지(`enabled`·`maxRetainedTokens`)·관련성 기준(`threshold`)·선택 한도(`maxSelectedTokens`)와 Risu `.risup` 프리픽스 캐시 고정은 그대로 동작해요.
 
 ## 사전 1.0(`0.x`) 호환성 참고
 
