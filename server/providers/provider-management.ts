@@ -29,12 +29,10 @@ export function managementImpact(
   const suggestionSettings = inputSuggestionSettings(store.db);
   const globalRoles = Object.entries({
     ...workspace.routes,
-    title: workspace.titleModel,
     inputSuggestion: suggestionSettings.modelSource === 'custom' ? suggestionSettings.model : null,
     selectionRevision: workspace.selectionRevisionModel,
     illustrationPrompt: workspace.illustrationPromptModel,
-    context: workspace.contextModel,
-    script: workspace.scriptModel ?? null,
+    auxiliary: workspace.auxiliaryModel ?? null,
   })
     .filter(([, ref]) => matches(ref))
     .map(([role]) => role);

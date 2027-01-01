@@ -53,6 +53,7 @@ export function updateGenerationPolicy(
         maxCalls: input.chat.maxCalls ?? current.maxCalls,
         storyUi: input.chat.storyUi ?? current.storyUi,
         storyUiStyle: input.chat.storyUiStyle ?? current.storyUiStyle,
+        autoTitle: input.chat.autoTitle ?? current.autoTitle,
         titleLanguage: input.chat.titleLanguage ?? current.titleLanguage,
         autoRefusalRetryEnabled:
           input.chat.autoRefusalRetryEnabled ?? current.autoRefusalRetryEnabled,

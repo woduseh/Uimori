@@ -139,10 +139,14 @@ export type ModelWorkspace = {
   judgmentPricing?: import('./judgment-settings.js').JudgmentPriceEntry[];
   mainJudgmentThreshold?: number;
   mainJudgmentEnabled?: boolean;
+  auxiliaryModel?: ModelRef | null;
+  /** @deprecated Unified into `auxiliaryModel` (scheduled for v2.0 removal). */
   titleModel?: ModelRef | null;
   selectionRevisionModel?: ModelRef | null;
   illustrationPromptModel?: ModelRef | null;
+  /** @deprecated Unified into `auxiliaryModel` (scheduled for v2.0 removal). */
   contextModel?: ModelRef | null;
+  /** @deprecated Unified into `auxiliaryModel` (scheduled for v2.0 removal). */
   scriptModel?: ModelRef | null;
   revision: number;
   routes: Record<TaskModelRole, ModelRef | null>;
@@ -153,10 +157,14 @@ export type PromptWorkspace = {
   judgmentPricing?: import('./judgment-settings.js').JudgmentPriceEntry[];
   mainJudgmentThreshold?: number;
   mainJudgmentEnabled?: boolean;
+  auxiliaryModel?: ModelRef | null;
+  /** @deprecated Unified into `auxiliaryModel` (scheduled for v2.0 removal). */
   titleModel?: ModelRef | null;
   selectionRevisionModel?: ModelRef | null;
   illustrationPromptModel?: ModelRef | null;
+  /** @deprecated Unified into `auxiliaryModel` (scheduled for v2.0 removal). */
   contextModel?: ModelRef | null;
+  /** @deprecated Unified into `auxiliaryModel` (scheduled for v2.0 removal). */
   scriptModel?: ModelRef | null;
   modelRoutes: Record<TaskModelRole, ModelRef | null>;
   revision: number;
@@ -170,6 +178,7 @@ export const MODEL_ROLES = [
   'main',
   'translation',
   'inputSuggestion',
+  'auxiliary',
   'script',
   'context',
   'selectionRevision',
@@ -179,6 +188,12 @@ export const MODEL_ROLES = [
 ] as const;
 export type ModelRole = (typeof MODEL_ROLES)[number];
 export type WorkspaceModelRole = Exclude<ModelRole, 'illustration' | 'inputSuggestion'>;
+export function resolveAuxiliaryModel(
+  workspace: Pick<PromptWorkspace, 'auxiliaryModel' | 'scriptModel' | 'contextModel' | 'titleModel'>
+): ModelRef | null {
+  if (workspace.auxiliaryModel !== undefined) return workspace.auxiliaryModel;
+  return workspace.scriptModel ?? workspace.contextModel ?? workspace.titleModel ?? null;
+}
 export function workspaceModelRef(
   workspace: PromptWorkspace,
   role: WorkspaceModelRole
@@ -188,12 +203,20 @@ export function workspaceModelRef(
       return workspace.selectionRevisionModel ?? null;
     case 'illustrationPrompt':
       return workspace.illustrationPromptModel ?? null;
+    case 'auxiliary':
+      return resolveAuxiliaryModel(workspace);
     case 'context':
-      return workspace.contextModel ?? null;
+      return workspace.auxiliaryModel !== undefined
+        ? workspace.auxiliaryModel
+        : (workspace.contextModel ?? null);
     case 'script':
-      return workspace.scriptModel ?? null;
+      return workspace.auxiliaryModel !== undefined
+        ? workspace.auxiliaryModel
+        : (workspace.scriptModel ?? null);
     case 'title':
-      return workspace.titleModel ?? null;
+      return workspace.auxiliaryModel !== undefined
+        ? workspace.auxiliaryModel
+        : (workspace.titleModel ?? null);
     default:
       return workspace.modelRoutes[role];
   }
@@ -265,11 +288,17 @@ export type ChatProfile = {
 export type ProfileSnapshot = ChatProfile & {
   variableState?: import('./chat-variables.js').ChatVariableState;
   chatOptions?: import('./chat-options.js').ChatOptionResolution;
+  auxiliaryModel?: ModelSnapshot;
+  auxiliaryModelUnavailable?: true;
+  /** @deprecated Unified into `auxiliaryModel` (retained optional for 1.x stored snapshots). */
   contextModel?: ModelSnapshot;
+  /** @deprecated Unified into `auxiliaryModelUnavailable` (retained optional for 1.x stored snapshots). */
   contextModelUnavailable?: true;
   selectionRevisionModel?: ModelSnapshot;
   selectionRevisionModelUnavailable?: true;
+  /** @deprecated Unified into `auxiliaryModel` (retained optional for 1.x stored snapshots). */
   scriptModel?: ModelSnapshot;
+  /** @deprecated Unified into `auxiliaryModelUnavailable` (retained optional for 1.x stored snapshots). */
   scriptModelUnavailable?: true;
   prompts?: Partial<Record<PromptRole, ContentRef | null>>;
   promptControls?: Record<string, import('./risu-prompt.js').ChatPromptControls>;
@@ -280,6 +309,23 @@ export type ProfileSnapshot = ChatProfile & {
   models: Partial<Record<TaskRole, ModelSnapshot>>;
   promptPresets?: Partial<Record<PromptRole, PromptPreset>>;
 };
+export function profileAuxiliaryModel(
+  profile?: Pick<ProfileSnapshot, 'auxiliaryModel' | 'scriptModel' | 'contextModel'>
+): ModelSnapshot | undefined {
+  return profile?.auxiliaryModel ?? profile?.scriptModel ?? profile?.contextModel;
+}
+export function profileAuxiliaryModelUnavailable(
+  profile?: Pick<
+    ProfileSnapshot,
+    'auxiliaryModelUnavailable' | 'scriptModelUnavailable' | 'contextModelUnavailable'
+  >
+): boolean {
+  return Boolean(
+    profile?.auxiliaryModelUnavailable ??
+      profile?.scriptModelUnavailable ??
+      profile?.contextModelUnavailable
+  );
+}
 export type Asset = {
   packageOwner?: {
     id: string;

@@ -359,12 +359,28 @@ export function ChatGenerationDefaults() {
                 />
               </span>
             </label>
+            <label className="settings-row settings-row-toggle">
+              <span className="settings-row-copy">
+                <SettingLabel name="autoTitle" />
+                <small>{'새 채팅의 첫 응답이 끝나면 보조 모델로 제목을 자동으로 지어요.'}</small>
+              </span>
+              <span className="settings-row-control">
+                <Switch
+                  aria-label={'채팅 제목 자동 생성'}
+                  checked={defaults.autoTitle}
+                  onChange={(event) =>
+                    void savePatch({ chat: { autoTitle: event.target.checked } })
+                  }
+                />
+              </span>
+            </label>
             <label className="settings-row">
               <span className="settings-row-copy">
                 <SettingLabel name="titleLanguage" />
               </span>
               <select
                 aria-label={'자동 제목 언어'}
+                disabled={!defaults.autoTitle}
                 value={defaults.titleLanguage}
                 onChange={(event) =>
                   void savePatch({

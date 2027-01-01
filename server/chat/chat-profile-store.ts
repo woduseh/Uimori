@@ -335,12 +335,10 @@ export class ChatProfileStore {
       }
     }
     const frozen = freezeCurrentPrompts(workspace);
-    const contextRef = workspaceModelRef(workspace, 'context');
+    const auxiliaryRef = workspaceModelRef(workspace, 'auxiliary');
     const selectionRevisionRef = workspaceModelRef(workspace, 'selectionRevision');
-    const scriptRef = workspaceModelRef(workspace, 'script');
-    const contextModel = this.optionalModel(contextRef);
+    const auxiliaryModel = this.optionalModel(auxiliaryRef);
     const selectionRevisionModel = this.optionalModel(selectionRevisionRef);
-    const scriptModel = this.optionalModel(scriptRef);
     const profile: ProfileSnapshot = {
       ...p,
       routes,
@@ -349,14 +347,12 @@ export class ChatProfileStore {
         ? { packages: [incoming] }
         : resolvePackageProfile(this.store.product, p, { forSnapshot: true })),
       ...frozen,
-      ...(contextModel ? { contextModel } : {}),
-      ...(contextRef && !contextModel ? { contextModelUnavailable: true as const } : {}),
+      ...(auxiliaryModel ? { auxiliaryModel } : {}),
+      ...(auxiliaryRef && !auxiliaryModel ? { auxiliaryModelUnavailable: true as const } : {}),
       ...(selectionRevisionModel ? { selectionRevisionModel } : {}),
       ...(selectionRevisionRef && !selectionRevisionModel
         ? { selectionRevisionModelUnavailable: true as const }
         : {}),
-      ...(scriptModel ? { scriptModel } : {}),
-      ...(scriptRef && !scriptModel ? { scriptModelUnavailable: true as const } : {}),
     };
     for (const preset of Object.values(profile.promptPresets ?? {}))
       if (!isNativePromptProgram(preset.program) && preset.program.nativeRisuPreset)

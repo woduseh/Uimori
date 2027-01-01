@@ -16,11 +16,9 @@ export function modelWorkspacePatch(
   }
   if (Object.keys(routes).length > 0) update.routes = routes;
   for (const key of [
-    'titleModel',
+    'auxiliaryModel',
     'selectionRevisionModel',
     'illustrationPromptModel',
-    'contextModel',
-    'scriptModel',
   ] as const) {
     if (draft[key]?.id !== base[key]?.id) {
       update[key] = draft[key] ?? null;

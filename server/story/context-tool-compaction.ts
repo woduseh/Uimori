@@ -11,7 +11,7 @@ import {
   type Json,
   type ProviderRequest,
 } from '../../core/transport.js';
-import type { Connection } from '../../core/product.js';
+import { profileAuxiliaryModel, type Connection } from '../../core/product.js';
 import type { RunSnapshot, ToolEvent, Usage } from '../../core/types.js';
 import { measureProviderRequest } from '../execution/main-request.js';
 import type { MainHooks } from '../execution/model-runner.js';
@@ -94,8 +94,8 @@ export async function compactToolReads(
 ): Promise<ToolEvent[]> {
   const reads = events.filter(compactableRead);
   if (!reads.length) throw new Error('CONTEXT_TOOL_RESULTS_TOO_LARGE');
-  const target = snapshot.profile?.contextModel;
-  if (!target || target.enabled === false) throw new Error('MODEL_REQUIRED:context');
+  const target = profileAuxiliaryModel(snapshot.profile);
+  if (!target || target.enabled === false) throw new Error('MODEL_REQUIRED:auxiliary');
   const last = reads.at(-1)!;
   const references = Array.from(
     new Map(

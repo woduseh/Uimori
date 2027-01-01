@@ -130,11 +130,9 @@ export function ModelWorkspaceEditor({
               revision: workspace.revision,
               judgment: workspace.judgment ?? DEFAULT_JUDGMENT_SELECTION,
               judgmentPricing: workspace.judgmentPricing ?? [],
-              titleModel: workspace.titleModel ?? null,
+              auxiliaryModel: workspace.auxiliaryModel ?? null,
               selectionRevisionModel: workspace.selectionRevisionModel ?? null,
               illustrationPromptModel: workspace.illustrationPromptModel ?? null,
-              contextModel: workspace.contextModel ?? null,
-              scriptModel: workspace.scriptModel ?? null,
               routes: workspace.modelRoutes,
               mainJudgmentEnabled: workspace.mainJudgmentEnabled === true,
               mainJudgmentThreshold: workspace.mainJudgmentThreshold ?? 0.9,
@@ -413,17 +411,11 @@ export function ModelWorkspaceEditor({
               (ref) => change({ ...draft, illustrationPromptModel: ref }),
               '삽화 장면 기획 및 프롬프트 작성용'
             )}
-            {selector('context', draft.contextModel ?? null, (ref) =>
-              change({ ...draft, contextModel: ref })
-            )}
-            {selector('title', draft.titleModel ?? null, (ref) =>
-              change({ ...draft, titleModel: ref })
-            )}
             {selector(
-              'script',
-              draft.scriptModel ?? null,
-              (ref) => change({ ...draft, scriptModel: ref }),
-              '작품 스크립트(askAux), 카드 Lua, 삽화 인물 외형 추출용'
+              'auxiliary',
+              draft.auxiliaryModel ?? null,
+              (ref) => change({ ...draft, auxiliaryModel: ref }),
+              '채팅과 장면 제목, 도구 결과 정리, 작품 스크립트(askAux), 카드 Lua, 인물 외형 추출, 웹 검색 폴백용'
             )}
             {(() => {
               const effective =

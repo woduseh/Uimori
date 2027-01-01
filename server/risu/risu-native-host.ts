@@ -1,3 +1,4 @@
+import { profileAuxiliaryModel, profileAuxiliaryModelUnavailable } from '../../core/product.js';
 import { modelRequestFields } from '../../core/model-request-fields.js';
 import { generationWithDefaultAutomaticCache } from '../../core/model-capabilities.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
@@ -27,10 +28,12 @@ export function nativeScriptModel(
 ) {
   if (method !== 'axLLM') return snapshot.profile?.models.main;
   if (mode === 'memory')
-    return snapshot.profile?.contextModelUnavailable ? undefined : snapshot.profile?.contextModel;
+    return profileAuxiliaryModelUnavailable(snapshot.profile)
+      ? undefined
+      : profileAuxiliaryModel(snapshot.profile);
   if (mode === 'translate') return snapshot.profile?.models.translation;
-  if (snapshot.profile?.scriptModelUnavailable) return undefined;
-  return snapshot.profile?.scriptModel ?? snapshot.profile?.models.main;
+  if (profileAuxiliaryModelUnavailable(snapshot.profile)) return undefined;
+  return profileAuxiliaryModel(snapshot.profile) ?? snapshot.profile?.models.main;
 }
 export function validateNativeScriptAttempt(snapshot: RunSnapshot, wire: WireRecord): void {
   const attribution = wire.nativeScript;
@@ -89,8 +92,8 @@ export function createNativeRisuHost(
     if (!target) {
       const unavailable =
         method === 'axLLM' &&
-        ((mode === 'memory' && snapshot.profile?.contextModelUnavailable) ||
-          (mode === 'otherAx' && snapshot.profile?.scriptModelUnavailable));
+        (mode === 'memory' || mode === 'otherAx') &&
+        profileAuxiliaryModelUnavailable(snapshot.profile);
       return {
         success: false,
         result: `Error: RISU_NATIVE_MODEL_${unavailable ? 'UNAVAILABLE' : 'REQUIRED'}:${mode ?? 'main'}`,

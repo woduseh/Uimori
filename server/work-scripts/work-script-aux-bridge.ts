@@ -207,9 +207,8 @@ export function createWorkScriptAuxBridge(
       return { ok: false, error: 'SCRIPT_AUX_CALL_LIMIT' };
     }
     const workspace = promptWorkspace(store);
-    // Dedicated auxiliary model ONLY: scriptModel -> contextModel; NEVER falls back to main!
-    const selectedRef =
-      workspaceModelRef(workspace, 'script') ?? workspaceModelRef(workspace, 'context');
+    // Dedicated auxiliary model ONLY; NEVER falls back to main!
+    const selectedRef = workspaceModelRef(workspace, 'auxiliary');
     if (!selectedRef) {
       return { ok: false, error: 'SCRIPT_AUX_MODEL_UNAVAILABLE' };
     }

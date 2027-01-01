@@ -26,6 +26,7 @@ export type ChatGenerationDefaults = {
   maxCalls: number;
   storyUi: boolean;
   storyUiStyle: StoryUiStyleSetting;
+  autoTitle: boolean;
   titleLanguage: TitleLanguage;
   autoRefusalRetryEnabled: boolean;
   autoRefusalMaxRetries: number;
@@ -42,6 +43,7 @@ export const DEFAULT_CHAT_GENERATION_DEFAULTS: Readonly<ChatGenerationDefaults> 
   maxCalls: 8,
   storyUi: false,
   storyUiStyle: 'auto',
+  autoTitle: true,
   titleLanguage: 'ko',
   autoRefusalRetryEnabled: true,
   autoRefusalMaxRetries: 2,

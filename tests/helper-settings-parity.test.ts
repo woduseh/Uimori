@@ -63,12 +63,27 @@ test('settings_manage accepts canonical selectionRevisionModel key and rejects r
   const result = await read();
   for (const models of [result.global.models, result.chat.effective.models]) {
     expect(models.selectionRevision).toMatchObject({ id: modelId });
+    expect(models.auxiliary).toMatchObject({ id: modelId });
     expect(models).not.toHaveProperty('helper');
   }
   expect(managementImpact(store.product, 'model', modelId).globalRoles.sort()).toEqual([
-    'script',
+    'auxiliary',
     'selectionRevision',
   ]);
+  expect(
+    await settings(store, { action: 'update', setting: 'global.auxiliaryModel', value: null })
+  ).toMatchObject({
+    setting: 'global.auxiliaryModel',
+    value: null,
+  });
+  expect((await read()).global.models.auxiliary).toBeNull();
+  expect(
+    await settings(store, { action: 'update', setting: 'newChat.autoTitle', value: false })
+  ).toMatchObject({
+    setting: 'newChat.autoTitle',
+    value: false,
+  });
+  expect((await read()).newChat.autoTitle).toBe(false);
 });
 
 test('chat.botAssets distinguishes inherited and explicit values and supports reset in batches', async () => {

@@ -41,7 +41,7 @@ import { judgmentRuntime, assertJudgmentRuntimeWire } from './judgment-runtime.j
 import { judgeMainRefusal, mainJudgmentInput, validateMainJudgmentWire } from './main-judgment.js';
 import { hasNativeEditRequestHook } from '../../core/creative-preset.js';
 import { resolveMainWebSearchTarget } from '../../core/web-search.js';
-import { isBatchProtocol } from '../../core/product.js';
+import { isBatchProtocol, profileAuxiliaryModel } from '../../core/product.js';
 import { SEMANTIC_PROMPT_IR_VERSION } from '../../core/semantic-prompt-ir.js';
 import {
   hasBatchAttempt,
@@ -265,7 +265,7 @@ export function createRunExecutor({
             }
             const target =
               wire.role === 'context'
-                ? run.snapshot.profile?.contextModel
+                ? profileAuxiliaryModel(run.snapshot.profile)
                 : wire.webSearch
                   ? resolveMainWebSearchTarget(run.snapshot.profile)
                   : run.snapshot.profile?.models.main;

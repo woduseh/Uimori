@@ -128,10 +128,8 @@ export function illustrationProfileExtractorRoutes(
       store.chat(chatId);
       const workspace = promptWorkspace(store);
       const selected =
-        workspaceModelRef(workspace, 'script') ??
-        workspaceModelRef(workspace, 'context') ??
-        workspaceModelRef(workspace, 'main');
-      if (!selected) throw new AppError(409, 'MODEL_REQUIRED', { role: 'script' });
+        workspaceModelRef(workspace, 'auxiliary') ?? workspaceModelRef(workspace, 'main');
+      if (!selected) throw new AppError(409, 'MODEL_REQUIRED', { role: 'auxiliary' });
       const model = store.product.modelSnapshot(selected.id, 'script');
 
       const resolved = resolvePackageProfile(store.product, store.profiles.get(chatId));

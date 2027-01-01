@@ -40,6 +40,9 @@ Uimori는 개인 창작자가 한 번 만든 원고, 서사 그래프, 네이티
   - `1.x`에서는 과거 원고와 대화 기록에 남아 있는 구형 `<a2ui>` 블록을 읽기 전용 폴백으로 계속 표시해요. 신규 생성과 편집은 `<story-ui>` 형식을 사용해 주세요.
 - **`jobs.kind = 'status' | 'image'` 과거 작업 행 읽기 분기 (`server/db/schema-ddl.ts`, `attempts` 과거 사용량 집계 `'legacy-status'`)**:
   - `1.x`에서는 이전 버전 DB에 남아 있는 `status`·`image` 작업 행의 스키마 제약과 호출 사용량 합계(`'legacy-status'`)를 무손실로 유지·집계해요. `v2.0`에서 스키마와 과거 행 분기를 정리할 예정이에요.
+- **분리된 경량 보조 모델 슬롯 별칭 (`titleModel` · `contextModel` · `scriptModel`, MCP `global.titleModel` · `global.contextModel` · `global.scriptModel`, 스냅샷 `profile.contextModel` · `profile.scriptModel`)**:
+  - 기존 세 역할은 단일 **보조 모델**(`auxiliaryModel`, `global.auxiliaryModel`)으로 통합되었고, 채팅 제목 자동 생성 여부는 `newChat.autoTitle` 토글로 분리됐어요.
+  - `1.x`에서는 시작 시 자동 이관(`scriptModel ?? contextModel ?? titleModel → auxiliaryModel`; 기존에 `titleModel`만 비어 있던 작업실은 `autoTitle: false`로 보존)과 구 API·MCP·스냅샷 필드 읽기 호환을 유지하며, `v2.0`에서 구 별칭을 제거할 예정이에요.
 
 ## 사전 1.0(`0.x`) 호환성 참고
 

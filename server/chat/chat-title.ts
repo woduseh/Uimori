@@ -67,7 +67,11 @@ export class ChatTitleService {
     );
   }
   enroll(chatId: string) {
-    if (workspaceModelRef(promptWorkspace(this.store), 'title') && !this.has(chatId, 'eligible'))
+    if (
+      chatGenerationDefaults(this.store.db).autoTitle &&
+      workspaceModelRef(promptWorkspace(this.store), 'auxiliary') &&
+      !this.has(chatId, 'eligible')
+    )
       this.store.event(chatId, 'chat.title.eligible', 'ko');
   }
   cancel(chatId: string) {
@@ -117,7 +121,9 @@ export class ChatTitleService {
     let attempt: string | undefined;
     let result: ProviderResult | undefined;
     try {
-      const ref = workspaceModelRef(promptWorkspace(this.store), 'title');
+      const defaults = chatGenerationDefaults(this.store.db);
+      if (!defaults.autoTitle) throw new ProviderContractError('TITLE_AUTO_DISABLED');
+      const ref = workspaceModelRef(promptWorkspace(this.store), 'auxiliary');
       if (!ref) throw new ProviderContractError('TITLE_MODEL_UNSET');
       const model = structuredClone(this.store.product.available('model', ref.id));
       const connection = structuredClone(
@@ -143,7 +149,7 @@ export class ChatTitleService {
         this.store.product.authorize(connection);
       };
       authorize();
-      const titleLanguage = chatGenerationDefaults(this.store.db).titleLanguage;
+      const titleLanguage = defaults.titleLanguage;
       const languagePhrase =
         titleLanguage === 'story'
           ? "in the story's primary language (defaulting to Korean if unclear)"

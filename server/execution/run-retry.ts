@@ -46,6 +46,9 @@ function judgmentRecoverySnapshot({
     profile: {
       ...profile,
       models,
+      ...(profile.auxiliaryModel
+        ? { auxiliaryModel: withoutEvaluationTools(profile.auxiliaryModel) }
+        : {}),
       ...(profile.contextModel
         ? { contextModel: withoutEvaluationTools(profile.contextModel) }
         : {}),

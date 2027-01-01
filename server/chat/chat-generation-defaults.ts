@@ -21,6 +21,7 @@ export function chatGenerationDefaults(db: DatabaseSync): ChatGenerationDefaults
   return {
     ...DEFAULT_CHAT_GENERATION_DEFAULTS,
     ...stored,
+    autoTitle: stored.autoTitle !== false,
     titleLanguage: stored.titleLanguage === 'story' ? 'story' : 'ko',
     partialRefusalPolicy: isPartialRefusalPolicy(stored.partialRefusalPolicy)
       ? stored.partialRefusalPolicy
@@ -62,6 +63,7 @@ export function saveChatGenerationDefaults(
       maxCalls: values.maxCalls,
       storyUi: values.storyUi,
       storyUiStyle: values.storyUiStyle,
+      autoTitle: values.autoTitle ?? previous.autoTitle,
       titleLanguage: values.titleLanguage ?? previous.titleLanguage,
       autoRefusalRetryEnabled: values.autoRefusalRetryEnabled,
       autoRefusalMaxRetries: values.autoRefusalMaxRetries,
