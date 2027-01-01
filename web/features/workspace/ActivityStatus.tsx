@@ -230,11 +230,10 @@ export function ActivityStatus({
     expanded.toSorted((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
   const connectionIssue = !connected && running.length > 0;
   if (!candidates.length) return null;
-  const hasIssue =
-    connectionIssue ||
-    (item
-      ? !active(item.status) && !success(item.status)
-      : candidates.some((candidate) => !active(candidate.status) && !success(candidate.status)));
+  const hasTaskIssue = item
+    ? !active(item.status) && !success(item.status)
+    : candidates.some((candidate) => !active(candidate.status) && !success(candidate.status));
+  const hasIssue = connectionIssue || hasTaskIssue;
   const tone = connectionIssue
     ? 'uncertain'
     : hasIssue
@@ -270,8 +269,13 @@ export function ActivityStatus({
   const issueSelected = !!item && !active(item.status) && !success(item.status);
   const openCurrentTasks = () => {
     const target = item ?? candidates[0];
-    const filter: TaskHistoryFilter =
-      issueSelected || hasIssue ? 'issue' : running.length > 0 ? 'running' : 'all';
+    const filter: TaskHistoryFilter = connectionIssue
+      ? 'running'
+      : issueSelected || hasTaskIssue
+        ? 'issue'
+        : running.length > 0
+          ? 'running'
+          : 'all';
     const focusTask: FocusedTaskTarget | undefined = target
       ? {
           kind: target.kind,

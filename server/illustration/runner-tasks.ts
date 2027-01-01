@@ -89,9 +89,18 @@ export async function runStoryboardPlanTask(
     const novelaiModel = input.novelai ? novelAIEffectiveModel(input.novelai) : undefined;
     const allowSkip = context.allowSkip || input.plan.existingTargets.length > 0;
     const planInput = input.plan;
+    const blockedSplitModelIds = new Set<string>(diagnostic.refusedModelIds ?? []);
+    const markBlockedSplitModel = (modelId: string) => {
+      if (blockedSplitModelIds.has(modelId)) return;
+      blockedSplitModelIds.add(modelId);
+      diagnostic.refusedModelIds = [...blockedSplitModelIds];
+    };
+    const resolveSplitModel = (activeModel: ModelSnapshot): ModelSnapshot => {
+      const configured = input.storyboardFallbackModel;
+      return configured && !blockedSplitModelIds.has(configured.id) ? configured : activeModel;
+    };
     const planWithModel = async (
-      activeModel: ModelSnapshot,
-      splitModelOverride?: ModelSnapshot
+      activeModel: ModelSnapshot
     ): Promise<
       | {
           ok: true;
@@ -132,6 +141,7 @@ export async function runStoryboardPlanTask(
       }
       const reason = outcome.refusalReason ?? outcome.status.toUpperCase();
       const inputBlocked = INPUT_BLOCK_REFUSALS.has(outcome.refusalReason ?? '');
+      if (inputBlocked) markBlockedSplitModel(activeModel.id);
       const canSplitFallback =
         !inputBlocked &&
         (outcome.status === 'partial' ||
@@ -201,8 +211,8 @@ export async function runStoryboardPlanTask(
             visualCanon: partial.visualCanon,
           },
         ];
-        const splitModel = splitModelOverride ?? input.storyboardFallbackModel ?? activeModel;
-        if (remaining > 0 && canSplitFallback) {
+        const splitModel = resolveSplitModel(activeModel);
+        if (remaining > 0 && canSplitFallback && !blockedSplitModelIds.has(splitModel.id)) {
           hooks.signal.throwIfAborted();
           const mergedExisting = [
             ...planInput.existingTargets,
@@ -262,19 +272,27 @@ export async function runStoryboardPlanTask(
                 continuedTargetsCount = continued.targets.length;
                 parts.push(continued);
               }
-            } else if (contOutcome.text.trim()) {
-              const contPartial = parsePartialStoryboard(
-                contOutcome.text,
-                blocks,
-                remaining,
-                promptMode,
-                mergedExisting,
-                undefined,
-                { novelaiModel }
-              );
-              if (contPartial.targets.length) {
-                continuedTargetsCount = contPartial.targets.length;
-                parts.push(contPartial);
+            } else {
+              if (
+                contOutcome.status === 'refused' ||
+                INPUT_BLOCK_REFUSALS.has(contOutcome.refusalReason ?? '')
+              ) {
+                markBlockedSplitModel(splitModel.id);
+              }
+              if (contOutcome.text.trim()) {
+                const contPartial = parsePartialStoryboard(
+                  contOutcome.text,
+                  blocks,
+                  remaining,
+                  promptMode,
+                  mergedExisting,
+                  undefined,
+                  { novelaiModel }
+                );
+                if (contPartial.targets.length) {
+                  continuedTargetsCount = contPartial.targets.length;
+                  parts.push(contPartial);
+                }
               }
             }
           } catch (error) {
@@ -310,73 +328,78 @@ export async function runStoryboardPlanTask(
         };
       }
       if (canSplitFallback) {
-        hooks.signal.throwIfAborted();
-        const splitModel = splitModelOverride ?? input.storyboardFallbackModel ?? activeModel;
-        const splitRequest = storyboardRequest(
-          splitModel,
-          context,
-          source,
-          { ...planInput, generator: input.generator, promptMode, omitPrompts: true },
-          lowEffortGenerationFromModel(splitModel, splitModel.connection.protocol)
-        );
-        const splitOutcome = await ctx.executeIllustrationText(
-          splitModel,
-          splitRequest,
-          undefined,
-          {
-            disableTools: true,
-          }
-        );
-        let splitBoard: IllustrationStoryboard;
-        if (splitOutcome.kind === 'completed') {
-          splitBoard = parseStoryboard(
-            splitOutcome.text,
-            blocks,
-            planInput.maxTargets,
-            promptMode,
-            allowSkip,
-            planInput.existingTargets,
-            undefined,
-            planInput.minTargets,
-            { novelaiModel, allowPromptless: true }
+        const splitModel = resolveSplitModel(activeModel);
+        if (!blockedSplitModelIds.has(splitModel.id)) {
+          hooks.signal.throwIfAborted();
+          const splitRequest = storyboardRequest(
+            splitModel,
+            context,
+            source,
+            { ...planInput, generator: input.generator, promptMode, omitPrompts: true },
+            lowEffortGenerationFromModel(splitModel, splitModel.connection.protocol)
           );
-        } else {
-          const splitPartial = parsePartialStoryboard(
-            splitOutcome.text,
-            blocks,
-            planInput.maxTargets,
-            promptMode,
-            planInput.existingTargets,
+          const splitOutcome = await ctx.executeIllustrationText(
+            splitModel,
+            splitRequest,
             undefined,
-            { novelaiModel }
+            {
+              disableTools: true,
+            }
           );
-          if (!splitPartial.targets.length) {
-            return {
-              ok: false,
-              outcome: splitOutcome,
-              refused: outcome.status === 'refused' || splitOutcome.status === 'refused',
-              inputBlocked:
-                inputBlocked || INPUT_BLOCK_REFUSALS.has(splitOutcome.refusalReason ?? ''),
-              splitAttemptedModelId: splitModel.id,
+          let splitBoard: IllustrationStoryboard;
+          if (splitOutcome.kind === 'completed') {
+            splitBoard = parseStoryboard(
+              splitOutcome.text,
+              blocks,
+              planInput.maxTargets,
+              promptMode,
+              allowSkip,
+              planInput.existingTargets,
+              undefined,
+              planInput.minTargets,
+              { novelaiModel, allowPromptless: true }
+            );
+          } else {
+            const splitPartial = parsePartialStoryboard(
+              splitOutcome.text,
+              blocks,
+              planInput.maxTargets,
+              promptMode,
+              planInput.existingTargets,
+              undefined,
+              { novelaiModel }
+            );
+            if (!splitPartial.targets.length) {
+              markBlockedSplitModel(splitModel.id);
+              return {
+                ok: false,
+                outcome: splitOutcome,
+                refused: outcome.status === 'refused' || splitOutcome.status === 'refused',
+                inputBlocked:
+                  inputBlocked || INPUT_BLOCK_REFUSALS.has(splitOutcome.refusalReason ?? ''),
+                splitAttemptedModelId: splitModel.id,
+              };
+            }
+            splitBoard = {
+              heroIndex: splitPartial.heroIndex,
+              targets: splitPartial.targets,
+              ...(splitPartial.visualCanon?.length
+                ? { visualCanon: splitPartial.visualCanon }
+                : {}),
             };
           }
-          splitBoard = {
-            heroIndex: splitPartial.heroIndex,
-            targets: splitPartial.targets,
-            ...(splitPartial.visualCanon?.length ? { visualCanon: splitPartial.visualCanon } : {}),
+          return {
+            ok: true,
+            storyboard: splitBoard,
+            partialRecovery: {
+              reason,
+              salvagedTargets: 0,
+              continuedTargets: splitBoard.targets.length,
+              splitFallback: true,
+              ...(splitModel.id !== activeModel.id ? { fallbackModel: splitModel.modelId } : {}),
+            },
           };
         }
-        return {
-          ok: true,
-          storyboard: splitBoard,
-          partialRecovery: {
-            reason,
-            salvagedTargets: 0,
-            continuedTargets: splitBoard.targets.length,
-            splitFallback: true,
-            ...(splitModel.id !== activeModel.id ? { fallbackModel: splitModel.modelId } : {}),
-          },
-        };
       }
       return {
         ok: false,
@@ -386,38 +409,61 @@ export async function runStoryboardPlanTask(
       };
     };
 
-    const first = await planWithModel(model);
-    if (first.ok) {
-      storyboard = first.storyboard;
-      if (first.partialRecovery) {
-        diagnostic.partialRecovery = first.partialRecovery;
-        delete diagnostic.refusalReason;
-      }
+    const refusalFallback =
+      input.refusalFallbackModel && input.refusalFallbackModel.id !== model.id
+        ? input.refusalFallbackModel
+        : undefined;
+    const resumeFromRefusalFallback =
+      diagnostic.partialRecovery?.refusalFallback === true && refusalFallback !== undefined;
+    if (resumeFromRefusalFallback) {
+      hooks.signal.throwIfAborted();
+      markBlockedSplitModel(model.id);
+      const primaryReason = diagnostic.partialRecovery!.reason;
+      const second = await planWithModel(refusalFallback);
+      if (!second.ok) ctx.throwInterrupted(second.outcome);
+      storyboard = second.storyboard;
+      diagnostic.partialRecovery = {
+        ...(second.partialRecovery ?? { reason: primaryReason }),
+        refusalFallback: true,
+        fallbackModel: second.partialRecovery?.fallbackModel ?? refusalFallback.modelId,
+      };
+      delete diagnostic.refusalReason;
+      delete diagnostic.refusedModelIds;
     } else {
-      const refusalFallback =
-        input.refusalFallbackModel && input.refusalFallbackModel.id !== model.id
-          ? input.refusalFallbackModel
-          : undefined;
-      const alreadyFailedOnFallback =
-        refusalFallback !== undefined && first.splitAttemptedModelId === refusalFallback.id;
-      if (first.refused && refusalFallback && !alreadyFailedOnFallback) {
-        hooks.signal.throwIfAborted();
-        const fallbackSplitModel =
-          first.inputBlocked && input.storyboardFallbackModel?.id === model.id
-            ? refusalFallback
-            : undefined;
-        const second = await planWithModel(refusalFallback, fallbackSplitModel);
-        if (!second.ok) ctx.throwInterrupted(second.outcome);
-        storyboard = second.storyboard;
-        const primaryReason = first.outcome.refusalReason ?? first.outcome.status.toUpperCase();
-        diagnostic.partialRecovery = {
-          ...(second.partialRecovery ?? { reason: primaryReason }),
-          refusalFallback: true,
-          fallbackModel: second.partialRecovery?.fallbackModel ?? refusalFallback.modelId,
-        };
-        delete diagnostic.refusalReason;
+      const first = await planWithModel(model);
+      if (first.ok) {
+        storyboard = first.storyboard;
+        if (first.partialRecovery) {
+          diagnostic.partialRecovery = first.partialRecovery;
+          delete diagnostic.refusalReason;
+        }
+        delete diagnostic.refusedModelIds;
       } else {
-        ctx.throwInterrupted(first.outcome);
+        const alreadyFailedOnFallback =
+          refusalFallback !== undefined &&
+          (first.splitAttemptedModelId === refusalFallback.id ||
+            blockedSplitModelIds.has(refusalFallback.id));
+        if (first.refused && refusalFallback && !alreadyFailedOnFallback) {
+          hooks.signal.throwIfAborted();
+          const primaryReason = first.outcome.refusalReason ?? first.outcome.status.toUpperCase();
+          diagnostic.partialRecovery = {
+            reason: primaryReason,
+            refusalFallback: true,
+            fallbackModel: refusalFallback.modelId,
+          };
+          const second = await planWithModel(refusalFallback);
+          if (!second.ok) ctx.throwInterrupted(second.outcome);
+          storyboard = second.storyboard;
+          diagnostic.partialRecovery = {
+            ...(second.partialRecovery ?? { reason: primaryReason }),
+            refusalFallback: true,
+            fallbackModel: second.partialRecovery?.fallbackModel ?? refusalFallback.modelId,
+          };
+          delete diagnostic.refusalReason;
+          delete diagnostic.refusedModelIds;
+        } else {
+          ctx.throwInterrupted(first.outcome);
+        }
       }
     }
   }

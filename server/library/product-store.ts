@@ -30,6 +30,15 @@ import {
 import { generationFromModel } from '../../core/model-capabilities.js';
 import { createDefaultRisuPrompt } from '../../core/prompt-defaults.js';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import {
+  MAX_JUDGMENT_PRICES,
+  judgmentPriceKey,
+  modelToJudgmentPricing,
+  type JudgmentPriceEntry,
+  type JudgmentPriceTarget,
+} from '../../core/judgment-settings.js';
+import { recordPromptWorkspaceUpdate } from './prompt-workspace-events.js';
 import type { Store } from '../store.js';
 import type { IllustrationPreset } from '../../core/illustration-presets.js';
 import type { Palette } from '../../core/theme-palettes.js';
@@ -649,37 +658,83 @@ export class ProductStore {
     };
     return { value: prepared, expectedRevision };
   }
+  private syncJudgmentModelWorkspaceInTransaction(saved: ModelPreset) {
+    if (!isJudgmentOnlyProtocol(saved.capabilityProtocol)) return;
+    if (saved.enabled === false) {
+      const anotherActive = this.all('model').some(
+        (item) =>
+          item.id !== saved.id &&
+          item.connectionId === saved.connectionId &&
+          item.modelId === saved.modelId &&
+          item.enabled !== false
+      );
+      if (anotherActive) return;
+    }
+    const wsRow = this.db.prepare('SELECT body FROM prompt_workspace WHERE id=1').get() as
+      | { body?: unknown }
+      | undefined;
+    if (!wsRow || typeof wsRow.body !== 'string') return;
+    const workspace = JSON.parse(wsRow.body) as {
+      judgment?: {
+        provider?: unknown;
+        connectionId?: unknown;
+        modelId?: unknown;
+        longContext?: unknown;
+      };
+      judgmentPricing?: JudgmentPriceEntry[];
+    };
+    let changed = false;
+    if (
+      workspace.judgment?.provider === 'typesafe-compatible' &&
+      workspace.judgment.connectionId === saved.connectionId &&
+      workspace.judgment.modelId === saved.modelId &&
+      (workspace.judgment.longContext === true) !== (saved.longContext === true)
+    ) {
+      workspace.judgment.longContext = saved.longContext === true;
+      changed = true;
+    }
+    const target: JudgmentPriceTarget = {
+      provider: 'typesafe-compatible',
+      connectionId: saved.connectionId,
+      modelId: saved.modelId,
+    };
+    const nextPricing = modelToJudgmentPricing(saved.pricing);
+    const currentEntries = Array.isArray(workspace.judgmentPricing)
+      ? workspace.judgmentPricing
+      : [];
+    const targetKey = judgmentPriceKey(target);
+    const existingEntry = currentEntries.find((entry) => judgmentPriceKey(entry) === targetKey);
+    if (!isDeepStrictEqual(existingEntry?.pricing, nextPricing)) {
+      const others = currentEntries.filter((entry) => judgmentPriceKey(entry) !== targetKey);
+      if (nextPricing) {
+        if (others.length < MAX_JUDGMENT_PRICES) {
+          workspace.judgmentPricing = [...others, { ...target, pricing: nextPricing }];
+          changed = true;
+        }
+      } else {
+        workspace.judgmentPricing = others;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.db
+        .prepare('UPDATE prompt_workspace SET body=? WHERE id=1')
+        .run(JSON.stringify(workspace));
+      recordPromptWorkspaceUpdate(this.db);
+    }
+  }
+  saveModel(value: ProductKindValue<'model'>, id?: string, expected?: number): ModelPreset {
+    return this.store.transaction(() => {
+      const saved = this.saveInTransaction('model', value, id, expected);
+      this.syncJudgmentModelWorkspaceInTransaction(saved);
+      return saved;
+    });
+  }
   model(value: unknown, id?: string) {
     return this.store.transaction(() => {
       const prepared = this.prepareModel(value, id);
       const saved = this.saveInTransaction('model', prepared.value, id, prepared.expectedRevision);
-      if (isJudgmentOnlyProtocol(saved.capabilityProtocol)) {
-        const wsRow = this.db.prepare('SELECT body FROM prompt_workspace WHERE id=1').get() as
-          | { body?: unknown }
-          | undefined;
-        if (wsRow && typeof wsRow.body === 'string') {
-          const workspace = JSON.parse(wsRow.body) as {
-            judgment?: {
-              provider?: unknown;
-              connectionId?: unknown;
-              modelId?: unknown;
-              longContext?: unknown;
-            };
-          };
-          if (
-            workspace.judgment?.provider === 'typesafe-compatible' &&
-            workspace.judgment.connectionId === saved.connectionId &&
-            workspace.judgment.modelId === saved.modelId &&
-            (workspace.judgment.longContext === true) !== (saved.longContext === true)
-          ) {
-            if (saved.longContext === true) workspace.judgment.longContext = true;
-            else workspace.judgment.longContext = false;
-            this.db
-              .prepare('UPDATE prompt_workspace SET body=? WHERE id=1')
-              .run(JSON.stringify(workspace));
-          }
-        }
-      }
+      this.syncJudgmentModelWorkspaceInTransaction(saved);
       return saved;
     });
   }

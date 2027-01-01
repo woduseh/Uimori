@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { CHAT_BACKUP_FORMAT, CHAT_BACKUP_VERSION } from '../core/chat-backup.js';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
@@ -22,7 +22,10 @@ import {
 } from '../server/db/narrative-frame-compat.js';
 import { freezeReservationSnapshot } from '../server/execution/reservation-snapshot.js';
 import { executeMcpTool } from '../server/helper/mcp-tools.js';
-import { createEntity } from '../server/library/narrative-graph-store.js';
+import { createEntity, createEpistemic } from '../server/library/narrative-graph-store.js';
+import { readerDetail } from '../server/chat/reader.js';
+import { storeImage } from '../server/illustration/image-storage.js';
+import { sha256Hex } from '../core/sha256.js';
 import { prepareNativeArchive } from '../server/library/native-transfer-archive.js';
 import { captureResourceBundle } from '../server/library/resource-bundle.js';
 import { uploadDirectory } from '../server/library/uploads.js';
@@ -522,5 +525,129 @@ describe('Unified scene context exclusion (chat_turn_frame.sceneOverrides -> sce
     expect(res2.isError, JSON.stringify(res2.body)).toBe(false);
     expect(readSceneContext(store.db, s1.id).sceneEnabled).toBe(false);
     expect(readSceneContext(store.db, s2.id).sceneEnabled).toBe(false);
+  });
+
+  test('toggling scene_context.scene_enabled increments _narrative_ledger_epoch and invalidates readerWorkPresentationCache', () => {
+    const store = openStore();
+    const tinyPng = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64'
+    );
+    const blobHash = sha256Hex(tinyPng);
+    storeImage(store.db, { hash: blobHash, mime: 'image/png', bytes: tinyPng });
+
+    const work = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: '캐시 무효화 검증 작품',
+      description: '',
+      work: {
+        ...createEmptyNativeWork(),
+        premiseMd: '전제',
+        worldMd: '세계',
+        images: [
+          {
+            id: 'secret_img',
+            title: '비밀 이미지',
+            description: '',
+            mime: 'image/png',
+            blobHash,
+            allowedUse: 'inline',
+          },
+        ],
+      },
+    }) as NativeWorkContent;
+    const { entity: hero } = createEntity(store, work.id, {
+      slug: 'hero',
+      kind: 'character',
+      name: '주인공',
+      summaryMd: '화자',
+    });
+    const { epistemic: secret } = createEpistemic(store, work.id, {
+      slug: 'hidden-key',
+      title: '열쇠의 정체',
+      truthMd: '열쇠는 지하실로 통한다.',
+      defaultRevealed: false,
+      disclosurePolicy: 'strict',
+    });
+    const currentRev = store.product.stored('content', work.id).revision;
+    const updatedWork = store.product.content(
+      {
+        format: NATIVE_WORK_FORMAT,
+        kind: 'bot',
+        title: work.title,
+        description: '',
+        expectedRevision: currentRev,
+        work: {
+          ...work.work,
+          policy: {
+            perspective: { person: 'third', distance: 'limited', focalEntityId: hero.id },
+            context: { epistemicMode: 'strict' },
+          },
+          visuals: {
+            assets: {
+              secret_img: {
+                role: 'cg',
+                visibility: { kind: 'requires-secret', secretId: secret.id },
+              },
+            },
+          },
+        },
+      },
+      work.id
+    ) as NativeWorkContent;
+
+    const chat = store.createChat('캐시 무효화 채팅', { botId: updatedWork.id });
+    const s1 = completedSource(store, chat.id, '장면 1: 열쇠의 비밀을 깨달았다.');
+    completedSource(store, chat.id, '장면 2: 지하실 문 앞에 섰다.');
+    store.narrativeLedger.appendEvent(chat.id, {
+      sourceId: s1.id,
+      kind: 'epistemic',
+      op: 'assert',
+      origin: 'author',
+      payload: {
+        kind: 'epistemic',
+        epistemicId: secret.id,
+        holderEntityId: hero.id,
+        state: 'knows',
+      },
+    });
+
+    const listEventsSpy = vi.spyOn(store.narrativeLedger, 'listAncestryEvents');
+
+    // 1. First readerDetail misses readerWorkPresentationCache and computes visual catalog.
+    const before = readerDetail(store, chat.id, {}).reader;
+    expect(before.imageAliases?.secret_img).toBe(`/api/package-image-blobs/${blobHash}`);
+    expect(listEventsSpy).toHaveBeenCalledTimes(1);
+    const epochBefore = store.narrativeLedgerEpoch();
+
+    // 2. Repeated read with unchanged state hits readerWorkPresentationCache (no recomputation).
+    readerDetail(store, chat.id, {});
+    expect(listEventsSpy).toHaveBeenCalledTimes(1);
+
+    // 3. Disabling s1 in scene_context bumps _narrative_ledger_epoch and invalidates readerWorkPresentationCache.
+    updateSceneContext(store, s1.id, { expectedRevision: 0, sceneEnabled: false });
+    const epochAfterDisable = store.narrativeLedgerEpoch();
+    expect(epochAfterDisable).toBeGreaterThan(epochBefore);
+
+    const afterDisable = readerDetail(store, chat.id, {}).reader;
+    expect(listEventsSpy).toHaveBeenCalledTimes(2);
+    expect(afterDisable.presentationRevisions?.[s1.id]).not.toBe(
+      before.presentationRevisions?.[s1.id]
+    );
+
+    // 4. Subsequent read hits the refreshed cache entry.
+    readerDetail(store, chat.id, {});
+    expect(listEventsSpy).toHaveBeenCalledTimes(2);
+
+    // 5. Re-enabling s1 bumps _narrative_ledger_epoch again and invalidates the cache once more.
+    updateSceneContext(store, s1.id, { expectedRevision: 1, sceneEnabled: true });
+    expect(store.narrativeLedgerEpoch()).toBeGreaterThan(epochAfterDisable);
+    const afterRestore = readerDetail(store, chat.id, {}).reader;
+    expect(listEventsSpy).toHaveBeenCalledTimes(3);
+    expect(afterRestore.presentationRevisions?.[s1.id]).not.toBe(
+      afterDisable.presentationRevisions?.[s1.id]
+    );
+    expect(afterRestore.presentationRevisions?.[s1.id]?.split(':')[1]).toBe('0');
   });
 });

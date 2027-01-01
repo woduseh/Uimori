@@ -17,6 +17,7 @@ import {
   judgmentPriceFor,
   judgmentPriceKey,
   judgmentPriceTarget,
+  modelToJudgmentPricing,
   type ExternalJudgmentProvider,
   type JudgmentPriceEntry,
   type JudgmentPriceTarget,
@@ -175,19 +176,19 @@ export function ModelWorkspaceEditor({
           longContext: false,
         }
       : judgment;
-  const priceTarget = judgmentPriceTarget(
-    judgment.provider === 'typesafe'
-      ? judgment
-      : { ...displayJudgment, modelId: displayJudgment.modelId.trim() }
-  );
-  const priceKey = judgmentPriceKey(priceTarget);
+  const trimmedJudgmentModelId = displayJudgment.modelId.trim();
+  const canEditJudgmentPricing = Boolean(displayJudgment.connectionId && trimmedJudgmentModelId);
+  const priceTarget = canEditJudgmentPricing
+    ? judgmentPriceTarget({ ...displayJudgment, modelId: trimmedJudgmentModelId })
+    : null;
+  const priceKey = priceTarget ? judgmentPriceKey(priceTarget) : '';
   const judgmentPrices = judgmentPricesPayload(draft, priceKey);
   const edited = {
     ...draft,
     judgment:
       judgment.provider === 'typesafe'
         ? judgment
-        : { ...displayJudgment, modelId: displayJudgment.modelId.trim() },
+        : { ...displayJudgment, modelId: trimmedJudgmentModelId },
     judgmentPricing: draft.pricesEdited ? (judgmentPrices ?? []) : draft.judgmentPricing,
   };
   const update = modelWorkspacePatch(draft.base, edited);
@@ -205,9 +206,14 @@ export function ModelWorkspaceEditor({
   const judgmentConnectionModels = judgmentConnection
     ? library.models.filter((model) => model.connectionId === judgmentConnection.id)
     : [];
-  const matchedJudgmentModel = judgmentConnectionModels.find(
-    (model) => model.modelId === displayJudgment.modelId.trim()
-  );
+  const matchedJudgmentModel =
+    judgmentConnectionModels.find(
+      (model) => model.modelId === trimmedJudgmentModelId && model.enabled !== false
+    ) ?? judgmentConnectionModels.find((model) => model.modelId === trimmedJudgmentModelId);
+  const fallbackModelJudgmentPricing =
+    judgmentConnection?.protocol === 'typesafe-systemone-v1'
+      ? modelToJudgmentPricing(matchedJudgmentModel?.pricing)
+      : undefined;
   const judgmentModelSuggestions =
     displayJudgment.provider === 'typesafe-compatible'
       ? [
@@ -220,8 +226,7 @@ export function ModelWorkspaceEditor({
         ? [OFFICIAL_JUDGMENT_MODELS[displayJudgment.provider]]
         : [];
   const invalid =
-    judgmentPrices === null ||
-    (judgmentEdited && (!judgmentConnection || !displayJudgment.modelId.trim()));
+    judgmentPrices === null || (judgmentEdited && (!judgmentConnection || !trimmedJudgmentModelId));
   async function save() {
     if (!draft || workspaceAction.isRunning() || invalid) return false;
     if (!hasChanges) return true;
@@ -611,7 +616,8 @@ export function ModelWorkspaceEditor({
                       : '사용 가능한 연결 없음'}
                   </small>
                 ) : (
-                  judgment.provider === 'typesafe' && (
+                  displayJudgment.provider === 'typesafe-compatible' &&
+                  !displayJudgment.connectionId && (
                     <small>{'사용할 TypeSafe AI 또는 호환 연결을 선택해 주세요.'}</small>
                   )
                 )}
@@ -631,9 +637,14 @@ export function ModelWorkspaceEditor({
                         : [];
                       const matched =
                         nextModels.find(
+                          (model) =>
+                            model.modelId === displayJudgment.modelId.trim() &&
+                            model.enabled !== false
+                        ) ??
+                        nextModels.find(
                           (model) => model.modelId === displayJudgment.modelId.trim()
                         ) ??
-                        nextModels.find((model) => model.enabled) ??
+                        nextModels.find((model) => model.enabled !== false) ??
                         nextModels[0];
                       changeJudgment({
                         ...displayJudgment,
@@ -772,20 +783,34 @@ export function ModelWorkspaceEditor({
                 />
               </div>
             </div>
-            <JudgmentPricingEditor
-              target={priceTarget}
-              value={draft.judgmentPriceDrafts[priceKey]?.draft ?? pricingDraft()}
-              onChange={(price) =>
-                change({
-                  ...draft,
-                  pricesEdited: true,
-                  judgmentPriceDrafts: {
-                    ...draft.judgmentPriceDrafts,
-                    [priceKey]: { target: priceTarget, draft: price },
-                  },
-                })
-              }
-            />
+            {priceTarget ? (
+              <JudgmentPricingEditor
+                target={priceTarget}
+                value={
+                  draft.judgmentPriceDrafts[priceKey]?.draft ??
+                  pricingDraft(fallbackModelJudgmentPricing)
+                }
+                onChange={(price) =>
+                  change({
+                    ...draft,
+                    pricesEdited: true,
+                    judgmentPriceDrafts: {
+                      ...draft.judgmentPriceDrafts,
+                      [priceKey]: { target: priceTarget, draft: price },
+                    },
+                  })
+                }
+              />
+            ) : (
+              <details className="model-pricing full" data-testid="judgment-pricing-editor">
+                <summary>{'요금과 추정 비용'}</summary>
+                <div className="model-pricing-body">
+                  <small>
+                    {'사용할 판단 연결과 모델 ID를 선택한 뒤 요금과 추정 비용을 설정할 수 있어요.'}
+                  </small>
+                </div>
+              </details>
+            )}
           </div>
         </details>
         {onOpenGeneration && (

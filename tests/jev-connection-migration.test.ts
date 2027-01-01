@@ -12,7 +12,17 @@ import {
 import { executeJudgment, type JudgmentRequest } from '../server/execution/judgment.js';
 import { judgmentRuntime } from '../server/execution/judgment-runtime.js';
 import { deleteLibraryItem } from '../server/library/library-deletion.js';
-import { judgmentSettings } from '../server/library/prompt-workspace.js';
+import {
+  judgmentSettings,
+  modelWorkspace,
+  updateModelWorkspace,
+} from '../server/library/prompt-workspace.js';
+import { updateModelParameters } from '../server/helper/helper-model-parameter-tools.js';
+import {
+  backfillModelPricing,
+  readModelPricing,
+  updateModelPricing,
+} from '../server/helper/helper-pricing-tools.js';
 import { createModelTestRunner } from '../server/providers/provider-model-test.js';
 import { assertModelSelection } from '../server/providers/provider-selection.js';
 import { backfillUnpricedJudgmentCalls } from '../server/providers/usage-backfill.js';
@@ -462,5 +472,278 @@ describe('legacy JEV to unified TypeSafe AI connection migration', () => {
     expect(backfill.unpricedCalls).toBe(1);
     expect(backfill.estimatedCalls).toBe(1);
     expect(backfill.addedUsd).toBeCloseTo(0.042, 6);
+  });
+
+  it('never implicitly routes unassigned judgment to a TypeSafe connection, blocks disabled/deleted presets, and honors preset timeoutMs', async () => {
+    const dbPath = createTempDbPath('jev-explicit-validation-');
+    const store = new Store(dbPath);
+    onTestFinished(() => store.close());
+
+    const tsConn = store.product.connection({
+      title: 'TypeSafe AI',
+      protocol: 'typesafe-systemone-v1',
+      endpoint: TYPESAFE_API_ENDPOINT,
+      apiKey: 'ts-explicit-key',
+      enabled: true,
+    });
+    const tsModel = store.product.model({
+      title: 'JEV',
+      connectionId: tsConn.id,
+      modelId: TYPESAFE_JUDGMENT_MODEL,
+      maxOutputTokens: 256,
+      temperature: null,
+      timeoutMs: 25,
+      enabled: true,
+    });
+
+    const sampleRequest: JudgmentRequest = {
+      state: { message: 'Lantern light.' },
+      questions: { relevant: { type: 'noul', instructions: 'Relevant?' } },
+    };
+    const send = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          model: TYPESAFE_JUDGMENT_MODEL,
+          answers: { relevant: { type: 'noul', noul: 0.7 } },
+          usage: { input_tokens: 100, output_tokens: 5 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    });
+
+    // 1. Without explicit judgment assignment, judgmentRuntime must NOT implicitly pick tsConn.
+    const unassigned = judgmentRuntime(store);
+    expect(unassigned.target).toBeUndefined();
+    await expect(
+      executeJudgment(sampleRequest, 'b'.repeat(64), null, {
+        ...unassigned,
+        signal: new AbortController().signal,
+        fetch: send as unknown as typeof fetch,
+        onAttemptStart: () => 'att-unassigned',
+        onAttemptFinish: () => {},
+      })
+    ).rejects.toThrow('JEV_CREDENTIAL_REQUIRED');
+    expect(send).not.toHaveBeenCalled();
+
+    // 2. Explicit assignment propagates timeoutMs and aborts slow requests on timeout.
+    updateModelWorkspace(store, {
+      judgment: {
+        provider: 'typesafe-compatible',
+        connectionId: tsConn.id,
+        modelId: TYPESAFE_JUDGMENT_MODEL,
+        images: false,
+        longContext: false,
+      },
+    });
+    const assigned = judgmentRuntime(store);
+    expect(assigned.timeoutMs).toBe(25);
+    const slowFetch = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), {
+            once: true,
+          });
+        })
+    );
+    await expect(
+      executeJudgment(sampleRequest, 'c'.repeat(64), null, {
+        ...assigned,
+        signal: new AbortController().signal,
+        fetch: slowFetch as unknown as typeof fetch,
+        onAttemptStart: () => 'att-timeout',
+        onAttemptFinish: () => {},
+      })
+    ).rejects.toThrow('JUDGMENT_TIMEOUT');
+    expect(slowFetch).toHaveBeenCalledTimes(1);
+
+    // 3. Disabling the typesafe-systemone-v1 model preset blocks execution.
+    const disabledTs = store.product.model(
+      {
+        title: tsModel.title,
+        connectionId: tsConn.id,
+        modelId: tsModel.modelId,
+        maxOutputTokens: 256,
+        temperature: null,
+        timeoutMs: 25,
+        enabled: false,
+        expectedRevision: tsModel.revision,
+      },
+      tsModel.id
+    );
+    await expect(
+      executeJudgment(sampleRequest, 'd'.repeat(64), null, {
+        ...judgmentRuntime(store),
+        signal: new AbortController().signal,
+        fetch: send as unknown as typeof fetch,
+        onAttemptStart: () => 'att-disabled',
+        onAttemptFinish: () => {},
+      })
+    ).rejects.toThrow('JUDGMENT_CONNECTION_UNAVAILABLE');
+    expect(send).not.toHaveBeenCalled();
+
+    // 4. Deleting the typesafe-systemone-v1 model preset also blocks execution.
+    deleteLibraryItem(store, 'model', disabledTs.id, { expectedRevision: disabledTs.revision });
+    await expect(
+      executeJudgment(sampleRequest, 'e'.repeat(64), null, {
+        ...judgmentRuntime(store),
+        signal: new AbortController().signal,
+        fetch: send as unknown as typeof fetch,
+        onAttemptStart: () => 'att-deleted',
+        onAttemptFinish: () => {},
+      })
+    ).rejects.toThrow('JUDGMENT_CONNECTION_UNAVAILABLE');
+    expect(send).not.toHaveBeenCalled();
+
+    // 5. OpenAI-compatible connection still allows custom un-preset model IDs, but blocks a disabled matching preset.
+    const compatConn = store.product.connection({
+      title: 'Compat API',
+      protocol: 'openai-responses-v1',
+      endpoint: 'https://compat.example.test/v1',
+      apiKey: 'compat-secret',
+      enabled: true,
+    });
+    updateModelWorkspace(store, {
+      judgment: {
+        provider: 'openai-compatible',
+        connectionId: compatConn.id,
+        modelId: 'custom-unregistered-decision',
+        images: false,
+      },
+    });
+    expect(await judgmentRuntime(store).credential?.()).toBe('compat-secret');
+
+    const compatPreset = store.product.model({
+      title: 'Disabled Compat Decision',
+      connectionId: compatConn.id,
+      modelId: 'custom-unregistered-decision',
+      maxOutputTokens: 1024,
+      temperature: null,
+      enabled: false,
+    });
+    expect(compatPreset.enabled).toBe(false);
+    expect(() => judgmentRuntime(store).credential?.()).toThrow('JUDGMENT_CONNECTION_UNAVAILABLE');
+  });
+
+  it('syncs JEV pricing bidirectionally across preset/workspace/MCP tools and syncs MCP longContext updates', () => {
+    const dbPath = createTempDbPath('jev-pricing-mcp-sync-');
+    const store = new Store(dbPath);
+    onTestFinished(() => store.close());
+
+    const conn = store.product.connection({
+      title: 'TypeSafe AI',
+      protocol: 'typesafe-systemone-v1',
+      endpoint: TYPESAFE_API_ENDPOINT,
+      apiKey: 'ts-sync-key',
+      enabled: true,
+    });
+    const model = store.product.model({
+      title: 'JEV',
+      connectionId: conn.id,
+      modelId: TYPESAFE_JUDGMENT_MODEL,
+      maxOutputTokens: 256,
+      temperature: null,
+      enabled: true,
+      pricing: {
+        mode: 'manual',
+        rates: { input: 0.05, cacheRead: null, cacheWrite: null, output: 0 },
+        checkedAt: '2026-12-01',
+      },
+    });
+    updateModelWorkspace(store, {
+      judgment: {
+        provider: 'typesafe-compatible',
+        connectionId: conn.id,
+        modelId: TYPESAFE_JUDGMENT_MODEL,
+        images: false,
+        longContext: false,
+      },
+    });
+
+    // 1. Model creation synced manual pricing into prompt_workspace.judgmentPricing.
+    expect(modelWorkspace(store).judgmentPricing).toEqual([
+      {
+        provider: 'typesafe-compatible',
+        connectionId: conn.id,
+        modelId: TYPESAFE_JUDGMENT_MODEL,
+        pricing: {
+          mode: 'manual',
+          rates: { input: 0.05, cacheRead: null, cacheWrite: null, output: 0 },
+          checkedAt: '2026-12-01',
+        },
+      },
+    ]);
+
+    // 2. MCP model_parameters_update syncs longContext into prompt_workspace.judgment.
+    updateModelParameters(store, {
+      modelId: model.id,
+      expectedRevision: model.revision,
+      changes: { longContext: true },
+    });
+    expect(judgmentSettings(store).selection).toMatchObject({
+      provider: 'typesafe-compatible',
+      connectionId: conn.id,
+      modelId: TYPESAFE_JUDGMENT_MODEL,
+      longContext: true,
+    });
+
+    // 3. Updating judgmentPricing via MCP judgment:true syncs back to the JEV ModelPreset.
+    updateModelPricing(store, {
+      judgment: true,
+      pricing: {
+        mode: 'manual',
+        rates: { input: 0.09, output: 0.01 },
+        checkedAt: '2026-12-15',
+      },
+    });
+    const presetAfterWsPricing = store.product.stored('model', model.id);
+    expect(presetAfterWsPricing.pricing).toEqual({
+      mode: 'manual',
+      rates: { input: 0.09, cacheRead: null, cacheWrite: null, output: 0.01 },
+      checkedAt: '2026-12-15',
+    });
+
+    // 4. Updating pricing via MCP modelId path syncs into judgmentPricing and judgment:true read/backfill.
+    updateModelPricing(store, {
+      modelId: model.id,
+      expectedRevision: presetAfterWsPricing.revision,
+      pricing: {
+        mode: 'manual',
+        rates: { input: 0.12, cacheRead: null, cacheWrite: null, output: 0 },
+        checkedAt: '2026-12-20',
+      },
+    });
+    const readJudgment = readModelPricing(store, { judgment: true }) as {
+      pricing: { rates: { input: number | null; output: number | null } } | null;
+    };
+    expect(readJudgment.pricing?.rates.input).toBe(0.12);
+    expect(judgmentRuntime(store).pricingSnapshot?.rates.input).toBe(0.12);
+
+    // Seed an unpriced judgment attempt and verify judgment:true backfill uses synced pricing.
+    const attemptId = randomUUID();
+    store.db
+      .prepare(
+        `INSERT INTO attempts(id,role,connection_id,model_id,status,request,input_tokens,output_tokens,usage_kind,is_synthetic,estimate_status,started_at)
+         VALUES(?,'lore',?,?,'completed',?,1000000,0,'judgment',0,'unavailable','2026-12-20T00:00:00.000Z')`
+      )
+      .run(
+        attemptId,
+        conn.id,
+        TYPESAFE_JUDGMENT_MODEL,
+        JSON.stringify({
+          protocol: 'typesafe-compatible-systemone-v1',
+          modelId: TYPESAFE_JUDGMENT_MODEL,
+        })
+      );
+    const backfillResult = backfillModelPricing(store, { judgment: true }) as {
+      estimatedCalls: number;
+      addedUsd: number;
+    };
+    expect(backfillResult.estimatedCalls).toBe(1);
+    expect(backfillResult.addedUsd).toBeCloseTo(0.12, 6);
+
+    // 5. Clearing pricing via judgment:true (pricing: null) clears the model preset's manual pricing too.
+    updateModelPricing(store, { judgment: true, pricing: null });
+    expect(store.product.stored('model', model.id).pricing).toBeUndefined();
+    expect(modelWorkspace(store).judgmentPricing).toEqual([]);
   });
 });

@@ -93,6 +93,20 @@ export function judgmentPriceFor(
   return entries?.find((entry) => judgmentPriceKey(entry) === key)?.pricing;
 }
 
+export function modelToJudgmentPricing(
+  pricing: ModelPricing | undefined
+): JudgmentPricing | undefined {
+  if (!pricing || pricing.mode !== 'manual') return undefined;
+  const { input, output } = pricing.rates;
+  if (input === null && output === null) return undefined;
+  return {
+    mode: 'manual',
+    rates: { input, cacheRead: null, cacheWrite: null, output },
+    ...(pricing.sourceUrl ? { sourceUrl: pricing.sourceUrl } : {}),
+    ...(pricing.checkedAt ? { checkedAt: pricing.checkedAt } : {}),
+  };
+}
+
 export function judgmentPricingSnapshot(
   target: JudgmentPriceTarget,
   pricing: JudgmentPricing | undefined,

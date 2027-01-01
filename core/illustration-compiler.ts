@@ -127,7 +127,7 @@ export function promoteLegacyOutfitPrompt(
       ? outfitPartsSummary(parts as LegacyOutfitParts)
       : '';
   if (!summary) return trimmedPrompt;
-  const merged = trimmedPrompt ? joinTagList([trimmedPrompt, summary]) : summary;
+  const merged = trimmedPrompt ? mergeOutfitTagChunks([trimmedPrompt, summary]) : summary;
   return merged.slice(0, maxLength).replace(/[\uD800-\uDBFF]$/u, '');
 }
 
@@ -244,14 +244,62 @@ export function splitPromptSegments(input: string): string[] {
   return segments;
 }
 
-function normalizeTagKey(segment: string): string {
-  return segment
+const EMPHASIS_TAG_WRAPPER = /^([-+]?(?:\d+(?:\.\d*)?|\.\d+))::\s*([\s\S]*?)\s*::$/u;
+
+function normalizeTagBody(text: string): string {
+  return text
     .trim()
-    .replace(/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)::\s*([\s\S]*?)\s*::$/u, '$1')
     .replace(/_/gu, ' ')
     .replace(/\s*,\s*/gu, ', ')
     .replace(/\s+/gu, ' ')
     .toLocaleLowerCase('en-US');
+}
+
+function normalizeTagKey(segment: string): string {
+  return normalizeTagBody(segment.trim().replace(EMPHASIS_TAG_WRAPPER, '$2'));
+}
+
+function parseEmphasisTag(segment: string): { weight: string | null; bodyKey: string } {
+  const trimmed = segment.trim();
+  const match = EMPHASIS_TAG_WRAPPER.exec(trimmed);
+  const bodyKey = normalizeTagBody(match ? match[2]! : trimmed);
+  const weight = match ? String(Number(match[1])) : null;
+  return { weight, bodyKey };
+}
+
+function mergeOutfitTagChunks(chunks: readonly string[]): string {
+  const segments: string[] = [];
+  for (const chunk of chunks) {
+    if (!chunk.trim()) continue;
+    segments.push(...splitPromptSegments(chunk));
+  }
+  const indexByBody = new Map<string, { index: number; weight: string | null }>();
+  const seenExact = new Set<string>();
+  const result: string[] = [];
+  for (const raw of segments) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const { weight, bodyKey } = parseEmphasisTag(trimmed);
+    if (!bodyKey) continue;
+    const exactKey = `${weight ?? ''}\0${bodyKey}`;
+    if (seenExact.has(exactKey)) continue;
+    const existing = indexByBody.get(bodyKey);
+    if (!existing) {
+      seenExact.add(exactKey);
+      indexByBody.set(bodyKey, { index: result.length, weight });
+      result.push(trimmed);
+    } else if (existing.weight === null && weight !== null) {
+      result[existing.index] = trimmed;
+      existing.weight = weight;
+      seenExact.add(exactKey);
+    } else if (existing.weight !== null && weight === null) {
+      seenExact.add(exactKey);
+    } else {
+      seenExact.add(exactKey);
+      result.push(trimmed);
+    }
+  }
+  return result.join(', ');
 }
 
 export function dedupeTagSegments(segments: readonly string[]): string[] {

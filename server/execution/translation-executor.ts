@@ -144,7 +144,10 @@ export type TranslationJobBridge = {
   ) => MaybePromise<void>;
 };
 export type TranslationJobHooks = {
-  judgment?: Pick<JudgmentHooks, 'credential' | 'fetch' | 'settings' | 'readImage' | 'target'>;
+  judgment?: Pick<
+    JudgmentHooks,
+    'credential' | 'fetch' | 'pricingSnapshot' | 'settings' | 'readImage' | 'target' | 'timeoutMs'
+  >;
   executeBatch?: import('../../core/transport.js').ProviderExecutionOptions['executeBatch'];
   peekRecordedBatch?: import('../../core/transport.js').ProviderExecutionOptions['peekRecordedBatch'];
   executeCodex?: import('../../core/transport.js').ProviderExecutionOptions['executeCodex'];

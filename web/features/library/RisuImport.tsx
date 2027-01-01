@@ -32,6 +32,7 @@ import {
   type BatchImportResult,
   batchHasUnsupported,
   discardBatchStaging,
+  type ImportKindSelection,
   prepareBatchFiles,
   prepareUnifiedSingleFile,
   UNIFIED_IMPORT_ACCEPT,
@@ -65,7 +66,7 @@ export function RisuImport({
   onOpenBackups,
 }: {
   showTrigger?: boolean;
-  defaultKind?: RisuImportKind | '';
+  defaultKind?: ImportKindSelection;
   openRequest?: number;
   reload: () => Promise<void>;
   onContinueChat?: (chatId: string) => void;
@@ -80,7 +81,7 @@ export function RisuImport({
   const [preparing, setPreparing] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [source, setSource] = useState<RisuImportSource | RisuImportStagedSource | null>(null);
-  const [kind, setKind] = useState<RisuImportKind | ''>('');
+  const [kind, setKind] = useState<ImportKindSelection>(defaultKind);
   const [preview, setPreview] = useState<RisuImportPreview | null>(null);
   const [presetSource, setPresetSource] = useState<RisuImportSource | null>(null);
   const [presetPreview, setPresetPreview] = useState<RisuPresetImportPreview | null>(null);
@@ -234,6 +235,7 @@ export function RisuImport({
         setUimoriSelection(null);
         setPresetSource(null);
         setPresetPreview(null);
+        if (kind === 'preset') setKind('');
         setSource(prepared.source);
         setPreview(prepared.preview);
       } catch (cause) {
@@ -249,13 +251,14 @@ export function RisuImport({
     });
   }
 
-  async function changeKind(nextKind: RisuImportKind | '') {
+  async function changeKind(nextKind: ImportKindSelection) {
     if (action.isRunning() || uncertain || result) return;
     if (!source) {
       setKind(nextKind);
       selectionChanged();
       return;
     }
+    if (nextKind === 'preset') return;
     await action.run(async () => {
       setNotice(null);
       try {
@@ -350,7 +353,7 @@ export function RisuImport({
       const payload = submission.current ?? {
         source,
         ...(preview.preparedId ? { preparedId: preview.preparedId } : {}),
-        ...(kind ? { kind } : {}),
+        ...(kind && kind !== 'preset' ? { kind } : {}),
         digest: preview.digest,
         allowPartial,
         createChat: preview.kind === 'bot' && createChat,
@@ -632,12 +635,13 @@ export function RisuImport({
               <select
                 value={preview?.personaPng ? 'persona' : kind}
                 disabled={locked || preview?.personaPng}
-                onChange={(event) => void changeKind(event.target.value as RisuImportKind | '')}
+                onChange={(event) => void changeKind(event.target.value as ImportKindSelection)}
               >
                 <option value="">{'자동'}</option>
                 <option value="bot">{'봇'}</option>
                 <option value="persona">{'페르소나'}</option>
                 <option value="module">{'모듈'}</option>
+                {!preview && <option value="preset">{'프롬프트 프리셋'}</option>}
               </select>
             </label>
           )}

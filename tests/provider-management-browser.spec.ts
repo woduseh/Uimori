@@ -2089,4 +2089,71 @@ test.describe('PMUI22 unified TypeSafe AI / JEV provider registration and judgme
     expect(observed.errors).toEqual([]);
     expect(observed.generations).toEqual([]);
   });
+
+  test('PMUI22b keeps connection guidance visible when toggling switches before picking a connection and blocks orphan legacy typesafe pricing', async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize({ width: DESKTOP_WIDTH, height: 960 });
+    const title = `PMUI22b TypeSafe ${Date.now()}`;
+    const observed = observe(page);
+
+    const conn = await api<Connection>(request, '/connections', {
+      title,
+      protocol: 'typesafe-systemone-v1',
+      endpoint: 'https://api.typesafe.ai/v1',
+      apiKey: 'PMUI22B_KEY',
+      enabled: true,
+    });
+    await api<ModelPreset>(request, '/model-presets', {
+      title: `${title} JEV`,
+      connectionId: conn.id,
+      modelId: 'jev-latest',
+      maxOutputTokens: 256,
+      temperature: null,
+      enabled: true,
+    });
+    await api<ModelWorkspace>(
+      request,
+      '/model-workspace',
+      { judgment: { provider: 'typesafe' }, judgmentPricing: [] },
+      'PUT'
+    );
+
+    await page.goto('/');
+    await navigationAction(page, '설정');
+    await selectSettingsSection(page, '역할별 모델');
+    const roleEditor = page.getByRole('region', { name: '역할별 모델 설정', exact: true });
+    await roleEditor.locator('summary').filter({ hasText: '판단 프로바이더' }).click();
+
+    await expect(roleEditor).toContainText('사용할 TypeSafe AI 또는 호환 연결을 선택해 주세요.');
+    const pricingEditor = roleEditor.getByTestId('judgment-pricing-editor');
+    await pricingEditor.locator('summary').click();
+    await expect(pricingEditor).toContainText(
+      '사용할 판단 연결과 모델 ID를 선택한 뒤 요금과 추정 비용을 설정할 수 있어요.'
+    );
+    await expect(pricingEditor.locator('input[type="number"]')).toHaveCount(0);
+
+    // Toggling 긴 컨텍스트 (262K) and 후보 이미지 전송 before choosing a connection keeps guidance visible and save disabled.
+    await roleEditor.getByLabel('긴 컨텍스트 (262K)', { exact: true }).check();
+    await roleEditor.getByLabel('후보 이미지 전송', { exact: true }).check();
+    await expect(roleEditor).toContainText('사용할 TypeSafe AI 또는 호환 연결을 선택해 주세요.');
+    await expect(
+      roleEditor.getByRole('button', { name: '역할별 모델 설정 저장', exact: true })
+    ).toBeDisabled();
+    await expect(pricingEditor.locator('input[type="number"]')).toHaveCount(0);
+
+    // Once a connection is chosen, guidance clears, pricing inputs appear, and saving succeeds cleanly.
+    await roleEditor.getByLabel('연결', { exact: true }).selectOption(conn.id);
+    await expect(roleEditor).not.toContainText(
+      '사용할 TypeSafe AI 또는 호환 연결을 선택해 주세요.'
+    );
+    await expect(pricingEditor.locator('input[type="number"]')).toHaveCount(2);
+    await expect(
+      roleEditor.getByRole('button', { name: '역할별 모델 설정 저장', exact: true })
+    ).toBeEnabled();
+
+    expect(observed.errors).toEqual([]);
+    expect(observed.generations).toEqual([]);
+  });
 });

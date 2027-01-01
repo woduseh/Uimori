@@ -116,7 +116,7 @@ export function updateModelParameters(
         `${error instanceof Error ? error.message : 'Check the parameter values.'}`
       );
     }
-    const saved = store.product.save('model', prepared.value, modelId, prepared.expectedRevision);
+    const saved = store.product.saveModel(prepared.value, modelId, prepared.expectedRevision);
     return { ...view(store, saved), changed: saved.revision !== model.revision };
   });
 }

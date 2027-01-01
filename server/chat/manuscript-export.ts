@@ -218,8 +218,9 @@ function collectSelectedManuscript(
   if (!history.length) throw new AppError(400, 'MANUSCRIPT_EMPTY');
   const safeTitle = chat.title
     .replace(/[<>:"/\\|?*\p{Cc}]/gu, '_')
-    .replace(/[. ]+$/gu, '')
-    .slice(0, 100);
+    .slice(0, 100)
+    .replace(/[\uD800-\uDBFF]$/u, '')
+    .replace(/[. ]+$/gu, '');
   const range = fromScene !== undefined || toScene !== undefined ? `-${from}-${to}` : '';
   return {
     chat,

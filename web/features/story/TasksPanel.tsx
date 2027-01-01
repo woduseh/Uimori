@@ -150,16 +150,16 @@ export function TasksPanel({
     focusTask ?? null
   );
   const [sessionAcknowledged, setSessionAcknowledged] = useState<string[]>([]);
-  const lastOpenSeq = useRef(openSeq);
+  const [syncedOpenSeq, setSyncedOpenSeq] = useState(openSeq);
   const fallbackAppliedSeq = useRef(-1);
 
   useEffect(() => {
-    if (lastOpenSeq.current === openSeq) return;
-    lastOpenSeq.current = openSeq;
+    if (syncedOpenSeq === openSeq) return;
+    setSyncedOpenSeq(openSeq);
     setFilter(initialFilter ?? 'all');
     setActiveFocusTask(focusTask ?? null);
     setSessionAcknowledged([]);
-  }, [openSeq, initialFilter, focusTask]);
+  }, [openSeq, syncedOpenSeq, initialFilter, focusTask]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Reset session-local confirmation badges when switching chats.
   useEffect(() => {
@@ -178,7 +178,7 @@ export function TasksPanel({
             ReaderRun[]
           >
       ),
-    enabled: Boolean(chatId),
+    enabled: Boolean(detail && chatId),
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[1] === chatId && previousQuery.queryKey[3] === selected
         ? keepPreviousData(previousData)
@@ -190,9 +190,14 @@ export function TasksPanel({
       readTaskList(selected, (runId) =>
         callEndpoint(readerEndpoints.listChatJobs, { chatId, runId }, signal)
       ),
-    enabled: Boolean(chatId),
+    enabled: Boolean(detail && chatId),
   });
-  const activitiesQuery = useIllustrationHistory(chatId, cursor, filter, !inspectedRun);
+  const activitiesQuery = useIllustrationHistory(
+    chatId,
+    cursor,
+    filter,
+    Boolean(detail) && !inspectedRun
+  );
   const { acknowledged, persistenceError, acknowledge } = useChatAcknowledgements(chatId);
   const activityFeedQuery = useQuery<ActivityFeed>({
     queryKey: queryKeys.activityFeed,
@@ -309,12 +314,14 @@ export function TasksPanel({
   };
 
   const historyReady =
-    !!inspectedRun ||
-    (runsQuery.isSuccess &&
-      jobsQuery.isSuccess &&
-      activitiesQuery.isSuccess &&
-      !activitiesQuery.isPlaceholderData &&
-      (!!illustrationCounts || !activitiesQuery.hasNextPage));
+    Boolean(detail) &&
+    (!!inspectedRun ||
+      (runsQuery.isSuccess &&
+        !runsQuery.isPlaceholderData &&
+        jobsQuery.isSuccess &&
+        activitiesQuery.isSuccess &&
+        !activitiesQuery.isPlaceholderData &&
+        (!!illustrationCounts || !activitiesQuery.hasNextPage)));
 
   const focusMatchedInView =
     !activeFocusTask ||
@@ -332,13 +339,14 @@ export function TasksPanel({
     );
 
   useEffect(() => {
+    if (syncedOpenSeq !== openSeq) return;
     if (!activeFocusTask || !historyReady || filter === 'all') return;
     if (fallbackAppliedSeq.current === openSeq) return;
     if (!focusMatchedInView) {
       fallbackAppliedSeq.current = openSeq;
       setFilter('all');
     }
-  }, [activeFocusTask, historyReady, filter, openSeq, focusMatchedInView]);
+  }, [syncedOpenSeq, activeFocusTask, historyReady, filter, openSeq, focusMatchedInView]);
 
   if (!state.selected) return <p className="muted">{'열린 채팅이 없어요.'}</p>;
   if (!detail) {
@@ -576,11 +584,13 @@ export function TasksPanel({
               rowUnreadKeys.length === 0 &&
               (sessionAckSet.has(mainAckKey) ||
                 (!!translationAckKey && sessionAckSet.has(translationAckKey)));
+            const focusedByTranslation =
+              activeFocusTask?.kind === 'translation' &&
+              !!translation &&
+              activeFocusTask.id === translation.id;
             const focusedByTarget =
               (activeFocusTask?.kind === 'main' && activeFocusTask.id === run.id) ||
-              (activeFocusTask?.kind === 'translation' &&
-                !!translation &&
-                activeFocusTask.id === translation.id);
+              focusedByTranslation;
             const isFocused = run.id === inspectedRun || focusedByTarget;
             const canRejudgeMain = Boolean(run.canRejudge && state.canReuseRun(run.id));
             return (
@@ -670,7 +680,14 @@ export function TasksPanel({
                       <button
                         type="button"
                         className="secondary"
-                        onClick={() => handleJump(run.sourceRevision!)}
+                        onClick={() =>
+                          handleJump(
+                            run.sourceRevision!,
+                            focusedByTranslation && translation
+                              ? activityRepresentation('translation', translation.status)
+                              : undefined
+                          )
+                        }
                       >
                         <LibraryIcon size={18} aria-hidden="true" />
                         {'원고 읽기'}
@@ -705,11 +722,7 @@ export function TasksPanel({
                   startedAt={time?.startedAt || run.createdAt}
                   finishedAt={time ? time.finishedAt : tone === 'running' ? null : run.updatedAt}
                   onOpenSettings={onOpenSettings}
-                  forceShowTranslation={
-                    activeFocusTask?.kind === 'translation' &&
-                    !!translation &&
-                    activeFocusTask.id === translation.id
-                  }
+                  forceShowTranslation={focusedByTranslation}
                   canAcceptPartial={
                     !!run.canAcceptPartial &&
                     canAcceptPartialRunAtHead(run, {

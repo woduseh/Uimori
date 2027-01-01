@@ -276,6 +276,31 @@ describe('Markdown manuscript export', () => {
       })
     ).toThrow('MANUSCRIPT_EMPTY');
   });
+
+  test('strips incomplete trailing UTF-16 high surrogate when truncating a 99-char + emoji title for Markdown export', async () => {
+    const store = await database();
+    const emojiTitle = `${'a'.repeat(99)}🌙`;
+    const chat = createFixtureChat(store, emojiTitle);
+    const first = turn(store, chat.id, 'Request', 'Scene with long emoji title.');
+    const exported = exportManuscriptFile(store, chat.id, {
+      format: 'markdown',
+      mode: 'source',
+      expectedHeadRevision: first.id,
+    });
+    expect(exported.filename).toBe(`${'a'.repeat(99)}-원문.md`);
+    expect(() => encodeURIComponent(exported.filename)).not.toThrow();
+
+    // Also verify the trailing-dot/space + emoji boundary at index 98..100.
+    const spacedChat = createFixtureChat(store, `${'b'.repeat(98)} 🌙`);
+    const spacedFirst = turn(store, spacedChat.id, 'Request', 'Scene two.');
+    const spacedExported = exportManuscriptFile(store, spacedChat.id, {
+      format: 'markdown',
+      mode: 'source',
+      expectedHeadRevision: spacedFirst.id,
+    });
+    expect(spacedExported.filename).toBe(`${'b'.repeat(98)}-원문.md`);
+    expect(() => encodeURIComponent(spacedExported.filename)).not.toThrow();
+  });
 });
 
 describe('chat transcript export and import', () => {

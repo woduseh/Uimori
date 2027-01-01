@@ -258,6 +258,13 @@ export function retryIllustration(store: Store, id: string): Illustration {
       attempts: job.diagnostic?.attempts ?? [],
       prompt: job.diagnostic?.prompt,
       promptRequestHash: job.diagnostic?.promptRequestHash,
+      ...(job.diagnostic?.partialRecovery?.refusalFallback
+        ? { partialRecovery: { ...job.diagnostic.partialRecovery } }
+        : {}),
+      ...(job.diagnostic?.partialRecovery?.refusalFallback &&
+      job.diagnostic?.refusedModelIds?.length
+        ? { refusedModelIds: [...job.diagnostic.refusedModelIds] }
+        : {}),
       retries: [
         ...(job.diagnostic?.retries ?? []),
         { attempt: job.attempt, code: job.error ?? job.status.toUpperCase(), at: now() },
