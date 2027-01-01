@@ -1,7 +1,14 @@
 import { sha256Hex } from '../../core/sha256.js';
-import { matchesRetainedHistory, readLoreRetention } from './lore-retention-state.js';
+import {
+  compactionAdvanced,
+  extractInheritedCompaction,
+  matchesRetainedHistory,
+  readLoreRetention,
+} from './lore-retention-state.js';
 import { countTextTokens } from '../../core/text-tokens.js';
 import { compiledPackages } from '../../core/package-context.js';
+import { isNativeCreativeProgram } from '../../core/native-creative-program.js';
+import { PROMPT_COMPILER_VERSION } from '../../core/risu-prompt.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
   appendLoreReads,
@@ -11,21 +18,40 @@ import {
   type LoreDependency,
   type RetainedLore,
 } from '../../core/lore-context.js';
-import {
-  buildMainInput,
-  executeTool,
-  roleResources,
-  knowledgeReadResults,
-} from '../../core/writer-tools.js';
+import { buildMainInput, roleResources, knowledgeReadResults } from '../../core/writer-tools.js';
 import type { Resource, Run, RunSnapshot } from '../../core/types.js';
 import { resolveFlashbackReadScope } from '../execution/flashback-scope.js';
 import type { Store } from '../store.js';
+
+/**
+ * Constant compat marker written to `LoreContextSnapshot.canonHash`.
+ * Lore retention is decoupled from deprecated `userNotes` so editing legacy
+ * notes never invalidates retained lore or Risu `.risup` prefix caches.
+ */
+export const DETACHED_LORE_CANON_HASH = 'v1-detached';
+
+/**
+ * Returns true when this snapshot compiles via Semantic IR (`uimori-semantic-ir-1`).
+ * In Semantic IR, dynamic/selected lore lives in volatile Zone 5a (`<turn_lore>`) after
+ * the cached transcript, so carrying prior JEV `selection` lore across turns adds tail
+ * token bloat with zero prefix-cache benefit. By contrast, legacy Risu `.risup` presets
+ * pin prior `selection` lore before their originating turn (`loreHistory`) for byte-exact
+ * prefix caching and therefore continue retaining `selection` entries intact.
+ */
+export function isSemanticIrSnapshot(snapshot: RunSnapshot): boolean {
+  const program = snapshot.profile?.promptPresets?.main?.program;
+  return (
+    Boolean(program && isNativeCreativeProgram(program)) &&
+    snapshot.promptCompilerVersion !== PROMPT_COMPILER_VERSION
+  );
+}
 
 export const loreDependencies = (snapshot: RunSnapshot): LoreDependency[] =>
   snapshot.history.map((e) => ({
     sourceRevision: e.revision,
     sourceHash: e.contentHash ?? sha256Hex(e.text),
   }));
+
 function currentDependencies(store: Store, snapshot: RunSnapshot): boolean {
   try {
     const readRevision =
@@ -43,6 +69,7 @@ function currentDependencies(store: Store, snapshot: RunSnapshot): boolean {
     return false;
   }
 }
+
 function loreRunIsCurrent(store: Store, run: Run): boolean {
   if (
     run.status !== 'completed' ||
@@ -55,81 +82,87 @@ function loreRunIsCurrent(store: Store, run: Run): boolean {
     const original = store.sourceOriginal(run.sourceRevision),
       current = store.source(run.sourceRevision);
     return (
-      original.chatId === run.chatId &&
-      original.runId === run.id &&
-      original.hash === current.hash &&
-      run.snapshot.loreContext.canonHash ===
-        store.userNotes.canonHash(store.userNotes.scope(run.chatId, run.parentRevision))
+      original.chatId === run.chatId && original.runId === run.id && original.hash === current.hash
     );
   } catch {
     return false;
   }
 }
+
 export function verifiedRunLoreReads(store: Store, run: Run): RetainedLore[] {
   if (!loreRunIsCurrent(store, run)) return [];
   const source = store.sourceOriginal(run.sourceRevision!),
-    resources = roleResources(run.snapshot),
+    resources = new Map(roleResources(run.snapshot).map((r) => [r.id, r])),
+    semanticIr = isSemanticIrSnapshot(run.snapshot),
     result: RetainedLore[] = [];
-  for (const pkg of compiledPackages(run.snapshot, 'main')) {
-    if (pkg.package.loreActivation?.mode === 'risu-keyword') continue;
-    for (const resource of pkg.selectedLore) {
-      if (!resource.text) continue;
+  if (!semanticIr) {
+    for (const pkg of compiledPackages(run.snapshot, 'main')) {
+      if (pkg.package.loreActivation?.mode === 'risu-keyword') continue;
+      for (const resource of pkg.selectedLore) {
+        if (!resource.text) continue;
+        result.push({
+          id: resource.id,
+          revision: resource.revision,
+          hash: sha256Hex(resource.text),
+          title: resource.title,
+          start: 0,
+          end: resource.text.length,
+          text: resource.text,
+          retention: 'selection',
+          ...(resource.risuSource ? { risuSource: resource.risuSource } : {}),
+          ...(resource.nativeRisuPosition
+            ? { nativeRisuPosition: resource.nativeRisuPosition }
+            : {}),
+          origin: {
+            sourceRevision: source.id,
+            sourceHash: source.hash,
+            runId: run.id,
+            callId: 'lore-selection',
+          },
+          lastUsed: source.id,
+        });
+      }
+    }
+  }
+  for (const event of run.toolEvents) {
+    if (event.denied || event.name !== 'knowledge.read') continue;
+    for (const data of knowledgeReadResults(event)) {
+      const resource = resources.get(data.source.id);
+      if (
+        !resource ||
+        resource.kind !== 'lore' ||
+        resource.revision !== data.source.revision ||
+        sha256Hex(resource.text) !== data.source.hash ||
+        !data.text ||
+        !Number.isSafeInteger(data.range.start) ||
+        !Number.isSafeInteger(data.range.end) ||
+        data.range.start < 0 ||
+        data.range.end <= data.range.start ||
+        data.range.end > resource.text.length ||
+        resource.text.slice(data.range.start, data.range.end) !== data.text
+      )
+        continue;
       result.push({
-        id: resource.id,
-        revision: resource.revision,
-        hash: sha256Hex(resource.text),
+        id: data.source.id,
+        revision: data.source.revision,
+        hash: data.source.hash,
         title: resource.title,
-        start: 0,
-        end: resource.text.length,
-        text: resource.text,
-        retention: 'selection',
-        ...(resource.risuSource ? { risuSource: resource.risuSource } : {}),
-        ...(resource.nativeRisuPosition ? { nativeRisuPosition: resource.nativeRisuPosition } : {}),
+        start: data.range.start,
+        end: data.range.end,
+        text: data.text,
         origin: {
           sourceRevision: source.id,
           sourceHash: source.hash,
           runId: run.id,
-          callId: 'lore-selection',
+          callId: event.callId,
         },
         lastUsed: source.id,
       });
     }
   }
-  for (const event of run.toolEvents) {
-    if (event.denied || event.name !== 'knowledge.read') continue;
-    try {
-      const actual = executeTool(
-        run.snapshot,
-        { callId: event.callId, name: event.name, args: event.args },
-        undefined,
-        'main',
-        event.readBudget
-      );
-      if (!isDeepStrictEqual(actual, event)) continue;
-      for (const data of knowledgeReadResults(actual)) {
-        const resource = resources.find((r) => r.id === data.source.id);
-        if (!resource || !data.text || data.range.end <= data.range.start) continue;
-        result.push({
-          id: data.source.id,
-          revision: data.source.revision,
-          hash: data.source.hash,
-          title: resource.title,
-          start: data.range.start,
-          end: data.range.end,
-          text: data.text,
-          origin: {
-            sourceRevision: source.id,
-            sourceHash: source.hash,
-            runId: run.id,
-            callId: event.callId,
-          },
-          lastUsed: source.id,
-        });
-      }
-    } catch {}
-  }
   return result;
 }
+
 function allowedEntry(
   entry: RetainedLore,
   resources: Map<string, Resource>,
@@ -153,6 +186,7 @@ function allowedEntry(
     )
   );
 }
+
 export function selectLoreContext(
   snapshot: RunSnapshot,
   input: {
@@ -163,7 +197,8 @@ export function selectLoreContext(
   }
 ): RunSnapshot {
   const policy = validateLoreContextPolicy(snapshot.profile?.loreContext),
-    dependencies = loreDependencies(snapshot);
+    dependencies = loreDependencies(snapshot),
+    semanticIr = isSemanticIrSnapshot(snapshot);
   const canonHash = input.canonHash;
   const reasons: string[] = [];
   let previous: RetainedLore[] = [],
@@ -171,7 +206,7 @@ export function selectLoreContext(
     droppedEntries = 0;
   if (input.parent) {
     const old = input.parent;
-    if (input.parentEligible && old.canonHash === canonHash) {
+    if (input.parentEligible) {
       previous = structuredClone(old.entries);
       reads = input.parentReads;
     } else if (old) {
@@ -204,6 +239,7 @@ export function selectLoreContext(
   );
   const permitted = (entries: RetainedLore[]) =>
     entries.filter((entry) => {
+      if (semanticIr && entry.retention === 'selection') return false;
       const allowed =
         (!pinned.has(entry.id) || selectedIds.has(entry.id) || entry.retention === 'selection') &&
         allowedEntry(entry, resources, dependencies);
@@ -250,7 +286,6 @@ export function freezeLoreContext(store: Store, snapshot: RunSnapshot): RunSnaps
           capturedSources: snapshot.capturedSources,
         }).readThroughRevision
       : snapshot.parentRevision;
-  const canonHash = store.userNotes.canonHash(store.userNotes.scope(snapshot.chatId, readRevision));
   const retained = readRevision
     ? readLoreRetention(store, snapshot.chatId, readRevision)
     : undefined;
@@ -267,30 +302,15 @@ export function freezeLoreContext(store: Store, snapshot: RunSnapshot): RunSnaps
         matchesRetainedHistory(retained.context, loreDependencies(snapshot).slice(0, -1));
     } catch {}
   }
-  const compacted = snapshot.contextPlan?.compacted ?? [];
-  const advanced = retained && compacted.length > (retained.compacted?.length ?? 0);
+  const advanced = compactionAdvanced(snapshot, retained);
   const { inheritedCompaction: _previousInherited, ...snapshotWithoutInherited } = snapshot;
-  const inheritedCompaction =
-    snapshot.readScope?.mode !== 'flashback' &&
-    parentEligible &&
-    retained?.compacted &&
-    retained.compacted.length > 0
-      ? {
-          compacted: structuredClone(retained.compacted),
-          ...(retained.compaction
-            ? {
-                dependencyKey: retained.compaction.dependencyKey,
-                inputTokenLimit: retained.compaction.inputTokenLimit,
-              }
-            : {}),
-        }
-      : undefined;
-  const result = selectLoreContext(
+  const inheritedCompaction = extractInheritedCompaction(snapshot, retained, parentEligible);
+  return selectLoreContext(
     inheritedCompaction
       ? { ...snapshotWithoutInherited, inheritedCompaction }
       : snapshotWithoutInherited,
     {
-      canonHash,
+      canonHash: DETACHED_LORE_CANON_HASH,
       parent:
         advanced && retained
           ? { canonHash: retained.context.canonHash, entries: [] }
@@ -299,5 +319,4 @@ export function freezeLoreContext(store: Store, snapshot: RunSnapshot): RunSnaps
       parentReads: retained && parentEligible && !advanced ? retained.reads : [],
     }
   );
-  return result;
 }

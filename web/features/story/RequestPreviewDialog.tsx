@@ -38,7 +38,6 @@ export function RequestPreviewDialog({
   navigation,
   request,
   requestImages = noImages,
-  loreContextReset,
   refreshKey,
   unavailable,
   onClose,
@@ -49,13 +48,12 @@ export function RequestPreviewDialog({
   navigation: readonly ReaderNavigationItem[];
   request: string;
   requestImages?: readonly RequestImagePreview[];
-  loreContextReset: boolean;
   refreshKey: string;
   unavailable: boolean;
   onClose: () => void;
 }) {
   const imageKey = JSON.stringify(requestImages);
-  const key = JSON.stringify([chatId, request, imageKey, loreContextReset, refreshKey]);
+  const key = JSON.stringify([chatId, request, imageKey, refreshKey]);
   const hasInput = !!request.trim() || requestImages.length > 0;
   const ready = open && hasInput && !unavailable;
 
@@ -70,7 +68,6 @@ export function RequestPreviewDialog({
           ...(imageKey !== '[]'
             ? { requestImages: parseOwnJson(imageKey) as RequestImagePreview[] }
             : {}),
-          ...(loreContextReset ? { loreContextReset: true } : {}),
         },
         signal
       ) as Promise<RequestPreview>,

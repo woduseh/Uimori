@@ -87,15 +87,7 @@ function fields(group: string, ...names: SettingName[]): Destination[] {
 
 const loreFields = [
   ...fields('', 'keepLore', 'lorePolicy'),
-  ...fields(
-    '선별 기준과 용량',
-    'maxRetainedTokens',
-    'maxRetainedEntries',
-    'maxPinnedTokens',
-    'threshold',
-    'selectedTokens',
-    'inputTokens'
-  ),
+  ...fields('선별 기준과 용량', 'maxRetainedTokens', 'threshold', 'selectedTokens'),
 ];
 
 export type SettingsGroup = 'display' | 'models' | 'creation' | 'system';

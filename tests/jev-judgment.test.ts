@@ -27,6 +27,7 @@ import { Store } from '../server/store.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { updateTestProfile } from './fixtures/model-workspace.js';
 import { nativeContent } from './fixtures/native-content.js';
+import { nativePrompt } from './fixtures/native-prompt.js';
 import { settleWithin, stalledProviderBody } from './fixtures/stalled-provider-body.js';
 
 const sentEntries = (body: {
@@ -701,11 +702,17 @@ describe('documented JEV choice option admission', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('carries selected JEV lore bodies as stable references across turns without re-judging them', async () => {
+  it('carries selected JEV lore bodies as stable references across turns on legacy Risu presets without re-judging them', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'uimori-jev-carry-'));
     const store = new Store(join(dir, 'story.sqlite'));
     try {
       const chat = createFixtureChat(store, 'JEV carry-over');
+      const risuPreset = store.product.promptPreset({
+        title: 'Legacy Risu Carry Preset',
+        role: 'main',
+        program: nativePrompt('Legacy Risu Carry Preset'),
+        values: {},
+      });
       const loreText = '0123456789ABCDEFGHIJklmnopqrstUNREAD_TAIL';
       const lore = store.product.content({
         kind: 'module',
@@ -730,6 +737,7 @@ describe('documented JEV choice option admission', () => {
       updateTestProfile(store, chat.id, {
         ...profile,
         expectedRevision: revision,
+        pinned: { ...profile.pinned, mainPromptPresetId: risuPreset.id },
         packageAttachments: [
           ...profile.packageAttachments!,
           { id: lore.id, revision: lore.revision, role: 'module' },

@@ -485,6 +485,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       canChangePackageStart: canChangePackageStart(store, id, { chat, profile, chain }),
       ...(risuOnboarding ? { risuOnboarding } : {}),
       ...(nativeWorkState.isNativeWorkOnly ? { isNativeWork: true } : {}),
+      ...(nativeWorkState.hasLoreDocuments ? { hasLoreDocuments: true } : {}),
       ...(hasNarrativeGraphFlag ? { hasNarrativeGraph: true } : {}),
       ...(workPresentationHash ? { workPresentationHash } : {}),
       ...(!reusePresentation && workPresentation ? { workPresentation } : {}),

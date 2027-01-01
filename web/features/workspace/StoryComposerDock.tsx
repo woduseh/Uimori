@@ -33,7 +33,7 @@ import {
   useComposerDraftEmpty,
   useComposerDraftText,
 } from '../story/composer-draft.js';
-import { ComposerMore, LoreResetChip } from '../story/ComposerMore.js';
+import { ComposerMore } from '../story/ComposerMore.js';
 import { refValue } from '../library/content-ref.js';
 import { ContentPicker } from '../library/ContentPicker.js';
 import { DismissibleError } from '../../ui/DismissibleError.js';
@@ -477,16 +477,6 @@ export function StoryComposerDock() {
           remove={story.removeDraftImage}
           disabled={story.submitting.includes(story.viewKey)}
         />
-        <LoreResetChip
-          selected={story.loreContextReset}
-          disabled={
-            story.hasPendingRequest ||
-            story.submitting.includes(story.viewKey) ||
-            !!story.active ||
-            !story.detail
-          }
-          onChange={story.editLoreContextReset}
-        />
         <label className="sr-only" htmlFor="request">
           {'다음 장면 요청'}
         </label>
@@ -522,11 +512,9 @@ export function StoryComposerDock() {
         <div className="quick-controls">
           <ComposerMore
             key={story.viewKey}
-            selected={story.loreContextReset}
             disabled={
               story.hasPendingRequest || story.submitting.includes(story.viewKey) || !story.detail
             }
-            onChange={story.editLoreContextReset}
           >
             {compact && (activeCreativePreset || story.persona) && (
               <div className="composer-menu-summary" aria-label={'현재 적용 상태'}>

@@ -199,6 +199,7 @@ export const requestPreviewInput = z
   .strictObject({
     chatId: id,
     request: z.string().max(REQUEST_TEXT_MAX_CHARS),
+    /** @deprecated 1.x compat only (v2.0 removal). */
     loreContextReset: z.boolean().optional(),
     requestImages: z
       .array(
@@ -469,6 +470,7 @@ export const readerOperations = {
           workspaceRevision: revision,
         })
         .optional(),
+      /** @deprecated 1.x compat only (v2.0 removal). */
       loreContextReset: z.boolean().optional(),
       requestImages: z.unknown().optional(),
       expectedNarrativeFrameRevision: z.int().min(0).max(1e9).optional(),

@@ -242,10 +242,13 @@ test('pure native chat hides empty chat variables tab and search entry, showing 
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('tab', { name: '사용 자료', exact: true })).toBeVisible();
   await expect(dialog.getByRole('tab', { name: '채팅 변수', exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole('tab', { name: '로어 컨텍스트', exact: true })).toHaveCount(0);
 
   const search = dialog.getByRole('combobox', { name: '설정 검색', exact: true });
   await search.fill('채팅 변수');
   await expect(dialog.getByRole('option', { name: /채팅 변수/ })).toHaveCount(0);
+  await search.fill('로어 컨텍스트');
+  await expect(dialog.getByRole('option', { name: /로어 컨텍스트/ })).toHaveCount(0);
   await search.fill('프롬프트 프리픽스');
   await expect(dialog.getByRole('option', { name: /프롬프트 프리픽스/ })).toHaveCount(0);
   await dialog.getByRole('button', { name: '채팅 설정 닫기', exact: true }).click();
