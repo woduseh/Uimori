@@ -233,40 +233,23 @@ describe('v0.73 judgment free-text models, unified generation policy, and user p
     );
     expect(afterFailed.body.chat.maxCalls).toBe(10);
 
-    // Legacy endpoints work without expectedRevision and still enforce 409 when stale revision is sent
-    const chatDirect = await jsonRequest<{ revision: number; maxCalls: number }>(
-      url,
-      'PUT',
-      '/api/chat-generation-defaults',
-      {
-        maxCalls: 7,
-        storyUi: true,
-        storyUiStyle: 'auto',
-        autoRefusalRetryEnabled: true,
-        autoRefusalMaxRetries: 2,
-      }
-    );
-    expect(chatDirect.status).toBe(200);
-    expect(chatDirect.body.maxCalls).toBe(7);
-
-    const chatConflict = await jsonRequest(url, 'PUT', '/api/chat-generation-defaults', {
-      expectedRevision: 0,
-      maxCalls: 5,
-      storyUi: true,
-      storyUiStyle: 'auto',
-      autoRefusalRetryEnabled: true,
-      autoRefusalMaxRetries: 2,
+    // Unified generation-policy works without expectedRevisions and enforces 409 on stale revision
+    const policyDirect = await jsonRequest<{
+      chat: { revision: number; maxCalls: number };
+      translation: { autoTranslate: boolean };
+    }>(url, 'PUT', '/api/generation-policy', {
+      chat: { maxCalls: 7 },
+      translation: { autoTranslate: false },
     });
-    expect(chatConflict.status).toBe(409);
+    expect(policyDirect.status).toBe(200);
+    expect(policyDirect.body.chat.maxCalls).toBe(7);
+    expect(policyDirect.body.translation.autoTranslate).toBe(false);
 
-    const transDirect = await jsonRequest<{ autoTranslate: boolean }>(
-      url,
-      'PUT',
-      '/api/auto-translation-defaults',
-      { autoTranslate: false }
-    );
-    expect(transDirect.status).toBe(200);
-    expect(transDirect.body.autoTranslate).toBe(false);
+    const policyConflict = await jsonRequest(url, 'PUT', '/api/generation-policy', {
+      expectedRevisions: { chat: 0 },
+      chat: { maxCalls: 5 },
+    });
+    expect(policyConflict.status).toBe(409);
 
     const loreDirect = await jsonRequest<{ enabled: boolean }>(
       url,

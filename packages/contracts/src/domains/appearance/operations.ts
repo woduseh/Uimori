@@ -166,11 +166,6 @@ const themeOperations = {
     z.strictObject({ id: resourceId }),
     z.strictObject({ deleted: z.string() })
   ),
-  listPalettes: defineOperation(
-    'appearance.listPalettes',
-    z.strictObject({}),
-    z.strictObject({ palettes: z.array(palette) })
-  ),
   createPalette: defineOperation(
     'appearance.createPalette',
     z.strictObject({ model: z.unknown() }),

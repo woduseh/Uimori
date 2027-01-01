@@ -7,9 +7,4 @@ export const translationEndpoints = {
     method: 'GET',
     path: '/auto-translation-defaults',
   }),
-  saveAutoTranslationDefaults: defineEndpoint<typeof operations.saveAutoTranslationDefaults>()({
-    operation: 'translation.saveAutoTranslationDefaults',
-    method: 'PUT',
-    path: '/auto-translation-defaults',
-  }),
 };

@@ -170,7 +170,6 @@ console.log(JSON.stringify({ paras: paras.length, matchesExpected: paras.length 
           onSceneUpdated: () => {},
         } as never,
         token: 'tok',
-        connectionTests: {} as never,
         titles: { enroll: () => {} },
         publish: () => {},
         onChatDeleted: () => {},

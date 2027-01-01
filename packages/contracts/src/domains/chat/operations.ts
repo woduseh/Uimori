@@ -353,11 +353,6 @@ export const chatOperations = {
     z.strictObject({}),
     chatGenerationDefaults
   ),
-  updateGenerationDefaults: defineOperation(
-    'chat.updateGenerationDefaults',
-    updateChatGenerationDefaultsInput,
-    chatGenerationDefaults
-  ),
   readGenerationPolicy: defineOperation(
     'chat.readGenerationPolicy',
     z.strictObject({}),

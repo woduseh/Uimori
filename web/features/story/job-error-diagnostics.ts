@@ -214,12 +214,6 @@ define(
   'OpenAI Batch 입력 파일이 200MB를 넘었어요. 문맥에 포함할 원고나 참고 이미지를 줄여 주세요.'
 );
 define(
-  ['GEMINI_BATCH_INLINE_TOO_LARGE', 'AUXILIARY_PROVIDER_GEMINI_BATCH_INLINE_TOO_LARGE'],
-  '요청 크기가 Gemini Batch 인라인 한도(20MB)를 넘었어요.',
-  '참고 이미지나 컨텍스트 크기를 줄이거나 실시간 실행 모델로 전환해 주세요.',
-  '요청 크기가 Gemini Batch 인라인 한도(20MB)를 넘었어요. 참고 이미지나 컨텍스트 크기를 줄이거나 실시간 실행 모델로 전환해 주세요.'
-);
-define(
   ['VERTEX_DEFERRED_TOO_LARGE', 'AUXILIARY_PROVIDER_VERTEX_DEFERRED_TOO_LARGE'],
   '요청 크기가 Vertex Deferred 비압축 한도(9.75MiB)를 넘었어요.',
   '참고 이미지나 컨텍스트 크기를 줄이거나 실시간 실행 모델로 전환해 주세요.',
@@ -244,7 +238,7 @@ define(
   '현재 Vertex 연결 위치는 Interactions API를 지원하지 않아요. 프로바이더 설정에서 Vertex 연결 위치를 global, us, eu 중 하나로 변경해 주세요.'
 );
 function asyncProviderCodes(...suffixes: string[]) {
-  return ['GEMINI_BATCH', 'ANTHROPIC_BATCH', 'OPENAI_BATCH', 'VERTEX_DEFERRED'].flatMap((prefix) =>
+  return ['ANTHROPIC_BATCH', 'OPENAI_BATCH', 'VERTEX_DEFERRED'].flatMap((prefix) =>
     suffixes.flatMap((suffix) => [
       prefix + '_' + suffix,
       'AUXILIARY_PROVIDER_' + prefix + '_' + suffix,

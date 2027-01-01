@@ -64,13 +64,6 @@ export const libraryEndpoints = {
     bodyLimit: CONTENT_HTTP_BODY_MAX_BYTES,
     invalidates: ['library'],
   }),
-  updateContent: defineEndpoint<typeof operations.updateContent>()({
-    operation: 'library.updateContent',
-    method: 'PUT',
-    path: '/content/:id',
-    bodyLimit: CONTENT_HTTP_BODY_MAX_BYTES,
-    invalidates: ['library'],
-  }),
   readRevision: defineEndpoint<typeof operations.readRevision>()({
     operation: 'library.readRevision',
     method: 'GET',

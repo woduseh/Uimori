@@ -89,7 +89,7 @@ export const imageStudioTool: MultiActionToolDef<
   acpExposed: true,
   actions: {
     stage: {
-      effects: { readOnly: true, receipt: false, mcp: false },
+      effects: { readOnly: true, mcp: false },
       handler: (args, ctx) => {
         const { airlock } = requireImageAirlock(ctx);
         if (!args.sourceKind) {
@@ -164,7 +164,7 @@ export const imageStudioTool: MultiActionToolDef<
       },
     },
     preview: {
-      effects: { readOnly: true, receipt: false, mcp: false },
+      effects: { readOnly: true, mcp: false },
       handler: (args, ctx) => {
         const { airlock } = requireImageAirlock(ctx);
         if (!args.path) {
@@ -177,7 +177,7 @@ export const imageStudioTool: MultiActionToolDef<
       },
     },
     save: {
-      effects: { readOnly: false, receipt: true, mcp: false },
+      effects: { readOnly: false, mcp: false },
       handler: (args, ctx) => {
         const { airlock } = requireImageAirlock(ctx);
         if (!args.targetKind || !args.path) {

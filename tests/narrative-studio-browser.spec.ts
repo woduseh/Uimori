@@ -708,15 +708,19 @@ test('NARRUI03 turn frame API, semantic request preview, one-shot reveal consump
   const [, yujin] = entities;
   const latest = await apiJson<Content>(request, 'GET', `/api/content/${content.id}`);
   if (latest.format !== NATIVE_WORK_FORMAT) throw new Error('Expected a native work');
-  await apiJson(request, 'PUT', `/api/content/${content.id}`, {
-    format: latest.format,
-    kind: latest.kind,
-    title: latest.title,
-    description: latest.description,
+  await apiJson(request, 'POST', '/api/resources/save', {
+    kind: 'content',
+    id: content.id,
     expectedRevision: latest.revision,
-    work: {
-      ...latest.work,
-      policy: { perspective: { person: 'third', distance: 'limited', focalEntityId: yujin!.id } },
+    model: {
+      format: latest.format,
+      kind: latest.kind,
+      title: latest.title,
+      description: latest.description,
+      work: {
+        ...latest.work,
+        policy: { perspective: { person: 'third', distance: 'limited', focalEntityId: yujin!.id } },
+      },
     },
   });
   const archiveName = '안개가걷히는날에만문을여는북쪽항만등대관리소부설고문서보관실'.repeat(2);
@@ -1700,13 +1704,17 @@ test('NARRUI09 studio native visuals editor: prose/stage/figure live preview, as
       },
     },
   };
-  await apiJson(request, 'PUT', `/api/content/${freshContent.id}`, {
-    format: NATIVE_WORK_FORMAT,
-    kind: 'bot',
-    title: freshContent.title,
-    description: freshContent.description,
+  await apiJson(request, 'POST', '/api/resources/save', {
+    kind: 'content',
+    id: freshContent.id,
     expectedRevision: freshContent.revision,
-    work: workWithPreset,
+    model: {
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: freshContent.title,
+      description: freshContent.description,
+      work: workWithPreset,
+    },
   });
 
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });

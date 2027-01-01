@@ -27,11 +27,6 @@ import { resolveTokenizerProfile } from '../../core/tokenizer-profiles.js';
 import type { Store } from '../store.js';
 import { resolveModelPricing } from '../../core/model-pricing.js';
 import { estimateCost } from '../../core/pricing-estimate.js';
-import {
-  isVertexInteractionsLocation,
-  parseVertexEndpoint,
-  vertexModelsEndpoint,
-} from '../../core/vertex-location.js';
 
 export const CONNECTION_TEST_TIMEOUT_MS = 25_000;
 const nullUsage = () => ({ inputTokens: null, outputTokens: null, costUsd: null });
@@ -95,11 +90,10 @@ export class ProviderModelTestStore {
     if (!row) throw new HttpError(404, 'Connection test not found');
     return JSON.parse(row.body) as ProviderTestStatus;
   }
-  create({ id: modelId, expectedRevision, idempotencyKey: key, location }: StartModelTest): {
+  create({ id: modelId, expectedRevision, idempotencyKey: key }: StartModelTest): {
     view: ProviderTestStatus;
     target?: Target;
   } {
-    const runningKey = location === undefined ? modelId : `${modelId}#${location}`;
     return this.store.transaction(() => {
       const prior = this.store.db
         .prepare(
@@ -108,7 +102,7 @@ export class ProviderModelTestStore {
         .get(key) as TestRow | undefined;
       if (prior) {
         if (
-          prior.model_id !== runningKey ||
+          prior.model_id !== modelId ||
           (expectedRevision !== undefined && prior.model_revision !== expectedRevision)
         )
           throw new HttpError(409, 'CONNECTION_TEST_KEY_CONFLICT');
@@ -121,22 +115,10 @@ export class ProviderModelTestStore {
       if (
         this.store.db
           .prepare("SELECT 1 FROM provider_connection_tests WHERE model_id=? AND status='running'")
-          .get(runningKey)
+          .get(modelId)
       )
         throw new AppError(409, 'CONNECTION_TEST_RUNNING');
-      let connection = authority;
-      if (location !== undefined) {
-        const endpoint =
-          authority.protocol === 'vertex-gemini-v1'
-            ? parseVertexEndpoint(authority.endpoint)
-            : null;
-        if (!endpoint || !isVertexInteractionsLocation(location))
-          throw new HttpError(400, 'Invalid Vertex location');
-        connection = {
-          ...authority,
-          endpoint: vertexModelsEndpoint(endpoint.projectId, location),
-        };
-      }
+      const connection = authority;
       let request: ProviderRequest;
       try {
         request = connectionTestRequest(model, connection);
@@ -152,7 +134,6 @@ export class ProviderModelTestStore {
         modelRevision: model.revision,
         providerModelId: model.modelId,
         connectionId: connection.id,
-        ...(location !== undefined ? { location } : {}),
         createdAt: new Date().toISOString(),
         finishedAt: null,
         status: 'running',
@@ -166,7 +147,7 @@ export class ProviderModelTestStore {
         .prepare(
           'INSERT INTO provider_connection_tests(id,idempotency_key,model_id,model_revision,status,body) VALUES(?,?,?,?,?,?)'
         )
-        .run(view.id, key, runningKey, model.revision, view.status, JSON.stringify(view));
+        .run(view.id, key, modelId, model.revision, view.status, JSON.stringify(view));
       return { view, target: { model, connection, authority, request } };
     });
   }

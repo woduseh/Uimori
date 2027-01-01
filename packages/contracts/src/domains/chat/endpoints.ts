@@ -69,11 +69,6 @@ export const chatEndpoints = {
     method: 'GET',
     path: '/chat-generation-defaults',
   }),
-  updateGenerationDefaults: defineEndpoint<typeof operations.updateGenerationDefaults>()({
-    operation: 'chat.updateGenerationDefaults',
-    method: 'PUT',
-    path: '/chat-generation-defaults',
-  }),
   readGenerationPolicy: defineEndpoint<typeof operations.readGenerationPolicy>()({
     operation: 'chat.readGenerationPolicy',
     method: 'GET',

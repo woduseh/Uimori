@@ -18,7 +18,6 @@ import * as textTokens from '../core/text-tokens.js';
 import { editableResource } from '../core/resource-editing.js';
 import { createAcpToolServices } from '../server/acp/internal-mcp.js';
 import { evaluateAcpPermission } from '../server/acp/permission-gate.js';
-import { HelperToolError } from '../server/app-errors.js';
 import { previewChatBulkReplace } from '../server/chat/bulk-replace.js';
 import { createChat } from '../server/chat/chat-creation.js';
 import { readHelperOptions } from '../server/chat/chat-options.js';
@@ -385,16 +384,6 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
       }),
       expect: 'IMAGE_NOT_FOUND_IN_CONTENT',
     },
-    asset_upload: {
-      args: (fx) => ({
-        action: 'asset_upload',
-        assetKind: 'work-image',
-        contentId: fx.botId,
-        assetId: 'contract_icon',
-        base64:
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-      }),
-    },
     asset_upload_batch: {
       args: (fx) => ({
         action: 'asset_upload_batch',
@@ -543,7 +532,7 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
         chatId: fx.chatId,
         bookmarkAction: 'create',
         sourceId: fx.sceneId,
-        label: 'Dawn',
+        title: 'Dawn',
       }),
     },
     organize: { args: (fx) => ({ action: 'organize', botId: fx.botId }) },
@@ -1100,18 +1089,6 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
         expectedRevision: revisionOf(fx, 'model', fx.modelId),
       }),
     },
-    vertex_read: { args: () => ({ action: 'vertex_read' }) },
-    vertex_update: {
-      args: (fx) => ({
-        action: 'vertex_update',
-        connectionId: fx.connectionId,
-        location: 'us',
-        expectedRevision: fx.store.product.stored('connection', fx.connectionId).revision,
-      }),
-    },
-    vertex_compare: {
-      args: (fx) => ({ action: 'vertex_compare', modelId: fx.modelId, locations: ['global'] }),
-    },
     presentation_list: { args: () => ({ action: 'presentation_list', kind: 'font' }) },
     presentation_save: {
       args: () => ({ action: 'presentation_save', kind: 'font', appFontId: null }),
@@ -1203,14 +1180,6 @@ function createContractToolServices(fx: Fixture) {
     queue,
     token: 'contract-test-token',
     testMode: true,
-    connectionTests: {
-      start: () => {
-        throw new HelperToolError(409, 'CONNECTION_TEST_NOT_RUN');
-      },
-      get: () => {
-        throw new HelperToolError(404, 'CONNECTION_TEST_NOT_RUN');
-      },
-    } as never,
     titles: { enroll: () => {} },
     publish: () => {},
     onChatDeleted: () => {},

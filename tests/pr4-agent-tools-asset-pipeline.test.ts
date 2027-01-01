@@ -128,22 +128,26 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
 
     // 1) Upload work-image via data URI with meaningful slug + portrait + visualAsset entity slug resolution
     const imgUpload = await callMcp(store, 'resource_save', {
-      action: 'asset_upload',
+      action: 'asset_upload_batch',
       assetKind: 'work-image',
       contentId: workContent.id,
-      assetId: 'cecilia_smile',
-      title: '세실리아 미소',
-      setAsPortrait: true,
-      visualAsset: {
-        role: 'portrait',
-        entityId: 'cecilia',
-        outfitId: 'royal',
-        expression: 'smile',
-      },
-      base64: `data:image/png;base64,${TINY_PNG_BASE64}`,
+      items: [
+        {
+          assetId: 'cecilia_smile',
+          title: '세실리아 미소',
+          setAsPortrait: true,
+          visualAsset: {
+            role: 'portrait',
+            entityId: 'cecilia',
+            outfitId: 'royal',
+            expression: 'smile',
+          },
+          base64: `data:image/png;base64,${TINY_PNG_BASE64}`,
+        },
+      ],
     });
     expect(imgUpload.isError, JSON.stringify(imgUpload.value)).toBe(false);
-    expect(imgUpload.value).toMatchObject({
+    expect((imgUpload.value.items as Record<string, unknown>[])[0]).toMatchObject({
       assetKind: 'work-image',
       contentId: workContent.id,
       imageId: 'cecilia_smile',
@@ -176,16 +180,20 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
     const fontBytes = buildMinimalWoff2Bytes(0x31);
     const stagedFont = await storeUpload(store.path, Readable.from([fontBytes]), fontBytes.length);
     const fontUpload = await callMcp(store, 'resource_save', {
-      action: 'asset_upload',
+      action: 'asset_upload_batch',
       assetKind: 'work-font',
       contentId: workContent.id,
-      assetId: 'crimson_serif',
-      title: '크림슨 세리프',
-      family: 'Crimson Serif',
-      uploadId: stagedFont.uploadId,
+      items: [
+        {
+          assetId: 'crimson_serif',
+          title: '크림슨 세리프',
+          family: 'Crimson Serif',
+          uploadId: stagedFont.uploadId,
+        },
+      ],
     });
     expect(fontUpload.isError, JSON.stringify(fontUpload.value)).toBe(false);
-    expect(fontUpload.value).toMatchObject({
+    expect((fontUpload.value.items as Record<string, unknown>[])[0]).toMatchObject({
       assetKind: 'work-font',
       fontId: 'crimson_serif',
       family: 'Crimson Serif',
@@ -194,19 +202,23 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
 
     // 3) Upload work-audio via base64 and wire directly into BGM theme pool 'night'
     const audioUpload = await callMcp(store, 'resource_save', {
-      action: 'asset_upload',
+      action: 'asset_upload_batch',
       assetKind: 'work-audio',
       contentId: workContent.id,
-      assetId: 'moonlight_bgm',
-      title: '달빛 야상곡',
-      audioKind: 'bgm',
-      themeId: 'night',
-      themeLabel: '달밤 테마',
-      crossfadeMs: 1600,
-      base64: buildMinimalMp3Bytes('moonlight').toString('base64'),
+      items: [
+        {
+          assetId: 'moonlight_bgm',
+          title: '달빛 야상곡',
+          audioKind: 'bgm',
+          themeId: 'night',
+          themeLabel: '달밤 테마',
+          crossfadeMs: 1600,
+          base64: buildMinimalMp3Bytes('moonlight').toString('base64'),
+        },
+      ],
     });
     expect(audioUpload.isError, JSON.stringify(audioUpload.value)).toBe(false);
-    expect(audioUpload.value).toMatchObject({
+    expect((audioUpload.value.items as Record<string, unknown>[])[0]).toMatchObject({
       assetKind: 'work-audio',
       trackId: 'moonlight_bgm',
       audioKind: 'bgm',
@@ -216,31 +228,40 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
 
     // Upload a second unreferenced SFX track to test pruneUnused later
     const unusedSfx = await callMcp(store, 'resource_save', {
-      action: 'asset_upload',
+      action: 'asset_upload_batch',
       assetKind: 'work-audio',
       contentId: workContent.id,
-      assetId: 'unused_bell',
-      audioKind: 'sfx',
-      base64: buildMinimalMp3Bytes('unused-bell-sfx').toString('base64'),
+      items: [
+        {
+          assetId: 'unused_bell',
+          audioKind: 'sfx',
+          base64: buildMinimalMp3Bytes('unused-bell-sfx').toString('base64'),
+        },
+      ],
     });
     expect(unusedSfx.isError).toBe(false);
 
     // 4) Upload theme-asset directly into customTheme over MCP
     const themeAssetUpload = await callMcp(store, 'resource_save', {
-      action: 'asset_upload',
+      action: 'asset_upload_batch',
       assetKind: 'theme-asset',
       themeId: customTheme.id,
-      assetName: 'parchment_bg',
-      base64: TINY_PNG_BASE64,
+      items: [
+        {
+          assetName: 'parchment_bg',
+          base64: TINY_PNG_BASE64,
+        },
+      ],
     });
     expect(themeAssetUpload.isError, JSON.stringify(themeAssetUpload.value)).toBe(false);
-    expect(themeAssetUpload.value).toMatchObject({
+    const themeAssetItem = (themeAssetUpload.value.items as Record<string, unknown>[])[0]!;
+    expect(themeAssetItem).toMatchObject({
       assetKind: 'theme-asset',
       themeAssetKind: 'image',
       themeId: customTheme.id,
       assetName: 'parchment-bg',
     });
-    expect(String(themeAssetUpload.value.cssUrl)).toContain('/api/theme-assets/');
+    expect(String(themeAssetItem.cssUrl)).toContain('/api/theme-assets/');
 
     // 5) Local base64 font upload in settings_manage(presentation_save) works over MCP while HTTPS url stays blocked
     const globalFontSave = await callMcp(store, 'settings_manage', {
@@ -554,11 +575,15 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
 
     // Attach an audio asset, then confirm accidental empty save is blocked with 409 RESOURCE_SAVE_WOULD_DROP_ASSETS
     const audioUp = await callMcp(store, 'resource_save', {
-      action: 'asset_upload',
+      action: 'asset_upload_batch',
       assetKind: 'work-audio',
       contentId: savedId,
-      assetId: 'seal_theme',
-      base64: buildMinimalMp3Bytes('seal').toString('base64'),
+      items: [
+        {
+          assetId: 'seal_theme',
+          base64: buildMinimalMp3Bytes('seal').toString('base64'),
+        },
+      ],
     });
     expect(audioUp.isError).toBe(false);
 
@@ -1193,28 +1218,28 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
       (store.product.stored('content', workId) as NativeWorkContent).work.protagonistIds
     ).toEqual([origCeciliaId]);
 
-    // [P2-1] asset_upload visualAsset.visibility resolves secret slug -> UUID
-    const imgA = await callMcp(store, 'resource_save', {
-      action: 'asset_upload',
+    // [P2-1] asset_upload_batch visualAsset.visibility resolves secret slug -> UUID
+    const imgUploadBatch = await callMcp(store, 'resource_save', {
+      action: 'asset_upload_batch',
       assetKind: 'work-image',
       contentId: workId,
-      assetId: 'actor_a',
-      visualAsset: {
-        role: 'cutout',
-        entityId: 'cecilia',
-        visibility: { kind: 'requires-secret', secretId: 'seal-secret' },
-      },
-      base64: TINY_PNG_BASE64,
+      items: [
+        {
+          assetId: 'actor_a',
+          visualAsset: {
+            role: 'cutout',
+            entityId: 'cecilia',
+            visibility: { kind: 'requires-secret', secretId: 'seal-secret' },
+          },
+          base64: TINY_PNG_BASE64,
+        },
+        {
+          assetId: 'actor_b',
+          base64: TINY_PNG_BASE64,
+        },
+      ],
     });
-    expect(imgA.isError, JSON.stringify(imgA.value)).toBe(false);
-    const imgB = await callMcp(store, 'resource_save', {
-      action: 'asset_upload',
-      assetKind: 'work-image',
-      contentId: workId,
-      assetId: 'actor_b',
-      base64: TINY_PNG_BASE64,
-    });
-    expect(imgB.isError).toBe(false);
+    expect(imgUploadBatch.isError, JSON.stringify(imgUploadBatch.value)).toBe(false);
     expect(
       (store.product.stored('content', workId) as NativeWorkContent).work.visuals?.assets?.actor_a
         ?.visibility
@@ -1271,23 +1296,24 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
     ).toBe('actor_a');
 
     // [P0-1] Upload audio, then confirm resource_patch /audio root overwrite is blocked while mcpAllowDelete=false
-    const bgmA = await callMcp(store, 'resource_save', {
-      action: 'asset_upload',
+    const bgmBatch = await callMcp(store, 'resource_save', {
+      action: 'asset_upload_batch',
       assetKind: 'work-audio',
       contentId: workId,
-      assetId: 'bgm_intro',
-      themeId: 'intro',
-      base64: buildMinimalMp3Bytes('intro').toString('base64'),
+      items: [
+        {
+          assetId: 'bgm_intro',
+          themeId: 'intro',
+          base64: buildMinimalMp3Bytes('intro').toString('base64'),
+        },
+        {
+          assetId: 'bgm_boss',
+          themeId: 'boss',
+          base64: buildMinimalMp3Bytes('boss').toString('base64'),
+        },
+      ],
     });
-    const bgmB = await callMcp(store, 'resource_save', {
-      action: 'asset_upload',
-      assetKind: 'work-audio',
-      contentId: workId,
-      assetId: 'bgm_boss',
-      themeId: 'boss',
-      base64: buildMinimalMp3Bytes('boss').toString('base64'),
-    });
-    expect(bgmA.isError || bgmB.isError).toBe(false);
+    expect(bgmBatch.isError).toBe(false);
 
     const audioWipeAttempt = await callMcp(store, 'resource_patch', {
       kind: 'content',
@@ -1337,18 +1363,13 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
     });
     const themeId = String(themeSaved.value.id);
     await callMcp(store, 'resource_save', {
-      action: 'asset_upload',
+      action: 'asset_upload_batch',
       assetKind: 'theme-asset',
       themeId,
-      assetName: 'kept-paper',
-      base64: TINY_PNG_BASE64,
-    });
-    await callMcp(store, 'resource_save', {
-      action: 'asset_upload',
-      assetKind: 'theme-asset',
-      themeId,
-      assetName: 'unused-ornament',
-      base64: TINY_PNG_BASE64,
+      items: [
+        { assetName: 'kept-paper', base64: TINY_PNG_BASE64 },
+        { assetName: 'unused-ornament', base64: TINY_PNG_BASE64 },
+      ],
     });
     const themePruned = await callMcp(store, 'resource_save', {
       action: 'asset_delete',

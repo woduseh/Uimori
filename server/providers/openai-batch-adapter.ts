@@ -5,7 +5,7 @@ import { assertContextBudget } from '../../core/context-budget.js';
 import { decodeOpenAIBatchBody, encodeOpenAIBatch } from '../../core/openai-batch-protocol.js';
 import { openAIProtocol, type OpenAITurn } from '../../core/openai-protocol.js';
 import { buildPrefixFingerprint } from '../../core/prefix-fingerprint.js';
-import { isOpenAIProtocol, validateProviderEndpoint } from '../../core/product.js';
+import { validateProviderEndpoint } from '../../core/product.js';
 import { providerCacheBoundaries } from '../../core/provider-cache-diagnostics.js';
 import { redactDiagnosticJson } from '../../core/provider-diagnostic-json.js';
 import { ProviderContractError } from '../../core/provider-errors.js';
@@ -87,15 +87,7 @@ function recoveryResult(value: unknown, secret: string) {
   const { status_code, body } = response;
   if (status_code !== 200)
     return { custom_id, response: { status_code, body: redactDiagnosticJson(body, secret) } };
-  const fields = [
-    'id',
-    'status',
-    'output',
-    'choices',
-    'usage',
-    'service_tier',
-    'incomplete_details',
-  ];
+  const fields = ['id', 'status', 'output', 'usage', 'service_tier', 'incomplete_details'];
   const retained = Object.fromEntries(Object.entries(body).filter(([key]) => fields.includes(key)));
   return {
     custom_id,
@@ -157,10 +149,10 @@ export const openAIBatchAdapter: BatchProtocolAdapter = {
   errorPrefix: 'OPENAI_BATCH',
   async prepare(connection, request, options) {
     const protocol = connection.protocol;
-    if (!isOpenAIProtocol(protocol))
+    if (protocol !== 'openai-responses-v1')
       throw new ProviderContractError('BATCH_EXECUTION_UNSUPPORTED_PROTOCOL');
     const endpoint = validateProviderEndpoint(protocol, connection.endpoint);
-    const encoded = encodeOpenAIBatch(request, protocol);
+    const encoded = encodeOpenAIBatch(request);
     assertContextBudget(encoded.body, request.contextBudget);
     const secret = connection.credentialRef
       ? await (options.resolveCredential ?? ((name) => process.env[name]))(

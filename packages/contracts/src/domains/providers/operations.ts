@@ -181,7 +181,6 @@ export const startModelTestInput = z.strictObject({
   id: nonBlank(100),
   expectedRevision: revision.optional(),
   idempotencyKey,
-  location: nonBlank(40).optional(),
 });
 export type StartModelTest = z.infer<typeof startModelTestInput>;
 

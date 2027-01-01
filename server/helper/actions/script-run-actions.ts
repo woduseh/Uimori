@@ -38,7 +38,6 @@ export const scriptRunTool: SingleToolDef<typeof scriptRunSchema> = {
   acpExposed: true,
   effects: {
     readOnly: true,
-    receipt: false,
     mcp: false,
   },
   handler: (args, ctx) => {

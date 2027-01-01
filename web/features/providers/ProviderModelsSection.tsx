@@ -6,7 +6,6 @@ import {
   type ModelPreset,
 } from '../../../core/product.js';
 import { asyncExecutionLabel } from './pricing-display.js';
-import { parseVertexEndpoint } from '../../../core/vertex-location.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { CopyIcon, ModelIcon, PowerIcon } from '../../ui/ui-icons.js';
 import {
@@ -16,15 +15,6 @@ import {
 } from './ProviderModelTest.js';
 import { type ProviderDisplayOrder, versionRef } from './useProviderDisplayOrder.js';
 import { EmptyState } from '../../ui/EmptyState.js';
-
-function vertexLocationOf(
-  connections: LibraryConnection[],
-  connectionId: string
-): string | undefined {
-  const connection = connections.find((candidate) => candidate.id === connectionId);
-  if (connection?.protocol !== 'vertex-gemini-v1') return undefined;
-  return parseVertexEndpoint(connection.endpoint)?.location;
-}
 
 export function ProviderModelsSection({
   hidden,
@@ -42,7 +32,6 @@ export function ProviderModelsSection({
   onOpenJev,
   onShowModel,
   onToggleStatus,
-  onMoveVertexLocation,
   onClearQuery,
   renderDeleteModel,
 }: {
@@ -61,7 +50,6 @@ export function ProviderModelsSection({
   onOpenJev: () => void;
   onShowModel: (item: ModelPreset, copy?: boolean) => void;
   onToggleStatus: (item: ModelPreset) => void;
-  onMoveVertexLocation: (item: ModelPreset, location: string) => void;
   onClearQuery: () => void;
   renderDeleteModel: (item: ModelPreset) => ReactNode;
 }) {
@@ -225,7 +213,6 @@ export function ProviderModelsSection({
                             <ProviderModelTestActions
                               model={item}
                               records={modelTests.records}
-                              vertexLocation={vertexLocationOf(allConnections, item.connectionId)}
                               available={testAvailable(item)}
                               busy={busy}
                               onStart={modelTests.start}
@@ -239,13 +226,7 @@ export function ProviderModelsSection({
                     <ProviderModelTest
                       model={item}
                       records={modelTests.records}
-                      vertexLocation={vertexLocationOf(allConnections, item.connectionId)}
-                      available={testAvailable(item)}
-                      busy={busy}
-                      onStart={modelTests.start}
-                      onCancel={modelTests.cancel}
                       onDismiss={modelTests.dismiss}
-                      onChangeLocation={onMoveVertexLocation}
                     />
                   </article>
                 ))}

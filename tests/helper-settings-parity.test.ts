@@ -22,7 +22,7 @@ async function settings(store: Store, args: Record<string, unknown>) {
   return JSON.parse(first.text);
 }
 
-test('settings_manage accepts both revision model keys and exposes only the canonical role', async () => {
+test('settings_manage accepts canonical selectionRevisionModel key and rejects removed helperModel alias', async () => {
   const store = createTestStore();
   const chatId = createFixtureChat(store, '문장 수정').id;
   const connection = store.product.connection({
@@ -46,6 +46,9 @@ test('settings_manage accepts both revision model keys and exposes only the cano
   expect(
     await settings(store, { action: 'update', setting: 'global.helperModel', value: null })
   ).toMatchObject({
+    code: 'INVALID_SETTING',
+  });
+  expect(await settings(store, { action: 'update', setting, value: null })).toMatchObject({
     setting,
     value: null,
   });
@@ -53,7 +56,7 @@ test('settings_manage accepts both revision model keys and exposes only the cano
   await settings(store, {
     action: 'update',
     updates: [
-      { setting: 'global.helperModel', value: modelId },
+      { setting, value: modelId },
       { setting: 'global.scriptModel', value: modelId },
     ],
   });

@@ -12,18 +12,13 @@ import { listHelperImages, readHelperImage } from '../helper-image-tools.js';
 import { patchHelperResources } from '../helper-resource-batch-patch.js';
 import { readHelperEditor, readHelperTextPage } from '../helper-resource-reading.js';
 import { readHelperResources } from '../helper-resource-batch-read.js';
-import {
-  HELPER_ASSET_KINDS,
-  prepareHelperAssetUpload,
-  prepareHelperAssetUploadBatch,
-} from '../helper-asset-input.js';
+import { HELPER_ASSET_KINDS, prepareHelperAssetUploadBatch } from '../helper-asset-input.js';
 import { commitHelperAssetUploads } from '../helper-asset-tools.js';
 import { deleteOrPruneHelperAsset } from '../helper-asset-removal.js';
 import {
   checkpointHelperResource,
   cloneHelperResource,
   deleteHelperResource,
-  illustrationPresetGuide,
   listContents,
   listIllustrationPresets,
   listPromptPresets,
@@ -31,7 +26,6 @@ import {
   patchSingleResource,
   readSingleResource,
   saveHelperResource,
-  themeGuide,
   undoHelperResource,
   updateImageMetadata,
 } from '../helper-resource-tools.js';
@@ -73,11 +67,9 @@ const resourceReadSchema = z.strictObject({
     .enum(['content', 'prompt-preset', 'prompt-workspace', 'theme', 'illustration-preset', 'image'])
     .optional(),
   action: z
-    .enum(['read', 'list', 'guide'])
+    .enum(['read', 'list'])
     .optional()
-    .describe(
-      'read (default), list (content/prompt-preset/theme/illustration-preset/image), or guide (theme/illustration-preset).'
-    ),
+    .describe('read (default) or list (content/prompt-preset/theme/illustration-preset/image).'),
   id: z.string().optional().describe('"current" for prompt-workspace.'),
   contentId: itemId.optional(),
   imageId: itemId.optional(),
@@ -102,7 +94,7 @@ export const resourceReadTool: SingleToolDef<typeof resourceReadSchema> = {
   kind: 'single',
   name: 'resource_read',
   description:
-    'Read or list saved library items (content, prompt-preset, theme, illustration-preset, image), theme/illustration-preset guides (action=guide), or the open unsaved editor draft (source=editor, in-app). Pass kind+id for an overview, path/paths for JSON Pointer fields, or items[] for batch reads.',
+    'Read or list saved library items (content, prompt-preset, theme, illustration-preset, image), or the open unsaved editor draft (source=editor, in-app). Pass kind+id for an overview, path/paths for JSON Pointer fields, or items[] for batch reads.',
   schema: resourceReadSchema,
   mcpExposed: true,
   mcpSchemaOverride: (schema) => {
@@ -120,7 +112,6 @@ export const resourceReadTool: SingleToolDef<typeof resourceReadSchema> = {
   },
   effects: {
     readOnly: true,
-    receipt: false,
     mcp: 'read',
   },
   handler: async (args, ctx) => {
@@ -160,15 +151,6 @@ export const resourceReadTool: SingleToolDef<typeof resourceReadSchema> = {
         400,
         'INVALID_ARGUMENTS',
         'action=list requires kind: content, prompt-preset, theme, illustration-preset, or image'
-      );
-    }
-    if (readAction === 'guide') {
-      if (rest.kind === 'theme') return themeGuide();
-      if (rest.kind === 'illustration-preset') return illustrationPresetGuide();
-      throw new HelperToolError(
-        400,
-        'INVALID_ARGUMENTS',
-        'action=guide requires kind: theme or illustration-preset'
       );
     }
     if (Array.isArray(rest.items)) return readHelperResources(ctx.store, rest.items, ctx.readFit);
@@ -218,7 +200,6 @@ export const resourcePatchTool: SingleToolDef<typeof resourcePatchSchema> = {
       (Array.isArray(args.items) &&
         args.items.length > 0 &&
         args.items.every((item) => item.dryRun === true)),
-    receipt: true,
     mcp: 'full',
   },
   handler: (args, ctx, rawArgs) => {
@@ -244,7 +225,6 @@ const RESOURCE_SAVE_ACTIONS = [
   'delete',
   'organize',
   'image_metadata',
-  'asset_upload',
   'asset_upload_batch',
   'asset_delete',
 ] as const;
@@ -340,7 +320,9 @@ const resourceSaveSchema = z.strictObject({
   assetKind: z
     .enum(HELPER_ASSET_KINDS)
     .optional()
-    .describe('work-image, work-audio, work-font, or theme-asset for asset_upload / asset_delete.'),
+    .describe(
+      'work-image, work-audio, work-font, or theme-asset for asset_upload_batch / asset_delete.'
+    ),
   themeAssetKind: z
     .enum(['image', 'font'])
     .optional()
@@ -348,34 +330,12 @@ const resourceSaveSchema = z.strictObject({
   assetId: itemId
     .optional()
     .describe('Meaningful slug/ID for work-image, work-audio track, or work-font.'),
-  assetName: itemId.optional().describe('Asset name when attaching a theme-asset to a theme.'),
+  assetName: itemId.optional().describe('Asset name when attaching or deleting a theme-asset.'),
   imageId: itemId.optional(),
   newImageId: itemId.optional(),
-  base64: z.string().optional().describe('Base64 or data:...;base64,... payload for asset_upload.'),
-  uploadId: z
-    .string()
-    .max(64)
-    .optional()
-    .describe('Staged /api/uploads ID for large binary asset_upload.'),
-  filePath: z
-    .string()
-    .max(1024)
-    .optional()
-    .describe(
-      'Local filesystem path to an image, font, or audio file on the Uimori host (avoids base64 context bloat).'
-    ),
-  mime: z.string().max(120).optional(),
   hash: z.string().max(128).optional(),
   setAsPortrait: z.boolean().optional(),
   visualAsset: openObject.nullable().optional(),
-  audioKind: z.enum(['bgm', 'sfx']).optional(),
-  loop: z.boolean().optional(),
-  volume: z.number().min(0).max(1).optional(),
-  themeLabel: z.string().max(80).optional(),
-  crossfadeMs: z.int().min(0).max(10_000).optional(),
-  family: z.string().max(80).optional().describe('CSS font-family name for work-font.'),
-  weight: z.string().max(40).optional(),
-  fontStyle: z.enum(['normal', 'italic']).optional(),
   pruneUnused: z
     .boolean()
     .optional()
@@ -399,13 +359,13 @@ export const resourceSaveTool: MultiActionToolDef<
   kind: 'multi',
   name: 'resource_save',
   description:
-    'Save/create (including single-call NativeWork body + narrativeGraph + custom views), clone, undo, manage named resource checkpoints (create/list/restore/delete for multi-edit rollback), delete, organize folders, upload/attach/delete/prune work & theme assets (asset_upload / asset_upload_batch via filePath, uploadId, or base64), or update image metadata.',
+    'Save/create (including single-call NativeWork body + narrativeGraph + custom views), clone, undo, manage named resource checkpoints (create/list/restore/delete for multi-edit rollback), delete, organize folders, upload/attach/delete/prune work & theme assets (asset_upload_batch via filePath, uploadId, or base64), or update image metadata.',
   schema: resourceSaveSchema,
   actionNames: RESOURCE_SAVE_ACTIONS,
   mcpExposed: true,
   actions: {
     save: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         const rest = omitAction(args);
         return runResourceMutation(ctx, 'resource_save', rawArgs, () =>
@@ -414,7 +374,7 @@ export const resourceSaveTool: MultiActionToolDef<
       },
     },
     clone: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         const rest = omitAction(args);
         return runResourceMutation(ctx, 'resource_save', rawArgs, () =>
@@ -423,7 +383,7 @@ export const resourceSaveTool: MultiActionToolDef<
       },
     },
     undo: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         const rest = omitAction(args);
         return runResourceMutation(ctx, 'resource_save', rawArgs, () =>
@@ -434,7 +394,6 @@ export const resourceSaveTool: MultiActionToolDef<
     checkpoint: {
       effects: {
         readOnly: (args) => args.checkpointAction === undefined || args.checkpointAction === 'list',
-        receipt: (args) => args.checkpointAction !== undefined && args.checkpointAction !== 'list',
         mcp: 'full',
       },
       handler: (args, ctx, rawArgs) => {
@@ -450,7 +409,6 @@ export const resourceSaveTool: MultiActionToolDef<
     delete: {
       effects: {
         readOnly: false,
-        receipt: true,
         confirm: 'delete',
         deletes: true,
         mcp: 'full',
@@ -465,7 +423,6 @@ export const resourceSaveTool: MultiActionToolDef<
     organize: {
       effects: {
         readOnly: (args) => args.folderAction === undefined || args.folderAction === 'read',
-        receipt: (args) => args.folderAction !== undefined && args.folderAction !== 'read',
         mcp: 'full',
       },
       handler: (args, ctx, rawArgs) => {
@@ -488,7 +445,7 @@ export const resourceSaveTool: MultiActionToolDef<
       },
     },
     image_metadata: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         const rest = omitAction(args);
         return runResourceMutation(ctx, 'resource_save', rawArgs, () =>
@@ -496,25 +453,8 @@ export const resourceSaveTool: MultiActionToolDef<
         );
       },
     },
-    asset_upload: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
-      handler: async (args, ctx, rawArgs) => {
-        const prepared = await prepareHelperAssetUpload(ctx.store, omitAction(args), ctx.signal);
-        ctx.signal.throwIfAborted();
-        const result = runResourceMutation(
-          ctx,
-          'resource_save',
-          rawArgs,
-          () => commitHelperAssetUploads(ctx.store, [prepared]).items[0]!
-        );
-        if (prepared.assetKind === 'theme-asset') {
-          ctx.effects.emitEvent?.('theme.updated', { presentation: true });
-        }
-        return result;
-      },
-    },
     asset_upload_batch: {
-      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      effects: { readOnly: false, mcp: 'full' },
       handler: async (args, ctx, rawArgs) => {
         const preparedBatch = await prepareHelperAssetUploadBatch(
           ctx.store,
@@ -534,7 +474,6 @@ export const resourceSaveTool: MultiActionToolDef<
     asset_delete: {
       effects: {
         readOnly: false,
-        receipt: true,
         confirm: 'delete',
         deletes: true,
         mcp: 'full',
@@ -602,7 +541,6 @@ function withImpliedKind(
 
 const codeReadEffects = {
   readOnly: true,
-  receipt: false,
   mcp: 'read' as const,
 };
 

@@ -28,9 +28,4 @@ export const translationOperations = {
     z.strictObject({}),
     autoTranslationDefaults
   ),
-  saveAutoTranslationDefaults: defineOperation(
-    'translation.saveAutoTranslationDefaults',
-    saveAutoTranslationDefaultsInput,
-    autoTranslationDefaults
-  ),
 };

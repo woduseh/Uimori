@@ -242,13 +242,17 @@ test('Native Opening Gallery supports multilingual route switching, group filter
         }
       : opening
   );
-  await apiJson(request, 'PUT', `/api/content/${createdGallery.id}`, {
-    format: NATIVE_WORK_FORMAT,
-    kind: 'bot',
-    title: refreshedGallery.title,
-    description: refreshedGallery.description,
+  await apiJson(request, 'POST', '/api/resources/save', {
+    kind: 'content',
+    id: createdGallery.id,
     expectedRevision: refreshedGallery.revision,
-    work: { ...refreshedGallery.work, openings: stagedOpenings },
+    model: {
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: refreshedGallery.title,
+      description: refreshedGallery.description,
+      work: { ...refreshedGallery.work, openings: stagedOpenings },
+    },
   });
 
   const fallbackWork = createEmptyNativeWork();

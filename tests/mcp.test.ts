@@ -423,7 +423,12 @@ test('MCP explains a failed run and refuses paid generation or control actions',
       value: { code: 'MCP_PAID_GENERATION_DISABLED', retryMode: 'never', outcome: 'unchanged' },
     });
   }
-  const unavailable = await call(target, 'settings_manage', { action: 'vertex_compare' });
+  const unavailable = await call(target, 'settings_manage', {
+    action: 'presentation_save',
+    kind: 'font',
+    title: 'Remote Font',
+    url: 'https://example.invalid/font.woff2',
+  });
   expect(unavailable).toMatchObject({
     isError: true,
     value: { code: 'MCP_OPERATION_UNAVAILABLE', retryMode: 'never' },
@@ -883,7 +888,7 @@ test('MCP exposes story domains (story guide cards, bulk replace) with CAS and c
     chatId: chat.id,
     find: 'old pier',
     replace: 'stone wharf',
-    kind: 'original',
+    target: 'original',
   });
   expect(preview.isError, JSON.stringify(preview.value)).toBe(false);
   expect(preview.value).toMatchObject({
@@ -899,7 +904,7 @@ test('MCP exposes story domains (story guide cards, bulk replace) with CAS and c
     chatId: chat.id,
     find: 'old pier',
     replace: 'stone wharf',
-    kind: 'original',
+    target: 'original',
     targets: (preview.value.items as Record<string, unknown>[]).map((item) => ({
       sourceId: item.sourceId,
       kind: item.kind,
@@ -920,7 +925,7 @@ test('MCP exposes story domains (story guide cards, bulk replace) with CAS and c
     chatId: chat.id,
     find: 'stone wharf',
     replace: 'harbor quay',
-    kind: 'original',
+    target: 'original',
     targets: [
       {
         sourceId: firstScene.id,

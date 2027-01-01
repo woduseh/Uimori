@@ -56,11 +56,9 @@ async function setGlobalStoryUiDefault(request: APIRequestContext, enabled: bool
   );
   const previous = current.storyUi;
   if (previous !== enabled) {
-    const { revision, ...fields } = current;
-    await apiJson(request, 'PUT', '/api/chat-generation-defaults', {
-      ...fields,
-      expectedRevision: revision,
-      storyUi: enabled,
+    await apiJson(request, 'PUT', '/api/generation-policy', {
+      expectedRevisions: { chat: current.revision },
+      chat: { storyUi: enabled },
     });
   }
   return previous;

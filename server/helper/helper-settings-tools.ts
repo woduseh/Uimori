@@ -39,10 +39,10 @@ import type { Store } from '../store.js';
 import { USAGE_BREAKDOWNS, usageReport, usageReportDate } from '../providers/usage-report.js';
 import { writingUsage } from './writing-usage.js';
 import {
-  chatOperations,
   personalWorkspaceOperations,
   promptOperations,
-  translationOperations,
+  saveAutoTranslationDefaultsInput,
+  updateChatGenerationDefaultsInput,
 } from '#contracts/operations';
 import { parseInput } from '../endpoint.js';
 import { resolveModelPricing } from '../../core/model-pricing.js';
@@ -141,9 +141,7 @@ function settingGroup(setting: string) {
 
 function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId?: string) {
   fields(args, ['setting', 'expectedRevision', 'value']);
-  const requestedSetting = text(args.setting, 'setting', 100);
-  const setting =
-    requestedSetting === 'global.helperModel' ? 'global.selectionRevisionModel' : requestedSetting;
+  const setting = text(args.setting, 'setting', 100);
   if (!(settings as readonly string[]).includes(setting))
     throw new HelperToolError(
       400,
@@ -169,7 +167,7 @@ function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId
     const current = autoTranslationDefaults(store.db);
     const updated = saveAutoTranslationDefaults(
       store,
-      parseInput(translationOperations.saveAutoTranslationDefaults.input, {
+      parseInput(saveAutoTranslationDefaultsInput, {
         ...revisionArg,
         autoTranslate: setting === 'global.autoTranslate' ? args.value : current.autoTranslate,
         translationLanguage:
@@ -207,7 +205,7 @@ function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId
     const { revision: _revision, ...values } = current;
     const updated = saveChatGenerationDefaults(
       store,
-      parseInput(chatOperations.updateGenerationDefaults.input, {
+      parseInput(updateChatGenerationDefaultsInput, {
         ...values,
         [key]: args.value,
         ...revisionArg,

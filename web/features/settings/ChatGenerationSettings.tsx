@@ -21,10 +21,9 @@ import {
   isPartialRefusalPolicy,
   MAX_AUTO_REFUSAL_RETRIES,
   MAX_MAIN_MODEL_CALLS,
-  type ChatGenerationDefaults,
   type PartialRefusalPolicy,
 } from '../../../core/chat-settings.js';
-import { chatEndpoints, translationEndpoints } from '#contracts';
+import { chatEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { StoryUiStyleSelect } from '../reader/StoryUiStyleSelect.js';
@@ -69,17 +68,12 @@ export function ChatGenerationSettings({
   const [notice, setNotice] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const [confirmReload, setConfirmReload] = useState(false);
-  const autoTranslationQuery = useQuery({
-    queryKey: queryKeys.autoTranslationDefaults,
-    queryFn: ({ signal }) =>
-      callEndpoint(translationEndpoints.readAutoTranslationDefaults, {}, signal),
+  const generationPolicyQuery = useQuery({
+    queryKey: queryKeys.generationPolicy,
+    queryFn: ({ signal }) => callEndpoint(chatEndpoints.readGenerationPolicy, {}, signal),
   });
-  const generationDefaultsQuery = useQuery<ChatGenerationDefaults>({
-    queryKey: queryKeys.chatGenerationDefaults,
-    queryFn: ({ signal }) => callEndpoint(chatEndpoints.readGenerationDefaults, {}, signal),
-  });
-  const globalAutoTranslate = autoTranslationQuery.data?.autoTranslate ?? null;
-  const generationDefaults = generationDefaultsQuery.data ?? null;
+  const globalAutoTranslate = generationPolicyQuery.data?.translation.autoTranslate ?? null;
+  const generationDefaults = generationPolicyQuery.data?.chat ?? null;
   const botAssetsOff =
     value.botAssets === false ||
     (value.botAssets === undefined && generationDefaults?.botAssets === false);

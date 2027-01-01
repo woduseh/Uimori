@@ -253,11 +253,6 @@ function describeToolAction(
         title: '삽화 수정 생성',
         summary: '수정 지시를 반영해 삽화를 다시 생성합니다.',
       };
-    case 'settings_manage:vertex_compare':
-      return {
-        title: 'Vertex 리전 응답 비교',
-        summary: '여러 Vertex 리전에 테스트 호출을 보내 응답 속도를 비교합니다.',
-      };
     default:
       return {
         title: action ? `${toolName} (${action})` : toolName,

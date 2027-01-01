@@ -244,8 +244,7 @@ export async function executeAgentTool(
 }
 
 const DELETE_PATTERN = /delete|remove/iu;
-const PAID_ACTION_PATTERN =
-  /^(?:scene_request|scene_translate|cut_redraw|cut_revise|vertex_compare)$/iu;
+const PAID_ACTION_PATTERN = /^(?:scene_request|scene_translate|cut_redraw|cut_revise)$/iu;
 
 export function assertAgentToolSafety(specs: readonly AgentToolSpec[] = AGENT_TOOL_SPECS) {
   for (const spec of specs) {
@@ -326,8 +325,6 @@ export function assertRegistryIntegrity(
     if (schema.type !== 'object' || 'oneOf' in schema || 'anyOf' in schema || 'allOf' in schema)
       throw new Error(`Tool root schema must be a plain object: ${tool.name}`);
     if (tool.kind === 'single') {
-      if (tool.effects.readOnly === true && tool.effects.receipt === true)
-        throw new Error(`Read-only tool cannot declare receipt: ${tool.name}`);
       assertConfirmationGates(tool.effects, tool.name);
       if (tool.mcpExposed && tool.effects.confirm === 'paid' && !tool.effects.paid)
         throw new Error(`MCP paid tool must be guarded under paid: ${tool.name}`);
@@ -346,8 +343,6 @@ export function assertRegistryIntegrity(
       throw new Error(`Action schema/handler mismatch on tool ${tool.name}`);
     for (const action of tool.actionNames) {
       const { effects } = tool.actions[action]!;
-      if (effects.readOnly === true && effects.receipt === true)
-        throw new Error(`Read-only action cannot declare receipt: ${tool.name}.${action}`);
       assertConfirmationGates(effects, `${tool.name}.${action}`);
       if (tool.mcpExposed && effects.mcp !== false) {
         if ((PAID_ACTION_PATTERN.test(action) || effects.confirm === 'paid') && !effects.paid)

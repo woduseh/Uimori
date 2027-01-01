@@ -99,12 +99,6 @@ export function workspaceRoutes(
   registerEndpoint(app, libraryEndpoints.createContent, libraryOperations.createContent, (body) =>
     product.content(body)
   );
-  registerEndpoint(
-    app,
-    libraryEndpoints.updateContent,
-    libraryOperations.updateContent,
-    ({ id, ...body }) => product.content(body, id)
-  );
   registerEndpoint(app, libraryEndpoints.listStarterWorks, libraryOperations.listStarterWorks, () =>
     builtinStarterWorks()
   );
@@ -126,12 +120,6 @@ export function workspaceRoutes(
   );
   registerEndpoint(app, promptEndpoints.createPreset, promptOperations.createPreset, (body) =>
     product.promptPreset(body)
-  );
-  registerEndpoint(
-    app,
-    promptEndpoints.updatePreset,
-    promptOperations.updatePreset,
-    ({ id, ...body }) => product.promptPreset(body, id)
   );
   registerEndpoint(
     app,
