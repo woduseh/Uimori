@@ -238,6 +238,7 @@ function checkedBackup(value: unknown) {
     delete state.storyGuide;
     delete state.storyGuideCards;
     delete state.storyGuidePolicyHash;
+    delete state.illustrationContinuity;
     if (state.narrativeLedger !== undefined) {
       validatePortableNarrativeLedger(state.narrativeLedger, transcript.entries.length);
     }

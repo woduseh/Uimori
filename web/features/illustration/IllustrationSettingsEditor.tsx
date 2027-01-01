@@ -351,11 +351,7 @@ function IllustrationEnvironmentEditor({
           : null;
   const codexModelTitle =
     codexModels.find((item) => item.id === draft.codex.model?.id)?.title ?? null;
-  const resolvedPromptModelRef =
-    draft.promptModel ??
-    draft.novelai.promptModel ??
-    draft.comfyui.promptModel ??
-    draft.codex.promptModel;
+  const resolvedPromptModelRef = draft.promptModel;
   const resolvedPromptModel = library.models.find((item) => item.id === resolvedPromptModelRef?.id);
   const promptModelSelectable = !!resolvedPromptModel && canSelect(resolvedPromptModel);
   const promptModelSummary = resolvedPromptModel

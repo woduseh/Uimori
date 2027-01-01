@@ -31,6 +31,7 @@ import {
   activeIllustrationReferenceKeys,
   illustrationProfileNameKey,
   inheritIllustrationProfiles,
+  normalizeIllustrationProfile,
   validateIllustrationOutfits,
   type IllustrationCharacterGender,
 } from '../../core/illustration-profiles.js';
@@ -47,7 +48,10 @@ import type { Asset, ModelRef } from '../../core/product.js';
 import { AppError } from '../app-errors.js';
 import { parseInput } from '../endpoint.js';
 import { resolvePackageProfile } from '../library/package-features.js';
-import { promptWorkspace } from '../library/prompt-workspace.js';
+import {
+  promoteLegacyIllustrationPromptModelIfNeeded,
+  promptWorkspace,
+} from '../library/prompt-workspace.js';
 import { CredentialStore, apiKey } from '../providers/credentials.js';
 import { assertModelSelection } from '../providers/provider-selection.js';
 import { HttpError, fields, number, record, text } from '../request-validation.js';
@@ -97,9 +101,9 @@ export function validateIllustrationSettings(
   if (b.generator === 'fixture' && !options.testMode)
     throw new HttpError(400, 'Fixture generator requires test mode');
   const codex = record(b.codex);
-  fields(codex, ['model', 'useReferences', 'promptModel', 'refinePrompt']);
+  fields(codex, ['model', 'useReferences', 'refinePrompt']);
   const comfyui = record(b.comfyui);
-  fields(comfyui, ['baseUrl', 'authorizationEnv', 'timeoutMs', 'pollIntervalMs', 'promptModel']);
+  fields(comfyui, ['baseUrl', 'authorizationEnv', 'timeoutMs', 'pollIntervalMs']);
   const baseUrl = text(comfyui.baseUrl, 'ComfyUI address', 2000, true).trim();
   const authorizationEnv = text(
     comfyui.authorizationEnv,
@@ -127,7 +131,6 @@ export function validateIllustrationSettings(
     'varietyPlus',
     'effort',
     'timeoutMs',
-    'promptModel',
     'characterReference',
     'referenceMode',
     'referencePreferSameOutfit',
@@ -220,7 +223,6 @@ export function validateIllustrationSettings(
       model: optionalModelRef(codex.model),
       useReferences: boolean(codex.useReferences, 'useReferences'),
       refinePrompt: boolean(codex.refinePrompt, 'refinePrompt'),
-      promptModel: optionalModelRef(codex.promptModel),
     },
     comfyui: {
       baseUrl: baseUrl
@@ -237,7 +239,6 @@ export function validateIllustrationSettings(
       authorizationEnv,
       timeoutMs: number(comfyui.timeoutMs, 'ComfyUI timeout', 10_000, 1_800_000),
       pollIntervalMs: number(comfyui.pollIntervalMs, 'ComfyUI poll interval', 250, 10_000),
-      promptModel: optionalModelRef(comfyui.promptModel),
     },
     novelai: {
       model: novelaiModel,
@@ -256,7 +257,6 @@ export function validateIllustrationSettings(
       varietyPlus: boolean(novelai.varietyPlus ?? defaults.varietyPlus, 'NovelAI varietyPlus'),
       effort,
       timeoutMs: number(novelai.timeoutMs, 'NovelAI timeout', 10_000, 600_000),
-      promptModel: optionalModelRef(novelai.promptModel),
       characterReference: boolean(novelai.characterReference, 'NovelAI character reference'),
       referenceMode,
       referencePreferSameOutfit: boolean(
@@ -279,24 +279,8 @@ export function illustrationSettings(store: Store): IllustrationSettings {
     : defaultIllustrationSettings();
 }
 
-export function resolveIllustrationPromptModel(
-  store: Store,
-  settings: IllustrationSettings = illustrationSettings(store),
-  generator?: 'codex' | 'comfyui' | 'novelai'
-): ModelRef | null {
-  const workspace = promptWorkspace(store);
-  if (workspace.illustrationPromptModel !== undefined) {
-    return workspace.illustrationPromptModel;
-  }
-  if (generator && settings[generator].promptModel) {
-    return settings[generator].promptModel;
-  }
-  return (
-    settings.novelai.promptModel ??
-    settings.comfyui.promptModel ??
-    settings.codex.promptModel ??
-    null
-  );
+export function resolveIllustrationPromptModel(store: Store): ModelRef | null {
+  return promptWorkspace(store).illustrationPromptModel ?? null;
 }
 
 export function illustrationSettingsView(store: Store): IllustrationSettingsView {
@@ -304,7 +288,7 @@ export function illustrationSettingsView(store: Store): IllustrationSettingsView
   return {
     ...settings,
     novelaiTokenConfigured: new CredentialStore(store.db).status(NOVELAI_CREDENTIAL_ID).configured,
-    promptModel: resolveIllustrationPromptModel(store, settings),
+    promptModel: resolveIllustrationPromptModel(store),
   };
 }
 
@@ -340,15 +324,13 @@ export function updateIllustrationSettings(
     const next = validateIllustrationSettings(rest, { revision: prior.revision + 1, testMode });
     assertModelSelection(store.product, next.codex.model, prior.codex.model);
     assertCodexModel(store, next.codex.model);
-    assertModelSelection(store.product, next.codex.promptModel, prior.codex.promptModel);
-    assertModelSelection(store.product, next.comfyui.promptModel, prior.comfyui.promptModel);
-    assertModelSelection(store.product, next.novelai.promptModel, prior.novelai.promptModel);
     assertModelSelection(store.product, next.refusalFallbackModel, prior.refusalFallbackModel);
     assertModelSelection(
       store.product,
       next.storyboardFallbackModel,
       prior.storyboardFallbackModel
     );
+    promoteLegacyIllustrationPromptModelIfNeeded(store);
     store.db.prepare('UPDATE illustration_settings SET body=? WHERE id=1').run(json(next));
     if (token !== undefined) new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, token);
     store.invalidated('illustration-settings');
@@ -422,7 +404,9 @@ export function illustrationReferences(
     chatId,
     options?.throughSourceId
   );
-  const chatCharacterProfiles = saved.characterProfiles;
+  const chatCharacterProfiles = saved.characterProfiles.map((profile) =>
+    normalizeIllustrationProfile(profile)
+  );
   const resolveOutfit = chatOutfitResolver(store, chatId);
   for (const profile of chatCharacterProfiles) {
     if (profile.outfits?.some((slot) => slot.referenceImageId)) {

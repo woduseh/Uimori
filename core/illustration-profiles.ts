@@ -7,11 +7,12 @@ import {
   MAX_ILLUSTRATION_PROFILES,
 } from '#contracts';
 import {
-  OUTFIT_PARTS,
+  LEGACY_OUTFIT_PARTS,
   isValidIllustrationCropRect,
   normalizeIllustrationCropRect,
+  promoteLegacyOutfitPrompt,
   type IllustrationCropRect,
-  type IllustrationOutfitParts,
+  type LegacyOutfitParts,
 } from './illustration-compiler.js';
 import type {
   IllustrationCharacterProfile,
@@ -50,10 +51,43 @@ const object = (value: unknown): Record<string, unknown> =>
 export function illustrationProfilesValue(card: Record<string, unknown>): unknown {
   return object(object(card.extensions).uimori).illustrationProfiles;
 }
+export function normalizeIllustrationOutfitSlot<T extends IllustrationOutfitSlot>(
+  slot: T & { parts?: unknown }
+): IllustrationOutfitSlot {
+  if (!Object.hasOwn(slot, 'parts')) return slot;
+  const { parts, ...rest } = slot;
+  return {
+    ...rest,
+    prompt: promoteLegacyOutfitPrompt(
+      typeof rest.prompt === 'string' ? rest.prompt : '',
+      parts,
+      MAX_ILLUSTRATION_OUTFIT_PROMPT_CHARS
+    ),
+  };
+}
+export function normalizeIllustrationProfile<T extends { outfits?: IllustrationOutfitSlot[] }>(
+  profile: T
+): T {
+  if (!profile.outfits?.some((slot) => Object.hasOwn(slot, 'parts'))) return profile;
+  return {
+    ...profile,
+    outfits: profile.outfits.map((slot) => normalizeIllustrationOutfitSlot(slot)),
+  };
+}
+export function normalizeIllustrationAppearanceProfiles(
+  profiles: IllustrationAppearanceProfile[]
+): IllustrationAppearanceProfile[] {
+  if (!profiles.some((profile) => profile.outfits?.some((slot) => Object.hasOwn(slot, 'parts')))) {
+    return profiles;
+  }
+  return profiles.map((profile) => normalizeIllustrationProfile(profile));
+}
 export function readIllustrationAppearanceProfiles(
   card: Record<string, unknown>
 ): IllustrationAppearanceProfile[] {
-  return (illustrationProfilesValue(card) as IllustrationAppearanceProfile[] | undefined) ?? [];
+  return normalizeIllustrationAppearanceProfiles(
+    (illustrationProfilesValue(card) as IllustrationAppearanceProfile[] | undefined) ?? []
+  );
 }
 export function withIllustrationAppearanceProfiles(
   card: Record<string, unknown>,
@@ -70,14 +104,14 @@ export function withIllustrationAppearanceProfiles(
 }
 const profilesInvalid = (detail: string) =>
   new ValidationError(400, 'ILLUSTRATION_PROFILES_INVALID', `illustrationProfiles: ${detail}`);
-function validateOutfitParts(value: unknown): IllustrationOutfitParts | undefined {
+function validateLegacyOutfitParts(value: unknown): LegacyOutfitParts | undefined {
   if (value === undefined) return undefined;
   const raw = object(value);
-  if (Object.keys(raw).some((key) => !(OUTFIT_PARTS as readonly string[]).includes(key))) {
+  if (Object.keys(raw).some((key) => !(LEGACY_OUTFIT_PARTS as readonly string[]).includes(key))) {
     throw profilesInvalid('outfit parts only allow head, top, bottom, legs, and feet.');
   }
-  const parts: IllustrationOutfitParts = {};
-  for (const part of OUTFIT_PARTS) {
+  const parts: LegacyOutfitParts = {};
+  for (const part of LEGACY_OUTFIT_PARTS) {
     if (raw[part] === undefined) continue;
     if (typeof raw[part] !== 'string' || raw[part].length > 500) {
       throw profilesInvalid(`outfit part "${part}" must be a string of at most 500 characters.`);
@@ -135,14 +169,18 @@ export function validateIllustrationOutfits(value: unknown): IllustrationOutfitS
     ) {
       throw profilesInvalid('each outfit slot requires a unique id, label, and prompt.');
     }
-    const parts = validateOutfitParts(slot.parts);
+    const legacyParts = validateLegacyOutfitParts(slot.parts);
     const referenceCrop = validateCropField(slot.referenceCrop, 'outfit referenceCrop');
+    const prompt = promoteLegacyOutfitPrompt(
+      slot.prompt,
+      legacyParts,
+      MAX_ILLUSTRATION_OUTFIT_PROMPT_CHARS
+    );
     ids.add(slot.id);
     out.push({
       id: slot.id,
       label: slot.label.trim(),
-      prompt: slot.prompt.trim(),
-      ...(parts ? { parts } : {}),
+      prompt,
       ...(typeof slot.referenceRef === 'string' && slot.referenceRef.trim()
         ? { referenceRef: slot.referenceRef.trim() }
         : {}),
@@ -161,6 +199,7 @@ export function validateIllustrationAppearanceProfiles(
   if (!Array.isArray(value) || value.length > MAX_ILLUSTRATION_PROFILES)
     throw profilesInvalid(`expected an array of at most ${MAX_ILLUSTRATION_PROFILES} profiles.`);
   const ids = new Set<string>();
+  const out: IllustrationAppearanceProfile[] = [];
   for (const entry of value) {
     const item = object(entry);
     if (
@@ -199,11 +238,16 @@ export function validateIllustrationAppearanceProfiles(
       throw profilesInvalid(
         'each profile holds a unique id, a name, an appearance and optional gender/referenceImageId/outfits within their limits.'
       );
-    validateCropField(item.referenceCrop, 'referenceCrop');
-    if (item.outfits !== undefined) validateIllustrationOutfits(item.outfits);
+    const referenceCrop = validateCropField(item.referenceCrop, 'referenceCrop');
+    const outfits =
+      item.outfits !== undefined ? validateIllustrationOutfits(item.outfits) : undefined;
     ids.add(item.id);
+    const normalized = structuredClone(item) as IllustrationAppearanceProfile;
+    if (referenceCrop) normalized.referenceCrop = referenceCrop;
+    if (outfits !== undefined) normalized.outfits = outfits;
+    out.push(normalized);
   }
-  return structuredClone(value) as IllustrationAppearanceProfile[];
+  return out;
 }
 
 export const illustrationProfileNameKey = (name: string): string =>

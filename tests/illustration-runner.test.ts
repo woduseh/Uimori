@@ -66,6 +66,7 @@ import {
   promptModel,
   referenceAsset,
   reserveIllustration,
+  setIllustrationPromptModel,
   fixtureIllustrationPreset,
   fixtureSettings,
   PNG_BASE64,
@@ -82,13 +83,14 @@ test.each(['TIMEOUT', 'throw'] as const)(
     const store = createTestStore();
     const { source } = chatWithSource(store);
     const model = codexModel(store);
+    setIllustrationPromptModel(store, model.id);
     const job = withPreparedPrompt(
       store,
       reserveIllustration(store, source, 'manual', {
         settings: fixtureSettings({
           generator: undefined,
           maxAutoRetries: 5,
-          codex: { model: { id: model.id }, promptModel: { id: model.id } },
+          codex: { model: { id: model.id } },
         }),
       })
     );
@@ -140,12 +142,13 @@ test('a Codex job input without a prompt model fails explicitly before any dispa
   const store = createTestStore();
   const { source } = chatWithSource(store);
   const model = codexModel(store);
+  setIllustrationPromptModel(store, model.id);
   const job = withPreparedPrompt(
     store,
     reserveIllustration(store, source, 'manual', {
       settings: fixtureSettings({
         generator: undefined,
-        codex: { model: { id: model.id }, promptModel: { id: model.id } },
+        codex: { model: { id: model.id } },
       }),
     })
   );
@@ -291,12 +294,13 @@ describe('illustration runner through the Codex image turn', () => {
     const store = createTestStore();
     const { source } = chatWithSource(store);
     const model = { id: codexModel(store).id };
+    setIllustrationPromptModel(store, model.id);
     const { revision, ...settings } = illustrationSettingsView(store);
     updateIllustrationSettings(store, {
       ...settings,
       expectedRevision: revision,
-      codex: { ...settings.codex, model, promptModel: model },
-      comfyui: { ...settings.comfyui, baseUrl: 'http://127.0.0.1:8188', promptModel: model },
+      codex: { ...settings.codex, model },
+      comfyui: { ...settings.comfyui, baseUrl: 'http://127.0.0.1:8188' },
     });
     const preset = fixtureIllustrationPreset(store, { title: 'Watercolor' });
     const other = fixtureIllustrationPreset(store, {
@@ -389,11 +393,12 @@ describe('illustration runner through the Codex image turn', () => {
     const { source } = chatWithSource(store);
     const imageModel = codexModel(store);
     const { provider, model } = await promptModel(store, () => 'invalid prompt JSON');
+    setIllustrationPromptModel(store, model.id);
     const job = reserveIllustration(store, source, 'manual', {
       settings: fixtureSettings({
         generator: undefined,
         maxAutoRetries: 0,
-        codex: { model: { id: imageModel.id }, promptModel: { id: model.id } },
+        codex: { model: { id: imageModel.id } },
       }),
     });
     const generateCodexImage = vi.fn<NonNullable<IllustrationRunnerHooks['generateCodexImage']>>();
@@ -413,11 +418,12 @@ describe('illustration runner through the Codex image turn', () => {
     const store = createTestStore();
     const { source } = chatWithSource(store);
     const model = codexModel(store);
+    setIllustrationPromptModel(store, model.id);
     const settings = fixtureSettings({
       generator: undefined,
       maxAutoRetries: 1,
       maxPerSource: 4,
-      codex: { model: { id: model.id }, promptModel: { id: model.id }, useReferences: false },
+      codex: { model: { id: model.id }, useReferences: false },
     });
     const limited = withPreparedPrompt(
       store,
@@ -497,13 +503,14 @@ test('one separate Codex planning call prepares every cut and passes each prompt
       ),
     })
   );
+  setIllustrationPromptModel(store, model.id);
   const plan = reserveIllustrationPlan(store, source, 'manual', {
     maxTargets: 2,
     direction: '  등불을 든 미라와 고요한 부두를 각각 그려 주세요.  ',
     requestKey: 'manual-directed-plan',
     settings: fixtureSettings({
       generator: undefined,
-      codex: { model: { id: imageModel.id }, promptModel: { id: model.id } },
+      codex: { model: { id: imageModel.id } },
     }),
   });
   expect(
@@ -571,6 +578,7 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
     const { source } = chatWithSource(store);
     const prompt = { prompt: 'a lantern', negativePrompt: 'text', caption: '강 위의 등불' };
     const { provider, model } = await promptModel(store, () => JSON.stringify(prompt));
+    setIllustrationPromptModel(store, model.id);
     const comfy = await comfyUIFixture({ behavior: 'error' });
     onTestFinished(comfy.close);
     fixtureIllustrationPreset(store, { comfyui: { workflow: FIXTURE_WORKFLOW } });
@@ -579,7 +587,6 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
       maxAutoRetries: 1,
       comfyui: {
         baseUrl: comfy.origin,
-        promptModel: { id: model.id },
         timeoutMs: 5000,
         pollIntervalMs: 20,
       },
@@ -633,6 +640,7 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
     const { chat, source } = chatWithSource(store);
     let reply = JSON.stringify({ prompt: 'a lantern', caption: '처음 장면' });
     const { provider, model } = await promptModel(store, () => reply);
+    setIllustrationPromptModel(store, model.id);
     const comfy = await comfyUIFixture({ behavior: 'error' });
     onTestFinished(comfy.close);
     fixtureIllustrationPreset(store, { comfyui: { workflow: FIXTURE_WORKFLOW } });
@@ -642,7 +650,6 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
         maxAutoRetries: 2,
         comfyui: {
           baseUrl: comfy.origin,
-          promptModel: { id: model.id },
           timeoutMs: 5000,
           pollIntervalMs: 20,
         },
@@ -682,6 +689,7 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
     const { provider, model } = await promptModel(store, () => '{"prompt":"unused"}', {
       inputTokenLimit: 8192,
     });
+    setIllustrationPromptModel(store, model.id);
     const comfy = await comfyUIFixture();
     onTestFinished(comfy.close);
     const guidance = '강가의 빛과 그림자, 그림 속 인물의 외모를 보존해 주세요. '.repeat(1000);
@@ -692,12 +700,9 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
     const job = reserveIllustration(store, source, 'manual', {
       settings: fixtureSettings({
         generator: undefined,
-
         maxAutoRetries: 5,
         comfyui: {
           baseUrl: comfy.origin,
-
-          promptModel: { id: model.id },
         },
       }),
     });
@@ -724,6 +729,7 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
         caption: '강 위의 등불',
       })
     );
+    setIllustrationPromptModel(store, model.id);
     const comfy = await comfyUIFixture();
     onTestFinished(comfy.close);
     fixtureIllustrationPreset(store, {
@@ -733,11 +739,8 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
     const job = reserveIllustration(store, source, 'manual', {
       settings: fixtureSettings({
         generator: undefined,
-
         comfyui: {
           baseUrl: comfy.origin,
-
-          promptModel: { id: model.id },
           timeoutMs: 5000,
           pollIntervalMs: 20,
         },
@@ -809,6 +812,7 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
       caption: '강 부두의 등불 아래 미라가 미소 지었다.',
     });
     const { model } = await promptModel(store, () => directReply);
+    setIllustrationPromptModel(store, model.id);
     const comfy = await comfyUIFixture({ delayPolls: 0 });
     onTestFinished(comfy.close);
     const workflow = JSON.stringify({
@@ -840,7 +844,6 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
         generator: undefined,
         comfyui: {
           baseUrl: comfy.origin,
-          promptModel: { id: model.id },
           timeoutMs: 5000,
           pollIntervalMs: 20,
         },
@@ -876,6 +879,7 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
     const { source } = chatWithSource(store);
     let reply = JSON.stringify({ prompt: 'a lantern' });
     const { model } = await promptModel(store, () => reply);
+    setIllustrationPromptModel(store, model.id);
     const rejecting = await comfyUIFixture({ behavior: 'reject' });
     onTestFinished(rejecting.close);
     fixtureIllustrationPreset(store, { comfyui: { workflow: FIXTURE_WORKFLOW } });
@@ -886,8 +890,6 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
         maxPerSource: 6,
         comfyui: {
           baseUrl,
-
-          promptModel: { id: model.id },
           timeoutMs: 5000,
           pollIntervalMs: 20,
         },
@@ -951,6 +953,7 @@ describe('skip decisions and reconcile of accepted remote prompts', () => {
     const { provider, model } = await promptModel(store, () =>
       JSON.stringify({ prompt: 'one render', caption: '한 번' })
     );
+    setIllustrationPromptModel(store, model.id);
     const comfy = await comfyUIFixture({
       fault: { path: 'history', kind: 'http-error', httpStatus },
       authorization: 'Bearer callback-only',
@@ -964,8 +967,6 @@ describe('skip decisions and reconcile of accepted remote prompts', () => {
         comfyui: {
           baseUrl: comfy.origin,
           authorizationEnv: 'COMFYUI_CALLBACK_ONLY',
-
-          promptModel: { id: model.id },
           timeoutMs: 1000,
           pollIntervalMs: 10,
         },
@@ -1001,6 +1002,7 @@ describe('skip decisions and reconcile of accepted remote prompts', () => {
     const { chat, source } = chatWithSource(store);
     let reply = JSON.stringify({ decision: 'skip', reason: '대화만 이어지는 장면' });
     const { provider, model } = await promptModel(store, () => reply);
+    setIllustrationPromptModel(store, model.id);
     const comfy = await comfyUIFixture();
     onTestFinished(comfy.close);
     fixtureIllustrationPreset(store, { comfyui: { workflow: FIXTURE_WORKFLOW } });
@@ -1010,8 +1012,6 @@ describe('skip decisions and reconcile of accepted remote prompts', () => {
       maxPerSource: 2,
       comfyui: {
         baseUrl: comfy.origin,
-
-        promptModel: { id: model.id },
         timeoutMs: 5000,
         pollIntervalMs: 20,
       },
@@ -1052,6 +1052,7 @@ describe('skip decisions and reconcile of accepted remote prompts', () => {
     const { model } = await promptModel(store, () =>
       JSON.stringify({ prompt: 'slow lantern', caption: '늦게 도착한 등불' })
     );
+    setIllustrationPromptModel(store, model.id);
     const comfy = await comfyUIFixture({ delayPolls: 1 });
     onTestFinished(comfy.close);
     fixtureIllustrationPreset(store, { comfyui: { workflow: FIXTURE_WORKFLOW } });
@@ -1069,8 +1070,6 @@ describe('skip decisions and reconcile of accepted remote prompts', () => {
         maxAutoRetries: 2,
         comfyui: {
           baseUrl: comfy.origin,
-
-          promptModel: { id: model.id },
           timeoutMs,
           pollIntervalMs: 20,
         },
@@ -1242,12 +1241,13 @@ test.each(['complete', 'context-limit', 'budget'] as const)(
       inputTokenLimit: mode === 'context-limit' ? 8192 : 32768,
     }) as ModelPreset;
     const imageModel = codexModel(store);
+    setIllustrationPromptModel(store, model.id);
     const plan = reserveIllustrationPlan(store, source, 'manual', {
       maxTargets: 1,
       settings: fixtureSettings({
         generator: undefined,
         maxAutoRetries: 0,
-        codex: { model: { id: imageModel.id }, promptModel: { id: model.id } },
+        codex: { model: { id: imageModel.id } },
       }),
     });
     store.product.content(
@@ -1348,6 +1348,7 @@ async function placementScene(store: Store, generator: 'codex' | 'comfyui' = 'co
     store,
     () => '{"afterByTarget":{"i0":"t0","i1":"t1"}}'
   );
+  setIllustrationPromptModel(store, model.id);
   if (generator === 'comfyui')
     fixtureIllustrationPreset(store, { comfyui: { workflow: FIXTURE_WORKFLOW } });
   const plan = reserveIllustrationPlan(store, source, 'manual', {
@@ -1356,8 +1357,8 @@ async function placementScene(store: Store, generator: 'codex' | 'comfyui' = 'co
       generator: undefined,
       maxAutoRetries: 2,
       ...(generator === 'comfyui'
-        ? { comfyui: { baseUrl: 'http://127.0.0.1:8188', promptModel: { id: model.id } } }
-        : { codex: { model: { id: codexModel(store).id }, promptModel: { id: model.id } } }),
+        ? { comfyui: { baseUrl: 'http://127.0.0.1:8188' } }
+        : { codex: { model: { id: codexModel(store).id } } }),
     }),
   });
   completeIllustrationStoryboard(
@@ -1716,12 +1717,13 @@ test('MCP cut_redraw applies the HTTP reroll options to the selected variant beh
   const store = createTestStore();
   const { chat, source } = chatWithSource(store);
   const model = { id: codexModel(store).id };
+  setIllustrationPromptModel(store, model.id);
   const { revision, ...settings } = illustrationSettingsView(store);
   updateIllustrationSettings(store, {
     ...settings,
     expectedRevision: revision,
     novelaiToken: 'synthetic-token',
-    novelai: { ...settings.novelai, promptModel: model },
+    novelai: { ...settings.novelai },
   });
   const preset = fixtureIllustrationPreset(store, { generator: 'novelai' });
   const { anchor } = splitSource(source)[0]!;
@@ -1817,6 +1819,7 @@ test('NovelAI img2img redraw sends action img2img with source image and records 
     generator: 'novelai',
     novelai: { aspectMode: 'auto', allowedAspects: ['portrait', 'landscape'] },
   });
+  setIllustrationPromptModel(store, model.id);
   store.db.prepare('UPDATE illustration_settings SET body=? WHERE id=1').run(
     JSON.stringify(
       fixtureSettings({
@@ -1824,7 +1827,6 @@ test('NovelAI img2img redraw sends action img2img with source image and records 
         novelai: {
           ...defaultIllustrationSettings().novelai,
           model: 'nai-diffusion-5-full',
-          promptModel: { id: model.id },
           characterReference: false,
         },
       })

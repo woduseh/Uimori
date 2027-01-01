@@ -21,11 +21,8 @@ export function modelInUse(store: Store, modelId: string): string | null {
   const settings = illustrationSettings(store);
   const illustration = [
     settings.codex.model,
-    resolveIllustrationPromptModel(store, settings),
+    resolveIllustrationPromptModel(store),
     settings.storyboardFallbackModel,
-    settings.codex.promptModel,
-    settings.comfyui.promptModel,
-    settings.novelai.promptModel,
   ].some((ref) => ref?.id === modelId);
   const roles = impact.globalRoles
     .filter((role) => role !== 'inputSuggestion')

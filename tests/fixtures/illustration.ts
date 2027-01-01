@@ -17,6 +17,7 @@ import {
   type ReserveOptions,
 } from '../../server/illustration/illustrations.js';
 import { illustrationSettings } from '../../server/illustration/illustration-settings.js';
+import { modelWorkspace, updateModelWorkspace } from '../../server/library/prompt-workspace.js';
 import { HttpError } from '../../server/request-validation.js';
 import { onTestFinished } from 'vitest';
 import { loopbackProvider, writeSse } from './loopback-provider.js';
@@ -55,6 +56,16 @@ export async function promptModel(
     ...options,
   });
   return { provider, model };
+}
+
+export function setIllustrationPromptModel(store: Store, modelId: string | null) {
+  const workspace = modelWorkspace(store);
+  return updateModelWorkspace(store, {
+    expectedRevision: workspace.revision,
+    routes: workspace.routes,
+    translationPolicy: workspace.translationPolicy,
+    illustrationPromptModel: modelId ? { id: modelId } : null,
+  });
 }
 
 export function referenceAsset(store: Store, chatId: string, title: string) {

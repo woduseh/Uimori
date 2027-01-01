@@ -58,6 +58,7 @@ export type PortableNarrativeSceneOverride = {
 };
 export type ChatCopyState = {
   sceneTitles?: { atIndex: number; title: string }[];
+  /** @deprecated Retired manual illustration continuity notes; ignored on import for 1.x backup compatibility. */
   illustrationContinuity?: { scenes: number[]; text: string }[];
   bookmarks?: import('./reading-state.js').PortableBookmark[];
   authoring?: ChatCopyAuthoring;
@@ -70,9 +71,9 @@ export type ChatCopyState = {
       ref: string;
       title: string;
       description: string;
-      actor: string;
-      outfit: string;
-      location: string;
+      actor?: string;
+      outfit?: string;
+      location?: string;
       allowedUse: 'profile' | 'inline' | 'both';
       mime: string;
       base64: string;

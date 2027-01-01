@@ -10,6 +10,7 @@ import { useState } from 'react';
 import {
   MAX_ILLUSTRATION_PROFILES,
   illustrationProfileNameKey,
+  normalizeIllustrationAppearanceProfiles,
   type IllustrationAppearanceProfile,
 } from '../../../core/illustration-profiles.js';
 import {
@@ -37,7 +38,7 @@ function applyProfilePatch<T extends object>(value: T, patch: Partial<T>): T {
 }
 
 export function IllustrationAppearanceEditor({
-  value,
+  value: rawValue,
   images,
   onChange,
 }: {
@@ -45,6 +46,7 @@ export function IllustrationAppearanceEditor({
   images: PackageImage[];
   onChange: (value: IllustrationAppearanceProfile[]) => void;
 }) {
+  const value = normalizeIllustrationAppearanceProfiles(rawValue);
   const [picking, setPicking] = useState<string | null>(null);
   const [cropping, setCropping] = useState<string | null>(null);
   const [removing, setRemoving] = useState<IllustrationAppearanceProfile | null>(null);

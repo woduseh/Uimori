@@ -714,6 +714,7 @@ test('legacy JSON restores a native work with sparse policy while retaining the 
     storyGuide: 'Retired',
     storyGuideCards: [],
     storyGuidePolicyHash: 'old',
+    illustrationContinuity: [{ scenes: [0], text: 'Retired manual range note' }],
   });
   const target = createTestStore();
   const command = { backup, idempotencyKey: 'legacy-native-policy' };

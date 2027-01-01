@@ -1,4 +1,7 @@
-import type { IllustrationAppearanceProfile } from './illustration-profiles.js';
+import {
+  normalizeIllustrationAppearanceProfiles,
+  type IllustrationAppearanceProfile,
+} from './illustration-profiles.js';
 import {
   NATIVE_MODULE_FORMAT,
   projectNativeModuleAttachmentPackage,
@@ -186,8 +189,16 @@ export function contentExplicitTranslationGuide(
 export function contentExplicitAppearanceProfiles(
   content: LibraryContent
 ): IllustrationAppearanceProfile[] | undefined {
-  if (isNativePersonaContent(content)) return content.persona.appearanceProfiles;
-  if (isNativeModuleContent(content)) return content.module.appearanceProfiles;
+  if (isNativePersonaContent(content)) {
+    return content.persona.appearanceProfiles
+      ? normalizeIllustrationAppearanceProfiles(content.persona.appearanceProfiles)
+      : undefined;
+  }
+  if (isNativeModuleContent(content)) {
+    return content.module.appearanceProfiles
+      ? normalizeIllustrationAppearanceProfiles(content.module.appearanceProfiles)
+      : undefined;
+  }
   return undefined;
 }
 

@@ -50,6 +50,7 @@ import {
   fixtureSettings,
   PNG_BASE64,
   reserveIllustration,
+  setIllustrationPromptModel,
 } from './fixtures/illustration.js';
 import { loopbackProvider, writeSse } from './fixtures/loopback-provider.js';
 import { chatWithSource, completedSource, createTestStore } from './fixtures/story.js';
@@ -117,13 +118,16 @@ function chatWithStory(store: ReturnType<typeof createTestStore>, text: string) 
   return { chat, source: completedSource(store, chat.id, text) };
 }
 
-function novelAISettings(modelId: string): IllustrationSettings {
+function novelAISettings(
+  store: ReturnType<typeof createTestStore>,
+  modelId: string
+): IllustrationSettings {
+  setIllustrationPromptModel(store, modelId);
   return {
     ...fixtureSettings({ maxAutoRetries: 0 }),
     generator: undefined,
     novelai: {
       ...defaultIllustrationSettings().novelai,
-      promptModel: { id: modelId },
     },
   };
 }
@@ -608,7 +612,7 @@ describe('illustration runner midstream SAFETY salvage and continuation', () => 
     });
 
     const planJob = reserveIllustrationPlan(store, source, 'manual', {
-      settings: novelAISettings(model.id),
+      settings: novelAISettings(store, model.id),
       maxTargets: 4,
     });
     const planOutcome = await runIllustrationJob(store, planJob.id, 'worker', runnerHooks(store));
@@ -670,7 +674,7 @@ describe('illustration runner midstream SAFETY salvage and continuation', () => 
     });
 
     const planJob = reserveIllustrationPlan(store, source, 'manual', {
-      settings: novelAISettings(model.id),
+      settings: novelAISettings(store, model.id),
       maxTargets: 5,
     });
     const outcome = await runIllustrationJob(store, planJob.id, 'worker', runnerHooks(store));
@@ -716,7 +720,7 @@ describe('illustration runner midstream SAFETY salvage and continuation', () => 
     );
 
     const recoverJob = reserveIllustrationPlan(store, source, 'manual', {
-      settings: novelAISettings(recoverModel.id),
+      settings: novelAISettings(store, recoverModel.id),
       maxTargets: 3,
     });
     const recoverOutcome = await runIllustrationJob(
@@ -745,7 +749,7 @@ describe('illustration runner midstream SAFETY salvage and continuation', () => 
       ]
     );
     const failJob = reserveIllustrationPlan(store2, source2, 'manual', {
-      settings: novelAISettings(doubleRefusalModel.id),
+      settings: novelAISettings(store2, doubleRefusalModel.id),
       maxTargets: 3,
     });
     const failOutcome = await runIllustrationJob(store2, failJob.id, 'worker', runnerHooks(store2));
@@ -768,7 +772,7 @@ describe('illustration runner midstream SAFETY salvage and continuation', () => 
       { type: 'done', reason: 'refusal' },
     ]);
     const job = reserveIllustrationPlan(store, source, 'manual', {
-      settings: novelAISettings(model.id),
+      settings: novelAISettings(store, model.id),
       maxTargets: 4,
     });
     const outcome = await runIllustrationJob(store, job.id, 'worker', runnerHooks(store));
@@ -793,7 +797,7 @@ describe('illustration runner midstream SAFETY salvage and continuation', () => 
     ]);
 
     const job = reserveIllustrationPlan(store, source, 'manual', {
-      settings: novelAISettings(model.id),
+      settings: novelAISettings(store, model.id),
       selectedMoments: [
         { startAnchor: blocks[0]!.anchor, endAnchor: blocks[1]!.anchor, focus: 'Kitchen' },
         { startAnchor: blocks[2]!.anchor, endAnchor: blocks[2]!.anchor, focus: 'Bedroom' },
@@ -829,7 +833,7 @@ describe('illustration runner midstream SAFETY salvage and continuation', () => 
       { type: 'done', reason: 'refusal' },
     ]);
     const renderA = reserveIllustration(storeA, sourceA, 'manual', {
-      settings: novelAISettings(modelA.id),
+      settings: novelAISettings(storeA, modelA.id),
     });
     const outcomeA = await runIllustrationJob(storeA, renderA.id, 'worker', runnerHooks(storeA));
     expect(outcomeA).toEqual({ status: 'completed', code: null, images: 1 });
@@ -877,7 +881,7 @@ describe('illustration runner midstream SAFETY salvage and continuation', () => 
       ];
     });
     const renderB = reserveIllustration(storeB, sourceB, 'manual', {
-      settings: novelAISettings(modelB.id),
+      settings: novelAISettings(storeB, modelB.id),
     });
     const outcomeB = await runIllustrationJob(storeB, renderB.id, 'worker', runnerHooks(storeB));
     expect(outcomeB).toEqual({ status: 'completed', code: null, images: 1 });
@@ -1035,12 +1039,12 @@ describe('illustration runner midstream SAFETY salvage and continuation', () => 
       ]
     );
 
+    setIllustrationPromptModel(store, primaryModel.id);
     const currentSettings = illustrationSettingsView(store);
     const { revision, novelaiTokenConfigured: _tok, promptModel: _pm, ...rest } = currentSettings;
     updateIllustrationSettings(store, {
       ...rest,
       expectedRevision: revision,
-      novelai: { ...rest.novelai, promptModel: { id: primaryModel.id } },
       storyboardFallbackModel: { id: fallbackModel.id },
     });
     expect(illustrationSettingsView(store).storyboardFallbackModel).toEqual({
@@ -1096,12 +1100,12 @@ describe('illustration runner midstream SAFETY salvage and continuation', () => 
       { type: 'done', reason: 'stop' },
     ]);
 
+    setIllustrationPromptModel(store, primaryModel.id);
     const currentSettings = illustrationSettingsView(store);
     const { revision, novelaiTokenConfigured: _tok, promptModel: _pm, ...rest } = currentSettings;
     updateIllustrationSettings(store, {
       ...rest,
       expectedRevision: revision,
-      novelai: { ...rest.novelai, promptModel: { id: primaryModel.id } },
       storyboardFallbackModel: { id: fallbackModel.id },
     });
 
@@ -1167,12 +1171,12 @@ describe('illustration runner midstream SAFETY salvage and continuation', () => 
       ]
     );
 
+    setIllustrationPromptModel(store, primaryModel.id);
     const currentSettings = illustrationSettingsView(store);
     const { revision, novelaiTokenConfigured: _tok, promptModel: _pm, ...rest } = currentSettings;
     updateIllustrationSettings(store, {
       ...rest,
       expectedRevision: revision,
-      novelai: { ...rest.novelai, promptModel: { id: primaryModel.id } },
       refusalFallbackModel: { id: refusalFallback.id },
     });
     expect(illustrationSettingsView(store).refusalFallbackModel).toEqual({
@@ -1249,12 +1253,12 @@ describe('illustration runner midstream SAFETY salvage and continuation', () => 
       }
     );
 
+    setIllustrationPromptModel(store, primaryModel.id);
     const currentSettings = illustrationSettingsView(store);
     const { revision, novelaiTokenConfigured: _tok, promptModel: _pm, ...rest } = currentSettings;
     updateIllustrationSettings(store, {
       ...rest,
       expectedRevision: revision,
-      novelai: { ...rest.novelai, promptModel: { id: primaryModel.id } },
       refusalFallbackModel: { id: refusalFallback.id },
       // Deliberately mirrors a setup where storyboardFallbackModel equals the blocked primary model.
       storyboardFallbackModel: { id: primaryModel.id },
@@ -1306,12 +1310,12 @@ describe('illustration runner midstream SAFETY salvage and continuation', () => 
       ]
     );
 
+    setIllustrationPromptModel(store, primaryModel.id);
     const currentSettings = illustrationSettingsView(store);
     const { revision, novelaiTokenConfigured: _tok, promptModel: _pm, ...rest } = currentSettings;
     updateIllustrationSettings(store, {
       ...rest,
       expectedRevision: revision,
-      novelai: { ...rest.novelai, promptModel: { id: primaryModel.id } },
       refusalFallbackModel: { id: refusalFallback.id },
     });
 
@@ -1356,12 +1360,12 @@ describe('illustration runner midstream SAFETY salvage and continuation', () => 
       { type: 'done', reason: 'stop' },
     ]);
 
+    setIllustrationPromptModel(store, primaryModel.id);
     const currentSettings = illustrationSettingsView(store);
     const { revision, novelaiTokenConfigured: _tok, promptModel: _pm, ...rest } = currentSettings;
     updateIllustrationSettings(store, {
       ...rest,
       expectedRevision: revision,
-      novelai: { ...rest.novelai, promptModel: { id: primaryModel.id } },
       refusalFallbackModel: { id: primaryModel.id },
     });
 

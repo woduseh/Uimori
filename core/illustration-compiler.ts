@@ -38,9 +38,9 @@ export function resolveIllustrationAspectSize(
   return matched ? { width: matched.width, height: matched.height, aspect: matched.id } : fallback;
 }
 
-export const OUTFIT_PARTS = ['head', 'top', 'bottom', 'legs', 'feet'] as const;
-export type OutfitPart = (typeof OUTFIT_PARTS)[number];
-export type IllustrationOutfitParts = Partial<Record<OutfitPart, string>>;
+export const LEGACY_OUTFIT_PARTS = ['head', 'top', 'bottom', 'legs', 'feet'] as const;
+export type LegacyOutfitPart = (typeof LEGACY_OUTFIT_PARTS)[number];
+export type LegacyOutfitParts = Partial<Record<LegacyOutfitPart, string>>;
 
 export type IllustrationCropRect = {
   x: number;
@@ -107,15 +107,28 @@ export function isIllustrationDirectingMode(value: unknown): value is Illustrati
   );
 }
 
-export function outfitPartsSummary(parts?: IllustrationOutfitParts): string {
-  if (!parts) return '';
-  return OUTFIT_PARTS.map((part) => parts[part]?.trim() ?? '')
+export function outfitPartsSummary(parts?: LegacyOutfitParts | null): string {
+  if (!parts || typeof parts !== 'object' || Array.isArray(parts)) return '';
+  return LEGACY_OUTFIT_PARTS.map((part) =>
+    typeof parts[part] === 'string' ? parts[part].trim() : ''
+  )
     .filter(Boolean)
     .join(', ');
 }
 
-export function hasOutfitParts(parts?: IllustrationOutfitParts): boolean {
-  return !!parts && OUTFIT_PARTS.some((part) => !!parts[part]?.trim());
+export function promoteLegacyOutfitPrompt(
+  prompt: string,
+  parts?: unknown,
+  maxLength = 8_000
+): string {
+  const trimmedPrompt = prompt.trim();
+  const summary =
+    parts && typeof parts === 'object' && !Array.isArray(parts)
+      ? outfitPartsSummary(parts as LegacyOutfitParts)
+      : '';
+  if (!summary) return trimmedPrompt;
+  const merged = trimmedPrompt ? joinTagList([trimmedPrompt, summary]) : summary;
+  return merged.slice(0, maxLength).replace(/[\uD800-\uDBFF]$/u, '');
 }
 
 const EMPHASIS_NUMBER_END = /[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/u;

@@ -30,4 +30,20 @@ test('hiding a reference keeps the manuscript image but excludes it from editing
   const next = store.assets.reuseIllustration(chatId, image);
   expect(next.id).not.toBe(assetId);
   expect(store.assets.list()).toEqual([next]);
+
+  const minimal = store.assets.create(chatId, {
+    title: 'Plain ref',
+    description: 'No retired metadata',
+    allowedUse: 'inline',
+    mime: asset.mime,
+    base64: Buffer.from(bytes).toString('base64'),
+  });
+  expect(minimal).toMatchObject({
+    title: 'Plain ref',
+    description: 'No retired metadata',
+    allowedUse: 'inline',
+  });
+  expect(minimal.actor).toBeUndefined();
+  expect(minimal.outfit).toBeUndefined();
+  expect(minimal.location).toBeUndefined();
 });

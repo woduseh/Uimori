@@ -596,59 +596,20 @@ export function scrubDeletedScenesFromCheckpointsInTransaction(
         'scene-tree.continuity-parse'
       ) as
         | {
-            revision?: number;
-            notes?: { sourceId?: string | null; sourceIds?: string[] }[];
             autoState?: { sourceId?: string; summary?: string; updatedAt?: string };
           }
         | undefined;
       if (parsed && typeof parsed === 'object') {
-        let contChanged = false;
-        const next: Record<string, unknown> = { ...parsed };
-        if (
-          parsed.autoState &&
+        if (!parsed.autoState) {
+          checkpoint.illustrationContinuity = null;
+          changed = true;
+        } else if (
           typeof parsed.autoState.sourceId === 'string' &&
           deletedIds.has(parsed.autoState.sourceId)
         ) {
-          if (remapTo) {
-            next.autoState = { ...parsed.autoState, sourceId: remapTo };
-          } else {
-            delete next.autoState;
-          }
-          contChanged = true;
-        }
-        if (Array.isArray(parsed.notes)) {
-          const nextNotes = parsed.notes.flatMap((note) => {
-            if (!note || typeof note !== 'object') return [note];
-            if (Array.isArray(note.sourceIds)) {
-              if (!note.sourceIds.some((id) => deletedIds.has(id))) return [note];
-              contChanged = true;
-              if (remapTo) {
-                return [
-                  {
-                    ...note,
-                    sourceIds: [
-                      ...new Set(note.sourceIds.map((id) => (deletedIds.has(id) ? remapTo : id))),
-                    ],
-                  },
-                ];
-              }
-              const remaining = note.sourceIds.filter((id) => !deletedIds.has(id));
-              return remaining.length ? [{ ...note, sourceIds: remaining }] : [];
-            }
-            if (typeof note.sourceId === 'string' && deletedIds.has(note.sourceId)) {
-              contChanged = true;
-              return remapTo ? [{ ...note, sourceId: remapTo }] : [];
-            }
-            return [note];
-          });
-          if (contChanged) {
-            next.notes = nextNotes;
-          }
-        }
-        if (contChanged) {
-          const hasNotes = Array.isArray(next.notes) && next.notes.length > 0;
-          checkpoint.illustrationContinuity =
-            hasNotes || next.autoState !== undefined ? JSON.stringify(next) : null;
+          checkpoint.illustrationContinuity = remapTo
+            ? JSON.stringify({ autoState: { ...parsed.autoState, sourceId: remapTo } })
+            : null;
           changed = true;
         }
       }
@@ -779,24 +740,7 @@ export function restoreSceneCheckpointInTransaction(
         }
       }
     }
-    const contRow = store.db
-      .prepare('SELECT body FROM illustration_continuity WHERE chat_id=?')
-      .get(chatId) as { body: string } | undefined;
-    const continuity = contRow
-      ? (parseStoredJson(String(contRow.body), 'scene-tree.continuity-parse') as
-          | { revision?: number; notes?: unknown[]; autoState?: unknown }
-          | undefined)
-      : undefined;
-    if (continuity && typeof continuity === 'object' && continuity.autoState !== undefined) {
-      const { autoState: _removed, ...rest } = continuity;
-      if (Array.isArray(rest.notes) && rest.notes.length > 0) {
-        store.db
-          .prepare('UPDATE illustration_continuity SET body=? WHERE chat_id=?')
-          .run(JSON.stringify(rest), chatId);
-      } else {
-        store.db.prepare('DELETE FROM illustration_continuity WHERE chat_id=?').run(chatId);
-      }
-    }
+    store.db.prepare('DELETE FROM illustration_continuity WHERE chat_id=?').run(chatId);
     return;
   }
 

@@ -333,7 +333,7 @@ describe('v2 frictionless agent mutations with optional CAS protection', () => {
     })) as { deleted: boolean };
     expect(deleted.deleted).toBe(true);
 
-    // 5. illustration_manage profiles_save & continuity_save without expectedRevision
+    // 5. illustration_manage profiles_save without expectedRevision
     const s1 = (await invokeMulti(storyEditTool, ctx, {
       action: 'append',
       text: '첫 장면 본문.',
@@ -345,13 +345,6 @@ describe('v2 frictionless agent mutations with optional CAS protection', () => {
     })) as { changed: boolean; revision: number };
     expect(profRes.changed).toBe(true);
     expect(profRes.revision).toBe(1);
-
-    const contRes = (await invokeMulti(illustrationManageTool, ctx, {
-      action: 'continuity_save',
-      edits: [{ fromSourceId: s1.sourceId, toSourceId: s1.sourceId, text: '비 내리는 저녁 골목' }],
-    })) as { changed: boolean; revision: number };
-    expect(contRes.changed).toBe(true);
-    expect(contRes.revision).toBe(1);
 
     // 6. chat_manage bookmark update/delete supports both frictionless call and explicit expectedRevision CAS
     const bmAdded = (await invokeMulti(chatManageTool, ctx, {

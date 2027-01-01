@@ -38,7 +38,6 @@ import {
   inheritIllustrationProfiles,
   illustrationProfileNameKey,
 } from '../../../core/illustration-profiles.js';
-import { OUTFIT_PARTS, type OutfitPart } from '../../../core/illustration-compiler.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { IllustrationCropDialog } from './IllustrationCropDialog.js';
 import { IllustrationGenderSelect } from './IllustrationGenderSelect.js';
@@ -91,13 +90,6 @@ type CroppingTarget =
     }
   | null;
 const PROFILE_PAGE_SIZE = 20;
-const OUTFIT_PART_LABELS: Record<OutfitPart, { label: string; placeholder: string }> = {
-  head: { label: '머리 (head)', placeholder: 'beret, hair ribbon, glasses' },
-  top: { label: '상의 (top)', placeholder: 'navy blazer, white blouse, red tie' },
-  bottom: { label: '하의 (bottom)', placeholder: 'pleated skirt, belt' },
-  legs: { label: '다리 (legs)', placeholder: 'black thighhighs, white socks' },
-  feet: { label: '신발 (feet)', placeholder: 'brown loafers, ankle boots' },
-};
 const rolesOf = (value: Loaded): Record<string, IllustrationReferenceRole | ''> =>
   Object.fromEntries([
     ...value.references.map((item) => [item.ref, item.role]),
@@ -657,9 +649,6 @@ export function IllustrationReferencesEditor({
                     </div>
                     {(profile.outfits ?? []).map((slot) => {
                       const active = profile.activeOutfitId === slot.id;
-                      const filledParts = OUTFIT_PARTS.filter((part) =>
-                        slot.parts?.[part]?.trim()
-                      ).length;
                       const outfitImage = slot.referenceRef
                         ? loaded.candidates.find((item) => item.ref === slot.referenceRef)
                         : undefined;
@@ -807,44 +796,6 @@ export function IllustrationReferencesEditor({
                               />
                             )}
                           </div>
-                          <details className="illustration-outfit-parts-disclosure">
-                            <summary>
-                              {filledParts > 0
-                                ? `부위별 태그 (${filledParts}/5 설정됨, 프레이밍 자동 필터)`
-                                : '부위별 태그 설정 (프레이밍 자동 필터)'}
-                            </summary>
-                            <div className="illustration-outfit-parts-grid">
-                              {OUTFIT_PARTS.map((part) => (
-                                <label key={part}>
-                                  <span>{OUTFIT_PART_LABELS[part].label}</span>
-                                  <input
-                                    type="text"
-                                    maxLength={500}
-                                    placeholder={OUTFIT_PART_LABELS[part].placeholder}
-                                    value={slot.parts?.[part] ?? ''}
-                                    disabled={saving}
-                                    onChange={(event) => {
-                                      const nextVal = event.target.value;
-                                      editProfile(profile.id, {
-                                        outfits: (profile.outfits ?? []).map((item) => {
-                                          if (item.id !== slot.id) return item;
-                                          const nextParts = { ...(item.parts ?? {}) };
-                                          if (nextVal) nextParts[part] = nextVal;
-                                          else delete nextParts[part];
-                                          return {
-                                            ...item,
-                                            parts: Object.keys(nextParts).length
-                                              ? nextParts
-                                              : undefined,
-                                          };
-                                        }),
-                                      });
-                                    }}
-                                  />
-                                </label>
-                              ))}
-                            </div>
-                          </details>
                         </div>
                       );
                     })}

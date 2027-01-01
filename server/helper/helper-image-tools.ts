@@ -108,13 +108,10 @@ function referenceMetadata(asset: Asset, packages: AttachmentPackage[]) {
     title: asset.title,
     description: asset.description.slice(0, 500),
     descriptionTruncated: asset.description.length > 500,
-    actor: asset.actor,
     ...(owner ? { packageTitle: owner.title } : {}),
     isPortrait: !!(pkg && owner && pkg.portraitImageId === owner.imageId),
     nativeNames: nativeNames.slice(0, 4).map((name) => name.slice(0, 200)),
     nativeNamesTruncated: nativeNames.length > 4 || nativeNames.some((name) => name.length > 200),
-    outfit: asset.outfit,
-    location: asset.location,
   };
 }
 
@@ -132,11 +129,8 @@ export function listIllustrationHelperImages(store: Store, chatId: string, value
           image.ref,
           image.title,
           image.description,
-          image.actor,
           image.packageTitle,
           ...image.nativeNames,
-          image.outfit,
-          image.location,
         ]
           .join('\n')
           .toLocaleLowerCase();

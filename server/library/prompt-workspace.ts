@@ -456,10 +456,7 @@ export function savePromptWorkspace(
   store.db.prepare('UPDATE prompt_workspace SET body=? WHERE id=1').run(JSON.stringify(saved));
 }
 
-export function legacyIllustrationPromptModel(
-  store: Store,
-  preferredGenerator?: 'codex' | 'comfyui' | 'novelai'
-): ModelRef | null {
+function readLegacyIllustrationPromptModel(store: Store): ModelRef | null {
   const row = store.db.prepare('SELECT body FROM illustration_settings WHERE id=1').get() as
     | { body?: unknown }
     | undefined;
@@ -474,10 +471,6 @@ export function legacyIllustrationPromptModel(
       candidate && typeof candidate.id === 'string' && candidate.id.trim()
         ? { id: candidate.id }
         : null;
-    if (preferredGenerator) {
-      const preferred = pick(parsed[preferredGenerator]?.promptModel);
-      if (preferred) return preferred;
-    }
     return (
       pick(parsed.novelai?.promptModel) ??
       pick(parsed.comfyui?.promptModel) ??
@@ -489,11 +482,31 @@ export function legacyIllustrationPromptModel(
   }
 }
 
+export function promoteLegacyIllustrationPromptModelIfNeeded(store: Store): void {
+  const saved = savedWorkspace(store);
+  if (
+    Object.hasOwn(saved, 'illustrationPromptModel') &&
+    saved.illustrationPromptModel !== undefined
+  )
+    return;
+  const legacy = readLegacyIllustrationPromptModel(store);
+  if (!legacy) return;
+  store.db
+    .prepare('UPDATE prompt_workspace SET body=? WHERE id=1')
+    .run(JSON.stringify({ ...saved, illustrationPromptModel: legacy }));
+}
+
 export function promptWorkspace(store: Store): PromptWorkspace {
   const saved = savedWorkspace(store);
   const judgment = readJudgmentSettings(saved.judgment, saved.judgmentPricing);
   const hasExplicitIllustrationPrompt =
     Object.hasOwn(saved, 'illustrationPromptModel') && saved.illustrationPromptModel !== undefined;
+  const illustrationPromptModel = hasExplicitIllustrationPrompt
+    ? validateOptionalModelRef(
+        saved.illustrationPromptModel ?? null,
+        'illustration prompt model ID'
+      )
+    : readLegacyIllustrationPromptModel(store);
   return {
     ...saved,
     judgment: judgment.selection,
@@ -505,14 +518,7 @@ export function promptWorkspace(store: Store): PromptWorkspace {
       saved.selectionRevisionModel ?? null,
       'selection revision model ID'
     ),
-    ...(hasExplicitIllustrationPrompt
-      ? {
-          illustrationPromptModel: validateOptionalModelRef(
-            saved.illustrationPromptModel ?? null,
-            'illustration prompt model ID'
-          ),
-        }
-      : {}),
+    illustrationPromptModel,
     contextModel: validateOptionalModelRef(saved.contextModel ?? null, 'context model ID'),
     scriptModel: validateOptionalModelRef(saved.scriptModel ?? null, 'script model ID'),
     modelRoutes: Object.hasOwn(saved, 'modelRoutes')
@@ -589,10 +595,6 @@ function validateModelRoutes(value: unknown): ModelWorkspace['routes'] {
 }
 export function modelWorkspace(store: Store): ModelWorkspace {
   const current = promptWorkspace(store);
-  const resolvedIllustrationPrompt =
-    current.illustrationPromptModel !== undefined
-      ? current.illustrationPromptModel
-      : legacyIllustrationPromptModel(store);
   return {
     judgment: current.judgment,
     judgmentPricing: current.judgmentPricing ?? [],
@@ -601,7 +603,7 @@ export function modelWorkspace(store: Store): ModelWorkspace {
     revision: current.revision,
     titleModel: workspaceModelRef(current, 'title'),
     selectionRevisionModel: workspaceModelRef(current, 'selectionRevision'),
-    illustrationPromptModel: resolvedIllustrationPrompt,
+    illustrationPromptModel: workspaceModelRef(current, 'illustrationPrompt'),
     contextModel: workspaceModelRef(current, 'context'),
     scriptModel: workspaceModelRef(current, 'script'),
     routes: current.modelRoutes,
@@ -617,12 +619,8 @@ function clearLegacyIllustrationPromptModels(store: Store): void {
     const parsed = JSON.parse(row.body) as Record<string, Record<string, unknown>>;
     let changed = false;
     for (const key of ['codex', 'comfyui', 'novelai'] as const) {
-      if (
-        parsed[key] &&
-        parsed[key].promptModel !== null &&
-        parsed[key].promptModel !== undefined
-      ) {
-        parsed[key].promptModel = null;
+      if (parsed[key] && Object.hasOwn(parsed[key], 'promptModel')) {
+        delete parsed[key].promptModel;
         changed = true;
       }
     }
@@ -638,19 +636,21 @@ function clearLegacyIllustrationPromptModels(store: Store): void {
 
 export function updateModelWorkspace(store: Store, input: UpdateModelWorkspace): ModelWorkspace {
   return store.transaction(() => {
+    const saved = savedWorkspace(store);
+    const savedHasExplicitIllustrationPrompt =
+      Object.hasOwn(saved, 'illustrationPromptModel') &&
+      saved.illustrationPromptModel !== undefined;
     const prior = promptWorkspace(store);
     if (input.expectedRevision !== undefined)
       assertRevision(prior.revision, input.expectedRevision);
-    const priorIllustrationPrompt =
-      prior.illustrationPromptModel !== undefined
-        ? prior.illustrationPromptModel
-        : legacyIllustrationPromptModel(store);
+    const priorIllustrationPrompt = prior.illustrationPromptModel ?? null;
     const hasIllustrationPromptInput = Object.hasOwn(input, 'illustrationPromptModel');
+    const promotedLegacy = !savedHasExplicitIllustrationPrompt && priorIllustrationPrompt !== null;
     const keepIllustrationPrompt =
-      hasIllustrationPromptInput || prior.illustrationPromptModel !== undefined;
+      hasIllustrationPromptInput || savedHasExplicitIllustrationPrompt || promotedLegacy;
     const nextIllustrationPrompt = hasIllustrationPromptInput
       ? (input.illustrationPromptModel ?? null)
-      : (prior.illustrationPromptModel ?? null);
+      : priorIllustrationPrompt;
     const nextRoutes = {
       main:
         input.routes && Object.hasOwn(input.routes, 'main')
@@ -723,8 +723,10 @@ export function updateModelWorkspace(store: Store, input: UpdateModelWorkspace):
       (entry) => !entry.connectionId || store.product.isLive('connection', entry.connectionId)
     );
     savePromptWorkspace(store, next);
-    if (hasIllustrationPromptInput) {
+    if (hasIllustrationPromptInput || promotedLegacy) {
       clearLegacyIllustrationPromptModels(store);
+    }
+    if (hasIllustrationPromptInput) {
       store.invalidated('illustration-settings');
     }
     recordPromptWorkspaceUpdate(store.db);
@@ -916,16 +918,9 @@ export function promptWorkspaceRoutes(app: FastifyInstance, store: Store, publis
   registerEndpoint(app, endpoints.updateModelWorkspace, operations.updateModelWorkspace, (input) =>
     publishResult(updateModelWorkspace(store, input))
   );
-  registerEndpoint(app, endpoints.readWorkspace, operations.readWorkspace, () => {
-    const workspace = promptWorkspace(store);
-    return {
-      ...workspace,
-      illustrationPromptModel:
-        workspace.illustrationPromptModel !== undefined
-          ? workspace.illustrationPromptModel
-          : legacyIllustrationPromptModel(store),
-    };
-  });
+  registerEndpoint(app, endpoints.readWorkspace, operations.readWorkspace, () =>
+    promptWorkspace(store)
+  );
   registerEndpoint(app, endpoints.updateWorkspace, operations.updateWorkspace, (input) =>
     publishResult(updatePromptWorkspace(store, input))
   );
