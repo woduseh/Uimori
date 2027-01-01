@@ -120,7 +120,6 @@ const DEFERRED_STARTUP_MODULES = new Set([
   'web/features/reader/SceneTextEditor.tsx',
   'web/ui/TextDiffView.tsx',
   'web/ui/SaveConflictDialog.tsx',
-  'web/features/reader/SelectionRevision.tsx',
   'web/features/reader/SourceVersions.tsx',
   'web/features/reader/SceneDialogs.tsx',
   'web/features/reader/RisuInteractionDialog.tsx',

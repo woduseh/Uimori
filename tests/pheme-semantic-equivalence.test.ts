@@ -681,9 +681,8 @@ describe('Suite 4: Wrapper Removal & Block 22 Preservation', () => {
   });
 });
 
-describe('Suite 5: Single Summary Invariant (No Double Summary)', () => {
-  test('renders conversationSummary once in workingMemory before transcript and satisfies requestReceipt', async () => {
-    const canary = 'UNIQUE_SUMMARY_CANARY_42';
+describe('Suite 5: Sliding-Window Compaction (No 1st-Gen Summary Injection)', () => {
+  test('omits dead Zone 3 workingMemory and slides compacted scenes out of immutableTranscript', async () => {
     const scene1 = 'Scene 1 text that was compacted.';
     const scene2 = 'Scene 2 text still visible in recent transcript.';
     const prepared = await prepareNativeRisuRun(
@@ -705,10 +704,8 @@ describe('Suite 5: Single Summary Invariant (No Double Summary)', () => {
           budget: { inputTokenLimit: 128_000, estimator: 'o200k_base-v1' },
           compacted: [{ revision: 'scene-1', hash: sha(scene1) }],
           recentSourceRevisions: ['scene-2'],
-          summary: canary,
           estimatedInputTokens: 2000,
-          summaryCalls: 1,
-          usage: { modelCalls: 1, inputTokens: 100, outputTokens: 50, costUsd: 0 },
+          usage: { modelCalls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 },
           error: null,
         },
       })
@@ -719,36 +716,17 @@ describe('Suite 5: Single Summary Invariant (No Double Summary)', () => {
     expect(isSemanticProviderPrompt(prompt)).toBe(true);
     if (!isSemanticProviderPrompt(prompt)) return;
 
-    const matchingMessages = prompt.messages.filter((m) => messageText(m).includes(canary));
-    expect(matchingMessages).toHaveLength(1);
-    const summaryMsg = matchingMessages[0]!;
-    expect(summaryMsg.id).toBe('semantic.memory.summary');
-    expect(prompt.layout.blocks[summaryMsg.id]?.zone).toBe('workingMemory');
-
-    // Positioned BEFORE immutableTranscript
-    const summaryIdx = prompt.messages.indexOf(summaryMsg);
-    const firstTranscriptIdx = prompt.messages.findIndex(
-      (m) => prompt.layout.blocks[m.id]?.zone === 'immutableTranscript'
+    const workingMemoryMsgs = prompt.messages.filter(
+      (m) => prompt.layout.blocks[m.id]?.zone === 'workingMemory'
     );
-    expect(summaryIdx).toBeGreaterThan(-1);
-    expect(firstTranscriptIdx).toBeGreaterThan(summaryIdx);
+    expect(workingMemoryMsgs).toHaveLength(0);
+    expect(prompt.messages.some((m) => messageText(m).includes(scene1))).toBe(false);
+    expect(prompt.messages.some((m) => messageText(m).includes(scene2))).toBe(true);
 
-    // Updated wording without <previous_context>
-    const summaryText = messageText(summaryMsg);
-    expect(summaryText).toContain('Earlier continuity prior to the visible conversation history');
-    expect(summaryText).not.toContain('<previous_context>');
-
-    // Absent from immutableTranscript and host-dynamic
-    for (const msg of prompt.messages) {
-      if (msg.id === summaryMsg.id) continue;
-      expect(messageText(msg)).not.toContain(canary);
-    }
-
-    // requestReceipt verifies summary inclusion across protocols
     const measured = measureProviderRequest(built.request, DEFAULT_MODEL);
     expect(requestReceipt(built.snapshot, measured).summary).toEqual({
-      status: 'included',
-      coveredSources: 1,
+      status: 'absent',
+      coveredSources: 0,
     });
   });
 });
@@ -1161,7 +1139,7 @@ describe('Suite 8: resolveWritingEngine() Routing & prepareNativeRisuRequest No-
       reason: 'unverified-preset-program',
     });
 
-    // 3. promptCacheOptimizePrompt: false stays on semantic-ir while omitting cachePlan anchors
+    // 3. 1.x compat: legacy promptCacheOptimizePrompt: false stays on semantic-ir with cachePlan anchors always enabled
     const optOff = {
       ...preparedBase,
       settings: { ...preparedBase.settings, promptCacheOptimizePrompt: false },
@@ -1169,9 +1147,9 @@ describe('Suite 8: resolveWritingEngine() Routing & prepareNativeRisuRequest No-
     expect(resolveWritingEngine(rp).engine).toBe('semantic-ir');
     const optOffCompiled = compileSnapshotPrompt(optOff, rp);
     expect(optOffCompiled.promptCompilation?.compilerVersion).toBe(SEMANTIC_PROMPT_IR_VERSION);
-    expect(optOffCompiled.promptCompilation?.cachePlan ?? []).toEqual([]);
+    expect((optOffCompiled.promptCompilation?.cachePlan ?? []).length).toBeGreaterThan(0);
 
-    // 4. promptCacheIsolateDynamicLore: false stays on semantic-ir while keeping dynamic pinned lore in canon
+    // 4. 1.x compat: legacy promptCacheIsolateDynamicLore: false stays on semantic-ir with dynamic lore isolated
     const dynamicBot = makeBotPackage({
       lore: [{ id: 'dyn', title: 'Clock', text: 'Day {{getvar::day}}', pinned: true }],
     });
@@ -1703,41 +1681,15 @@ describe('Suite 10: Context Parts & Request Preview Observability', () => {
     expect(zonesWithout.turnFrameContext).toBeGreaterThan(0);
     expect(zonesWithout.currentInput).toBeGreaterThan(0);
 
-    const withGuideAndSummarySnap = await prepareNativeRisuRun(
-      buildTestSnapshot({
-        ...baseOpts,
-        contextPlan: {
-          version: 1,
-          status: 'ready',
-          dependencyKey: sha('dep-key-2'),
-          budget: { inputTokenLimit: 128_000, estimator: 'o200k_base-v1' },
-          compacted: [{ revision: 'scene-0', hash: sha('scene-0') }],
-          recentSourceRevisions: ['scene-1'],
-          summary: 'Compacted earlier chapter summary '.repeat(20),
-          estimatedInputTokens: 3000,
-          summaryCalls: 1,
-          usage: { modelCalls: 1, inputTokens: 100, outputTokens: 50, costUsd: 0 },
-          error: null,
-        },
-      })
-    );
-    const withGuideBuilt = buildMainProviderRequest(compileSnapshotPrompt(withGuideAndSummarySnap));
-    const partsWith = mainContextParts(withGuideBuilt.snapshot, withGuideBuilt.request, 50_000)!;
-    const zonesWith = semanticZoneTokenSummary(withGuideBuilt.request);
-
-    expect(partsWith.prompt).toBeGreaterThan(0);
-    expect(partsWith.botDescription).toBeGreaterThan(0);
-    expect(partsWith.persona).toBeGreaterThan(0);
-    expect(partsWith.lore).toBeGreaterThan(0);
-    expect(partsWith.authorNote).toBeGreaterThan(0);
-    expect(partsWith.summary).toBeGreaterThan(0);
-    expect(partsWith.history).toBeGreaterThan(0);
-    expect(partsWith.request).toBeGreaterThan(0);
-    expect(partsWith.tools).toBeGreaterThan(0);
-    expect((partsWith.appInstructions ?? 0) - (partsWithout.appInstructions ?? 0)).toBeLessThan(
-      150
-    );
-    expect(zonesWith.workingMemory).toBeGreaterThan(0);
+    expect(partsWithout.prompt).toBeGreaterThan(0);
+    expect(partsWithout.botDescription).toBeGreaterThan(0);
+    expect(partsWithout.persona).toBeGreaterThan(0);
+    expect(partsWithout.lore).toBeGreaterThan(0);
+    expect(partsWithout.authorNote).toBeGreaterThan(0);
+    expect(partsWithout.history).toBeGreaterThan(0);
+    expect(partsWithout.request).toBeGreaterThan(0);
+    expect(partsWithout.tools).toBeGreaterThan(0);
+    expect(zonesWithout.workingMemory).toBe(0);
   });
 
   test('mainContextParts buckets narrative-frame into lore, work-script-context into appInstructions, and work-controls into prompt instead of other', async () => {
@@ -1966,7 +1918,7 @@ describe('Suite 11: Peer-Review Regressions (Batch Pin, Codex Dedup, Retained Me
     );
 
     // During restart recovery, withContextProjection strips promptCompilation and recompiles
-    const projected = withContextProjection(legacySubmitted, [], null);
+    const projected = withContextProjection(legacySubmitted, []);
     expect(projected.promptCompilation).toBeUndefined();
     expect(projected.promptCompilerVersion).toBe(PROMPT_COMPILER_VERSION);
     const fitted = fitFixedLoreContext(projected);
@@ -1999,7 +1951,6 @@ describe('Suite 11: Peer-Review Regressions (Batch Pin, Codex Dedup, Retained Me
 
   test('P1 #2: Codex Semantic IR envelope omits host fields already delivered in IR zones and preserves active tool results', async () => {
     const noteCanary = 'CODEX_UNIQUE_STORY_NOTE_CANARY_88';
-    const summaryCanary = 'CODEX_UNIQUE_SUMMARY_CANARY_77';
     const scene1 = 'We stood beneath the lantern arch.';
     const bot = makeBotPackage({
       id: 'bot-codex-dedup',
@@ -2036,10 +1987,8 @@ describe('Suite 11: Peer-Review Regressions (Batch Pin, Codex Dedup, Retained Me
           budget: { inputTokenLimit: 128_000, estimator: 'o200k_base-v1' },
           compacted: [{ revision: 'scene-0', hash: sha('scene-0') }],
           recentSourceRevisions: ['scene-1'],
-          summary: summaryCanary,
           estimatedInputTokens: 2000,
-          summaryCalls: 1,
-          usage: { modelCalls: 1, inputTokens: 10, outputTokens: 5, costUsd: 0 },
+          usage: { modelCalls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 },
           error: null,
         },
         story: {
@@ -2097,7 +2046,6 @@ describe('Suite 11: Peer-Review Regressions (Batch Pin, Codex Dedup, Retained Me
 
       const serializedAll = JSON.stringify(payload);
       expect(serializedAll.match(new RegExp(noteCanary, 'gu'))).toHaveLength(1);
-      expect(serializedAll.match(new RegExp(summaryCanary, 'gu'))).toHaveLength(1);
     }
   });
 

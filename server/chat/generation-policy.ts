@@ -64,10 +64,6 @@ export function updateGenerationPolicy(
             : input.chat.refusalFallbackModel,
         botAssets: input.chat.botAssets ?? current.botAssets,
         webSearch: input.chat.webSearch ?? current.webSearch,
-        promptCacheOptimizePrompt:
-          input.chat.promptCacheOptimizePrompt ?? current.promptCacheOptimizePrompt,
-        promptCacheIsolateDynamicLore:
-          input.chat.promptCacheIsolateDynamicLore ?? current.promptCacheIsolateDynamicLore,
       });
     }
 

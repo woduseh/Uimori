@@ -36,6 +36,10 @@ Uimori는 개인 창작자가 한 번 만든 원고, 서사 그래프, 네이티
 - **사용자 메모와 정정 (`chat_author_notes`, `scene_checkpoints.authorNotes`, `.chat.uimori` `transcript.notes`, `context_notes`의 `read`/`notes_write`)**:
   - `1.x`에서는 기존 DB와 백업에 저장된 메모를 계속 보존·전달하며, 메모가 1개 이상 있는 채팅에서만 디렉팅 보드와 채팅 설정에서 열람·수정·사용 중단할 수 있어요(새 메모 작성 UI는 종료했어요).
   - 새 집필 지침은 **작가 노트**(`ChatProfile.authorNote`), 분기별 사실·비밀·떡밥은 **서사 상태**(서사 원장), 번역 말투·용어는 **번역 지침**을 사용해 주세요.
+- **구형 `<a2ui>` / `LegacyStoryUi` 읽기 폴백 (`packages/story-ui`, `web/features/reader/LazyStoryUi.tsx`)**:
+  - `1.x`에서는 과거 원고와 대화 기록에 남아 있는 구형 `<a2ui>` 블록을 읽기 전용 폴백으로 계속 표시해요. 신규 생성과 편집은 `<story-ui>` 형식을 사용해 주세요.
+- **`jobs.kind = 'status' | 'image'` 과거 작업 행 읽기 분기 (`server/db/schema-ddl.ts`, `attempts` 과거 사용량 집계 `'legacy-status'`)**:
+  - `1.x`에서는 이전 버전 DB에 남아 있는 `status`·`image` 작업 행의 스키마 제약과 호출 사용량 합계(`'legacy-status'`)를 무손실로 유지·집계해요. `v2.0`에서 스키마와 과거 행 분기를 정리할 예정이에요.
 
 ## 사전 1.0(`0.x`) 호환성 참고
 

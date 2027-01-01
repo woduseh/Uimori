@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
-import type { ReaderRun, SceneBranchInfo } from '../../../core/types.js';
+import type { SceneBranchInfo } from '../../../core/types.js';
 import { formatNumber } from '../../lib/format.js';
 import { ExpandIcon, PreviousIcon, ResetIcon } from '../../ui/ui-icons.js';
-import { ContextSummaryStatus } from '../story/ContextSummaryStatus.js';
 import type { ReaderMode } from './scene-text-draft.js';
 import { SceneRepresentationControl } from './SceneRepresentationControl.js';
 import type { SceneRepresentationControlState } from './scene-representation.js';
@@ -23,7 +22,6 @@ export function SceneHeader({
   editorOpen,
   pending,
   retryDisabled,
-  contextSummary,
   onSelectBranch,
   onAction,
   onViewTranslation,
@@ -38,7 +36,6 @@ export function SceneHeader({
   editorOpen: boolean;
   pending: string;
   retryDisabled?: boolean;
-  contextSummary?: ReaderRun['contextSummary'];
   onSelectBranch?: (headRevision: string, focusSourceId?: string) => Promise<void>;
   onAction: (name: string, operation: () => Promise<unknown>) => Promise<void>;
   onViewTranslation: () => void;
@@ -129,17 +126,14 @@ export function SceneHeader({
   const activityNode = activity?.({ leading, badges, renderHeader }) || null;
 
   return (
-    <>
-      <div className="scene-header">
-        {activityNode ??
-          renderHeader(
-            <>
-              {leading}
-              {badges}
-            </>
-          )}
-      </div>
-      {!activityNode && <ContextSummaryStatus summary={contextSummary} />}
-    </>
+    <div className="scene-header">
+      {activityNode ??
+        renderHeader(
+          <>
+            {leading}
+            {badges}
+          </>
+        )}
+    </div>
   );
 }

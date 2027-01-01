@@ -43,12 +43,6 @@ const sceneUsageDetail = z.strictObject({
   lore: anyObject.nullable(),
 });
 
-const lastSceneLore = z.strictObject({
-  sourceRevision: z.string().nullable(),
-  attemptId: z.string().nullable(),
-  lore: anyObject.nullable(),
-});
-
 const chatJob = z.strictObject({
   id: z.string(),
   sourceRevision: z.string(),
@@ -199,32 +193,6 @@ export const inputTranslationResult = z.strictObject({
   targetLanguage: z.enum(INPUT_TRANSLATION_LANGUAGE_CODES),
 });
 export type InputTranslationResult = z.infer<typeof inputTranslationResult>;
-
-const promptPreviewCommon = {
-  chatId: id,
-  program: z.unknown().optional(),
-  request: nonBlank(REQUEST_TEXT_MAX_CHARS),
-  values: z.record(z.string(), z.unknown()).optional(),
-};
-export const promptPreviewInput = z.discriminatedUnion('role', [
-  z.strictObject({
-    ...promptPreviewCommon,
-    role: z.literal('main'),
-    loreContext: z.unknown().optional(),
-    loreContextReset: z.boolean().optional(),
-  }),
-  z.strictObject({ ...promptPreviewCommon, role: z.literal('translation') }),
-]);
-export const promptPreview = z.strictObject({
-  compilation: z.unknown(),
-  provider: z.unknown(),
-  translationGuide: z.unknown().optional(),
-  loreContext: z.unknown().optional(),
-  previewSource: z.unknown().optional(),
-  error: z.strictObject({ code: z.string(), detail: z.string().optional() }).optional(),
-  scope: z.literal('preview-only-no-provider-call'),
-});
-export type PromptPreview = z.infer<typeof promptPreview>;
 
 const dimension = z.int().min(1).max(REQUEST_IMAGE_DIMENSION_MAX);
 export const requestPreviewInput = z
@@ -409,7 +377,6 @@ export const readerOperations = {
     z.strictObject({ attemptId: id }),
     sceneUsageDetail
   ),
-  readLastSceneLore: defineOperation('reader.readLastSceneLore', chatId, lastSceneLore),
   listChatAttempts: defineOperation(
     'reader.listChatAttempts',
     chatTaskScope,
@@ -463,7 +430,6 @@ export const readerOperations = {
     inputTranslationInput,
     inputTranslationResult
   ),
-  previewPrompt: defineOperation('reader.previewPrompt', promptPreviewInput, promptPreview),
   previewRequest: defineOperation(
     'reader.previewRequest',
     requestPreviewInput,

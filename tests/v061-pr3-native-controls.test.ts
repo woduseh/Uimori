@@ -411,9 +411,7 @@ describe('v0.61 PR 3 — Declarative Native Preset Controls, Option Bridge & Zon
           { purpose: 'run', runId: `run-cache-${Math.random()}` }
         )
       );
-      const readySnapshot = snapshot.contextPlan
-        ? withContextProjection(snapshot, [], null)
-        : snapshot;
+      const readySnapshot = snapshot.contextPlan ? withContextProjection(snapshot, []) : snapshot;
       const built = buildMainProviderRequest(readySnapshot);
       expect(isSemanticProviderPrompt(built.request.prompt)).toBe(true);
       return built.request.prompt;

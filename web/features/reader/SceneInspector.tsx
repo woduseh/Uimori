@@ -518,7 +518,9 @@ export function SceneInspector({
             </PartialResponse>
           )}
           {noRecord && <p className="scene-inspector-empty">{'이 장면의 호출 기록이 없어요.'}</p>}
-          {(usage || run.contextSummary?.status === 'ready') && (
+          {(usage ||
+            (run.contextSummary?.status === 'ready' &&
+              run.contextSummary.compactedSources > 0)) && (
             <SceneReceipt
               usage={usage}
               contextSummary={run.contextSummary}

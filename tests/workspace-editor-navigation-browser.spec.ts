@@ -98,7 +98,7 @@ test('copying a chat once asks before leaving the active graph editor', async ({
   page.on('request', (req) => {
     if (req.url().endsWith(`/api/chats/${chat.id}/fork`)) forks.push(req.url());
   });
-  await page.getByRole('button', { name: '채팅 복사', exact: true }).click();
+  await page.getByRole('button', { name: '새 채팅으로 분기', exact: true }).click();
   await guard.getByRole('button', { name: '계속 편집' }).click();
   await expect(summary).toHaveValue(summaryDraft);
   expect(forks).toHaveLength(1);

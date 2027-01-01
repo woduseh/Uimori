@@ -35,10 +35,7 @@ import { useTransientNotice } from '../../ui/TransientNotice.js';
 import { UiError } from '../../lib/ui-error.js';
 import type { SelectionRevisionTarget } from './useSelectionRevision.js';
 import { SceneActionBar } from './SceneActionBar.js';
-import type {
-  SceneInfoDialog as SceneInfoDialogPanel,
-  SceneRewriteDialog as SceneRewriteDialogPanel,
-} from './SceneDialogs.js';
+import type { SceneRewriteDialog as SceneRewriteDialogPanel } from './SceneDialogs.js';
 import { SceneHeader, type SceneHeaderSlots } from './SceneHeader.js';
 import { jobActionEndpoints, TranslationCandidateAction } from './SceneJobWidgets.js';
 import type {
@@ -112,21 +109,6 @@ const SceneIllustrationDialog = deferredPanel<SceneIllustrationDialogProps>(
   )
 );
 
-const SceneInfoDialog = deferredPanel<ComponentProps<typeof SceneInfoDialogPanel>>(
-  '작업 상세',
-  async () => ({ default: (await import('./SceneDialogs.js')).SceneInfoDialog }),
-  (content, props) => (
-    <Dialog
-      open={props.open}
-      onClose={props.onClose}
-      title={props.hasActivityNode ? '원문 연결 정보' : '작업 상세'}
-      className="source-info-dialog"
-    >
-      {content}
-    </Dialog>
-  )
-);
-
 type ReaderProps = {
   focusReading?: boolean;
   source: Source;
@@ -192,7 +174,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
   const { deletionDisabled, retryDisabled, nativeInteractionRevision } = useSourceReaderVolatile();
   const request = run?.request ?? source.requestText ?? undefined;
   const requestImages = run?.snapshot.requestImages;
-  const contextSummary = run?.contextSummary;
   const packageStart = run?.packageStart;
   const narrativeReceipt = run?.snapshot.narrativeReceipt;
   const revealAuthorizations = narrativeReceipt?.consumedDirection?.revealAuthorizations;
@@ -341,7 +322,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
   };
 
   const requestPending = useRef(false);
-  const [detailsOpen, setDetailsOpen] = useState(false);
   const showNotice = useTransientNotice();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -349,14 +329,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
     const timer = setTimeout(() => setCopied(false), 1800);
     return () => clearTimeout(timer);
   }, [copied]);
-  const openDetails = (button: HTMLButtonElement) => {
-    const menu = button.closest<HTMLDetailsElement>('.action-menu');
-    if (menu) {
-      menu.open = false;
-      menu.querySelector('summary')?.focus({ preventScroll: true });
-    }
-    setDetailsOpen(true);
-  };
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionErrorSource, setActionErrorSource] = useState('');
   const reportActionError = (error: string | null) => {
@@ -633,7 +605,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
           editorOpen={!!editor}
           pending={pending}
           retryDisabled={retryDisabled}
-          contextSummary={contextSummary}
           onSelectBranch={onSelectBranch}
           onAction={action}
           onViewTranslation={viewTranslation}
@@ -692,7 +663,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
           sceneExcluded={sceneExcluded}
           isFlashbackAnchoredHere={isFlashbackAnchoredHere}
           startSelection={startSelection}
-          hasActivityNode={hasActivityNode}
           deletionDisabled={deletionDisabled}
           onCopyCurrent={copyCurrent}
           onOpenEditor={openEditor}
@@ -710,7 +680,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
           onToggleSceneContext={toggleSceneContext}
           onAction={action}
           onRefresh={refresh}
-          onOpenDetails={openDetails}
           onDeleteScene={onDeleteScene}
           onError={onError}
           onStartChanged={onStartChanged}
@@ -745,17 +714,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
               setIllustrationDraft(draft);
               setIllustrationDialog(false);
             }}
-          />
-        )}
-        {detailsOpen && (
-          <SceneInfoDialog
-            open={detailsOpen}
-            hasActivityNode={hasActivityNode}
-            source={source}
-            displayJobs={displayJobs}
-            refresh={refresh}
-            onReportActionError={reportActionError}
-            onClose={() => setDetailsOpen(false)}
           />
         )}
       </div>

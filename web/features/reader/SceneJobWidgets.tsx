@@ -20,8 +20,7 @@ export const retryable = (status: string) =>
 
 export const activeJob = (job: Job) => job.status === 'queued' || job.status === 'running';
 
-export const jobTitle = (job: Job) =>
-  job.kind === 'translation' ? '한국어 번역' : '이전 보조 작업';
+export const jobTitle = (_job?: Job) => '한국어 번역';
 
 export function TranslationCandidateAction({
   job,
@@ -84,7 +83,7 @@ export function JobActions({
   job,
   refresh,
   onError,
-  compact = false,
+  compact: _compact = false,
 }: {
   job: Job;
   refresh: () => Promise<void>;
@@ -132,7 +131,7 @@ export function JobActions({
           {'번역 판정만 다시 시도'}
         </button>
       )}
-      {job.kind !== 'status' && retryable(job.status) && (
+      {retryable(job.status) && (
         <button
           type="button"
           className="secondary"
@@ -141,14 +140,10 @@ export function JobActions({
             void perform('retry');
           }}
         >
-          {job.kind === 'translation'
-            ? '현재 설정으로 번역 다시 시도'
-            : compact
-              ? `${jobTitle(job)} 다시 시도`
-              : '이 작업만 다시 시도'}
+          {'현재 설정으로 번역 다시 시도'}
         </button>
       )}
-      {job.kind !== 'status' && activeJob(job) && (
+      {activeJob(job) && (
         <button
           type="button"
           className="secondary"
@@ -204,7 +199,7 @@ export function JobCard({
       <h3>
         {job.result?.mock ? `모의 ${title}` : title} <small>{runStatusLabels[job.status]}</small>
       </h3>
-      {!hideText && job.result && (job.kind !== 'translation' || job.status === 'completed') && (
+      {!hideText && job.result && job.status === 'completed' && (
         <p>{job.result.text || job.result.label || ''}</p>
       )}
       {job.error && <AuxiliaryError error={job.error} />}

@@ -2,10 +2,6 @@ import { createHash } from 'node:crypto';
 import { readerEndpoints } from '#contracts';
 import { readerOperations } from '#contracts/operations';
 import type { FastifyInstance } from 'fastify';
-import {
-  promptCacheIsolateDynamicLoreEnabled,
-  promptCacheOptimizePromptEnabled,
-} from '../../core/chat-settings.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import { resolveCreativePolicy, type CreativePolicy } from '../../core/creative-policy.js';
 import { hasNativeEditRequestHook } from '../../core/creative-preset.js';
@@ -229,10 +225,8 @@ function buildDeliveryReceipt(
   return {
     engine: isSemantic ? 'semantic-ir' : 'legacy-risu',
     compilerVersion: compilation?.compilerVersion ?? 'pending',
-    cacheOptimization: promptCacheOptimizePromptEnabled(snapshot.settings) ? 'enabled' : 'disabled',
-    dynamicLoreIsolation: promptCacheIsolateDynamicLoreEnabled(snapshot.settings)
-      ? 'enabled'
-      : 'disabled',
+    cacheOptimization: 'enabled',
+    dynamicLoreIsolation: 'enabled',
     entries,
     ...(epistemics ? { epistemics } : {}),
     ...(castDelivery ? { castDelivery } : {}),

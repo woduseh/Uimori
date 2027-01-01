@@ -360,8 +360,8 @@ describe('activeContextRevisions and pre-projection window filtering', () => {
           const input = spiedBuildMainInput(snapshot);
           expect(input.history).toHaveLength(W);
 
-          // 10 scenes in input.history + 20 messages (10 user + 10 assistant) in non-stable catalog ranking
-          expect(projectedTexts).toHaveLength(W + W * 2);
+          // 10 scenes in input.history (stable catalog order is always on)
+          expect(projectedTexts).toHaveLength(W);
           for (const text of projectedTexts) {
             expect(compactedMarkers.some((marker) => text.includes(marker))).toBe(false);
             expect(compactedRequestMarkers.some((marker) => text.includes(marker))).toBe(false);

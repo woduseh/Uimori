@@ -484,25 +484,26 @@ describe('consecutive turn prompt cache prefix stability (Policy A1)', () => {
     const anthropicReq = { ...turn1.request, modelId: 'claude-opus-5-5' };
     expect(() => encodeAnthropic(anthropicReq)).not.toThrow();
 
-    const unoptimized1 = await compileTurn({
+    // 1.x compatibility: legacy false flags are ignored and preserve the same prefix optimization
+    const legacyFlagTurn1 = await compileTurn({
       turn: 1,
       request: 'Climb to the lantern room.',
       day: '1',
       affection: '10',
       settings: { promptCacheOptimizePrompt: false, promptCacheIsolateDynamicLore: false },
     });
-    const unoptimized2 = await compileTurn({
+    const legacyFlagTurn2 = await compileTurn({
       turn: 2,
       request: 'Light the oil wick.',
       day: '2',
       affection: '25',
       settings: { promptCacheOptimizePrompt: false, promptCacheIsolateDynamicLore: false },
     });
-    const unoptimizedDiff = diffPrefixFingerprints(
-      unoptimized1.fingerprint,
-      unoptimized2.fingerprint
+    const legacyDiff = diffPrefixFingerprints(
+      legacyFlagTurn1.fingerprint,
+      legacyFlagTurn2.fingerprint
     );
-    expect(unoptimizedDiff.matchedBytes).toBeLessThan(diff.matchedBytes);
+    expect(legacyDiff.matchedBytes).toBe(diff.matchedBytes);
   });
 
   test('puts matching unread lore after the stable catalog, without sending its body', async () => {
@@ -620,7 +621,8 @@ describe('consecutive turn prompt cache prefix stability (Policy A1)', () => {
     const hostB = runB.request.prompt!.messages.find((m) => m.id === NATIVE_HOST_CONTEXT_ID)!;
     expect(hostA.content).toEqual(hostB.content);
 
-    const unoptA = await compileTurn({
+    // 1.x compatibility: legacy promptCacheOptimizePrompt: false keeps stable catalog order
+    const legacyA = await compileTurn({
       turn: 1,
       request: 'Check the winter squall and fog horns.',
       day: '1',
@@ -628,7 +630,7 @@ describe('consecutive turn prompt cache prefix stability (Policy A1)', () => {
       discoverableResources: resources,
       settings: { promptCacheOptimizePrompt: false },
     });
-    const unoptB = await compileTurn({
+    const legacyB = await compileTurn({
       turn: 1,
       request: 'Check the tide schedules and lighthouse bells.',
       day: '1',
@@ -636,13 +638,13 @@ describe('consecutive turn prompt cache prefix stability (Policy A1)', () => {
       discoverableResources: resources,
       settings: { promptCacheOptimizePrompt: false },
     });
-    const unoptHostA = unoptA.request.prompt!.messages.find(
+    const legacyHostA = legacyA.request.prompt!.messages.find(
       (m) => m.id === NATIVE_HOST_CONTEXT_ID
     )!;
-    const unoptHostB = unoptB.request.prompt!.messages.find(
+    const legacyHostB = legacyB.request.prompt!.messages.find(
       (m) => m.id === NATIVE_HOST_CONTEXT_ID
     )!;
-    expect(unoptHostA.content).not.toEqual(unoptHostB.content);
+    expect(legacyHostA.content).toEqual(legacyHostB.content);
 
     const retainedAll: NonNullable<RunSnapshot['loreContext']>['entries'] = resources.map(
       (item) => ({
@@ -1476,10 +1478,8 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
       },
     });
     expect(settingsRes.statusCode).toBe(200);
-    expect(settingsRes.json().settings).toMatchObject({
-      promptCacheOptimizePrompt: false,
-      promptCacheIsolateDynamicLore: false,
-    });
+    expect(settingsRes.json().settings.promptCacheOptimizePrompt).toBeUndefined();
+    expect(settingsRes.json().settings.promptCacheIsolateDynamicLore).toBeUndefined();
 
     const largeInput = Array.from({ length: 140 }, (_, i) => ({
       type: i % 2 === 0 ? 'user_input' : 'model_output',
@@ -1714,34 +1714,25 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
     ]);
   });
 
-  test('global Policy A1 opt-out resolves through resolveRunSettings and scene command runs while per-chat true overrides it', async () => {
+  test('1.x compatibility: legacy promptCache defaults inputs are accepted and always stay enabled', async () => {
     const store = createTestStore();
 
     const defaults = chatGenerationDefaults(store.db);
     expect(defaults.promptCacheOptimizePrompt).toBe(true);
     expect(defaults.promptCacheIsolateDynamicLore).toBe(true);
 
-    saveChatGenerationDefaults(store, {
+    const saved = saveChatGenerationDefaults(store, {
       ...defaults,
       promptCacheOptimizePrompt: false,
       promptCacheIsolateDynamicLore: false,
       expectedRevision: defaults.revision,
     });
+    expect(saved.promptCacheOptimizePrompt).toBe(true);
+    expect(saved.promptCacheIsolateDynamicLore).toBe(true);
 
-    expect(resolveRunSettings(store.db, { maxCalls: 8 })).toMatchObject({
-      promptCacheOptimizePrompt: false,
-      promptCacheIsolateDynamicLore: false,
-    });
-    expect(
-      resolveRunSettings(store.db, {
-        maxCalls: 8,
-        promptCacheOptimizePrompt: true,
-        promptCacheIsolateDynamicLore: false,
-      })
-    ).toMatchObject({
-      promptCacheOptimizePrompt: true,
-      promptCacheIsolateDynamicLore: false,
-    });
+    const resolved = resolveRunSettings(store.db, { maxCalls: 8 });
+    expect(resolved.promptCacheOptimizePrompt).toBeUndefined();
+    expect(resolved.promptCacheIsolateDynamicLore).toBeUndefined();
   });
 
   test('applies partialTranslation and continuation task on non-prompt (!base.prompt) JSON translation requests across protocols', () => {

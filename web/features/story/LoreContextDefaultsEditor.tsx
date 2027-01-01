@@ -107,7 +107,6 @@ export function LoreContextDefaultsEditor({
           onPendingChange={setInvalid}
           defaults={DEFAULT_LORE_CONTEXT}
           resetLabel={'초기값으로 되돌리기'}
-          profileRevision={draft.revision}
           footerAction={
             <SaveButton
               type="button"

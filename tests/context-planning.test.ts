@@ -106,7 +106,7 @@ describe('synchronous $0 sliding-window planInputContext', () => {
     expect(planned.contextPlan?.status).toBe('ready');
     expect(planned.contextPlan?.compacted).toEqual([]);
     expect(planned.contextPlan?.recentSourceRevisions).toEqual(['s-1', 's-2']);
-    expect(planned.contextPlan?.summary).toBeNull();
+    expect(planned.contextPlan?.summary).toBeUndefined();
     expect(planned.contextPlan?.usage.modelCalls).toBe(0);
   });
 
@@ -122,7 +122,7 @@ describe('synchronous $0 sliding-window planInputContext', () => {
     });
     const planned = planInputContext(snap);
     expect(planned.contextPlan?.status).toBe('ready');
-    expect(planned.contextPlan?.summary).toBeNull();
+    expect(planned.contextPlan?.summary).toBeUndefined();
     expect(planned.contextPlan?.usage.modelCalls).toBe(0);
     expect(planned.contextPlan!.compacted.length).toBeGreaterThan(0);
     expect(planned.contextPlan!.compacted.length).toBeLessThan(longScenes.length);
@@ -210,14 +210,12 @@ describe('synchronous $0 sliding-window planInputContext', () => {
       planned.snapshot.contextPlan!.estimatedInputTokens
     );
 
-    const sameProjection = withContextProjection(planned.snapshot, [], null);
+    const sameProjection = withContextProjection(planned.snapshot, []);
     expect(sameProjection.promptCompilation).toBe(planned.snapshot.promptCompilation);
 
-    const changedProjection = withContextProjection(
-      planned.snapshot,
-      [{ revision: 's-1', hash: sha('첫 장면입니다.') }],
-      null
-    );
+    const changedProjection = withContextProjection(planned.snapshot, [
+      { revision: 's-1', hash: sha('첫 장면입니다.') },
+    ]);
     expect(changedProjection.promptCompilation).toBeUndefined();
   });
 });

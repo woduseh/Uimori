@@ -54,7 +54,6 @@ import {
   HistoryIcon,
   IllustrationIcon,
   ImageAddIcon,
-  LoreIcon,
   ModelIcon,
   ModuleIcon,
   OptionsIcon,
@@ -64,7 +63,6 @@ import {
   StopIcon,
 } from '../../ui/ui-icons.js';
 import {
-  LastSceneLoreDialog,
   ChatModelPicker,
   ChatModulePicker,
   ChatPromptOptions,
@@ -764,18 +762,6 @@ export function StoryComposerDock() {
               >
                 <DisplayIcon size={18} aria-hidden="true" />
                 {'다음 요청 미리보기'}
-              </button>
-              <button
-                type="button"
-                className="secondary"
-                data-closes-composer-menu
-                disabled={!story.detail?.chat.headRevision}
-                onPointerEnter={() => LastSceneLoreDialog.preload()}
-                onFocus={() => LastSceneLoreDialog.preload()}
-                onClick={() => actions.openChatTool('lore')}
-              >
-                <LoreIcon size={18} aria-hidden="true" />
-                {'마지막 장면의 로어'}
               </button>
             </div>
             {!story.inputTranslation.busy && (

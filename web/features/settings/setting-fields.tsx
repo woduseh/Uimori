@@ -43,8 +43,6 @@ export const settingFields = {
   retries: ['자동 재생성 최대 횟수', '재시도 횟수'],
   fallback: ['거절 시 대체 모델', '폴백 모델'],
   partial: ['중간 거절 시 받은 본문', '부분 거절', '중간 차단'],
-  cache: ['프롬프트 프리픽스 캐시 안정화', '프롬프트 캐시', 'prefix cache'],
-  isolateLore: ['동적 위치 로어 꼬리 격리', '로어 캐시', 'depth', 'CBS'],
   palette: ['색상 팔레트', '색상표'],
   font: ['본문 글꼴', '폰트', '명조', '고딕'],
   fontSize: ['본문 크기', '글자 크기', '글씨 크기', '폰트 크기', '글꼴 크기'],

@@ -31,7 +31,7 @@ import {
   type IllustrationPresetCatalog,
   resolveEffectiveIllustrationPreset,
 } from '../../../core/illustration-presets.js';
-import { illustrationEndpoints, storyEndpoints } from '#contracts';
+import { chatSettingsEndpoints, illustrationEndpoints, storyEndpoints } from '#contracts';
 import type { UserNotesDetail } from '../../../core/user-notes.js';
 import { callEndpoint } from '../../lib/api.js';
 import { illustrationPresetTitle } from '../../lib/builtin-labels.js';
@@ -45,7 +45,6 @@ import { useCompactLayout } from '../../ui/useCompactLayout.js';
 import { useSettingsHistory } from '../settings/useSettingsHistory.js';
 import type { ContentListItem } from '../../../core/product.js';
 import type { StoryState } from './useStory.js';
-import { useComposerDraftText } from './composer-draft.js';
 import { BackIcon, MemoryIcon, SearchIcon, UndoIcon } from '../../ui/ui-icons.js';
 import { SettingsSectionStrip } from '../../ui/SettingsSectionStrip.js';
 import './chat-settings.css';
@@ -69,6 +68,14 @@ const categories = chatCategories.map(({ key, label, icon, group }) => ({
 const isProfile = (section: Section): section is ProfileSection =>
   section !== 'packages' && section !== 'models';
 
+type ChatVariablesSummary = {
+  values: Record<string, string>;
+  defaults: Record<string, string>;
+  origins?: Record<string, unknown>;
+  toggleDeclarations?: Record<string, string>;
+  variableDefaultsError?: string;
+};
+
 export function ChatSettingsPanel({
   state,
   onClose,
@@ -88,7 +95,6 @@ export function ChatSettingsPanel({
   onEditContent?: (content: ContentListItem) => void;
   onGlobalSettings: (section: 'models' | 'prompts' | 'illustrations', scope?: SettingScope) => void;
 }) {
-  const draft = useComposerDraftText(state.composerDraft);
   const requestedSection =
     initialSection ??
     (readSettingsLocation(
@@ -96,7 +102,12 @@ export function ChatSettingsPanel({
       categories.map((item) => item.id),
       'characters'
     ) as Section);
-  const startSection = requestedSection === 'models' ? 'prompts' : requestedSection;
+  const startSection =
+    requestedSection === 'models'
+      ? 'prompts'
+      : requestedSection === 'packages' && !initialSection && state.detail?.reader.isNativeWork
+        ? 'characters'
+        : requestedSection;
   const [active, setActive] = useState<Section>(startSection);
   const [profileTab, setProfileTab] = useState<ProfileSection>(
     isProfile(startSection) ? startSection : 'characters'
@@ -285,10 +296,42 @@ export function ChatSettingsPanel({
     enabled: Boolean(detail && state.selected),
   });
   const userNotesCount = userNotesQuery.data?.notes.length ?? 0;
-  const searchEntries =
-    userNotesCount > 0
-      ? chatSettingsEntries
-      : chatSettingsEntries.filter((entry) => entry.target !== 'userNotes');
+  const isNativeOnly = Boolean(detail?.reader.isNativeWork);
+  const variablesQuery = useQuery<ChatVariablesSummary>({
+    queryKey: queryKeys.chatVariables(state.selected),
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        chatSettingsEndpoints.readVariables,
+        { chatId: state.selected },
+        signal
+      ) as Promise<ChatVariablesSummary>,
+    enabled: Boolean(detail && state.selected && isNativeOnly),
+  });
+  const hasChatVariables = Boolean(
+    variablesQuery.data &&
+      (Object.keys(variablesQuery.data.values).length > 0 ||
+        Object.keys(variablesQuery.data.defaults).length > 0 ||
+        Object.keys(variablesQuery.data.origins ?? {}).length > 0 ||
+        Object.keys(variablesQuery.data.toggleDeclarations ?? {}).length > 0 ||
+        Boolean(variablesQuery.data.variableDefaultsError))
+  );
+  const showChatVariables = !isNativeOnly || hasChatVariables;
+  const searchEntries = chatSettingsEntries.filter(
+    (entry) =>
+      (userNotesCount > 0 || entry.target !== 'userNotes') &&
+      (showChatVariables || entry.key !== 'packages')
+  );
+  useEffect(() => {
+    if (
+      !showChatVariables &&
+      !variablesQuery.isPending &&
+      !variablesDirty &&
+      active === 'packages'
+    ) {
+      setActive('characters');
+      setProfileTab('characters');
+    }
+  }, [showChatVariables, variablesQuery.isPending, variablesDirty, active]);
   const illustrationPresetsQuery = useQuery<IllustrationPresetCatalog>({
     queryKey: queryKeys.illustrationPresets,
     queryFn: ({ signal }) =>
@@ -312,7 +355,9 @@ export function ChatSettingsPanel({
       setIllustrationPickerOpen(false);
     }
   }, [state.selected]);
-  const visibleCategories = categories;
+  const visibleCategories = showChatVariables
+    ? categories
+    : categories.filter((item) => item.id !== 'packages');
   const profileSectionTitle = categories.find((item) => item.id === profileTab)?.title;
   return (
     <>
@@ -452,8 +497,6 @@ export function ChatSettingsPanel({
                     onOpenAuthorNote={
                       onOpenAuthorNote ? () => requestClose(onOpenAuthorNote) : undefined
                     }
-                    nextRequest={state.pendingRequestText ?? draft}
-                    loreContextReset={state.loreContextReset}
                     generationSettings={
                       visited.includes('prompts') && (
                         <div hidden={profileTab !== 'prompts'}>
@@ -585,7 +628,7 @@ export function ChatSettingsPanel({
                 )}
               </div>
             </section>
-            {categories
+            {visibleCategories
               .filter((item) => !isProfile(item.id))
               .map(({ id: section, title }) => (
                 <section

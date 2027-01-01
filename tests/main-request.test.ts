@@ -2,9 +2,7 @@ import { refreshNativeSnapshot } from './fixtures/native-snapshot.js';
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { nativeContent } from './fixtures/native-content.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
-import { injectWithFixtureBot } from './fixtures/chat.js';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import Fastify from 'fastify';
 import {
   buildMainProviderRequest,
   encodeMainPreview,
@@ -13,16 +11,12 @@ import {
 } from '../server/execution/main-request.js';
 import { attachMainHostContext } from '../server/execution/main-host-context.js';
 import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
-import { promptRoutes } from '../server/library/prompt-routes.js';
 import { runMain, type MainHooks } from '../server/execution/model-runner.js';
 import { defaultProfile, type ProviderProtocol } from '../core/product.js';
 import { sourceHash as memoryHash } from '../core/source-history.js';
 import type { RisuPrompt } from '../core/risu-prompt.js';
 import type { RunSnapshot, ToolEvent } from '../core/types.js';
 import type { Json, ProviderResult, WireRecord } from '../core/transport.js';
-import type { Store } from '../server/store.js';
-import * as chatVariables from '../server/chat/chat-variables.js';
-import * as mainRequest from '../server/execution/main-request.js';
 import { ProviderContractError } from '../core/provider-errors.js';
 import { loopbackProvider, writeSse } from './fixtures/loopback-provider.js';
 import { buildCodexNativeRequest } from '../core/codex-protocol.js';
@@ -564,71 +558,7 @@ describe('Exact native main preview and terminal submission (synthetic loopback 
       )
     ).toBe(false);
   });
-  async function previewMainPrompt(work: RunSnapshot) {
-    const app = Fastify();
-    closes.push(() => app.close());
-    const fake = {
-      chat: () => ({
-        id: work.chatId,
-        headRevision: work.parentRevision,
-        settingsRevision: work.settingsRevision,
-        settings: work.settings,
-      }),
-      history: () => [],
-      profiles: {
-        snapshot: () => structuredClone(work.profile),
-        resources: () => structuredClone(work.resources),
-      },
-      native: { snapshot: () => undefined },
-      outline: { freezeFocus: () => undefined },
-      userNotes: {
-        prepareRunInTransaction: (value: RunSnapshot) => value,
-        scope: () => ({ chatId: work.chatId, history: [] }),
-        canonHash: () => memoryHash('[]'),
-      },
-    } as unknown as Store;
-    const variables = vi
-      .spyOn(chatVariables, 'readChatVariables')
-      .mockReturnValue({ revision: 0, values: {} });
-    promptRoutes(app, fake);
-    const response = await injectWithFixtureBot(app, {
-      method: 'POST',
-      url: `/api/chats/${work.chatId}/prompt-preview`,
-      payload: {
-        program: work.profile!.promptPresets!.main!.program,
-        request: work.request,
-        role: 'main',
-        values: { writing_mode: 'fiction' },
-      },
-    });
-    return { fake, variables, response };
-  }
-
-  test.each([
-    [new Error('PRIVATE_ENCODER_DETAIL at line 3'), { code: 'PROMPT_PREVIEW_FAILED' }],
-    [
-      new ProviderContractError('IMAGE_INPUT_UNSUPPORTED_MODEL'),
-      { code: 'IMAGE_INPUT_UNSUPPORTED_MODEL' },
-    ],
-    [
-      new ProviderContractError('PROMPT_CACHE_UNSUPPORTED:block=system:index=0:model=m'),
-      { code: 'PROMPT_CACHE_UNSUPPORTED', detail: 'block=system:index=0:model=m' },
-    ],
-  ])(
-    'a preview whose provider mapping fails answers a code, not the exception text',
-    async (cause, code) => {
-      const work = await snapshot('https://provider.invalid/v1/responses');
-      vi.spyOn(mainRequest, 'encodeMainPreview').mockImplementation(() => {
-        throw cause;
-      });
-      const { response } = await previewMainPrompt(work);
-      expect(response.statusCode).toBe(200);
-      expect(response.json()).toMatchObject({ provider: null });
-      expect(response.json().error).toEqual(code);
-    }
-  );
-
-  test('NMR01 preview route and runner use byte-equivalent encoder bodies, current once, no call during preview', async () => {
+  test('NMR01 preview encoder and runner use byte-equivalent encoder bodies, current once, no call during preview', async () => {
     const server = await loopbackProvider(async (_request, response) =>
       writeSse(response, [complete('Synthetic final prose.'), '[DONE]'])
     );
@@ -637,11 +567,10 @@ describe('Exact native main preview and terminal submission (synthetic loopback 
       frozen = compileSnapshotPrompt(work),
       built = buildMainProviderRequest(frozen),
       expected = encodeMainPreview(built.request, work.profile!.models.main!);
-    const { fake, variables, response } = await previewMainPrompt(work);
-    expect(response.statusCode).toBe(200);
-    expect(variables).toHaveBeenCalledWith(fake, work.chatId);
-    expect(response.json().provider.body).toEqual(expected.body);
     expect(server.requests).toHaveLength(0);
+    expect(
+      built.snapshot.promptCompilation!.messages.some((m) => m.id === 'native.host-context')
+    ).toBe(true);
     const log = hooks(server.origin),
       result = await runMain(frozen, log.value);
     expect(result.status).toBe('completed');
@@ -649,11 +578,6 @@ describe('Exact native main preview and terminal submission (synthetic loopback 
     expect(log.attempts[0].body).toEqual(expected.body);
     expect(JSON.parse(server.requests[0].body)).toEqual(expected.body);
     expect(server.requests[0].body.split(work.request).length - 1).toBe(1);
-    expect(
-      response
-        .json()
-        .compilation.messages.some((m: { id: string }) => m.id === 'native.host-context')
-    ).toBe(true);
   });
 
   test('Vercel preview, journal and HTTP preserve prior scene text through a tool round', async () => {

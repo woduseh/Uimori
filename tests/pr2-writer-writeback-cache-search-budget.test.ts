@@ -684,7 +684,7 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
     store.startRun(run.id);
     let execSnap = await prepareNativeRisuRun(run.snapshot);
     if (execSnap.contextPlan?.status === 'pending') {
-      execSnap = withContextProjection(execSnap, [], null);
+      execSnap = withContextProjection(execSnap, []);
     }
     execSnap = compileSnapshotPrompt(execSnap);
     execSnap = {
@@ -1018,7 +1018,7 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
     store.startRun(run.id);
     let execSnap = await prepareNativeRisuRun(run.snapshot);
     if (execSnap.contextPlan?.status === 'pending') {
-      execSnap = withContextProjection(execSnap, [], null);
+      execSnap = withContextProjection(execSnap, []);
     }
     execSnap = compileSnapshotPrompt(execSnap);
 

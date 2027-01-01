@@ -19,7 +19,6 @@ import {
   type ContextSegment,
   type ContextTone,
 } from '../story/ContextBreakdown.js';
-import { ContextSummaryStatus } from '../story/ContextSummaryStatus.js';
 import { endpointRecord, queryKeys, type RecordSource } from '../../lib/query-client.js';
 import { RequestLoreView } from '../providers/AttemptInspector.js';
 import { ScrollStrip } from '../../ui/ScrollStrip.js';
@@ -130,7 +129,9 @@ function SceneContextBar({ usage }: { usage: SceneUsageReceipt }) {
         <div
           className="scene-context-bar"
           data-level={share >= 1 ? 'over' : share >= CONTEXT_WARNING_RATIO ? 'near' : undefined}
-          title={'이 선을 넘으면 앞선 장면을 요약해요'}
+          title={
+            '이 선을 넘으면 오래된 장면을 직접 입력에서 덜어내고 story.read 도구 조회로 전환해요'
+          }
           aria-hidden="true"
           style={
             {
@@ -204,10 +205,12 @@ export function SceneCache({
   );
 }
 
-function summaryText(summary: NonNullable<NonNullable<SceneUsageReceipt['receipt']>['summary']>) {
+function legacySummaryText(
+  summary: NonNullable<NonNullable<SceneUsageReceipt['receipt']>['summary']>
+) {
   if (summary.status === 'included')
-    return `장면 ${formatNumber(Number(summary.coveredSources))}개 요약 포함 확인`;
-  return summary.status === 'absent' ? null : '전송 포함 여부 미확인';
+    return `이전 기록 요약 포함 (장면 ${formatNumber(Number(summary.coveredSources))}개)`;
+  return null;
 }
 
 function useSceneUsageDetail(attemptId: string | undefined) {
@@ -249,12 +252,12 @@ export function SceneReceipt({
   const receipt = usage?.receipt;
   const lore = detail?.value?.lore;
   const cache = detail?.value?.cache;
-  const summary =
-    contextSummary?.status === 'ready' ? (
-      <ContextSummaryStatus summary={contextSummary} />
-    ) : receipt?.summary ? (
-      summaryText(receipt.summary)
-    ) : null;
+  const compactedSources =
+    contextSummary?.status === 'ready' && contextSummary.compactedSources > 0
+      ? contextSummary.compactedSources
+      : 0;
+  const legacySummary =
+    compactedSources === 0 && receipt?.summary ? legacySummaryText(receipt.summary) : null;
   const rows: { key: string; label: string; value: ReactNode }[] = [
     ...(model && receipt
       ? [
@@ -284,7 +287,17 @@ export function SceneReceipt({
           },
         ]
       : []),
-    ...(summary ? [{ key: 'summary', label: '대화 요약', value: summary }] : []),
+    ...(compactedSources > 0
+      ? [
+          {
+            key: 'compacted',
+            label: '이전 장면',
+            value: `앞선 장면 ${formatNumber(compactedSources)}개는 필요할 때 story.read 도구로 조회해요`,
+          },
+        ]
+      : legacySummary
+        ? [{ key: 'summary', label: '이전 대화 요약', value: legacySummary }]
+        : []),
     ...(cache && (cache.readTokens !== null || cache.writeTokens !== null)
       ? [
           {

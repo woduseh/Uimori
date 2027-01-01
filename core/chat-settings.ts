@@ -61,18 +61,6 @@ export function webSearchEnabled(settings?: Pick<Settings, 'webSearch'>): boolea
   return settings?.webSearch !== false;
 }
 
-export function promptCacheOptimizePromptEnabled(
-  settings?: Pick<Settings, 'promptCacheOptimizePrompt'>
-): boolean {
-  return settings?.promptCacheOptimizePrompt !== false;
-}
-
-export function promptCacheIsolateDynamicLoreEnabled(
-  settings?: Pick<Settings, 'promptCacheIsolateDynamicLore'>
-): boolean {
-  return settings?.promptCacheIsolateDynamicLore !== false;
-}
-
 export function isAutoRefusalRetryCount(value: unknown): value is number {
   return (
     Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= MAX_AUTO_REFUSAL_RETRIES
@@ -156,18 +144,8 @@ export function normalizeChatSettings(value: unknown): Settings {
   const excludedAssetGuidanceIds = normalizeExcludedAssetGuidanceIds(
     input.excludedAssetGuidanceIds
   );
-  if (
-    input.promptCacheOptimizePrompt !== undefined &&
-    typeof input.promptCacheOptimizePrompt !== 'boolean'
-  )
-    throw Object.assign(new Error('Invalid prompt cache optimization setting'), {
-      statusCode: 400,
-    });
-  if (
-    input.promptCacheIsolateDynamicLore !== undefined &&
-    typeof input.promptCacheIsolateDynamicLore !== 'boolean'
-  )
-    throw Object.assign(new Error('Invalid dynamic lore isolation setting'), { statusCode: 400 });
+  // 1.x compatibility: legacy promptCacheOptimizePrompt / promptCacheIsolateDynamicLore keys are
+  // accepted without error and ignored (both optimizations are always enabled).
   if (input.workScriptAuxEnabled !== undefined && typeof input.workScriptAuxEnabled !== 'boolean')
     throw Object.assign(new Error('Invalid work script aux setting'), { statusCode: 400 });
   if (input.risuOnboardingDone !== undefined && typeof input.risuOnboardingDone !== 'boolean')
@@ -191,12 +169,6 @@ export function normalizeChatSettings(value: unknown): Settings {
     ...(input.botAssets !== undefined ? { botAssets: input.botAssets } : {}),
     ...(input.webSearch !== undefined ? { webSearch: input.webSearch } : {}),
     ...(excludedAssetGuidanceIds ? { excludedAssetGuidanceIds } : {}),
-    ...(input.promptCacheOptimizePrompt !== undefined
-      ? { promptCacheOptimizePrompt: input.promptCacheOptimizePrompt }
-      : {}),
-    ...(input.promptCacheIsolateDynamicLore !== undefined
-      ? { promptCacheIsolateDynamicLore: input.promptCacheIsolateDynamicLore }
-      : {}),
     ...(input.workScriptAuxEnabled !== undefined
       ? { workScriptAuxEnabled: input.workScriptAuxEnabled }
       : {}),

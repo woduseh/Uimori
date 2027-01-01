@@ -10,10 +10,10 @@ Uimori는 두 가지 프롬프트 프로그램과 실행 파이프라인을 함�
 ## 의미론적 창작 엔진 (`Semantic Prompt IR`)과 네이티브 프리셋
 
 ### 6구역 Semantic Prompt IR과 프로토콜별 네이티브 로워링
-- **권한·안정성 경계 분리와 프리픽스 캐시 불변성**: 6구역 IR은 변하지 않는 안정 구역(호스트 계약·불변 도구 스키마 `stable.tools`·창작 헌법·작품 정본 `<entity_index>`·커스텀 뷰/오디오 가이드·`mode: "canon"` 참고 문서·캐논; `mode: "on-demand"` 문서는 도구 온디맨드 조회)과 매 턴 바뀌는 휘발 구역(대화 이력·`Turn Frame`·`workControls`/`workState`·현재 입력)을 분리해요. 첫 컨텍스트 압축 시점에 `story.search`/`story.read`가 뒤늦게 추가되어 프리픽스 캐시가 깨지는 일이 없도록 첫 턴부터 세션 내 도구 스키마와 호스트 계약을 불변으로 유지해요. `promptCacheOptimizePrompt`와 `promptCacheIsolateDynamicLore` 토글은 창작 의도 컴파일 엔진 선택과 분리되어 있어, 토글을 꺼도 `uimori-semantic-ir-1`이 `legacy-risu`로 강등되지 않고 동적 로어 배치(Zone 2 vs Zone 5)와 최대 3개 `cacheAnchors` 방출 여부만 제어해요.
+- **권한·안정성 경계 분리와 프리픽스 캐시 불변성**: 6구역 IR은 변하지 않는 안정 구역(호스트 계약·불변 도구 스키마 `stable.tools`·창작 헌법·작품 정본 `<entity_index>`·커스텀 뷰/오디오 가이드·`mode: "canon"` 참고 문서·캐논; `mode: "on-demand"` 문서는 도구 온디맨드 조회)과 매 턴 바뀌는 휘발 구역(대화 이력·`Turn Frame`·`workControls`/`workState`·현재 입력)을 분리해요. 첫 컨텍스트 압축 시점에 `story.search`/`story.read`가 뒤늦게 추가되어 프리픽스 캐시가 깨지는 일이 없도록 첫 턴부터 세션 내 도구 스키마와 호스트 계약을 불변으로 유지해요. 프롬프트 프리픽스 캐시 안정화와 동적 로어 꼬리 격리는 별도 토글 없이 항상 켜져 있어 동적 로어를 Zone 5a(`<turn_lore>`)에 격리하고 명시적 캐시 앵커를 일관되게 유지해요.
 - **프로바이더 네이티브 로워링(`lowerSemanticPrompt`)**:
   - **Gemini 4**: Turn 1..N 동안 바이트 동일한 `system_instruction`을 유지하고, Turn 2+ 및 작성 시작문에서 네이티브 시스템/유저 경계를 모델 기능에 맞춰 배치해요(Gemini 3.x 등 구형 배치 조건은 자동 폴딩).
-  - **Claude (Anthropic)**: 검증된 모델(`claude-fable-5-2`, `claude-opus-5-5`)은 사용자 입력 뒤 터미널 `system` 배치(`after-user-system`)를 사용하고, 그 밖의 Anthropic 모델은 `<turn_directives>`를 `user` 메시지에 병합(`fold-into-user`)해요. `promptCacheOptimizePrompt`가 켜져 있으면 최대 3개 명시적 캐시 앵커를 유지해 자동 캐시와 충돌 없이 동작해요.
+  - **Claude (Anthropic)**: 검증된 모델(`claude-fable-5-2`, `claude-opus-5-5`)은 사용자 입력 뒤 터미널 `system` 배치(`after-user-system`)를 사용하고, 그 밖의 Anthropic 모델은 `<turn_directives>`를 `user` 메시지에 병합(`fold-into-user`)해요. 명시적 캐시 앵커(최대 3개 이내)를 유지해 자동 캐시와 충돌 없이 동작해요.
   - **OpenAI Responses**의 `gpt-6.2`·`gpt-6.3` 계열은 공통 지침을 `input[0]`의 `developer` 메시지로 보내고, 매 턴 바뀌는 지침(`turnDirectives`)이 있으면 최상위 `instructions`로 분리해요(`responses-turn-instructions`). 그 밖의 Responses 모델은 중간 `system` 메시지를 지원하면 `ordered-system`, 지원하지 않으면 `fold-into-user`로 배치해요. [모델별 캐시 설정](MODEL-PARAMETERS.md#캐시-위치자동-배치유지-시간)에서 적용 범위를 확인하세요. **Codex**는 이스케이프 없는 순수 산문 입력으로 직렬화해요.
 - **요청 미리보기 진단과 창작 의도 전달 영수증**: **다음 요청 미리보기**의 **Turn Frame과 캐시 경계** 카드에서 **창작 의도 전달 영수증(`deliveryReceipt`)**(시점·주체/단위·형식·`CreativePolicy.frame`·인식 규칙 `epistemicMode`·활성 캐스트의 전달 상태 `applied`/`unused`/`withheld`/`discoverable`/`fallback`과 전달 진실 목록), 6구역(7행) 추정 토큰 분포, 캐시 앵커, 프로토콜 배치 정상 여부를 호출 전에 확인할 수 있어요.
 
@@ -59,7 +59,7 @@ Risu 프리셋을 처음 가져올 때는 `customPromptTemplateToggle`의 [토�
 3. `compileRisuPrompt()`은 이 평가문이 적용된 Risu 블록과 호스트의 슬롯·대화·예시·토글 선택값으로 모델 메시지를 구성해요. 인물·시각·변수의 CBS 실행 컨텍스트는 앞 단계의 네이티브 worker가 사용하며 컴파일러에 별도 사본으로 전달하지 않아요. `{{slot}}`은 이 단계의 원문 삽입 표시예요.
 4. 프로바이더 인코더가 논리 메시지의 역할·완료 상태·캐시 지원을 검사하고 해당 프로토콜에 맞춰 직렬화해요.
 
-레거시 Risu 경로의 컴파일러 표시는 `risu-native-prompt-2`이고, 네이티브 창작 프리셋(내장 Phēmē 포함) 경로의 컴파일러 표시는 `uimori-semantic-ir-1`이에요. 히스토리 식별자와 원문 해시를 유지하며, 레거시 경로에서 프롬프트 프리픽스 캐시 안정화가 켜져 있고 활성 `chat` 블록 두 개가 `0..-2`와 `-2..end`로 나뉜 경우 `-1` 경계로 정규화해요. Risu의 `memory` 블록은 별도 기억을 주입하지 않으며 Uimori가 준비한 기억·컨텍스트를 사용해요. 모델 요청 전 준비가 필요한 네이티브 프롬프트는 CBS 평가가 끝나기 전 전송하지 않아요.
+레거시 Risu 경로의 컴파일러 표시는 `risu-native-prompt-2`이고, 네이티브 창작 프리셋(내장 Phēmē 포함) 경로의 컴파일러 표시는 `uimori-semantic-ir-1`이에요. 히스토리 식별자와 원문 해시를 유지하며, 레거시 경로에서 활성 `chat` 블록 두 개가 `0..-2`와 `-2..end`로 나뉜 경우 `-1` 경계로 자동 정규화해요. Risu의 `memory` 블록은 별도 기억을 주입하지 않으며 Uimori가 준비한 기억·컨텍스트를 사용해요. 모델 요청 전 준비가 필요한 네이티브 프롬프트는 CBS 평가가 끝나기 전 전송하지 않아요.
 
 카드의 `post_history_instructions`는 `type2: globalNote` 블록의 원문을 교체하고 `{{original}}`을 그 블록 본문으로 치환한 뒤 CBS를 평가해요. 별도의 전역 지침으로 중복 삽입하지 않아요. `mes_example`은 원문의 화자와 `<START>` 경계를 먼저 읽고 각 메시지 본문을 CBS로 평가하며, `chat` 범위의 앞부분에 역할을 유지해 배치해요. 실제 채팅 원문 기록에는 예시를 저장하지 않아요. `chatML`과 대화 기록은 원래 역할과 본문을 유지해요. `innerFormat`과 `role2`는 persona·description·authornote에만 적용해요. 컴파일러는 모든 메시지를 완료 상태로 만들고 `assistantPrefill` 설정으로 메시지를 추가하지 않아요. 현재 프로바이더 전송 경로도 prefill을 거절해요. 폐기 제외 항목은 가져오기 경고를 만들지 않으며 다른 미지원 블록·호스트 설정의 검토는 유지해요.
 
@@ -69,6 +69,6 @@ Risu 프리셋을 처음 가져올 때는 `customPromptTemplateToggle`의 [토�
 
 ## 채팅 변수와 기억
 
-카드·모듈·프리셋은 Risu CBS와 Lua로 변수를 읽고 써요. 사용자 변수 편집기는 현재 채팅의 문자열 override를 revision과 원문 해시로 보호해요. 기본 변수는 원본 Risu 선언에서 읽고 빈 문자열과 미설정을 구분해요. 편집기는 변수를 선언한 사용 자료(봇·페르소나·모듈)나 프롬프트 프리셋별로 묶어 보여 주고, 어디에도 선언되지 않은 변수는 **이 채팅에만 있는 변수**로 따로 모아요. 같은 이름을 여러 곳에서 선언하면 사용 자료가 프리셋보다 먼저예요. 장기 문맥 유지는 Uimori 컨텍스트 기능(슬라이딩 원문 이력·`story.search`/`story.read`·분기 안전 서사 원장·사용자 메모)이 맡으며 카드의 변수 규칙을 별도 AI 상태 체계로 복제하지 않아요.
+카드·모듈·프리셋은 Risu CBS와 Lua로 변수를 읽고 써요. 사용자 변수 편집기는 현재 채팅의 문자열 override를 revision과 원문 해시로 보호해요. 기본 변수는 원본 Risu 선언에서 읽고 빈 문자열과 미설정을 구분해요. 편집기는 변수를 선언한 사용 자료(봇·페르소나·모듈)나 프롬프트 프리셋별로 묶어 보여 주고, 어디에도 선언되지 않은 변수는 **이 채팅에만 있는 변수**로 따로 모아요. 같은 이름을 여러 곳에서 선언하면 사용 자료가 프리셋보다 먼저예요(선언된 Risu 변수와 저장된 채팅 변수가 모두 없는 순수 네이티브 채팅에서는 **채팅 설정**의 **채팅 변수** 탭을 숨겨요). 장기 문맥 유지는 Uimori 컨텍스트 기능(슬라이딩 원문 이력·`story.search`/`story.read`·분기 안전 서사 원장·사용자 메모)이 맡으며 카드의 변수 규칙을 별도 AI 상태 체계로 복제하지 않아요.
 
 다음 요청에만 적용할 옵션은 원문 수정 번호와 무관한 현재 설정값이에요. 원문을 수정해도 예약은 유지하고, 실제 생성 예약 트랜잭션에서 한 번 적용한 뒤 삭제해요. 옵션 정의 변경은 잘못된 값 적용을 막기 위해 확인하며, 취소·대체 기록이나 전체 프롬프트 사본을 누적 보관하지 않아요.

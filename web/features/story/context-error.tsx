@@ -13,40 +13,15 @@ const contextFailures = {
   CONTEXT_CANCELLED: '요청한 작업을 끝나기 전에 취소했어요.',
   CONNECTION_NOT_AUTHORIZED:
     '모델 연결을 쓸 수 없어요. 설정 → 프로바이더와 모델에서 연결을 확인해 주세요.',
-  CONTEXT_COMPACTION_TIMEOUT: '요약이 제시간에 끝나지 않았어요. 다시 요청해 주세요.',
-  CONTEXT_COMPACTION_REFUSED:
-    '도구 결과 정리 모델이 요약을 거절했어요. 다시 요청하거나 다른 모델을 선택해 주세요.',
-  CONTEXT_COMPACTION_EMPTY:
-    '도구 결과 정리 모델이 쓸 수 있는 요약을 돌려주지 않았어요. 다시 요청해 주세요.',
-  CONTEXT_COMPACTION_EOF:
-    '도구 결과 정리 모델이 쓸 수 있는 요약을 돌려주지 않았어요. 다시 요청해 주세요.',
-  CONTEXT_COMPACTION_PARTIAL:
-    '도구 결과 정리 모델이 쓸 수 있는 요약을 돌려주지 않았어요. 다시 요청해 주세요.',
-  CONTEXT_COMPACTION_UNEXPECTED_TOOLS:
-    '도구 결과 정리 모델이 쓸 수 있는 요약을 돌려주지 않았어요. 다시 요청해 주세요.',
-  CONTEXT_COMPACTION_PROVIDER_ERROR:
-    '프로바이더가 요약 요청에 오류를 돌려줬어요. 잠시 뒤 다시 요청해 주세요.',
-  CONTEXT_COMPACTION_CALL_LIMIT:
-    '요약을 끝내기 전에 모델 호출 한도에 닿았어요. 호출 한도를 늘리거나 다시 요청해 주세요.',
   CONTEXT_TOOL_COMPACTION_CALL_LIMIT:
-    '요약을 끝내기 전에 모델 호출 한도에 닿았어요. 호출 한도를 늘리거나 다시 요청해 주세요.',
+    '도구 결과 정리를 끝내기 전에 모델 호출 한도에 닿았어요. 호출 한도를 늘리거나 다시 요청해 주세요.',
   CONTEXT_FIXED_INPUT_TOO_LARGE:
     '고정된 입력만으로 모델의 컨텍스트 한도를 넘었어요. 프롬프트와 첨부 자료를 줄이거나 입력 한도가 더 큰 모델을 선택해 주세요.',
   CONTEXT_TOOL_COMPACTION_FIXED_INPUT_TOO_LARGE:
-    '도구 결과 정리 모델의 입력 한도가 너무 작아 요약할 수 없어요. 입력 한도가 더 큰 도구 결과 정리 모델을 선택해 주세요.',
-  CONTEXT_SUMMARY_TARGET_TOO_SMALL:
-    '도구 결과 정리 모델의 입력 한도가 너무 작아 요약할 수 없어요. 입력 한도가 더 큰 도구 결과 정리 모델을 선택해 주세요.',
-  CONTEXT_SUMMARY_TOO_LARGE: '요약이 저장할 수 있는 길이보다 길게 돌아왔어요. 다시 요청해 주세요.',
-  CONTEXT_SUMMARY_MODEL_DISABLED:
-    '도구 결과 정리 모델이 꺼져 있어요. 설정 → 역할별 모델에서 켜거나 다른 모델을 선택해 주세요.',
+    '도구 결과 정리 모델의 입력 한도가 너무 작아 정리할 수 없어요. 입력 한도가 더 큰 도구 결과 정리 모델을 선택해 주세요.',
   CONTEXT_DEPENDENCIES_CHANGED:
     '컨텍스트를 준비하는 동안 장면이나 설정이 바뀌었어요. 다시 요청해 주세요.',
   CONTEXT_SOURCE_HASH_MISMATCH:
-    '컨텍스트를 준비하는 동안 장면이나 설정이 바뀌었어요. 다시 요청해 주세요.',
-  CONTEXT_SOURCE_MISMATCH:
-    '컨텍스트를 준비하는 동안 장면이나 설정이 바뀌었어요. 다시 요청해 주세요.',
-  CONTEXT_INPUT_MISSING: '컨텍스트를 준비하는 동안 장면이나 설정이 바뀌었어요. 다시 요청해 주세요.',
-  CONTEXT_JOB_NOT_RUNNING:
     '컨텍스트를 준비하는 동안 장면이나 설정이 바뀌었어요. 다시 요청해 주세요.',
   CONTEXT_TOOL_RESULTS_TOO_LARGE:
     '도구 결과를 압축해도 모델의 입력 한도에 들어가지 않아요. 입력 한도가 더 큰 모델을 선택하거나 다시 요청해 주세요.',
@@ -54,17 +29,12 @@ const contextFailures = {
     '도구 결과를 압축해도 모델의 입력 한도에 들어가지 않아요. 입력 한도가 더 큰 모델을 선택하거나 다시 요청해 주세요.',
   CONTEXT_WINDOW_EXCEEDED:
     '모델의 컨텍스트 창이 가득 차서 응답이 중간에 멈췄어요. 입력을 줄이거나 컨텍스트 창이 더 큰 모델을 선택해 주세요.',
-  CONTEXT_ATTEMPT_START_FAILED: '컨텍스트를 압축하지 못했어요. 다시 요청해 주세요.',
-  CONTEXT_ATTEMPT_FINISH_FAILED: '컨텍스트를 압축하지 못했어요. 다시 요청해 주세요.',
-  CONTEXT_ATTEMPT_MISSING: '컨텍스트를 압축하지 못했어요. 다시 요청해 주세요.',
-  CONTEXT_BUDGET_MISMATCH: '컨텍스트를 압축하지 못했어요. 다시 요청해 주세요.',
-  CONTEXT_CHECKPOINT_INVALID: '컨텍스트를 압축하지 못했어요. 다시 요청해 주세요.',
-  CONTEXT_COMPACTION_FAILED: '컨텍스트를 압축하지 못했어요. 다시 요청해 주세요.',
-  CONTEXT_LOGICAL_PAIR_MISSING: '컨텍스트를 압축하지 못했어요. 다시 요청해 주세요.',
-  CONTEXT_PLAN_REQUIRED: '컨텍스트를 압축하지 못했어요. 다시 요청해 주세요.',
-  CONTEXT_PROGRESS_SAVE_FAILED: '컨텍스트를 압축하지 못했어요. 다시 요청해 주세요.',
-  CONTEXT_TOOL_COMPACTION_EOF: '컨텍스트를 압축하지 못했어요. 다시 요청해 주세요.',
-  CONTEXT_TOOL_COMPACTION_FAILED: '컨텍스트를 압축하지 못했어요. 다시 요청해 주세요.',
+  CONTEXT_ATTEMPT_MISSING: '컨텍스트를 정리하지 못했어요. 다시 요청해 주세요.',
+  CONTEXT_BUDGET_MISMATCH: '컨텍스트를 정리하지 못했어요. 다시 요청해 주세요.',
+  CONTEXT_COMPACTION_FAILED: '컨텍스트를 정리하지 못했어요. 다시 요청해 주세요.',
+  CONTEXT_PLAN_REQUIRED: '컨텍스트를 정리하지 못했어요. 다시 요청해 주세요.',
+  CONTEXT_TOOL_COMPACTION_EOF: '도구 결과를 정리하지 못했어요. 다시 요청해 주세요.',
+  CONTEXT_TOOL_COMPACTION_FAILED: '도구 결과를 정리하지 못했어요. 다시 요청해 주세요.',
   PROMPT_PREFILL_UNSUPPORTED: promptUnsupported,
   PROMPT_COMPLETED_ASSISTANT_AT_END_UNSUPPORTED: promptUnsupported,
   PROMPT_MID_SYSTEM_UNSUPPORTED: promptUnsupported,
@@ -96,31 +66,4 @@ export function knownContextError(stored: string): string | undefined {
   return role
     ? appErrorMessages.MODEL_REQUIRED({ role })
     : contextFailures[code as Exclude<ContextFailureCode, ModelRequiredCode>];
-}
-
-const rawStyle = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } as const;
-
-export function ContextFailure({
-  error,
-  collapsed = false,
-}: {
-  error: string;
-  collapsed?: boolean;
-}) {
-  const known = knownContextError(error);
-  if (known) return <span>{known}</span>;
-  const raw = <pre style={rawStyle}>{error}</pre>;
-  return (
-    <>
-      <span>{'컨텍스트를 압축하지 못했어요. 다시 요청해 주세요.'}</span>
-      {collapsed ? (
-        raw
-      ) : (
-        <details>
-          <summary>{'오류 상세'}</summary>
-          {raw}
-        </details>
-      )}
-    </>
-  );
 }
