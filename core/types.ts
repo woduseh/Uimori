@@ -343,7 +343,7 @@ export type ReaderActivity = {
   error?: string | null;
   summary?: ReaderActivitySummary;
   id: string;
-  kind: 'main' | 'translation' | 'status' | 'illustration';
+  kind: 'main' | 'translation' | 'illustration';
   status: string;
   createdAt: string;
   updatedAt: string;

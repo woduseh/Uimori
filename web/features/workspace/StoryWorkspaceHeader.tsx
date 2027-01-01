@@ -509,18 +509,6 @@ export function StoryWorkspaceHeader() {
                   <ActivityIcon size={18} aria-hidden="true" />
                   {'작업 현황'}
                 </button>
-                <button
-                  type="button"
-                  className="secondary"
-                  data-testid="chat-menu-activity-notifications"
-                  onClick={(event) => {
-                    actions.fromChatMenu(event);
-                    actions.openActivityNotifications();
-                  }}
-                >
-                  <ActivityIcon size={18} aria-hidden="true" />
-                  {'작업 알림'}
-                </button>
               </div>
               <div className="action-menu-group" role="group" aria-label={'복사와 내보내기'}>
                 <span className="action-menu-heading">{'복사와 내보내기'}</span>

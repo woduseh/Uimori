@@ -125,7 +125,6 @@ export function StoryComposerDock() {
     inputTranslationDisabled,
     composerStatus,
     mainShortDescription,
-    generate,
   } = useStoryContext();
   const seenRuns = useStorySeenRuns();
   const { compact, sceneNavigatorEnabled, enterSend, testMode, readingLanguage } =
@@ -325,48 +324,12 @@ export function StoryComposerDock() {
         <ActivityStatus
           key={story.viewKey}
           chatId={story.selected}
-          chatTitle={story.detail?.chat.title}
-          navigation={story.detail?.reader.navigation}
-          headRevision={story.detail?.chat.headRevision ?? null}
-          headSourceHash={story.detail?.reader.headSourceHash ?? null}
-          hasActiveRun={Boolean(story.active)}
           scope={story.viewKey}
           activities={story.detail?.reader.activity ?? []}
           request={story.requestActivity}
           connected={story.connected}
-          notificationsOpen={state.modal.kind === 'activity-notifications'}
-          onOpenNotifications={actions.openActivityNotifications}
-          onCloseNotifications={actions.closeModal}
-          onDetails={actions.openTasks}
-          onInspectRun={actions.inspectRun}
-          onJumpToScene={(sourceId, representation) => {
-            if (representation) {
-              actions.openSceneTarget({ chatId: story.selected, sourceId, representation });
-            } else {
-              story.chooseSource(sourceId);
-            }
-          }}
-          onOpenSettings={(target) => {
-            if (target.scope === 'app') actions.openSettingsTab(target.tab);
-            else actions.openChatSettings(target.section);
-          }}
-          onRefresh={() => story.refresh(story.selected)}
-          recoveryRequestId={
-            story.hasPendingRequest && story.requestActivity?.status === 'uncertain'
-              ? story.requestActivity.id
-              : undefined
-          }
-          recoveryBusy={story.submitting.includes(story.viewKey)}
-          recoveryError={story.error}
-          onRecoverRequest={(requestId) => {
-            if (
-              story.hasPendingRequest &&
-              story.requestActivity?.status === 'uncertain' &&
-              story.requestActivity.id === requestId &&
-              !story.submitting.includes(story.viewKey)
-            )
-              void generate();
-          }}
+          tasksOpen={state.modal.kind === 'tasks'}
+          onOpenTasks={actions.openTasks}
           seenRunIds={seenRuns}
         />
       </div>

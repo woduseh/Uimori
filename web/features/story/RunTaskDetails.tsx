@@ -5,8 +5,17 @@ import type { Job, ReaderRun, Run } from '../../../core/types.js';
 import { callEndpoint } from '../../lib/api.js';
 import { runStatusLabels } from '../../lib/run-status-labels.js';
 import { toUiMessage } from '../../lib/api-errors.js';
-import { formatNumber } from '../../lib/format.js';
+import { formatDate, formatNumber } from '../../lib/format.js';
 import { usageCompact } from '../../lib/usage-display.js';
+import { SettingsIcon } from '../../ui/ui-icons.js';
+import {
+  activityStatusBadgeLabel,
+  activityTaskTitle,
+  formatActivityDiagnosticCopy,
+  resolveActivityDiagnostic,
+  type ActivitySettingsTarget,
+} from '../workspace/activity-diagnostics.js';
+import { elapsedLabel } from '../workspace/activity-notices.js';
 import { AcceptPartialRunButton } from './AcceptPartialRunButton.js';
 import { LazyDiagnostics } from './LazyDiagnostics.js';
 import { endpointRecord, queryKeys, type RecordSource } from '../../lib/query-client.js';
@@ -39,11 +48,15 @@ export function TranslationTaskDetails({
   revision,
   refresh,
   onError,
+  sceneLabel,
+  onOpenSettings,
 }: {
   job: ChatJob;
   revision: number;
   refresh: () => Promise<void>;
   onError: (error: string | null) => void;
+  sceneLabel?: string | null;
+  onOpenSettings?: (target: ActivitySettingsTarget) => void;
 }) {
   return (
     <LazyDiagnostics<Job>
@@ -52,7 +65,56 @@ export function TranslationTaskDetails({
       disclosure={false}
       title={`번역, ${runStatusLabels[job.status]}, 작업 관리`}
     >
-      {(full) => <JobCard job={full} refresh={refresh} onError={onError} hideText />}
+      {(full) => {
+        const diagnostic = !['queued', 'running', 'completed'].includes(full.status)
+          ? resolveActivityDiagnostic({
+              kind: 'translation',
+              status: full.status,
+              error: full.error,
+              executionUncertain: full.status === 'interrupted',
+              rejection: full.rejection,
+            })
+          : null;
+        return (
+          <>
+            <JobCard job={full} refresh={refresh} onError={onError} hideText />
+            {diagnostic && (
+              <div className="task-detail-diagnostic-actions">
+                {diagnostic.settingsTarget && onOpenSettings && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => onOpenSettings(diagnostic.settingsTarget!)}
+                  >
+                    <SettingsIcon size={14} aria-hidden="true" />
+                    {diagnostic.settingsTarget.label}
+                  </button>
+                )}
+                <CopyTextButton
+                  text={() =>
+                    formatActivityDiagnosticCopy({
+                      title: activityTaskTitle('translation'),
+                      statusLabel:
+                        runStatusLabels[full.status] ?? activityStatusBadgeLabel(full.status),
+                      sceneLabel,
+                      startedAt: formatDate(new Date(), {
+                        dateStyle: 'medium',
+                        timeStyle: 'medium',
+                      }),
+                      attempt: full.attempt,
+                      diagnostic,
+                      runId: full.id,
+                    })
+                  }
+                  label={'진단 복사'}
+                  copiedLabel={'진단 복사됨'}
+                  onFailure={() => onError('진단 정보를 복사하지 못했어요.')}
+                />
+              </div>
+            )}
+          </>
+        );
+      }}
     </LazyDiagnostics>
   );
 }
@@ -82,6 +144,12 @@ export function RunTaskDetails({
   canAcceptPartial = false,
   acceptPartialDisabled = false,
   onAcceptPartial,
+  onRejudge,
+  sceneLabel,
+  startedAt,
+  finishedAt,
+  onOpenSettings,
+  forceShowTranslation = false,
 }: {
   run: ReaderRun;
   translation?: ChatJob;
@@ -92,6 +160,12 @@ export function RunTaskDetails({
   canAcceptPartial?: boolean;
   acceptPartialDisabled?: boolean;
   onAcceptPartial?: () => void;
+  onRejudge?: () => void;
+  sceneLabel?: string | null;
+  startedAt?: string;
+  finishedAt?: string | null;
+  onOpenSettings?: (target: ActivitySettingsTarget) => void;
+  forceShowTranslation?: boolean;
 }) {
   const authored = !!run.opening;
   const runPath = `/runs/${run.id}`;
@@ -115,7 +189,8 @@ export function RunTaskDetails({
   const cancelledStream =
     !authored && run.status === 'cancelled' && !run.partialText && !run.sourceRevision;
   const showTranslation =
-    translation && (translation.status !== 'completed' || !!translation.error);
+    translation &&
+    (forceShowTranslation || translation.status !== 'completed' || !!translation.error);
   const snapshot = record.value?.snapshot;
   const hasRequestComposition =
     !authored &&
@@ -130,6 +205,20 @@ export function RunTaskDetails({
   );
   const callDigest = calls.length > 0 ? summarizeCallBuckets(calls) : null;
   const receiptDigest = receiptFoldDigest(run);
+  const diagnostic =
+    !authored && settled && run.status !== 'completed'
+      ? resolveActivityDiagnostic({
+          kind: 'main',
+          status: run.status,
+          error: run.error,
+          executionUncertain: run.status === 'interrupted',
+          rejection: run.rejection,
+        })
+      : null;
+  const effectiveStart = startedAt || run.createdAt;
+  const durationLabel = effectiveStart
+    ? elapsedLabel(effectiveStart, finishedAt ? Date.parse(finishedAt) : Date.now())
+    : '';
 
   return (
     <div className="run-task-details">
@@ -147,6 +236,16 @@ export function RunTaskDetails({
                     onClick={onAcceptPartial}
                   />
                 )}
+                {run.canRejudge && onRejudge && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={acceptPartialDisabled}
+                    onClick={onRejudge}
+                  >
+                    {'판정만 다시 시도'}
+                  </button>
+                )}
                 <CopyTextButton
                   text={() => run.partialText!}
                   label={'출력 복사'}
@@ -159,7 +258,7 @@ export function RunTaskDetails({
         >
           {partial && (
             <div className="partial-result">
-              <p>{'보관된 응답 (본문에 미반영)'}</p>
+              <p>{`보관된 응답 (본문에 미반영, ${formatNumber(run.partialText!.length)}자)`}</p>
               <pre>{run.partialText}</pre>
             </div>
           )}
@@ -183,6 +282,8 @@ export function RunTaskDetails({
             revision={revision}
             refresh={refresh}
             onError={onError}
+            sceneLabel={sceneLabel}
+            onOpenSettings={onOpenSettings}
           />
         </div>
       )}
@@ -220,6 +321,42 @@ export function RunTaskDetails({
         >
           <TraceCallTable calls={calls} revision={revision} label={'호출 내역'} />
         </TraceFold>
+      )}
+      {diagnostic && (
+        <div className="task-detail-diagnostic-actions">
+          {diagnostic.settingsTarget && onOpenSettings && (
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => onOpenSettings(diagnostic.settingsTarget!)}
+            >
+              <SettingsIcon size={14} aria-hidden="true" />
+              {diagnostic.settingsTarget.label}
+            </button>
+          )}
+          <CopyTextButton
+            text={() =>
+              formatActivityDiagnosticCopy({
+                title: activityTaskTitle('main'),
+                statusLabel: runStatusLabels[run.status] ?? activityStatusBadgeLabel(run.status),
+                sceneLabel,
+                startedAt: effectiveStart
+                  ? formatDate(new Date(effectiveStart), {
+                      dateStyle: 'medium',
+                      timeStyle: 'medium',
+                    })
+                  : '',
+                duration: durationLabel,
+                modelOrGenerator: run.modelTitle ?? null,
+                diagnostic,
+                runId: run.id,
+              })
+            }
+            label={'진단 복사'}
+            copiedLabel={'진단 복사됨'}
+            onFailure={() => onError('진단 정보를 복사하지 못했어요.')}
+          />
+        </div>
       )}
       {!authored && (!record.value || record.error) && (
         <TraceLoading error={record.error} retry={record.retry} />

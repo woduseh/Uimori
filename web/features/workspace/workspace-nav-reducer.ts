@@ -13,6 +13,7 @@ export type WorkspaceResourceRef = {
 import type { NotificationIntent } from '../../../core/push.js';
 import type { Section as ChatSettingsSection } from '../story/ChatSettingsPanel.js';
 import type { DirectingSection } from '../story/DirectingPanel.js';
+import type { TaskHistoryFilter } from '../story/TaskHistory.js';
 import type { ResourceAnchor } from '../library/resource-anchor.js';
 import type { captureActiveEditorContext } from '../library/active-editor-bridge.js';
 import type { SidePanelTab, WorkspacePanelState } from '../../ui/side-panel.js';
@@ -62,13 +63,30 @@ export type BotThemeTarget = {
   focus?: 'storyUi';
 };
 
+export type FocusedTaskTarget = {
+  kind: 'main' | 'translation' | 'illustration' | 'request';
+  id: string;
+  acknowledgementKey?: string;
+};
+
+export type TaskPanelOpenOptions = {
+  inspectedRun?: string;
+  filter?: TaskHistoryFilter;
+  focusTask?: FocusedTaskTarget;
+};
+
 export type WorkspaceModal =
   | { kind: 'none' }
   | { kind: 'navigation' }
   | NewStoryModal
   | { kind: 'story'; section?: ChatSettingsSection; target?: SettingTarget }
-  | { kind: 'tasks'; inspectedRun: string }
-  | { kind: 'activity-notifications' }
+  | {
+      kind: 'tasks';
+      inspectedRun: string;
+      initialFilter?: TaskHistoryFilter;
+      focusTask?: FocusedTaskTarget;
+      openSeq: number;
+    }
   | {
       kind: 'settings';
       tab?: string;
@@ -138,6 +156,7 @@ export type HelperNavState = {
 export type WorkspaceNavState = {
   modal: WorkspaceModal;
   newKeySeq: number;
+  tasksOpenSeq: number;
   directingRequestSeq: number;
   sidePanel: SidePanelState;
   lastSidePanelTab: SidePanelTab;
@@ -175,8 +194,12 @@ export type WorkspaceNavAction =
   | { type: 'OPEN_MODEL_PICKER' }
   | { type: 'OPEN_MODULE_PICKER' }
   | { type: 'OPEN_ILLUSTRATION_PRESET_PICKER' }
-  | { type: 'OPEN_TASKS'; inspectedRun: string }
-  | { type: 'OPEN_ACTIVITY_NOTIFICATIONS' }
+  | {
+      type: 'OPEN_TASKS';
+      inspectedRun: string;
+      initialFilter?: TaskHistoryFilter;
+      focusTask?: FocusedTaskTarget;
+    }
   | { type: 'SET_INSPECTED_RUN'; inspectedRun: string }
   | { type: 'OPEN_READING_SETTINGS' }
   | {
@@ -210,7 +233,7 @@ export type WorkspaceNavAction =
   | { type: 'ASK_HELPER_RESOURCE'; resource: WorkspaceResourceRef }
   | { type: 'CLEAR_HELPER_RESOURCE'; sentResource?: WorkspaceResourceRef }
   | { type: 'REQUEST_HELPER_SEARCH'; openNavDrawer?: boolean }
-  | { type: 'SELECT_STORY_CHAT' }
+  | { type: 'SELECT_STORY_CHAT'; openTasks?: TaskPanelOpenOptions }
   | { type: 'OPEN_CHAT_WORKSPACE' }
   | { type: 'SHOW_LIBRARY'; tab: LibraryTab; illustrationChatFilter?: string | null }
   | { type: 'SET_LIBRARY_TAB'; tab: LibraryTab }
@@ -261,6 +284,7 @@ export function createInitialWorkspaceNavState(
   return {
     modal: { kind: 'none' },
     newKeySeq: 0,
+    tasksOpenSeq: 0,
     directingRequestSeq: 0,
     sidePanel: helperOpen
       ? { kind: 'helper', expanded: helperExpanded, returnToSidecar: false }
@@ -358,15 +382,31 @@ export function workspaceNavReducer(
     case 'OPEN_ILLUSTRATION_PRESET_PICKER':
       return { ...state, modal: { kind: 'illustration-preset' } };
 
-    case 'OPEN_TASKS':
-      return { ...state, modal: { kind: 'tasks', inspectedRun: action.inspectedRun } };
-
-    case 'OPEN_ACTIVITY_NOTIFICATIONS':
-      return { ...state, modal: { kind: 'activity-notifications' } };
+    case 'OPEN_TASKS': {
+      const openSeq = state.tasksOpenSeq + 1;
+      return {
+        ...state,
+        tasksOpenSeq: openSeq,
+        modal: {
+          kind: 'tasks',
+          inspectedRun: action.inspectedRun,
+          initialFilter: action.initialFilter,
+          focusTask: action.focusTask,
+          openSeq,
+        },
+      };
+    }
 
     case 'SET_INSPECTED_RUN':
       return state.modal.kind === 'tasks'
-        ? { ...state, modal: { kind: 'tasks', inspectedRun: action.inspectedRun } }
+        ? {
+            ...state,
+            modal: {
+              kind: 'tasks',
+              inspectedRun: action.inspectedRun,
+              openSeq: state.modal.openSeq,
+            },
+          }
         : state;
 
     case 'OPEN_READING_SETTINGS':
@@ -526,9 +566,20 @@ export function workspaceNavReducer(
     case 'SELECT_STORY_CHAT': {
       const nextSidePanel = closeExpandedHelper(state.sidePanel);
       const closedHelper = state.sidePanel.kind === 'helper' && nextSidePanel.kind === 'closed';
+      const nextOpenSeq = action.openTasks ? state.tasksOpenSeq + 1 : state.tasksOpenSeq;
+      const nextModal: WorkspaceModal = action.openTasks
+        ? {
+            kind: 'tasks',
+            inspectedRun: action.openTasks.inspectedRun ?? '',
+            initialFilter: action.openTasks.filter,
+            focusTask: action.openTasks.focusTask,
+            openSeq: nextOpenSeq,
+          }
+        : { kind: 'none' };
       return {
         ...state,
-        modal: { kind: 'none' },
+        tasksOpenSeq: nextOpenSeq,
+        modal: nextModal,
         search: state.search.open ? { open: false } : state.search,
         sidePanel: nextSidePanel,
         helper: closedHelper

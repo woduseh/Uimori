@@ -161,7 +161,7 @@ export function deriveSceneJobs({
 }) {
   const displayJobs = jobs.filter(
     (job) =>
-      job.sourceHash === source.hash && (job.kind !== 'translation' || job.id === translation?.id)
+      job.sourceHash === source.hash && job.kind === 'translation' && job.id === translation?.id
   );
   return { displayJobs };
 }

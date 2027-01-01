@@ -16,7 +16,7 @@ import { ProviderRejectionNotice } from '../providers/provider-rejection.js';
 import { endpointRecord, type RecordSource } from '../../lib/query-client.js';
 
 export const retryable = (status: string) =>
-  ['failed', 'refused', 'cancelled', 'partial', 'interrupted'].includes(status);
+  ['failed', 'refused', 'cancelled', 'partial', 'interrupted', 'stale'].includes(status);
 
 export const activeJob = (job: Job) => job.status === 'queued' || job.status === 'running';
 

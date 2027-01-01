@@ -1,7 +1,7 @@
 import type { ChatJob } from '#contracts';
 import type { ReaderActivity, ReaderRun } from '../../../core/types.js';
 import { formatNumber, formatDate } from '../../lib/format.js';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { statusGlyph, type StatusTone } from './TurnStatus.js';
 import { elapsedLabel } from '../workspace/activity-notices.js';
 import { CopyIcon, DropdownIcon } from '../../ui/ui-icons.js';
@@ -158,7 +158,7 @@ export function TaskHistoryFilters({
   const labels: Record<TaskHistoryFilter, string> = {
     all: '전체',
     running: '진행 중',
-    issue: '오류',
+    issue: '확인 필요',
   };
   return (
     <SegmentedControl
@@ -219,6 +219,9 @@ export function TaskHistoryRow({
   notice,
   actions,
   focused = false,
+  focusTrigger,
+  unacknowledged = false,
+  unacknowledgedTone,
   dataProps,
   children,
 }: {
@@ -229,19 +232,38 @@ export function TaskHistoryRow({
   notice?: ReactNode;
   actions?: ReactNode;
   focused?: boolean;
+  focusTrigger?: number;
+  unacknowledged?: boolean;
+  unacknowledgedTone?: StatusTone;
   dataProps?: Record<string, string>;
   children: ReactNode;
 }) {
   const id = useId();
+  const rowRef = useRef<HTMLElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const [expanded, setExpanded] = useState(focused);
   useEffect(() => {
     setExpanded(focused);
-  }, [focused]);
+    if (!focused || !focusTrigger) return;
+    const frame = requestAnimationFrame(() => {
+      rowRef.current?.scrollIntoView({ block: 'nearest' });
+      toggleRef.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focused, focusTrigger]);
   const shownMeta = meta.filter((item) => item.value);
   return (
-    <article className={`task-history-row task-history-row-${tone}`} {...dataProps}>
+    <article
+      ref={rowRef}
+      className={`task-history-row task-history-row-${tone}`}
+      data-unacknowledged={unacknowledged ? 'true' : undefined}
+      data-unacknowledged-tone={unacknowledged ? (unacknowledgedTone ?? tone) : undefined}
+      data-focused={focused && focusTrigger ? 'true' : undefined}
+      {...dataProps}
+    >
       <div className="task-history-row-head">
         <TaskStatusBadge tone={tone} label={statusLabel} />
+        {unacknowledged && <Badge tone="accent">{'미확인'}</Badge>}
         {shownMeta.length > 0 && (
           <span className="ui-meta-row task-history-meta">
             {shownMeta.map((item) => (
@@ -265,6 +287,7 @@ export function TaskHistoryRow({
       <div className="task-history-row-actions">
         {actions}
         <button
+          ref={toggleRef}
           type="button"
           className="ghost task-history-toggle"
           aria-expanded={expanded}

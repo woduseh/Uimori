@@ -78,7 +78,8 @@ export function WorkspaceNavigation({
       onError={setError}
       onSettings={actions.openAppSettings}
       onBotTheme={actions.openBotThemeSettings}
-      onTasks={actions.openTasks}
+      onTasks={() => actions.openTasks()}
+      onOpenActivityTask={actions.selectChatAndOpenTasks}
       helperOpen={helperOpen}
       helperExpanded={helperWorkspaceOpen}
       helperNavigationRef={
