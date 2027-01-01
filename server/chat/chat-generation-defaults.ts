@@ -28,31 +28,19 @@ export function chatGenerationDefaults(db: DatabaseSync): ChatGenerationDefaults
     refusalFallbackModel: stored.refusalFallbackModel ?? null,
     botAssets: stored.botAssets !== false,
     webSearch: stored.webSearch !== false,
-    promptCacheOptimizePrompt: stored.promptCacheOptimizePrompt !== false,
-    promptCacheIsolateDynamicLore: stored.promptCacheIsolateDynamicLore !== false,
+    // Always enabled; kept true on read for 1.x API/store compatibility.
+    promptCacheOptimizePrompt: true,
+    promptCacheIsolateDynamicLore: true,
   };
 }
 
 export function resolveRunSettings(db: DatabaseSync | undefined, settings: Settings): Settings {
-  if (
-    !db ||
-    (settings.botAssets !== undefined &&
-      settings.webSearch !== undefined &&
-      settings.promptCacheOptimizePrompt !== undefined &&
-      settings.promptCacheIsolateDynamicLore !== undefined)
-  )
+  if (!db || (settings.botAssets !== undefined && settings.webSearch !== undefined))
     return settings;
   const defaults = chatGenerationDefaults(db);
   const next: Settings = { ...settings };
   if (next.botAssets === undefined && defaults.botAssets === false) next.botAssets = false;
   if (next.webSearch === undefined && defaults.webSearch === false) next.webSearch = false;
-  if (next.promptCacheOptimizePrompt === undefined && defaults.promptCacheOptimizePrompt === false)
-    next.promptCacheOptimizePrompt = false;
-  if (
-    next.promptCacheIsolateDynamicLore === undefined &&
-    defaults.promptCacheIsolateDynamicLore === false
-  )
-    next.promptCacheIsolateDynamicLore = false;
   return next;
 }
 
@@ -81,10 +69,8 @@ export function saveChatGenerationDefaults(
       refusalFallbackModel,
       botAssets: values.botAssets ?? previous.botAssets,
       webSearch: values.webSearch ?? previous.webSearch,
-      promptCacheOptimizePrompt:
-        values.promptCacheOptimizePrompt ?? previous.promptCacheOptimizePrompt,
-      promptCacheIsolateDynamicLore:
-        values.promptCacheIsolateDynamicLore ?? previous.promptCacheIsolateDynamicLore,
+      promptCacheOptimizePrompt: true,
+      promptCacheIsolateDynamicLore: true,
     };
     store.db
       .prepare(

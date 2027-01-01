@@ -5,19 +5,13 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { UiError } from '../../lib/ui-error.js';
 import { Switch } from '../../ui/BooleanControls.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronRight, RefreshCw, RotateCcw } from 'lucide-react';
+import { ChevronRight, RotateCcw } from 'lucide-react';
 import {
   DEFAULT_LORE_CONTEXT,
   LORE_TOKEN_ESTIMATOR,
   validateLoreContextPolicy,
   type LoreContextPolicy,
-  type LoreContextSnapshot,
 } from '../../../core/lore-context.js';
-import type { PromptCompilation } from '../../../core/risu-prompt.js';
-import { readerEndpoints } from '#contracts';
-import { callEndpoint } from '../../lib/api.js';
-import { LoreContextDiagnostics } from './LoreContextDiagnostics.js';
-import { knownContextError } from './context-error.js';
 import './lore-context.css';
 import '../../ui/settings-layout.css';
 import { DEFAULT_JEV_JUDGMENT } from '../../../core/judgment.js';
@@ -117,38 +111,11 @@ function parseLorePolicyDraft(draft: PolicyDraft): LoreContextPolicy {
     },
   });
 }
-type Preview = {
-  loreContext?: LoreContextSnapshot;
-  compilation: PromptCompilation;
-  error?: { code: string; detail?: string };
-  scope: string;
-};
-
-function PreviewFailure({ code, detail }: { code: string; detail?: string }) {
-  const known = knownContextError(code);
-  return (
-    <div className="error" role="alert">
-      <p>{known ? known : '이 프롬프트로 프로바이더 요청을 만들지 못했어요.'}</p>
-      {code !== 'PROMPT_PREVIEW_FAILED' && (
-        <details>
-          <summary>{'오류 상세'}</summary>
-          <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-            {detail ? `${code}:${detail}` : code}
-          </pre>
-        </details>
-      )}
-    </div>
-  );
-}
-
 export function LoreContextPolicyEditor({
   value,
   onChange,
   onPendingChange,
   chatId,
-  profileRevision,
-  request = '',
-  reset = false,
   defaults = DEFAULT_LORE_CONTEXT,
   resetLabel = '기본값 적용',
   footerAction,
@@ -157,24 +124,14 @@ export function LoreContextPolicyEditor({
   onChange: (value: LoreContextPolicy) => void;
   onPendingChange?: (dirty: boolean) => void;
   chatId?: string;
-  profileRevision: number;
-  request?: string;
-  reset?: boolean;
   defaults?: LoreContextPolicy | null;
   resetLabel?: string;
   footerAction?: ReactNode;
 }) {
   const effective = value ?? DEFAULT_LORE_CONTEXT,
     serialized = JSON.stringify(effective);
-  const [draft, setDraft] = useState(() => draftOf(effective)),
-    [preview, setPreview] = useState<{
-      value: Preview;
-      fingerprint: string;
-    } | null>(null),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState<string | null>(null);
-  const previous = useRef(serialized),
-    sequence = useRef(0);
+  const [draft, setDraft] = useState(() => draftOf(effective));
+  const previous = useRef(serialized);
   useEffect(() => {
     if (serialized !== previous.current) {
       const prior = previous.current;
@@ -191,11 +148,10 @@ export function LoreContextPolicyEditor({
       previous.current = serialized;
     }
   }, [serialized]);
-  let policy: LoreContextPolicy | undefined,
-    validation: string | null = null,
+  let validation: string | null = null,
     invalidField: string | undefined;
   try {
-    policy = parseLorePolicyDraft(draft);
+    parseLorePolicyDraft(draft);
   } catch (caught) {
     validation = toUiMessage(caught);
     invalidField = caught instanceof PolicyDraftError ? caught.field : undefined;
@@ -204,53 +160,11 @@ export function LoreContextPolicyEditor({
   useEffect(() => {
     onPendingChange?.(pending);
   }, [pending, onPendingChange]);
-  useEffect(
-    () => () => {
-      sequence.current++;
-    },
-    []
-  );
-  const previewRequest = request.trim() ? request : '현재 로어 컨텍스트를 확인해요.';
-  const fingerprint = JSON.stringify({
-      chatId,
-      profileRevision,
-      policy,
-      request: previewRequest,
-      reset,
-    }),
-    latest = useRef(fingerprint);
-  latest.current = fingerprint;
   function change(next: PolicyDraft) {
     setDraft(next);
-    setError(null);
     try {
       onChange(parseLorePolicyDraft(next));
     } catch {}
-  }
-  async function showPreview() {
-    if (!policy || !chatId) return;
-    const version = ++sequence.current,
-      source = fingerprint;
-    setBusy(true);
-    setError(null);
-    try {
-      const result = (await callEndpoint(readerEndpoints.previewPrompt, {
-        chatId,
-        request: previewRequest,
-        role: 'main',
-        loreContext: policy,
-        ...(reset ? { loreContextReset: true } : {}),
-      })) as Preview;
-      if (sequence.current === version && latest.current === source)
-        setPreview({ value: result, fingerprint: source });
-    } catch (caught) {
-      if (sequence.current === version && latest.current === source)
-        setError(
-          `미리보기를 구성하지 못했어요. 고정 자료 예산과 저장된 자료와 프롬프트를 확인해 주세요. (${toUiMessage(caught)})`
-        );
-    } finally {
-      if (sequence.current === version) setBusy(false);
-    }
   }
   return (
     <section className="lore-context-panel settings-group full" aria-label={'로어 컨텍스트 정책'}>
@@ -384,72 +298,6 @@ export function LoreContextPolicyEditor({
           )}
           {footerAction}
         </div>
-      )}
-      {chatId && (
-        <details className="settings-disclosure-panel lore-context-preview">
-          <summary>
-            <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
-            <span>{'다음 생성의 로어 미리보기'}</span>
-          </summary>
-          <div className="settings-disclosure-body lore-context-preview-body">
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy || !policy}
-              onClick={() => void showPreview()}
-            >
-              <RefreshCw size={16} aria-hidden="true" />{' '}
-              {busy ? '로어 미리보기 구성 중…' : '로어 미리보기 갱신'}
-            </button>
-            {preview && (
-              <div className="lore-context-preview-result">
-                {preview.fingerprint !== fingerprint && (
-                  <p className="muted" role="status">
-                    {'정책이나 다음 요청이 바뀌었어요. 아래는 이전 미리보기예요.'}
-                  </p>
-                )}
-                <LoreContextDiagnostics
-                  snapshot={preview.value.loreContext}
-                  reset={(parseOwnJson(preview.fingerprint) as { reset?: unknown }).reset === true}
-                  label={'미리보기의 조회 로어'}
-                />
-                <details>
-                  <summary>
-                    {`프롬프트 안의 실제 배치: 메시지 ${preview.value.compilation.messages.length}개`}
-                  </summary>
-                  <ol className="lore-context-messages">
-                    {preview.value.compilation.messages.map((message, index) => (
-                      <li key={message.id}>
-                        <details>
-                          <summary>
-                            <span className="ui-meta-row">
-                              <span>
-                                {index + 1}. {message.role}
-                              </span>
-                              <span>{message.provenance.origin}</span>
-                              <span>{message.provenance.blockId}</span>
-                            </span>
-                          </summary>
-                          <pre>
-                            {message.content
-                              .flatMap((part) => (part.type === 'text' ? [part.text] : []))
-                              .join('\n')}
-                          </pre>
-                        </details>
-                      </li>
-                    ))}
-                  </ol>
-                </details>
-                {preview.value.error && <PreviewFailure {...preview.value.error} />}
-              </div>
-            )}
-            {error && (
-              <p className="error" role="alert">
-                {error}
-              </p>
-            )}
-          </div>
-        </details>
       )}
     </section>
   );

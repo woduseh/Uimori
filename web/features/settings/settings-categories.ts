@@ -279,7 +279,6 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
         ),
         { label: '거절 처리', target: 'refusalHandling' },
         ...fields('거절 처리', 'mainRefusal', 'retry', 'retries', 'fallback', 'partial'),
-        ...fields('프롬프트 캐시', 'cache', 'isolateLore'),
       ],
     },
     {
@@ -421,15 +420,7 @@ export const chatCategories = [
         'guidance'
       ),
       ...fields('', 'advanced'),
-      ...fields(
-        '고급 실행 설정',
-        'mainLimit',
-        'retry',
-        'retries',
-        'partial',
-        'cache',
-        'isolateLore'
-      ),
+      ...fields('고급 실행 설정', 'mainLimit', 'retry', 'retries', 'partial'),
     ],
   },
   {

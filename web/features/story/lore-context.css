@@ -48,18 +48,6 @@
   justify-content: center;
   word-break: keep-all;
 }
-.lore-context-preview[open] {
-  display: grid;
-  gap: 12px;
-}
-.lore-context-preview-result {
-  display: grid;
-  gap: 16px;
-  min-width: 0;
-}
-.lore-context-preview-result > details > summary:lang(ko) {
-  word-break: keep-all;
-}
 .lore-context-result {
   padding-block: 8px;
 }
@@ -131,8 +119,7 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-.lore-context-entries,
-.lore-context-messages {
+.lore-context-entries {
   padding-left: 0;
   list-style: none;
   margin: 0;
@@ -193,15 +180,6 @@
   .lore-context-actions > button {
     flex: 1 1 160px;
   }
-}
-
-.lore-context-preview-body {
-  display: grid;
-  gap: 12px;
-  padding-top: 14px;
-}
-.lore-context-preview-body > button {
-  justify-self: start;
 }
 
 .lore-context-heading {

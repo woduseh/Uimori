@@ -1,10 +1,6 @@
 import { sha256Hex } from './sha256.js';
 import { sceneInContext } from './scene-context.js';
-import {
-  botAssetsEnabled,
-  promptCacheOptimizePromptEnabled,
-  webSearchEnabled,
-} from './chat-settings.js';
+import { botAssetsEnabled, webSearchEnabled } from './chat-settings.js';
 import { resolveMainWebSearchTarget } from './web-search.js';
 import { BOT_ASSETS_DISABLED_CONTRACT } from './bot-assets.js';
 import {
@@ -22,12 +18,7 @@ import {
   WEB_SEARCH_TOOL_NAME,
 } from './read-tools.js';
 import { readAccess, type ReadFamily, type ReadScope } from './read-access.js';
-import {
-  activeContextRevisions,
-  conversationSummary,
-  projectedLogicalHistory,
-  selectLogicalHistory,
-} from './context-projection.js';
+import { activeContextRevisions, conversationSummary } from './context-projection.js';
 import type { ModelInput, Resource, RunSnapshot, ToolEvent } from './types.js';
 import { visibleStoryHistory } from './narrative-visibility.js';
 import { createIndexedEntityCatalogFilter } from './entity-index.js';
@@ -255,7 +246,6 @@ function mainReadScope(
   reads: MainReadOptions
 ): ReadScope {
   const writer = (reads.delivery ?? 'writer') === 'writer';
-  const isSemanticIr = snapshot.promptCompilation?.compilerVersion === SEMANTIC_PROMPT_IR_VERSION;
   const pinnedIds = new Set((input.pinnedSources ?? []).map((item) => item.id));
   const retainedIds = writer
     ? writerDeliveredReferences(snapshot, packages, resources).filter((id) => !pinnedIds.has(id))
@@ -263,9 +253,7 @@ function mainReadScope(
   return {
     references: resources,
     deliveredReferences: new Set([...pinnedIds, ...retainedIds]),
-    ...((isSemanticIr || promptCacheOptimizePromptEnabled(snapshot.settings)) && retainedIds.length
-      ? { retainedReferences: new Set(retainedIds) }
-      : {}),
+    ...(retainedIds.length ? { retainedReferences: new Set(retainedIds) } : {}),
     scenes: visibleStoryHistory(snapshot),
     deliveredScenes:
       reads.sentScenes?.(input.history) ??
@@ -426,38 +414,19 @@ export function buildMainInput(
       }
     }
   }
-  const stable = promptCacheOptimizePromptEnabled(snapshot.settings);
   const indexedEntityFilter =
     (reads.excludeIndexedEntityCatalog ?? (isSemanticIr && isWriterDelivery))
       ? createIndexedEntityCatalogFilter(snapshot.narrative)
       : null;
-  let catalogResources = indexedEntityFilter
+  const catalogResources = indexedEntityFilter
     ? access.catalog.filter(indexedEntityFilter)
     : access.catalog;
-  if (!stable) {
-    const visibleHistory = projectedLogicalHistory(
-      snapshot,
-      selectLogicalHistory(snapshot, input.history),
-      false
-    );
-    const ranked = rankCatalog(
-      catalogResources,
-      [
-        { text: input.task, weight: 3 },
-        ...visibleHistory.slice(-3).map((entry) => ({ text: entry.text, weight: 0.5 })),
-        ...(input.contextSummary ? [{ text: input.contextSummary.text, weight: 0.5 }] : []),
-      ],
-      'catalog'
-    );
-    const matched = new Set(ranked);
-    catalogResources = [...ranked, ...catalogResources.filter((item) => !matched.has(item))];
-  }
   const tokenizer =
     snapshot.contextPlan && 'tokenizer' in snapshot.contextPlan.budget
       ? snapshot.contextPlan.budget.tokenizer
       : undefined;
   Object.assign(input, resourceCatalog(catalogResources, { skipOversized: true, tokenizer }));
-  if (stable && input.catalogPage && reads.delivery !== 'direct' && input.task.trim()) {
+  if (input.catalogPage && reads.delivery !== 'direct' && input.task.trim()) {
     const listed = new Set(input.catalog.map((item) => item.id));
     const omitted = catalogResources.filter((item) => item.kind === 'lore' && !listed.has(item.id));
     const matches = rankCatalog(omitted, [{ text: input.task, weight: 1 }], 'hints');

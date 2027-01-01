@@ -109,7 +109,7 @@ export function RequestPreviewDialog({
       items.push(`페르소나: ${diff.personaChanged.from} → ${diff.personaChanged.to}`);
     if (diff.compactedSourcesDelta)
       items.push(
-        `요약 장면: ${diff.compactedSourcesDelta > 0 ? `+${diff.compactedSourcesDelta}` : diff.compactedSourcesDelta}`
+        `도구 조회 이전 장면: ${diff.compactedSourcesDelta > 0 ? `+${diff.compactedSourcesDelta}` : diff.compactedSourcesDelta}`
       );
     const hasTokenDelta = diff.inputTokensDelta !== null && diff.inputTokensDelta !== 0;
     const hasAnyChange =

@@ -3,7 +3,6 @@ import { useState } from 'react';
 import type { ReaderRun, Run } from '../../../core/types.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
-import { ContextSummaryStatus } from './ContextSummaryStatus.js';
 import { formatNumber } from '../../lib/format.js';
 import { resolveMainRunDiagnostic } from './main-run-diagnostics.js';
 import { ProviderRejectionNotice } from '../providers/provider-rejection.js';
@@ -60,23 +59,20 @@ export function RunError({
 
 export function RunNotices({
   run,
-  readyContext = true,
+  readyContext: _readyContext = true,
 }: {
   run: ReaderRun;
   readyContext?: boolean;
 }) {
   if (run.opening) return null;
+  const effectiveError =
+    run.error || (run.contextSummary?.status === 'failed' ? run.contextSummary.error : null);
   const shownError =
-    run.error &&
-    !(run.status === 'cancelled' && run.error === 'Run cancelled') &&
-    !(run.contextSummary?.status === 'failed' && run.contextSummary.error === run.error)
-      ? run.error
+    effectiveError && !(run.status === 'cancelled' && effectiveError === 'Run cancelled')
+      ? effectiveError
       : null;
   return (
     <>
-      {(readyContext || run.contextSummary?.status !== 'ready') && (
-        <ContextSummaryStatus summary={run.contextSummary} />
-      )}
       {shownError && <RunError error={shownError} status={run.status} />}
       {run.rejection && <ProviderRejectionNotice rejection={run.rejection} />}
       {run.status === 'refused' && <p className="error">{'모델이 생성을 거절했어요.'}</p>}

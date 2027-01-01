@@ -378,7 +378,6 @@ export function compileNativePresetToSemanticIr(params: {
     turnDirectives,
     blockIds: {
       lorebook: 'semantic.canon.lorebook',
-      workingMemory: 'semantic.memory.summary',
       transcript: 'semantic.transcript',
       currentInput: 'semantic.current-input',
     },

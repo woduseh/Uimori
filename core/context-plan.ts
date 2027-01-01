@@ -10,8 +10,10 @@ export type ContextPlan = {
   estimatedInputTokens: number | null;
   compacted: { revision: string; hash: string; viewHash?: string }[];
   recentSourceRevisions: string[];
-  summary: string | null;
-  summaryCalls: number;
+  /** @deprecated Retained optional for 1.x stored snapshots; always null/omitted in new runs. */
+  summary?: string | null;
+  /** @deprecated Retained optional for 1.x stored snapshots; always 0/omitted in new runs. */
+  summaryCalls?: number;
   usage: Usage;
   error: string | null;
 };
@@ -20,32 +22,13 @@ export const CONTEXT_ERROR_CODES = [
   'CANCELLED',
   'CONTEXT_CANCELLED',
   'CONNECTION_NOT_AUTHORIZED',
-  'CONTEXT_ATTEMPT_START_FAILED',
-  'CONTEXT_ATTEMPT_FINISH_FAILED',
   'CONTEXT_ATTEMPT_MISSING',
   'CONTEXT_BUDGET_MISMATCH',
-  'CONTEXT_CHECKPOINT_INVALID',
-  'CONTEXT_COMPACTION_CALL_LIMIT',
-  'CONTEXT_COMPACTION_EMPTY',
-  'CONTEXT_COMPACTION_EOF',
   'CONTEXT_COMPACTION_FAILED',
-  'CONTEXT_COMPACTION_PARTIAL',
-  'CONTEXT_COMPACTION_PROVIDER_ERROR',
-  'CONTEXT_COMPACTION_REFUSED',
-  'CONTEXT_COMPACTION_TIMEOUT',
-  'CONTEXT_COMPACTION_UNEXPECTED_TOOLS',
   'CONTEXT_DEPENDENCIES_CHANGED',
   'CONTEXT_FIXED_INPUT_TOO_LARGE',
-  'CONTEXT_INPUT_MISSING',
-  'CONTEXT_JOB_NOT_RUNNING',
-  'CONTEXT_LOGICAL_PAIR_MISSING',
   'CONTEXT_PLAN_REQUIRED',
-  'CONTEXT_PROGRESS_SAVE_FAILED',
   'CONTEXT_SOURCE_HASH_MISMATCH',
-  'CONTEXT_SOURCE_MISMATCH',
-  'CONTEXT_SUMMARY_MODEL_DISABLED',
-  'CONTEXT_SUMMARY_TARGET_TOO_SMALL',
-  'CONTEXT_SUMMARY_TOO_LARGE',
   'CONTEXT_TOOL_COMPACTION_CALL_LIMIT',
   'CONTEXT_TOOL_COMPACTION_EOF',
   'CONTEXT_TOOL_COMPACTION_FAILED',

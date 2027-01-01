@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { buffer } from 'node:stream/consumers';
+import { createEmptyNativeWork } from '../core/native-work.js';
+import { NATIVE_WORK_FORMAT } from '../core/product.js';
 import { nativeArchiveStream } from '../server/library/native-transfer-archive-codec.js';
 import { DESKTOP_WIDTH, MOBILE_WIDTH } from './fixtures/browser-viewports.js';
 import { fixtureBotInput } from './fixtures/chat.js';
@@ -205,4 +207,64 @@ test('manuscript export downloads Markdown through the unified download endpoint
   expect(requests).toHaveLength(1);
   expect(requests[0]!.body).toMatchObject({ format: 'markdown', mode: 'source' });
   await expect(dialog).toBeHidden();
+});
+
+test('pure native chat hides empty chat variables tab and search entry, showing it once variables exist', async ({
+  page,
+  request,
+}) => {
+  const workBody = createEmptyNativeWork();
+  workBody.premiseMd = '안개 낀 항구.';
+  const workRes = await request.post('/api/content', {
+    data: {
+      kind: 'bot',
+      format: NATIVE_WORK_FORMAT,
+      title: `네이티브 변수 숨김 테스트 ${Date.now()}`,
+      description: '순수 네이티브 작품',
+      work: workBody,
+    },
+  });
+  expect(workRes.ok(), await workRes.text()).toBe(true);
+  const work = (await workRes.json()) as { id: string };
+  const chatRes = await request.post('/api/chats', {
+    data: { title: '순수 네이티브 채팅', botId: work.id },
+  });
+  expect(chatRes.ok()).toBe(true);
+  const chat = (await chatRes.json()) as { id: string };
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/?chat=' + chat.id);
+  const chatSettingsBtn = page.getByRole('button', { name: '채팅 설정', exact: true });
+  await expect(chatSettingsBtn).toBeVisible();
+  await chatSettingsBtn.click();
+
+  const dialog = page.getByRole('dialog', { name: '채팅 설정', exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('tab', { name: '사용 자료', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('tab', { name: '채팅 변수', exact: true })).toHaveCount(0);
+
+  const search = dialog.getByRole('combobox', { name: '설정 검색', exact: true });
+  await search.fill('채팅 변수');
+  await expect(dialog.getByRole('option', { name: /채팅 변수/ })).toHaveCount(0);
+  await search.fill('프롬프트 프리픽스');
+  await expect(dialog.getByRole('option', { name: /프롬프트 프리픽스/ })).toHaveCount(0);
+  await dialog.getByRole('button', { name: '채팅 설정 닫기', exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  // Once a stored variable exists, the tab and search entry appear.
+  const writeVarRes = await request.put(`/api/chats/${chat.id}/variables`, {
+    data: {
+      expectedSourceHash: null,
+      idempotencyKey: `var-${Date.now()}`,
+      values: { harbor_flag: 'lit' },
+    },
+  });
+  expect(writeVarRes.ok()).toBe(true);
+
+  await page.reload();
+  await expect(chatSettingsBtn).toBeVisible();
+  await chatSettingsBtn.click();
+  await expect(dialog.getByRole('tab', { name: '채팅 변수', exact: true })).toBeVisible();
+  await search.fill('채팅 변수');
+  await expect(dialog.getByRole('option', { name: /채팅 변수/ })).toHaveCount(1);
 });

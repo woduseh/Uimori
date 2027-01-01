@@ -95,15 +95,6 @@
   color: var(--muted);
   font-size: inherit;
 }
-.scene-receipt-body .scene-receipt dd > .context-summary {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font-size: inherit;
-  line-height: inherit;
-}
 .scene-receipt-pair {
   display: flex;
   flex-wrap: wrap;

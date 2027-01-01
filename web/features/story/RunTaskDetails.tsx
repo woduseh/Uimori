@@ -7,7 +7,6 @@ import { runStatusLabels } from '../../lib/run-status-labels.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { formatNumber } from '../../lib/format.js';
 import { usageCompact } from '../../lib/usage-display.js';
-import { ContextSummaryStatus } from './ContextSummaryStatus.js';
 import { AcceptPartialRunButton } from './AcceptPartialRunButton.js';
 import { LazyDiagnostics } from './LazyDiagnostics.js';
 import { endpointRecord, queryKeys, type RecordSource } from '../../lib/query-client.js';
@@ -121,7 +120,10 @@ export function RunTaskDetails({
   const hasRequestComposition =
     !authored &&
     Boolean(
-      run.sceneUsage || run.contextSummary?.status === 'ready' || snapshot?.loreContext || snapshot
+      run.sceneUsage ||
+        (run.contextSummary?.status === 'ready' && run.contextSummary.compactedSources > 0) ||
+        snapshot?.loreContext ||
+        snapshot
     );
   const hasCallIssues = calls.some((call) =>
     ['error', 'refused', 'partial', 'cancelled'].includes(call.status)
@@ -194,12 +196,10 @@ export function RunTaskDetails({
       )}
       {hasRequestComposition && (
         <TraceFold title={'컨텍스트와 요청 구성'} summary={receiptDigest} testId="run-context-fold">
-          {run.sceneUsage ? (
+          {(run.sceneUsage ||
+            (run.contextSummary?.status === 'ready' &&
+              run.contextSummary.compactedSources > 0)) && (
             <SceneReceipt usage={run.sceneUsage} contextSummary={run.contextSummary} />
-          ) : (
-            run.contextSummary?.status === 'ready' && (
-              <ContextSummaryStatus summary={run.contextSummary} />
-            )
           )}
           {snapshot?.loreContext && (
             <LoreContextDiagnostics

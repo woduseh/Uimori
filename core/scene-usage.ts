@@ -156,9 +156,3 @@ export type SceneUsageReceipt = {
   context: RequestContext | null;
   receipt?: ContextReceipt | null;
 };
-
-export type LastSceneLoreDetail = {
-  sourceRevision: string | null;
-  attemptId: string | null;
-  lore: RequestLore | null;
-};

@@ -71,7 +71,6 @@ describe('settings search', () => {
     expect(searchSettings(chat, 'ㅈㄱㄴㅌ')[0]?.target).toBe('note');
     expect(searchSettings(chat, '작노')[0]?.target).toBe('note');
     expect(searchSettings(chat, '기억과 메모')[0]?.key).toBe('story');
-    expect(searchSettings(chat, '캐시')[0]?.target).toBe('cache');
     expect(searchSettings(chat, '모듈')[0]?.key).toBe('characters');
     expect(searchSettings(chat, 'ㅁㄷ').some((item) => item.key === 'characters')).toBe(true);
   });
@@ -103,7 +102,6 @@ describe('settings search', () => {
       ['번역 참고 범위', 'generation', '생성 기본값 › 번역 정책'],
       ['본문 거절 감지', 'generation', '생성 기본값 › 거절 처리'],
       ['중간 거절', 'generation', '생성 기본값 › 거절 처리'],
-      ['동적 위치 로어 꼬리 격리', 'generation', '생성 기본값 › 프롬프트 캐시'],
       ['모델 추가', 'connections', '프로바이더와 모델'],
       ['API 키', 'connections', '프로바이더와 모델'],
       ['글꼴 추가', 'themes', '테마와 색상'],

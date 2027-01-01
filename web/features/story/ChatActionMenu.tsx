@@ -1,11 +1,11 @@
 import { useState, type MouseEvent } from 'react';
-import { Copy, LoaderCircle, PinOff } from 'lucide-react';
+import { LoaderCircle, PinOff } from 'lucide-react';
 import type { Chat } from '../../../core/types.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { SaveButton } from '../../ui/SaveButton.js';
-import { CloseIcon, EditIcon, PinIcon } from '../../ui/ui-icons.js';
+import { BranchIcon, CloseIcon, EditIcon, PinIcon } from '../../ui/ui-icons.js';
 import { chatEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
 import { forgetChatStorage } from '../../lib/storage-keys.js';
@@ -58,9 +58,9 @@ export function ChatActionMenu({
             {copying ? (
               <LoaderCircle size={18} className="activity-spinner" aria-hidden="true" />
             ) : (
-              <Copy size={18} aria-hidden="true" />
+              <BranchIcon size={18} aria-hidden="true" />
             )}
-            {copying ? '복사 중' : '채팅 복사'}
+            {copying ? '분기 중…' : '새 채팅으로 분기'}
           </button>
         )}
         <button type="button" onClick={rename}>

@@ -1,4 +1,3 @@
-import { promptCacheIsolateDynamicLoreEnabled } from './chat-settings.js';
 import { dynamicPinnedLoreIds } from './dynamic-cbs.js';
 import {
   CARD_NAMED_IMAGES_GUIDANCE,
@@ -206,9 +205,7 @@ function staticCardImageText(
   const messages = leadingSystemMessages ?? snapshot.promptCompilation?.messages ?? [];
   const leadingEnd = messages.findIndex((message) => message.role !== 'system');
   const leadingMessages = leadingEnd < 0 ? messages : messages.slice(0, leadingEnd);
-  const dynamicIds = promptCacheIsolateDynamicLoreEnabled(snapshot.settings)
-    ? dynamicPinnedLoreIds(snapshot)
-    : undefined;
+  const dynamicIds = dynamicPinnedLoreIds(snapshot);
   return [
     ...leadingMessages
       .filter(

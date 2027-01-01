@@ -23,7 +23,7 @@
   gap: 8px;
   min-width: 0;
 }
-.scene-inspector-region > :is(p, .context-summary) {
+.scene-inspector-region > p {
   margin: 0;
 }
 .scene-inspector-head {

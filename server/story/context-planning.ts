@@ -96,8 +96,6 @@ export function seedContextPlan(
       estimatedInputTokens: null,
       compacted: [],
       recentSourceRevisions: snapshot.history.map((source) => source.revision),
-      summary: null,
-      summaryCalls: 0,
       usage: { modelCalls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 },
       error: null,
     },
@@ -113,8 +111,7 @@ function sameCompactedRefs(a: ContextPlan['compacted'], b: ContextPlan['compacte
 
 export function withContextProjection(
   snapshot: RunSnapshot,
-  compacted: ContextPlan['compacted'],
-  summary: string | null
+  compacted: ContextPlan['compacted']
 ): RunSnapshot {
   if (!snapshot.contextPlan) throw new Error('CONTEXT_PLAN_REQUIRED');
   const plan = snapshot.contextPlan;
@@ -127,7 +124,7 @@ export function withContextProjection(
     .map((source) => source.revision);
   const unchanged =
     plan.status === 'ready' &&
-    plan.summary === summary &&
+    !plan.summary &&
     plan.dependencyKey === dependencyKey &&
     sameCompactedRefs(plan.compacted, compacted) &&
     plan.recentSourceRevisions.length === recentSourceRevisions.length &&
@@ -143,7 +140,6 @@ export function withContextProjection(
       dependencyKey,
       status: 'ready',
       compacted: structuredClone(compacted),
-      summary,
       recentSourceRevisions,
     },
   };
@@ -329,10 +325,10 @@ export function planInputContextWithMeasurement(snapshot: RunSnapshot): {
 
   if (inheritedCut > 0) {
     const inheritedRefs = allRefs.slice(0, inheritedCut);
-    const inheritedProjected = withContextProjection(snapshot, inheritedRefs, null);
+    const inheritedProjected = withContextProjection(snapshot, inheritedRefs);
     const { snapshot: fittedAtInherited, measurement: fittedAtInheritedMeasurement } =
       fitFixedLoreContextWithMeasurement(inheritedProjected);
-    const inheritedCandidate = withContextProjection(fittedAtInherited, inheritedRefs, null);
+    const inheritedCandidate = withContextProjection(fittedAtInherited, inheritedRefs);
     const inheritedMeasured =
       fittedAtInheritedMeasurement &&
       inheritedCandidate.promptCompilation === fittedAtInherited.promptCompilation
@@ -342,12 +338,12 @@ export function planInputContextWithMeasurement(snapshot: RunSnapshot): {
       return finalizeReady(inheritedMeasured);
     }
   } else {
-    const fullProjected = withContextProjection(snapshot, [], null);
+    const fullProjected = withContextProjection(snapshot, []);
     const initialFull = measureMainContextDetailed(fullProjected);
     if (initialFull.estimatedInputTokens <= limit) {
       const { snapshot: fitted, measurement: fittedMeasurement } =
         fitFixedLoreContextWithMeasurement(fullProjected, initialFull);
-      const fullCandidate = withContextProjection(fitted, [], null);
+      const fullCandidate = withContextProjection(fitted, []);
       const fullMeasured =
         fittedMeasurement && fullCandidate.promptCompilation === fitted.promptCompilation
           ? { ...fittedMeasurement, snapshot: fullCandidate }
@@ -358,7 +354,7 @@ export function planInputContextWithMeasurement(snapshot: RunSnapshot): {
       const { snapshot: fitted, measurement: fittedMeasurement } =
         fitFixedLoreContextWithMeasurement(fullProjected, initialFull);
       const retried =
-        fittedMeasurement ?? measureMainContextDetailed(withContextProjection(fitted, [], null));
+        fittedMeasurement ?? measureMainContextDetailed(withContextProjection(fitted, []));
       if (retried.estimatedInputTokens <= limit) {
         return finalizeReady(retried);
       }
@@ -373,10 +369,10 @@ export function planInputContextWithMeasurement(snapshot: RunSnapshot): {
     }
   }
 
-  const emptyProjected = withContextProjection(snapshot, allRefs, null);
+  const emptyProjected = withContextProjection(snapshot, allRefs);
   const { snapshot: fittedEmpty, measurement: fittedEmptyMeasurement } =
     fitFixedLoreContextWithMeasurement(emptyProjected);
-  const emptyCandidate = withContextProjection(fittedEmpty, allRefs, null);
+  const emptyCandidate = withContextProjection(fittedEmpty, allRefs);
   const emptyMeasured =
     fittedEmptyMeasurement && emptyCandidate.promptCompilation === fittedEmpty.promptCompilation
       ? { ...fittedEmptyMeasurement, snapshot: emptyCandidate }
@@ -400,7 +396,7 @@ export function planInputContextWithMeasurement(snapshot: RunSnapshot): {
   let high = allRefs.length - 1;
   while (low <= high) {
     const mid = (low + high) >> 1;
-    const candidate = withContextProjection(fittedEmpty, allRefs.slice(0, mid), null);
+    const candidate = withContextProjection(fittedEmpty, allRefs.slice(0, mid));
     const measured = measureMainContextDetailed(candidate);
     if (mid === allRefs.length - 1) lastSceneMeasurement = measured;
     if (measured.estimatedInputTokens <= targetLimit) {
@@ -418,17 +414,13 @@ export function planInputContextWithMeasurement(snapshot: RunSnapshot): {
     const lastIdx = allRefs.length - 1;
     const lastCandidate =
       lastSceneMeasurement ??
-      measureMainContextDetailed(
-        withContextProjection(fittedEmpty, allRefs.slice(0, lastIdx), null)
-      );
+      measureMainContextDetailed(withContextProjection(fittedEmpty, allRefs.slice(0, lastIdx)));
     if (lastCandidate.estimatedInputTokens <= limit) {
       const { snapshot: fittedLast, measurement: fittedLastMeasurement } =
         fitFixedLoreContextWithMeasurement(lastCandidate.snapshot, lastCandidate);
       const finalLast =
         fittedLastMeasurement ??
-        measureMainContextDetailed(
-          withContextProjection(fittedLast, allRefs.slice(0, lastIdx), null)
-        );
+        measureMainContextDetailed(withContextProjection(fittedLast, allRefs.slice(0, lastIdx)));
       return finalizeReady(finalLast);
     }
   }

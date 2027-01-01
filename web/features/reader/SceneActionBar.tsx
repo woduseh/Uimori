@@ -1,13 +1,4 @@
-import {
-  Check,
-  Eye,
-  EyeOff,
-  GitBranchPlus,
-  GitFork,
-  Info,
-  Languages,
-  ListRestart,
-} from 'lucide-react';
+import { Check, Eye, EyeOff, GitBranchPlus, GitFork, Languages, ListRestart } from 'lucide-react';
 import { useCallback, useId, useState, type RefObject } from 'react';
 import type { Illustration } from '../../../core/illustration.js';
 import type { Source } from '../../../core/types.js';
@@ -51,7 +42,6 @@ export function SceneActionBar({
   sceneExcluded,
   isFlashbackAnchoredHere = false,
   startSelection,
-  hasActivityNode,
   deletionDisabled,
   onCopyCurrent,
   onOpenEditor,
@@ -65,7 +55,6 @@ export function SceneActionBar({
   onToggleSceneContext,
   onAction,
   onRefresh,
-  onOpenDetails,
   onDeleteScene,
   onError,
   onStartChanged,
@@ -88,7 +77,6 @@ export function SceneActionBar({
   sceneExcluded: boolean;
   isFlashbackAnchoredHere?: boolean;
   startSelection?: PackageStartSelection;
-  hasActivityNode: boolean;
   deletionDisabled?: boolean;
   onCopyCurrent: (from: 'button' | 'menu') => void;
   onOpenEditor: (role: ReaderMode, button: HTMLButtonElement) => void;
@@ -102,7 +90,6 @@ export function SceneActionBar({
   onToggleSceneContext: () => Promise<void>;
   onAction: (name: string, operation: () => Promise<unknown>) => Promise<void>;
   onRefresh: () => Promise<void>;
-  onOpenDetails: (button: HTMLButtonElement) => void;
   onDeleteScene?: (chatId: string, sourceId: string) => void;
   onError: (error: string | null) => void;
   onStartChanged?: () => void;
@@ -291,7 +278,7 @@ export function SceneActionBar({
             }}
           >
             <GitFork size={18} aria-hidden="true" />
-            {pending === 'fork' ? '채팅 복사 중…' : '이 장면까지 새 채팅으로 분기'}
+            {pending === 'fork' ? '분기 중…' : '이 장면까지 새 채팅으로 분기'}
           </button>
         </div>
         <div className="action-menu-group">
@@ -368,14 +355,6 @@ export function SceneActionBar({
                   <EyeOff size={18} aria-hidden="true" />
                 )}
                 {sceneExcluded ? '장면을 컨텍스트에 포함' : '장면을 컨텍스트에서 제외'}
-              </button>
-              <button
-                type="button"
-                className="secondary"
-                onClick={(event) => onOpenDetails(event.currentTarget)}
-              >
-                <Info size={18} aria-hidden="true" />
-                {hasActivityNode ? '원문 연결 정보' : '작업 상세'}
               </button>
             </div>
           )}

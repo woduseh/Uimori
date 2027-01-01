@@ -4,7 +4,6 @@ import type { FastifyInstance } from 'fastify';
 import { aggregateSceneCacheUsage, type SceneUsageDetail } from '../../core/scene-usage.js';
 import { AppError } from '../app-errors.js';
 import { registerEndpoint } from '../endpoint.js';
-import { sceneRequestLore } from '../execution/request-lore.js';
 import type { Store } from '../store.js';
 import { chatTraceCalls } from '../execution/task-trace.js';
 import { attemptRejection } from './reader.js';
@@ -56,20 +55,6 @@ export function readerDiagnosticsRoutes(app: FastifyInstance, store: Store) {
         ),
         lore: row.lore ? JSON.parse(row.lore) : null,
       } satisfies SceneUsageDetail;
-    }
-  );
-  registerEndpoint(
-    app,
-    readerEndpoints.readLastSceneLore,
-    readerOperations.readLastSceneLore,
-    ({ chatId }) => {
-      const chat = store.chat(chatId);
-      return {
-        sourceRevision: chat.headRevision,
-        ...(chat.headRevision
-          ? sceneRequestLore(store, chat.headRevision)
-          : { attemptId: null, lore: null }),
-      };
     }
   );
   registerEndpoint(

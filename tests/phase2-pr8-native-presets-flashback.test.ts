@@ -218,7 +218,7 @@ describe('PR 8 — Editable Native Creative Preset & Native Phēmē', () => {
         { purpose: 'run', runId: 'run-native-edit' }
       )
     );
-    const readySnap = snapshot.contextPlan ? withContextProjection(snapshot, [], null) : snapshot;
+    const readySnap = snapshot.contextPlan ? withContextProjection(snapshot, []) : snapshot;
     const compiled = compileSnapshotPrompt(readySnap);
     expect(compiled.promptCompilation?.compilerVersion).toBe('uimori-semantic-ir-1');
     expect(compiled.narrativeReceipt?.compilerVersion).toBe('uimori-semantic-ir-1');
@@ -699,7 +699,7 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
     // Wire body (through full prepareNativeRisuRun + context ready + compileSnapshotPrompt + buildMainProviderRequest): 0 future leaks!
     const preparedFbBase = await prepareNativeRisuRun(fbRun.snapshot);
     const preparedFb = compileSnapshotPrompt(
-      preparedFbBase.contextPlan ? withContextProjection(preparedFbBase, [], null) : preparedFbBase
+      preparedFbBase.contextPlan ? withContextProjection(preparedFbBase, []) : preparedFbBase
     );
     const fbWire = JSON.stringify(buildMainProviderRequest(preparedFb).request);
     for (const forbidden of [
@@ -786,7 +786,7 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
     const preparedSnap4Base = await prepareNativeRisuRun(snap4);
     const preparedSnap4 = compileSnapshotPrompt(
       preparedSnap4Base.contextPlan
-        ? withContextProjection(preparedSnap4Base, [], null)
+        ? withContextProjection(preparedSnap4Base, [])
         : preparedSnap4Base
     );
     const wire4 = JSON.stringify(buildMainProviderRequest(preparedSnap4).request);

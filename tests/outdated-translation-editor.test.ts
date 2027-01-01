@@ -169,7 +169,8 @@ describe('visibleTranslationJob and outdated translation editing', () => {
       '원문이 수정되어 이전 번역과 일부 다를 수 있어요. 저장하면 현재 원문 기준 번역으로 반영돼요.'
     );
     expect(translationHtml).toContain('원문 대조');
-    expect(translationHtml).toContain('선택 구절 퇴고');
+    expect(translationHtml).toContain('저장본 비교');
+    expect(translationHtml).not.toContain('선택 구절 퇴고');
 
     const originalHtml = renderToStaticMarkup(
       createElement(

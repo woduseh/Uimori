@@ -1,6 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react';
 import type { BotChatImportDialog as BotChatImportDialogPanel } from './BotChatImportDialog.js';
-import type { LastSceneLoreDialog as LastSceneLoreDialogPanel } from '../story/LastSceneLoreDialog.js';
 import type { ChatModelPicker as ChatModelPickerPanel } from '../story/ChatModelPicker.js';
 import type { ChatModulePicker as ChatModulePickerPanel } from '../story/ChatModulePicker.js';
 import type { IllustrationPresetPicker as IllustrationPresetPickerPanel } from '../illustration/IllustrationPresetPicker.js';
@@ -132,16 +131,6 @@ export const ManuscriptExportDialog = deferredPanel<
   }),
   (content, props) => (
     <Dialog open={props.open} title={'원고 내보내기'} onClose={props.onClose}>
-      {content}
-    </Dialog>
-  )
-);
-
-export const LastSceneLoreDialog = deferredPanel<ComponentProps<typeof LastSceneLoreDialogPanel>>(
-  '마지막 장면의 로어',
-  async () => ({ default: (await import('../story/LastSceneLoreDialog.js')).LastSceneLoreDialog }),
-  (content, props) => (
-    <Dialog open={props.open} title={'마지막 장면의 로어'} onClose={props.onClose}>
       {content}
     </Dialog>
   )

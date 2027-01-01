@@ -1,5 +1,4 @@
 import { assetGuidancePhiId, excludedAssetGuidanceSet } from '../../core/bot-assets.js';
-import { promptCacheIsolateDynamicLoreEnabled } from '../../core/chat-settings.js';
 import { dynamicPinnedLoreIds } from '../../core/dynamic-cbs.js';
 import {
   serializeRisuContextSource,
@@ -76,10 +75,8 @@ export function nativePromptSlots(
   const includeNarrativeSlots = options.includeNarrativeSlots !== false;
   const body = (slot: string) =>
     pinnedSlotSources(input, slot).map(serializeRisuContextSource).filter(Boolean).join('\n\n');
-  const dynamicIds = promptCacheIsolateDynamicLoreEnabled(snapshot.settings)
-    ? dynamicPinnedLoreIds(snapshot)
-    : undefined;
-  const staticLore = dynamicIds?.size
+  const dynamicIds = dynamicPinnedLoreIds(snapshot);
+  const staticLore = dynamicIds.size
     ? pinnedSlotSources(input, 'lore').filter((item) => !dynamicIds.has(item.id))
     : pinnedSlotSources(input, 'lore');
   let description = body('bot');

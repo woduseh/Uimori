@@ -739,45 +739,6 @@ export function ChatGenerationDefaults() {
               </select>
             </label>
           </GenerationGroup>
-
-          <GenerationGroup title="프롬프트 캐시">
-            <label className="settings-row settings-row-toggle">
-              <span className="settings-row-copy">
-                <SettingLabel name="cache" />
-                <small>
-                  {'대화 형식을 통일하고 자료와 도구 순서를 고정해 캐시 재사용을 도와요.'}
-                </small>
-              </span>
-              <span className="settings-row-control">
-                <Switch
-                  aria-label={'프롬프트 프리픽스 캐시 안정화'}
-                  checked={defaults.promptCacheOptimizePrompt}
-                  onChange={(event) =>
-                    void savePatch({ chat: { promptCacheOptimizePrompt: event.target.checked } })
-                  }
-                />
-              </span>
-            </label>
-            <label className="settings-row settings-row-toggle">
-              <span className="settings-row-copy">
-                <SettingLabel name="isolateLore" />
-                <small>
-                  {'depth 로어와 CBS 동적 로어를 대화 끝에 모아 앞부분의 변경을 줄여요.'}
-                </small>
-              </span>
-              <span className="settings-row-control">
-                <Switch
-                  aria-label={'동적 위치 로어 꼬리 격리'}
-                  checked={defaults.promptCacheIsolateDynamicLore}
-                  onChange={(event) =>
-                    void savePatch({
-                      chat: { promptCacheIsolateDynamicLore: event.target.checked },
-                    })
-                  }
-                />
-              </span>
-            </label>
-          </GenerationGroup>
           {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
         </>
       )}

@@ -1,8 +1,4 @@
 import {
-  promptCacheIsolateDynamicLoreEnabled,
-  promptCacheOptimizePromptEnabled,
-} from '../../core/chat-settings.js';
-import {
   excludedAssetGuidanceSet,
   isExcludedAssetGuidanceResource,
 } from '../../core/bot-assets.js';
@@ -527,7 +523,7 @@ export function compileSnapshotPrompt(
     ...(snapshot.profile ? { controls: effectiveRisuControls(snapshot.profile, selected) } : {}),
     ...(values ? { values } : {}),
     compilerVersion: decision.compilerVersion,
-    normalizeChatSplit: promptCacheOptimizePromptEnabled(snapshot.settings),
+    normalizeChatSplit: true,
   });
   if (nativeRisuPresetPending(snapshot))
     promptCompilation.warnings.push('RISU_NATIVE_PRESET_PENDING');
@@ -537,9 +533,8 @@ export function compileSnapshotPrompt(
   )
     promptCompilation.warnings.push('TEMPLATE_VARIABLE_DEFAULTS_LIMIT');
   const hosted = attachMainHostContext({ ...snapshot, promptCompilation }, input);
-  const isolateDynamicLore = promptCacheIsolateDynamicLoreEnabled(snapshot.settings);
-  const dynamicIds = isolateDynamicLore ? dynamicPinnedLoreIds(snapshot) : undefined;
-  const isolatedDynamicLore = dynamicIds?.size
+  const dynamicIds = dynamicPinnedLoreIds(snapshot);
+  const isolatedDynamicLore = dynamicIds.size
     ? (input.pinnedSources ?? []).filter(
         (item) => !item.nativeRisuPosition && dynamicIds.has(item.id)
       )
@@ -548,7 +543,7 @@ export function compileSnapshotPrompt(
     hosted.promptCompilation!,
     input.pinnedSources ?? [],
     {
-      isolateToTail: isolateDynamicLore,
+      isolateToTail: true,
       isolatedDynamicLore,
     }
   );

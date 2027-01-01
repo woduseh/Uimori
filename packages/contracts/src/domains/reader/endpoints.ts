@@ -8,11 +8,6 @@ export const readerEndpoints = {
     method: 'GET',
     path: '/attempts/:attemptId/scene-detail',
   }),
-  readLastSceneLore: defineEndpoint<typeof operations.readLastSceneLore>()({
-    operation: 'reader.readLastSceneLore',
-    method: 'GET',
-    path: '/chats/:chatId/last-scene-lore',
-  }),
   listChatAttempts: defineEndpoint<typeof operations.listChatAttempts>()({
     operation: 'reader.listChatAttempts',
     method: 'GET',
@@ -67,12 +62,6 @@ export const readerEndpoints = {
     path: '/chats/:chatId/input-translation',
     bodyLimit: 16 * 1024 * 1024,
     cache: 'no-store',
-  }),
-  previewPrompt: defineEndpoint<typeof operations.previewPrompt>()({
-    operation: 'reader.previewPrompt',
-    method: 'POST',
-    path: '/chats/:chatId/prompt-preview',
-    bodyLimit: PROMPT_HTTP_BODY_MAX_BYTES,
   }),
   previewRequest: defineEndpoint<typeof operations.previewRequest>()({
     operation: 'reader.previewRequest',

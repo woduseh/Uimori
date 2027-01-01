@@ -9,7 +9,9 @@ export type Settings = {
   botAssets?: boolean;
   webSearch?: boolean;
   excludedAssetGuidanceIds?: string[];
+  /** @deprecated 1.x compat only; prompt cache optimization is always enabled. */
   promptCacheOptimizePrompt?: boolean;
+  /** @deprecated 1.x compat only; dynamic lore tail isolation is always enabled. */
   promptCacheIsolateDynamicLore?: boolean;
   workScriptAuxEnabled?: boolean;
   risuOnboardingDone?: boolean;
@@ -307,7 +309,8 @@ export type ReaderRun = Omit<Run, 'snapshot' | 'inputs' | 'toolEvents'> & {
     inputTokenLimit: number;
     estimatedInputTokens: number | null;
     compactedSources: number;
-    summaryCalls: number;
+    /** @deprecated 1.x compat only; always omitted or 0 in new runs. */
+    summaryCalls?: number;
     error: string | null;
   };
   modelTitle?: string;

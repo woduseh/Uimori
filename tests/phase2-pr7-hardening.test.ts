@@ -478,28 +478,26 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     expect(cbsCtx!.messageIndex).toBe((cbsCtx!.messages ?? []).length - 1);
   });
 
-  test('Sia P1-1: POST /api/prompts/preview uses unified EffectiveMainPreset on Novel NativeWork + RP Phēmē without receipt mismatch', async () => {
+  test('Sia P1-1: POST /api/chats/:id/request-preview uses unified EffectiveMainPreset on Novel NativeWork + RP Phēmē without receipt mismatch', async () => {
     const { app, store } = await makeApp();
     const work = makeNativeWork(store, { title: '소설 작품 + RP 프리셋' });
     const chat = store.createChat('소설+RP 프리뷰', { botId: work.id });
-    const rpPreset = installPhemePreset(store, chat.id, 'pheme');
+    installPhemePreset(store, chat.id, 'pheme');
 
     const res = await app.inject({
       method: 'POST',
-      url: `/api/chats/${chat.id}/prompt-preview`,
+      url: `/api/chats/${chat.id}/request-preview`,
       payload: {
-        role: 'main',
         request: '항구의 밤을 묘사한다.',
-        values: { ...rpPreset.values, pacing: 'event_advance' },
       },
     });
     expect(res.statusCode).toBe(200);
     const body = res.json();
-    expect(body.compilation?.warnings ?? []).not.toContain('RISU_NATIVE_PRESET_RECEIPT_MISMATCH');
-    expect(body.compilation?.messages?.length ?? 0).toBeGreaterThan(0);
+    expect(body.scope).toBe('next-request-read-only');
+    expect(body.warnings ?? []).not.toContain('RISU_NATIVE_PRESET_RECEIPT_MISMATCH');
   });
 
-  test('Sia P1-2: Cache optimization OFF leaves zero unevaluated {{#when::}} across all 5 protocols, and custom RISUP without description/postEverything backfills NativeWork canon & Turn Frame once', async () => {
+  test('Sia P1-2: Legacy promptCacheOptimizePrompt: false is accepted without error and leaves zero unevaluated {{#when::}} across all 5 protocols, and custom RISUP without description/postEverything backfills NativeWork canon & Turn Frame once', async () => {
     const { store } = makeStore();
     const work = makeNativeWork(store, { title: '캐시 OFF + 커스텀 RISUP' });
     createEntity(store, work.id, {

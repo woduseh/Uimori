@@ -3,10 +3,7 @@ import { visibleStoryHistory } from '../../core/narrative-visibility.js';
 import { createIndexedEntityCatalogFilter } from '../../core/entity-index.js';
 import { resolveWorkVisualPresentation } from '../../core/native-visual-scene.js';
 import { renderNativeWorkVisualGuide } from '../../core/native-visuals.js';
-import {
-  botAssetsEnabled,
-  promptCacheIsolateDynamicLoreEnabled,
-} from '../../core/chat-settings.js';
+import { botAssetsEnabled } from '../../core/chat-settings.js';
 import { stripBotAssetTagsForModel } from '../../core/bot-assets.js';
 import { dynamicPinnedLoreIds } from '../../core/dynamic-cbs.js';
 import { RISU_SOURCE_GUIDANCE } from '../../core/risu-context-source.js';
@@ -340,13 +337,11 @@ export function attachMainHostContext(snapshot: RunSnapshot, input?: MainInput):
       .flatMap((slot) => pinnedSlotSources(input, slot))
       .map((item) => `${item.id}@${item.revision}:${item.hash}`)
   );
-  const dynamicIds = promptCacheIsolateDynamicLoreEnabled(snapshot.settings)
-    ? dynamicPinnedLoreIds(snapshot)
-    : undefined;
+  const dynamicIds = dynamicPinnedLoreIds(snapshot);
   const uncovered = (input.pinnedSources ?? []).filter(
     (item) =>
       !item.nativeRisuPosition &&
-      !dynamicIds?.has(item.id) &&
+      !dynamicIds.has(item.id) &&
       !delivered.has(`${item.id}@${item.revision}:${item.hash}`)
   );
   const addFallback = (items: typeof uncovered, scene: boolean) => {

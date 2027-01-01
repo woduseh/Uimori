@@ -33,7 +33,6 @@ import { CloseIcon, HelperIcon } from '../../ui/ui-icons.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import {
   BotChatImportDialog,
-  LastSceneLoreDialog,
   ChatPromptOptions,
   DirectingPanel,
   HelperPanel,
@@ -469,20 +468,6 @@ export function WorkspaceShell() {
                   story.profileDirty ||
                   story.quickBusy
                 }
-                onClose={() => {
-                  actions.closeChatTool();
-                  requestAnimationFrame(() =>
-                    document.querySelector<HTMLButtonElement>('button[data-composer-more]')?.focus()
-                  );
-                }}
-              />
-            )}
-            {mountedChatTools.lore && (
-              <LastSceneLoreDialog
-                key={`lore-tools:${story.selected}`}
-                open={currentChatTool === 'lore'}
-                chatId={story.detail.chat.id}
-                headRevision={story.detail.chat.headRevision}
                 onClose={() => {
                   actions.closeChatTool();
                   requestAnimationFrame(() =>

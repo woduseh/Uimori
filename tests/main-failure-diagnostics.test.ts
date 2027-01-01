@@ -171,9 +171,12 @@ describe('resolveMainRunDiagnostic and resolveActivityDiagnostic', () => {
       settingsTarget: { scope: 'chat', section: 'story', label: '로어 컨텍스트' },
     });
     expect(
-      resolveMainRunDiagnostic({ status: 'failed', error: 'CONTEXT_SUMMARY_MODEL_DISABLED' })
+      resolveMainRunDiagnostic({
+        status: 'failed',
+        error: 'CONTEXT_TOOL_COMPACTION_FIXED_INPUT_TOO_LARGE',
+      })
     ).toMatchObject({
-      code: 'CONTEXT_SUMMARY_MODEL_DISABLED',
+      code: 'CONTEXT_TOOL_COMPACTION_FIXED_INPUT_TOO_LARGE',
       settingsTarget: { scope: 'app', tab: 'models', label: '역할별 모델' },
     });
     expect(

@@ -858,6 +858,7 @@ export const SceneProseBody = memo(function SceneProseBody({
                     <span>{runStatusLabels[job.status]}</span>
                   </span>
                   {job.error && <AuxiliaryError error={job.error} />}
+                  {job.rejection && <ProviderRejectionNotice rejection={job.rejection} />}
                   <JobActions job={job} refresh={onRefresh} onError={onReportActionError} compact />
                 </div>
               ))

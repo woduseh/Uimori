@@ -282,7 +282,7 @@ export function resolveMainRunDiagnostic({
       providerDetail: rejection?.message ?? null,
       settingsTarget:
         rawError.startsWith('MODEL_REQUIRED:') ||
-        rawError === 'CONTEXT_SUMMARY_MODEL_DISABLED' ||
+        rawError === 'CONTEXT_TOOL_COMPACTION_FIXED_INPUT_TOO_LARGE' ||
         rawError === 'IMAGE_INPUT_UNSUPPORTED_MODEL'
           ? { scope: 'app', tab: 'models', label: '역할별 모델' }
           : rawError === 'CONNECTION_NOT_AUTHORIZED' ||

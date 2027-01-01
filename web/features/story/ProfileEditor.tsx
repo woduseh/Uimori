@@ -57,8 +57,6 @@ export function ProfileEditor({
   hideSaveActions = false,
   onSaveRequest,
   disabled = false,
-  nextRequest = '',
-  loreContextReset = false,
   generationSettings,
 }: {
   profile: ChatProfile;
@@ -75,8 +73,6 @@ export function ProfileEditor({
   hideSaveActions?: boolean;
   onSaveRequest?: () => void;
   disabled?: boolean;
-  nextRequest?: string;
-  loreContextReset?: boolean;
   generationSettings?: ReactNode;
 }) {
   const form = useRef<HTMLFormElement>(null);
@@ -248,9 +244,6 @@ export function ProfileEditor({
               onChange={(loreContext) => change({ ...value, loreContext })}
               onPendingChange={setLorePending}
               chatId={profile.chatId}
-              profileRevision={value.revision}
-              request={nextRequest}
-              reset={loreContextReset}
               defaults={loreDefaults}
             />
           </div>

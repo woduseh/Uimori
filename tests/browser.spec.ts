@@ -48,10 +48,11 @@ async function sourceDetails(page: Page) {
 }
 async function expectSourceRaw(page: Page, text: string) {
   const source = page.getByTestId('source').first();
-  await sourceAction(source, '원문 연결 정보');
-  const dialog = page.getByRole('dialog', { name: '원문 연결 정보', exact: true });
-  await expect(dialog.getByTestId('source-raw')).toHaveText(text);
-  await dialog.getByRole('button', { name: '원문 연결 정보 닫기' }).click();
+  await sourceAction(source, '원문 수정');
+  const field = source.getByRole('textbox', { name: '원문 수정 내용', exact: true });
+  await expect(field).toHaveValue(text);
+  await page.keyboard.press('Escape');
+  await expect(field).toBeHidden();
 }
 async function closeDialog(page: Page) {
   const dialog = page.getByRole('dialog').filter({ visible: true });
@@ -625,10 +626,6 @@ test('long scene editing keeps the last passage, the selection and the reader po
   expect(await position()).toBeGreaterThan(0.8);
   await page.keyboard.press('Escape');
   await expect(side).toBeHidden();
-  await expect(field).toBeFocused();
-  await scene.getByRole('button', { name: '선택 구절 퇴고' }).click();
-  await expect(scene.getByLabel('퇴고 요청', { exact: true })).toBeFocused();
-  await page.keyboard.press('Escape');
   await expect(field).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(edit).toBeFocused();
@@ -1820,10 +1817,10 @@ test('settings item search opens a specific row, preserves drafts and respects K
   await chatSearch.fill('자동 번역');
   await chatSearch.press('Enter');
   await expect(chat.locator('.settings-row:focus [data-setting="autoTranslate"]')).toBeInViewport();
-  await chatSearch.fill('캐시');
-  await chat.getByRole('option', { name: /프롬프트 프리픽스 캐시/ }).click();
+  await chatSearch.fill('중간 거절');
+  await chat.getByRole('option', { name: /중간 거절 시 받은 본문/ }).click();
   await expect(
-    chat.locator('details[open] .settings-row:focus [data-setting="cache"]')
+    chat.locator('details[open] .settings-row:focus [data-setting="partial"]')
   ).toBeInViewport();
   await expect(webSearchOff).toHaveAttribute('aria-checked', 'true');
 });
@@ -1926,7 +1923,6 @@ test('app settings separate reading and generation and keep search targets in th
     '생성과 표시',
     '번역 정책',
     '거절 처리',
-    '프롬프트 캐시',
   ]);
   await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
   await dialog.getByRole('button', { name: '설정 전체 항목' }).click();
