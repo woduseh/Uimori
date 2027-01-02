@@ -559,8 +559,11 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
       },
     });
     expect(renderedGuide).toContain(allowedUrl);
+    expect(renderedGuide).toContain('pub_bg');
     expect(renderedGuide).not.toContain(secretUrl);
     expect(renderedGuide).not.toContain(hiddenUrl);
+    expect(renderedGuide).not.toContain('secret_cg');
+    expect(renderedGuide).not.toContain('hidden_cg');
   });
 
   test('[P0-3] OpeningGallery blocks requires-secret and hidden inline coverImageId while preserving main portrait with use:hidden', () => {

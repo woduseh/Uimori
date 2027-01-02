@@ -290,9 +290,13 @@ export function appendNativeWorkCanonBlocks(params: {
     visuals: nativeWork.work.visuals,
     workValues: snapshot.workDirection?.values,
   }).defaultDensity;
+  const archivedVisualImageIds = snapshot.narrative?.archivedVisualImageIds;
   const visualGuideMd = botAssetsEnabled(snapshot.settings)
     ? renderNativeWorkVisualGuide(nativeWork.work, {
         ...(effectiveVisualDensity ? { effectiveDensity: effectiveVisualDensity } : {}),
+        ...(archivedVisualImageIds?.length
+          ? { excludedImageIds: new Set(archivedVisualImageIds) }
+          : {}),
       })
     : undefined;
   if (visualGuideMd) {

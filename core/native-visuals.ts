@@ -1,4 +1,11 @@
 import {
+  FACTORED_IMAGE_NAMES_GUIDANCE,
+  IMAGE_NAME_TREE_GUIDANCE,
+  IMAGE_PLACEMENT_INLINE_MAX_CHARS,
+  ON_DEMAND_ASSETS_GUIDANCE,
+  compressImageNames,
+} from './image-names.js';
+import {
   collectProjectionImageIds,
   type NarrativeEntity,
   type NarrativeEntityKind,
@@ -27,15 +34,42 @@ export const NATIVE_VISUAL_WRITER_CONTRACT =
 export const NATIVE_VISUAL_SEARCH_TOOL_CONTRACT =
   'Visual cues for the current scene are ready in the turn frame; use assets.search only when an off-stage or unusual image is helpful.';
 
+export const NATIVE_VISUAL_PUBLIC_CATALOG_HEADING = '## Public Visual Catalog ({{img::NAME}})';
+
+export function collectArchivedVisualImageIds(
+  work: Pick<NativeWork, 'images' | 'visuals'>,
+  archivedEntityIds: ReadonlySet<string>,
+  archivedOnlyImageIds: ReadonlySet<string>
+): string[] {
+  if (!archivedEntityIds.size && !archivedOnlyImageIds.size) return [];
+  const excluded: string[] = [];
+  for (const image of work.images) {
+    if (archivedOnlyImageIds.has(image.id)) {
+      excluded.push(image.id);
+      continue;
+    }
+    const assetMeta = visualAssetForImage(work.visuals, image.id);
+    if (
+      (assetMeta?.entityId && archivedEntityIds.has(assetMeta.entityId)) ||
+      (assetMeta?.locationId && archivedEntityIds.has(assetMeta.locationId))
+    ) {
+      excluded.push(image.id);
+    }
+  }
+  return excluded.sort();
+}
+
 /**
  * Static work-level check (independent of active cast, location, outfits, or secret reveals)
  * so Zone 2 canon blocks and static `assets.search` tool registration stay 0-byte invariant.
  */
 export function hasNativeWorkVisualAssets(
-  work: Pick<NativeWork, 'images' | 'portraitImageId' | 'visuals'>
+  work: Pick<NativeWork, 'images' | 'portraitImageId' | 'visuals'>,
+  options: { excludedImageIds?: ReadonlySet<string> } = {}
 ): boolean {
   return work.images.some((image) => {
     if (image.allowedUse === 'profile') return false;
+    if (options.excludedImageIds?.has(image.id)) return false;
     const assetMeta = visualAssetForImage(work.visuals, image.id);
     if (assetMeta?.use === 'hidden') return false;
     if (assetMeta?.visibility?.kind === 'author-only') return false;
@@ -44,13 +78,88 @@ export function hasNativeWorkVisualAssets(
   });
 }
 
+/**
+ * Collects strictly public, session-static canonical `{{img::...}}` cue names for a Native Work.
+ * Never reads `image.blobHash` and fail-closes on profile, hidden, archived, or non-public visibility assets.
+ */
+export function collectPublicNativeVisualNames(
+  work: Pick<NativeWork, 'images' | 'portraitImageId' | 'visuals'>,
+  options: { excludedImageIds?: ReadonlySet<string> } = {}
+): string[] {
+  const eligible: { id: string; aliases: readonly string[] }[] = [];
+  const claimedKeys = new Map<string, string | null>();
+  const claimKey = (rawKey: string, imageId: string) => {
+    const key = rawKey.trim().toLowerCase();
+    if (!key || FORBIDDEN_KEYS.has(key)) return;
+    const prev = claimedKeys.get(key);
+    if (prev === undefined) claimedKeys.set(key, imageId);
+    else if (prev !== imageId) claimedKeys.set(key, null);
+  };
+
+  for (const image of work.images) {
+    if (image.allowedUse === 'profile') continue;
+    if (options.excludedImageIds?.has(image.id)) continue;
+    const assetMeta = visualAssetForImage(work.visuals, image.id);
+    if (assetMeta?.use === 'hidden') continue;
+    if (assetMeta?.visibility && assetMeta.visibility.kind !== 'public') continue;
+    if (work.portraitImageId && image.id === work.portraitImageId && !assetMeta) continue;
+    const aliases = (assetMeta?.aliases ?? []).map((alias) => alias.trim()).filter(Boolean);
+    eligible.push({ id: image.id, aliases });
+    claimKey(image.id, image.id);
+    for (const alias of aliases) claimKey(alias, image.id);
+  }
+
+  const names = new Set<string>();
+  for (const entry of eligible) {
+    let chosen: string | undefined;
+    for (const alias of entry.aliases) {
+      if (claimedKeys.get(alias.toLowerCase()) === entry.id) {
+        chosen = alias;
+        break;
+      }
+    }
+    if (!chosen) {
+      const idKey = entry.id.trim().toLowerCase();
+      chosen = claimedKeys.get(idKey) === entry.id ? entry.id : `work/${entry.id}`;
+    }
+    if (chosen) names.add(chosen);
+  }
+  return [...names].sort();
+}
+
+export function renderNativeWorkPublicVisualCatalog(
+  work: Pick<NativeWork, 'images' | 'portraitImageId' | 'visuals'>,
+  options: { excludedImageIds?: ReadonlySet<string> } = {}
+): string | undefined {
+  const names = collectPublicNativeVisualNames(work, options);
+  if (!names.length) return undefined;
+  const compressed = compressImageNames(names);
+  const payload =
+    compressed.kind === 'factored'
+      ? JSON.stringify(compressed.catalog)
+      : compressed.kind === 'tree'
+        ? JSON.stringify(compressed.tree)
+        : JSON.stringify(compressed.items);
+  if (payload.length > IMAGE_PLACEMENT_INLINE_MAX_CHARS) {
+    return `## Public Visual Catalog\n${ON_DEMAND_ASSETS_GUIDANCE} (${names.length} public assets)`;
+  }
+  const lines = [NATIVE_VISUAL_PUBLIC_CATALOG_HEADING];
+  if (compressed.kind === 'factored') lines.push(FACTORED_IMAGE_NAMES_GUIDANCE);
+  else if (compressed.kind === 'tree') lines.push(IMAGE_NAME_TREE_GUIDANCE);
+  lines.push(
+    'Use listed names directly in `{{img::NAME}}`. Call `assets.search` only for unlisted or newly unlocked visuals, or to inspect tags and descriptions.'
+  );
+  lines.push(payload);
+  return lines.join('\n');
+}
+
 export function renderNativeWorkVisualGuide(
   work: Pick<NativeWork, 'images' | 'portraitImageId' | 'visuals'>,
-  options: { effectiveDensity?: NativeVisualDensity } = {}
+  options: { effectiveDensity?: NativeVisualDensity; excludedImageIds?: ReadonlySet<string> } = {}
 ): string | undefined {
   const effectiveDensity = options.effectiveDensity ?? work.visuals?.defaultDensity;
   if (effectiveDensity === 'off') return undefined;
-  const hasAssets = hasNativeWorkVisualAssets(work);
+  const hasAssets = hasNativeWorkVisualAssets(work, options);
   const guideMd = work.visuals?.guideMd
     ? inspectVisualGuide(work.visuals.guideMd, work.images, work.visuals).text.trim()
     : '';
@@ -58,7 +167,8 @@ export function renderNativeWorkVisualGuide(
   const contract = hasAssets
     ? `${NATIVE_VISUAL_WRITER_CONTRACT} ${NATIVE_VISUAL_SEARCH_TOOL_CONTRACT}`
     : NATIVE_VISUAL_WRITER_CONTRACT;
-  return guideMd ? `${contract}\n\n${guideMd}` : contract;
+  const catalogMd = hasAssets ? renderNativeWorkPublicVisualCatalog(work, options) : undefined;
+  return [contract, guideMd, catalogMd].filter(Boolean).join('\n\n');
 }
 
 export type NativeVisualCatalogAudience = 'reader' | 'writer' | 'studio';
