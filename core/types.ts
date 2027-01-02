@@ -285,6 +285,8 @@ export type ReaderRun = Omit<Run, 'snapshot' | 'inputs' | 'toolEvents'> & {
   updatedAt: string;
   /** Only evaluated for the current head. Older readers may omit this hint. */
   hasWriterWriteback?: boolean;
+  /** Illustration jobs generated for the current source text, including off-page scenes. */
+  hasCurrentIllustrations?: boolean;
   phase?: RunPhase;
   sceneUsage?: import('./scene-usage.js').SceneUsageReceipt;
   canRejudge?: boolean;

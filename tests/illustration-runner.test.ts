@@ -48,6 +48,7 @@ import {
 import { illustrationResearch } from '../server/illustration/illustration-research.js';
 import { illustrationPresentation } from '../server/illustration/illustration-presentation.js';
 import { assertChatIdleForDeletion } from '../server/chat/chat-deletion.js';
+import { readerRuns } from '../server/chat/reader.js';
 import { chatTraceCalls } from '../server/execution/task-trace.js';
 import { defaultIllustrationSettings } from '../core/illustration.js';
 import { fillComfyWorkflow, parseComfyWorkflow } from '../core/illustration.js';
@@ -1631,6 +1632,16 @@ test('a placement that ends unjudged keeps its paid attempt in the scene and cha
   });
   expect(fetchSpy).toHaveBeenCalledTimes(2);
   expect(illustrationPresentation(store, source.id)?.translation?.target.textHash).toBe(textHash);
+  const visible = () => readerRuns(store, chat.id, [source.runId])[0]!.hasCurrentIllustrations;
+  expect(visible()).toBe(true);
+  expect(usage().scene.modelCalls).toBeGreaterThan(0);
+  const calls = usage().chat;
+  store.editSource(source.id, { expectedRevision: 0, text: 'The lantern went out.' });
+  expect(visible()).toBe(false);
+  expect(usage()).toMatchObject({ scene: { modelCalls: 0 }, chat: calls });
+  store.editSource(source.id, { expectedRevision: 1, text: source.text });
+  expect(visible()).toBe(true);
+  expect(usage().scene.modelCalls).toBeGreaterThan(0);
 });
 
 test('a newer placement that ends unjudged still hides an older failed one from the reader', async () => {

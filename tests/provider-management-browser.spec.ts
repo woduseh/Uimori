@@ -990,6 +990,28 @@ test('PMUI14 a response test runs once per click, reports uncertain errors and c
     await result.getByRole('button', { name: title + ' 응답 테스트 취소' }).click();
     await aborted;
     await expect(result).toContainText('테스트가 취소됐어요.');
+    await revealProviderDiagnostics(page, title);
+    await button.click();
+    await expect.poll(() => requests.length).toBe(4);
+    await openProviderMenu(page, '모델', title);
+    await page.getByRole('button', { name: title + ' 모델 비활성화' }).click();
+    const card = page.getByRole('article', { name: title + ' 모델', exact: true });
+    await expect(card.getByText('비활성', { exact: true })).toBeVisible();
+    await expect(result.getByRole('status')).toContainText('응답 확인 중');
+    await openProviderMenu(page, '모델', title);
+    await page.getByRole('button', { name: title + ' 모델 활성화' }).click();
+    await expect(card.getByText('비활성', { exact: true })).toHaveCount(0);
+    await revealProviderDiagnostics(page, title);
+    await expect(button).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(button).toBeHidden();
+    const cancelled = page.waitForEvent('requestfailed', (request) =>
+      request.url().endsWith('/' + model.id + '/test')
+    );
+    await result.getByRole('button', { name: title + ' 응답 테스트 취소' }).click();
+    await cancelled;
+    await expect(result).toHaveCount(0);
+    expect(requests).toHaveLength(4);
   } finally {
     release();
   }

@@ -16,6 +16,17 @@ export function imageDataHashes(value: unknown): string[] {
   return text?.match(/[a-f0-9]{64}/gu) ?? [];
 }
 
+// 1.x manual checkpoints wrap a plain or gzip-encoded undo model. Keep them
+// reachable even after the resource itself leaves the library.
+export function* legacyCheckpointPayloads(db: DatabaseSync, kind?: 'theme') {
+  const rows = db.prepare(`
+    SELECT CASE WHEN json_valid(value) THEN json_extract(value, '$.payload') END AS payload
+    FROM app_metadata WHERE key GLOB ?
+  `);
+  for (const row of rows.iterate(kind ? 'resource-checkpoint:theme:*' : 'resource-checkpoint:*'))
+    if (typeof row.payload === 'string') yield row.payload;
+}
+
 type ReferenceVisitor = {
   id: (id: string) => void;
   hash: (hash: string) => void;
@@ -287,6 +298,7 @@ export function planUnusedData(db: DatabaseSync, cache?: UndoReferenceCache): Un
     .iterate()) {
     scanUndo(row.model);
   }
+  for (const payload of legacyCheckpointPayloads(db)) scanUndo(payload);
   while (queue.length) {
     const node = queue.pop()!;
     scan(node.body);

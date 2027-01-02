@@ -1,7 +1,6 @@
 import { illustrationEndpoints, personalWorkspaceEndpoints, readerEndpoints } from '#contracts';
 import {
   type InfiniteData,
-  keepPreviousData,
   useInfiniteQuery,
   useQuery,
   useQueryClient,
@@ -168,6 +167,9 @@ export function TasksPanel({
 
   const selected = inspectedRun || undefined;
   const scope = selected ? [selected] : [];
+  function keepTaskList<T>(data: T | undefined, previous?: { queryKey: readonly unknown[] }) {
+    return previous?.queryKey[1] === chatId && previous.queryKey[3] === selected ? data : undefined;
+  }
   const runsQuery = useQuery<ReaderRun[]>({
     queryKey: [...queryKeys.readerRuns(chatId, cursor), ...scope],
     queryFn: ({ signal }) =>
@@ -179,10 +181,7 @@ export function TasksPanel({
           >
       ),
     enabled: Boolean(detail && chatId),
-    placeholderData: (previousData, previousQuery) =>
-      previousQuery?.queryKey[1] === chatId && previousQuery.queryKey[3] === selected
-        ? keepPreviousData(previousData)
-        : undefined,
+    placeholderData: keepTaskList,
   });
   const jobsQuery = useQuery({
     queryKey: [...queryKeys.chatJobs(chatId, cursor), ...scope],
@@ -191,6 +190,7 @@ export function TasksPanel({
         callEndpoint(readerEndpoints.listChatJobs, { chatId, runId }, signal)
       ),
     enabled: Boolean(detail && chatId),
+    placeholderData: keepTaskList,
   });
   const activitiesQuery = useIllustrationHistory(
     chatId,
@@ -379,12 +379,16 @@ export function TasksPanel({
       .filter((item) => item.kind === 'main')
       .map((item) => [item.id, item])
   );
-  // Focused runs skip the paginated activity feed. Include the reader's current scene jobs.
+  // Older servers omit the run hint. Placing an old cut on new text doesn't move its usage.
   const illustratedSources = new Set<string>();
   for (const item of [...(detail.illustrations ?? []), ...illustrationActivities]) {
     if (!item.sourceRevision) continue;
     const hash = sceneById.get(item.sourceRevision)?.sourceHash;
-    if (!hash || hash === item.sourceHash) illustratedSources.add(item.sourceRevision);
+    const generatedHash =
+      'generatedSourceHash' in item
+        ? (item.generatedSourceHash ?? item.sourceHash)
+        : item.sourceHash;
+    if (hash && hash === generatedHash) illustratedSources.add(item.sourceRevision);
   }
   const refresh = async () => {
     await Promise.all([
@@ -722,7 +726,8 @@ export function TasksPanel({
                   run={run}
                   translation={translation}
                   hasIllustrations={
-                    !!run.sourceRevision && illustratedSources.has(run.sourceRevision)
+                    run.hasCurrentIllustrations ??
+                    (!!run.sourceRevision && illustratedSources.has(run.sourceRevision))
                   }
                   revision={detail.reader.cursor}
                   refresh={refresh}

@@ -17,7 +17,6 @@ import { HelperToolError } from '../../app-errors.js';
 import { resolveWorkControlsAtRevision } from '../../chat/scene-tree.js';
 import { readChatWorkControls, updateChatWorkControls } from '../../chat/work-controls.js';
 import type { WorkValues } from '../../../core/work-fields.js';
-import { record } from '../../request-validation.js';
 import type { MultiActionToolDef } from '../agent-action-types.js';
 import { readHelperChatVariables, updateHelperChatVariables } from '../helper-chat-state-tools.js';
 import { readHelperUserNotes } from '../helper-user-notes-tools.js';
@@ -181,7 +180,16 @@ export const contextNotesTool: MultiActionToolDef<
       },
       handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
-        const noteBody = args.body !== undefined ? record(args.body) : omitChatAndAction(args);
+        const noteBody = args.body ? { ...args.body } : omitChatAndAction(args);
+        if (args.body) {
+          for (const key of ['expectedRevision', 'expectedHeadRevision'] as const) {
+            const guard = args[key];
+            if (guard === undefined) continue;
+            if (noteBody[key] !== undefined && noteBody[key] !== guard)
+              throw new HelperToolError(400, 'INVALID_ARGUMENTS', `${key} must match body.${key}.`);
+            noteBody[key] = guard;
+          }
+        }
         const saved = ctx.runMutation(() =>
           ctx.store.userNotes.write(targetChat, {
             author: ctx.mode === 'acp' ? '도우미' : 'MCP 에이전트',

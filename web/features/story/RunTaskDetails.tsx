@@ -342,14 +342,13 @@ export function RunTaskDetails({
           focused={forceShowTranslation}
         />
       )}
-      {run.sourceRevision &&
-        (hasIllustrations || calls.some((call) => call.owner === 'illustration')) && (
-          <IllustrationUsageDetails
-            sourceId={run.sourceRevision}
-            revision={revision}
-            onError={onError}
-          />
-        )}
+      {run.sourceRevision && hasIllustrations && (
+        <IllustrationUsageDetails
+          sourceId={run.sourceRevision}
+          revision={revision}
+          onError={onError}
+        />
+      )}
       {(!authored || !trace.value || trace.error || calls.length > 0) && (
         <div className="run-task-overview">
           {trace.value && <TraceSummary calls={calls} groups />}

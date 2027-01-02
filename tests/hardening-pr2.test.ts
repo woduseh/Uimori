@@ -296,6 +296,36 @@ test('resource_save rejects dropping stored assets, and CAS checks guard guide_c
   });
   expect(staleHeadNote.isError).toBe(true);
   expect(staleHeadNote.value.code).toBe('REVISION_CONFLICT');
+
+  const wrapped = (guards: object, nested: object = {}) =>
+    mcpCall(target, 'context_notes', {
+      action: 'notes_write',
+      chatId: chat.id,
+      ...guards,
+      body: { text: 'Wrapped note', ...nested },
+    });
+  const head = target.store.chat(chat.id).headRevision;
+  for (const guards of [{ expectedRevision: 0 }, { expectedHeadRevision: null }]) {
+    expect(await wrapped(guards)).toMatchObject({
+      isError: true,
+      value: { code: 'REVISION_CONFLICT' },
+    });
+    expect(await wrapped({}, guards)).toMatchObject({
+      isError: true,
+      value: { code: 'REVISION_CONFLICT' },
+    });
+    expect(
+      await wrapped(guards, { expectedRevision: 1, expectedHeadRevision: head })
+    ).toMatchObject({
+      isError: true,
+      value: { code: 'INVALID_ARGUMENTS' },
+    });
+  }
+  const matching = { expectedRevision: 1, expectedHeadRevision: head };
+  expect(await wrapped(matching, matching)).toMatchObject({
+    isError: false,
+    value: { revision: 2 },
+  });
 });
 
 test('GET /api/mcp-status exposes enabled status and audit log, and settings/models mutations emit live invalidations', async () => {

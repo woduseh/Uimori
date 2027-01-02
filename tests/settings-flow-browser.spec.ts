@@ -5,7 +5,7 @@ import { createEmptyNativeWork } from '../core/native-work.js';
 import { NATIVE_WORK_FORMAT } from '../core/product.js';
 import { nativeArchiveStream } from '../server/library/native-transfer-archive-codec.js';
 import { DESKTOP_WIDTH, MOBILE_WIDTH } from './fixtures/browser-viewports.js';
-import { fixtureBotInput } from './fixtures/chat.js';
+import { fixtureBotInput, postFixtureChat } from './fixtures/chat.js';
 import { createReadingChat } from './fixtures/personal-workspace.js';
 import {
   navigationAction,
@@ -14,6 +14,56 @@ import {
   selectSettingsSection,
   visibleNavigation,
 } from './ui-navigation.js';
+
+test('variable drafts flag concurrent edits and retain the original revision across reloads', async ({
+  page,
+  request,
+}) => {
+  const chat = await (await postFixtureChat(request, { data: { title: '변수 동시 편집' } })).json();
+  const path = `/api/chats/${chat.id}/variables`;
+  const initial = await (await request.put(path, { data: { set: { name: 'Mira' } } })).json();
+  await page.goto('/?chat=' + chat.id);
+  const open = async () => {
+    await openChatSettings(page);
+    await selectChatSettingsSection(page, '채팅 변수');
+  };
+  await open();
+  const field = page.getByLabel('name 문자열 값', { exact: true });
+  const save = page.getByRole('button', { name: '채팅 변수 저장', exact: true });
+  await field.fill('Lina');
+  // The other editor saves a different key between the browser read and write.
+  await page.route('**' + path, async (route) => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    const other = await request.put(path, { data: { set: { mood: 'happy' } } });
+    expect(other.ok()).toBe(true);
+    await route.continue();
+  });
+  const rejected = page.waitForResponse(
+    (r) => r.url().endsWith(path) && r.request().method() === 'PUT'
+  );
+  await save.click();
+  const response = await rejected;
+  expect(response.request().postDataJSON()).toMatchObject({
+    expectedRevision: initial.revision,
+    values: { name: 'Lina' },
+  });
+  expect(response.status()).toBe(409);
+  const conflict = page
+    .getByRole('alert')
+    .filter({ hasText: '입력하는 동안 채팅 변수가 바뀌었어요.' });
+  await expect(conflict).toBeVisible();
+  await expect(save).toBeDisabled();
+  await page.reload();
+  await open();
+  await expect(field).toHaveValue('Lina');
+  await expect(conflict).toBeVisible();
+  await conflict.getByText('현재 서버 값 확인').click();
+  await expect(conflict.getByText(/happy/)).toBeVisible();
+  await expect(save).toBeDisabled();
+  await page.getByRole('button', { name: '서버 값으로 되돌리기' }).click();
+  await expect(field).toHaveValue('Mira');
+  await expect(page.getByLabel('mood 문자열 값')).toHaveValue('happy');
+});
 
 test('an uncertain backup can retry with the same request or immediately pick another file', async ({
   page,

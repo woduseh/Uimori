@@ -77,7 +77,8 @@ Uimori는 개인 창작자가 한 번 만든 원고, 서사 그래프, 네이티
 
 ### 2. 1.x 호환 별칭 · 스키마 · 마이그레이션 어댑터
 
-- **모델 연결 테스트의 구 작업 테이블** `provider_connection_tests`는 1.x DB 호환을 위해 빈 테이블로 남기고 v2.0에서 제거해요. 서버는 기동 시 구 작업 행과 실행 중 중복 방지 인덱스를 정리해요. 사용량은 계속 `attempts`에 기록해요.
+- **수동 자료 체크포인트**의 신규 생성과 MCP 도구 제공을 종료했어요. 기존 저장본(`app_metadata`의 `resource-checkpoint:*`)과 참조 자산은 `1.x` 동안 보존하고 `v2.0`에서 일괄 정리해요.
+- **모델 연결 테스트의 구 작업 테이블** `provider_connection_tests`는 1.x DB 호환을 위해 빈 테이블로 남기고 v2.0에서 제거해요. 서버는 기동 시 구 작업 행과 실행 중 중복 방지 인덱스를 한 트랜잭션에서 정리해요. 사용량은 계속 `attempts`에 기록해요.
 - **분리된 경량 보조 모델 슬롯 별칭 (`titleModel` · `contextModel` · `scriptModel`, MCP `global.titleModel` · `global.contextModel` · `global.scriptModel`, 스냅샷 `profile.contextModel` · `profile.scriptModel`)**:
   - 기존 세 역할은 단일 **보조 모델**(`auxiliaryModel`, `global.auxiliaryModel`)으로 통합되었고, 채팅 제목 자동 생성 여부는 `newChat.autoTitle` 토글로 분리됐어요.
   - `1.x`에서는 시작 시 자동 이관(`scriptModel ?? contextModel ?? titleModel → auxiliaryModel`; 기존에 `titleModel`만 비어 있던 작업실은 `autoTitle: false`로 보존)과 구 API·MCP 쓰기 별칭 및 기존 실행 스냅샷 읽기 호환을 유지하며, `v2.0`에서 구 별칭을 제거할 예정이에요.

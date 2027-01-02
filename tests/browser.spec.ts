@@ -2221,6 +2221,22 @@ test('chat refusal retries save one choice and an existing partial policy can on
   const inherited = await save('기본값');
   expect(inherited.autoRefusalRetryEnabled).toBeUndefined();
   expect(inherited.autoRefusalMaxRetries).toBeUndefined();
+  const partial = await request.patch(url, {
+    data: { ...inherited, autoRefusalMaxRetries: 5 },
+  });
+  expect(partial.ok()).toBeTruthy();
+  await page.reload();
+  await openChatSettings(page);
+  await selectChatSettingsSection(page, '생성 설정');
+  await dialog.getByText('고급 실행 설정', { exact: true }).click();
+  await expect(retry).toHaveValue('partial');
+  expect(await save('5회')).toMatchObject({
+    autoRefusalRetryEnabled: true,
+    autoRefusalMaxRetries: 5,
+  });
+  const reset = await save('기본값');
+  expect(reset.autoRefusalRetryEnabled).toBeUndefined();
+  expect(reset.autoRefusalMaxRetries).toBeUndefined();
 });
 
 test('settings item search via the palette keeps the target in view while defaults load', async ({

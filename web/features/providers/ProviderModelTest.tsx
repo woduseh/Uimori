@@ -16,14 +16,13 @@ import { CloseIcon } from '../../ui/ui-icons.js';
 import './ProviderModelTest.css';
 
 type TestDisplay = {
+  revision: number;
   pending: boolean;
   cancelled?: boolean;
   result?: ProviderTestStatus;
   error?: string;
   rejected?: boolean;
 };
-export const testKey = (model: Pick<ModelPreset, 'id' | 'revision'>) =>
-  `${model.id}@${model.revision}`;
 export function useProviderModelTests() {
   const [records, setRecords] = useState<Record<string, TestDisplay>>({});
   const controllers = useRef(new Map<string, AbortController>());
@@ -34,48 +33,49 @@ export function useProviderModelTests() {
     },
     []
   );
-  function save(key: string, value: TestDisplay) {
-    setRecords((previous) => ({ ...previous, [key]: value }));
-  }
   async function start(model: ModelPreset) {
-    const key = testKey(model);
-    if (controllers.current.has(key)) return;
+    const { id, revision } = model;
+    if (controllers.current.has(id)) return;
+    function save(value: Omit<TestDisplay, 'revision'>) {
+      setRecords((previous) => ({ ...previous, [id]: { ...value, revision } }));
+    }
     const controller = new AbortController();
-    controllers.current.set(key, controller);
-    save(key, { pending: true });
+    controllers.current.set(id, controller);
+    save({ pending: true });
     try {
       const result = await callEndpoint(
         providerEndpoints.startModelTest,
-        { id: model.id, expectedRevision: model.revision },
+        { id, expectedRevision: revision },
         controller.signal
       );
       if (controller.signal.aborted) return;
-      if (result.modelId !== model.id || result.modelRevision !== model.revision) {
+      if (result.modelId !== id || result.modelRevision !== revision) {
         throw new UiError(
           '응답 테스트 이후 모델 설정이 바뀌었어요. 현재 설정으로 다시 테스트해 주세요.'
         );
       }
-      save(key, { pending: false, result });
+      save({ pending: false, result });
     } catch (error) {
       if (!controller.signal.aborted)
-        save(key, {
+        save({
           pending: false,
           error: toUiMessage(error, '응답 테스트 결과를 확인하지 못했어요.'),
           rejected: definiteRejection(error),
         });
     } finally {
-      controllers.current.delete(key);
+      if (controllers.current.get(id) === controller) {
+        controllers.current.delete(id);
+        if (controller.signal.aborted) save({ pending: false, cancelled: true });
+      }
     }
   }
   function dismiss(model: ModelPreset) {
-    const key = testKey(model);
-    const controller = controllers.current.get(key);
+    const controller = controllers.current.get(model.id);
     if (controller) {
       controller.abort();
-      save(key, { pending: false, cancelled: true });
       return;
     }
-    setRecords(({ [key]: _removed, ...rest }) => rest);
+    setRecords(({ [model.id]: _removed, ...rest }) => rest);
   }
   return { records, start, dismiss };
 }
@@ -105,7 +105,7 @@ type TestProps = {
 };
 
 export function ProviderModelTestActions({ model, records, available, busy, onStart }: TestProps) {
-  const record = records[testKey(model)];
+  const record = records[model.id];
   const unavailable = available ? undefined : '모델과 프로바이더를 활성화해 주세요.';
   return (
     <button
@@ -145,9 +145,9 @@ export function ProviderModelTest({
   records: Record<string, TestDisplay>;
   onDismiss: (model: ModelPreset) => void;
 }) {
-  const record = records[testKey(model)];
+  const record = records[model.id];
   const result = record?.result;
-  if (!record) return null;
+  if (!record || (!record.pending && record.revision !== model.revision)) return null;
   const pending = record.pending;
   const judgmentScore = result ? judgmentTestScore(result) : null;
   return (

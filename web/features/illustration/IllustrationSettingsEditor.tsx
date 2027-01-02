@@ -232,14 +232,16 @@ function IllustrationEnvironmentEditor({
   );
   // Fixed plans omit minTargets. Preserve that contract until the user edits the range.
   const minimum = draft.automaticCountMode === 'fixed' ? 0 : draft.automaticMinTargets;
-  const valid =
-    validCutLimit(draft.maxPerSource) &&
+  const validAutomaticRange =
     validCutLimit(draft.automaticMaxTargets) &&
     (draft.automaticMaxTargets <= draft.maxPerSource ||
       draft.automaticMaxTargets === saved?.automaticMaxTargets) &&
     Number.isInteger(draft.automaticMinTargets) &&
     draft.automaticMinTargets >= 0 &&
-    draft.automaticMinTargets <= draft.automaticMaxTargets &&
+    draft.automaticMinTargets <= draft.automaticMaxTargets;
+  const valid =
+    validCutLimit(draft.maxPerSource) &&
+    validAutomaticRange &&
     Number.isInteger(draft.maxAutoRetries) &&
     draft.maxAutoRetries >= 0 &&
     draft.maxAutoRetries <= 5 &&
@@ -549,7 +551,27 @@ function IllustrationEnvironmentEditor({
               <Switch
                 aria-label={'응답 완료 후 자동 삽화 생성'}
                 checked={draft.automatic}
-                onChange={(event) => change({ ...draft, automatic: event.target.checked })}
+                onChange={(event) => {
+                  const automatic = event.target.checked;
+                  if (automatic || validAutomaticRange || !saved) {
+                    change({ ...draft, automatic });
+                    return;
+                  }
+                  // An incomplete range cannot be fixed while its inputs are hidden.
+                  change({
+                    ...draft,
+                    automatic,
+                    automaticCountMode: saved.automaticCountMode,
+                    automaticMinTargets: clampToCutLimit(
+                      saved.automaticMinTargets,
+                      draft.maxPerSource
+                    ),
+                    automaticMaxTargets: clampToCutLimit(
+                      saved.automaticMaxTargets,
+                      draft.maxPerSource
+                    ),
+                  });
+                }}
               />
             </span>
           </label>

@@ -54,8 +54,10 @@ function readParkedText(raw: string | null): string | null {
   const value = tryParseJson(raw, null) as { text?: unknown; translationOriginal?: unknown } | null;
   // Older tabs also parked the author's draft before input translation.
   const original = value?.translationOriginal;
-  if (typeof original === 'string' && original.trim()) return original;
-  return typeof value?.text === 'string' && value.text.trim() ? value.text : null;
+  const text = typeof value?.text === 'string' && value.text.trim() ? value.text : null;
+  if (typeof original !== 'string' || !original.trim()) return text;
+  if (!text || text === original) return original;
+  return `[번역 전 원문]\n${original}\n\n[예약한 문장]\n${text}`;
 }
 
 function parkQueue(chatId: string, text: string): boolean {
