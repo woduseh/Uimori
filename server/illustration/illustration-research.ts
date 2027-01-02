@@ -1,8 +1,12 @@
+import type { NativeWorkContent } from '../../core/content-model.js';
 import type { HelperReadFit } from '../helper/helper-read-fit.js';
 import type { IllustrationJobInput } from '../../core/illustration.js';
+import type { VisibleNarrativeContext } from '../../core/narrative-visibility.js';
 import type { LegacyRisuContent } from '../../core/product.js';
+import type { AttachmentPackage, RisuLoreProjection } from '../../core/risu-content.js';
 import type { Json, ProviderTool } from '../../core/transport.js';
 import type { RunSnapshot } from '../../core/types.js';
+import { isVisibilityRuleAllowed } from '../../core/visibility-rule.js';
 import { readResourceDocumentSlice } from '../helper/helper-resource-reading.js';
 import { fields, number, text } from '../request-validation.js';
 import { KNOWLEDGE_ITEM_TOKENS } from '../../core/writer-tools.js';
@@ -10,6 +14,81 @@ import { countTextTokens } from '../../core/text-tokens.js';
 import { excerptScene, ILLUSTRATION_EXCERPT_TOKENS } from '../../core/illustration.js';
 import { encodeJsonPointerSegment } from '../../core/json-pointer.js';
 import { nativeRisuLore, nativeRisuSources } from '../../core/risu-native.js';
+
+type NativeWorkIllustrationSource = Pick<
+  NativeWorkContent,
+  'id' | 'revision' | 'title' | 'description' | 'work'
+>;
+
+export function buildNativeWorkIllustrationBody(
+  nativeWork: Pick<NativeWorkIllustrationSource, 'work'>
+): string {
+  const parts = [nativeWork.work.premiseMd.trim(), nativeWork.work.worldMd.trim()].filter(Boolean);
+  for (const doc of nativeWork.work.documents ?? []) {
+    if (doc.mode !== 'canon') continue;
+    if (doc.visibility && doc.visibility.kind !== 'public') continue;
+    const body = doc.textMd.trim();
+    if (!body) continue;
+    parts.push(`## ${doc.title}\n${body}`);
+  }
+  return parts.join('\n\n');
+}
+
+export function buildNativeWorkIllustrationResearchPackage(
+  nativeWork: NativeWorkIllustrationSource,
+  visible?: VisibleNarrativeContext
+): AttachmentPackage {
+  const truthVisibleSet = new Set(visible?.truthVisibleEpistemicIds ?? []);
+  const lore: RisuLoreProjection[] = [];
+
+  for (const entity of visible?.entities ?? []) {
+    const sections = [
+      entity.summaryMd.trim(),
+      entity.sceneBriefMd.trim(),
+      entity.canonDetailMd.trim(),
+      entity.projection.illustration?.appearanceMd?.trim()
+        ? `Appearance: ${entity.projection.illustration.appearanceMd.trim()}`
+        : '',
+    ].filter(Boolean);
+    if (!sections.length) continue;
+    lore.push({
+      id: `entity:${entity.slug}`,
+      title: `${entity.name} (${entity.kind})`,
+      description: entity.summaryMd.trim(),
+      text: sections.join('\n\n'),
+      loading: 'discoverable',
+    });
+  }
+
+  for (const doc of nativeWork.work.documents ?? []) {
+    const body = doc.textMd.trim();
+    if (!body) continue;
+    if (doc.visibility && doc.visibility.kind !== 'public') {
+      if (!visible) continue;
+      if (!isVisibilityRuleAllowed(doc.visibility, visible.scope, truthVisibleSet)) continue;
+    }
+    lore.push({
+      id: `doc:${doc.id}`,
+      title: doc.title,
+      description: doc.summary ?? '',
+      text: body,
+      loading: doc.mode === 'canon' ? 'pinned' : 'discoverable',
+    });
+  }
+
+  const baseBody = [nativeWork.work.premiseMd.trim(), nativeWork.work.worldMd.trim()]
+    .filter(Boolean)
+    .join('\n\n');
+  return {
+    version: 2,
+    id: nativeWork.id,
+    revision: nativeWork.revision,
+    title: nativeWork.title,
+    description: nativeWork.description,
+    body: baseBody || buildNativeWorkIllustrationBody(nativeWork),
+    lore,
+  };
+}
 
 const paging = {
   offset: { type: 'integer', minimum: 0 },
@@ -89,7 +168,7 @@ export function illustrationResearch(
         loading: 'pinned',
         relatedIds: [],
         package: item,
-      } as Omit<LegacyRisuContent, 'id' | 'revision'>,
+      } as Omit<LegacyRisuContent, 'id' | 'revision'> & { package: AttachmentPackage },
     }));
   const prior = (input.research?.prior ?? []).map((item) => ({
     id: `illustration:${item.id}`,
@@ -126,7 +205,7 @@ export function illustrationResearch(
     const inline =
       (role === 'bot' || role === 'persona') &&
       countTextTokens(appearance.map((item) => item.text).join('\n')) <= KNOWLEDGE_ITEM_TOKENS;
-    const lore = native ? nativeRisuLore(native).length : 0;
+    const lore = native ? nativeRisuLore(native).length : model.package.lore.length;
     return {
       id,
       revision,
@@ -140,7 +219,9 @@ export function illustrationResearch(
         ),
         ...(native && lore
           ? [{ path: `/package/nativeRisu${nativeRisuSources(native).lore.path}`, entries: lore }]
-          : []),
+          : !native && lore
+            ? [{ path: '/package/lore', entries: lore }]
+            : []),
       ],
     };
   });
@@ -201,7 +282,11 @@ export function illustrationResearch(
       }
     };
     for (const document of documents) {
-      walk(document.id, document.model.package.nativeRisu, '/package/nativeRisu');
+      if (document.model.package.nativeRisu) {
+        walk(document.id, document.model.package.nativeRisu, '/package/nativeRisu');
+      } else if (document.model.package.lore.length) {
+        walk(document.id, document.model.package.lore, '/package/lore');
+      }
       walk(document.id, document.model.text, '/text');
       walk(document.id, document.model.description, '/description');
     }

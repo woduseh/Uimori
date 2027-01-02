@@ -58,6 +58,7 @@ export type EntityIllustrationProjection = {
   appearanceMd?: string;
   gender?: string;
   referenceImageId?: string;
+  referenceCrop?: IllustrationCropRect;
   outfits?: EntityIllustrationOutfit[];
   activeOutfitId?: string;
 };
@@ -379,7 +380,7 @@ export function validateEntityProjectionConfig(value: unknown): EntityProjection
   if (raw.illustration !== undefined) {
     const ill = plainObject(
       raw.illustration,
-      ['appearanceMd', 'gender', 'referenceImageId', 'outfits', 'activeOutfitId'],
+      ['appearanceMd', 'gender', 'referenceImageId', 'referenceCrop', 'outfits', 'activeOutfitId'],
       'NARRATIVE_PROJECTION_ILLUSTRATION'
     );
     const next: EntityIllustrationProjection = {};
@@ -393,6 +394,13 @@ export function validateEntityProjectionConfig(value: unknown): EntityProjection
       ill.referenceImageId !== undefined
         ? validateNarrativeId(ill.referenceImageId, 'NARRATIVE_PROJECTION_REF_IMAGE')
         : undefined;
+    let referenceCrop: IllustrationCropRect | undefined;
+    if (ill.referenceCrop !== undefined) {
+      if (!isValidIllustrationCropRect(ill.referenceCrop)) {
+        fail('NARRATIVE_PROJECTION_REF_CROP');
+      }
+      referenceCrop = normalizeIllustrationCropRect(ill.referenceCrop);
+    }
     let outfits: EntityIllustrationOutfit[] | undefined;
     if (ill.outfits !== undefined) {
       if (!Array.isArray(ill.outfits) || ill.outfits.length > 50)
@@ -438,6 +446,9 @@ export function validateEntityProjectionConfig(value: unknown): EntityProjection
     if (appearanceMd !== undefined) next.appearanceMd = appearanceMd;
     if (gender !== undefined) next.gender = gender;
     if (referenceImageId !== undefined) next.referenceImageId = referenceImageId;
+    if (referenceImageId !== undefined && referenceCrop !== undefined) {
+      next.referenceCrop = referenceCrop;
+    }
     if (outfits !== undefined) next.outfits = outfits;
     if (activeOutfitId !== undefined) next.activeOutfitId = activeOutfitId;
     out.illustration = next;
@@ -493,6 +504,7 @@ export function pruneProjectionMissingImages(
     const nextIll: EntityIllustrationProjection = { ...next.illustration };
     if (nextIll.referenceImageId !== undefined && !validImageIds.has(nextIll.referenceImageId)) {
       delete nextIll.referenceImageId;
+      delete nextIll.referenceCrop;
       illChanged = true;
     }
     if (nextIll.outfits !== undefined) {

@@ -27,11 +27,13 @@ import {
   type ProviderRequest,
   transportConnection,
 } from '../../core/transport.js';
+import { isVisibilityRuleAllowed } from '../../core/visibility-rule.js';
 import { AppError } from '../app-errors.js';
 import { resolvePackageProfile } from '../library/package-features.js';
 import { promptWorkspace } from '../library/prompt-workspace.js';
 import { uncertainAttemptResult } from '../providers/usage-accounting.js';
 import { HttpError } from '../request-validation.js';
+import { resolveVisibleContextForChat } from '../story/narrative-context.js';
 import type { Store } from '../store.js';
 
 type Options = Pick<ProviderExecutionOptions, 'resolveCredential' | 'executeCodex'> & {
@@ -115,6 +117,139 @@ export function sanitizeExtractedIllustrationProfiles(raw: string): Illustration
   return profiles;
 }
 
+export type IllustrationExtractorSource = {
+  role: 'bot' | 'persona';
+  title: string;
+  description: string;
+  personality: string;
+  loreSnippet: string;
+};
+
+export function collectIllustrationExtractorSources(
+  store: Store,
+  chatId: string
+): IllustrationExtractorSource[] {
+  const resolved = resolvePackageProfile(store.product, store.profiles.get(chatId));
+  let remainingChars = 120_000;
+  const takeChars = (value: string, max: number) => {
+    const budget = Math.max(0, Math.min(max, remainingChars));
+    const sliced = value.slice(0, budget);
+    remainingChars -= sliced.length;
+    return sliced;
+  };
+  return (resolved.packageAttachments ?? []).flatMap((attachment) => {
+    if (attachment.role !== 'bot' && attachment.role !== 'persona') return [];
+    const pkg = resolved.packages?.find(
+      (item) => item.id === attachment.id && item.revision === attachment.revision
+    );
+    if (!pkg) {
+      const nw = resolved.nativeWork;
+      if (
+        attachment.role !== 'bot' ||
+        !nw ||
+        nw.id !== attachment.id ||
+        nw.revision !== attachment.revision
+      ) {
+        return [];
+      }
+      const visibleCtx = resolveVisibleContextForChat(store, chatId, 'illustrator');
+      const truthVisibleSet = new Set(visibleCtx?.visible.truthVisibleEpistemicIds ?? []);
+      const description = takeChars(
+        [nw.work.premiseMd.trim(), nw.work.worldMd.trim()].filter(Boolean).join('\n\n') ||
+          nw.description,
+        40_000
+      );
+      const loreLines: string[] = [];
+      for (const entity of visibleCtx?.visible.entities ?? []) {
+        if (remainingChars <= 0) break;
+        const detail = [
+          entity.summaryMd.trim(),
+          entity.sceneBriefMd.trim(),
+          entity.canonDetailMd.trim(),
+          entity.projection.illustration?.appearanceMd?.trim(),
+        ]
+          .filter(Boolean)
+          .join(' / ');
+        if (!detail) continue;
+        const sliced = takeChars(`${entity.name} (${entity.kind}): ${detail}`, 4_000);
+        if (sliced) loreLines.push(sliced);
+      }
+      for (const doc of nw.work.documents ?? []) {
+        if (remainingChars <= 0) break;
+        const body = doc.textMd.trim();
+        if (!body) continue;
+        if (doc.visibility && doc.visibility.kind !== 'public') {
+          if (
+            !visibleCtx ||
+            !isVisibilityRuleAllowed(doc.visibility, visibleCtx.visible.scope, truthVisibleSet)
+          ) {
+            continue;
+          }
+        }
+        const sliced = takeChars(`${doc.title}: ${body}`, 4_000);
+        if (sliced) loreLines.push(sliced);
+      }
+      return [
+        {
+          role: attachment.role,
+          title: nw.title,
+          description,
+          personality: '',
+          loreSnippet: loreLines.join('\n'),
+        },
+      ];
+    }
+    if (!pkg.nativeRisu) {
+      const description = takeChars(String(pkg.body ?? pkg.description ?? ''), 40_000);
+      const loreLines: string[] = [];
+      for (const lore of pkg.lore) {
+        if (remainingChars <= 0) break;
+        const content = lore.text.trim();
+        if (!content) continue;
+        const sliced = takeChars(`${lore.title}: ${content}`, 4_000);
+        if (sliced) loreLines.push(sliced);
+      }
+      return [
+        {
+          role: attachment.role,
+          title: pkg.title,
+          description,
+          personality: '',
+          loreSnippet: loreLines.join('\n'),
+        },
+      ];
+    }
+    const card = pkg.nativeRisu.card as Record<string, unknown>;
+    const entries = Array.isArray(
+      (card.character_book as { entries?: unknown[] } | undefined)?.entries
+    )
+      ? ((card.character_book as { entries: unknown[] }).entries ?? [])
+      : [];
+    const description = takeChars(String(card.description ?? pkg.body ?? ''), 40_000);
+    const personality = takeChars(String(card.personality ?? ''), 12_000);
+    const loreLines: string[] = [];
+    for (const e of entries) {
+      if (remainingChars <= 0) break;
+      const r = e as { enabled?: boolean; comment?: string; name?: string; content?: string };
+      if (r.enabled === false) continue;
+      const content = String(r.content ?? '').trim();
+      if (!content) continue;
+      const line = `${r.comment || r.name || ''}: ${content}`;
+      const sliced = takeChars(line, 4_000);
+      if (sliced) loreLines.push(sliced);
+    }
+    return [
+      {
+        role: attachment.role,
+        title: pkg.title,
+        description,
+        personality,
+        loreSnippet: loreLines.join('\n'),
+      },
+    ];
+  });
+}
+
 export function illustrationProfileExtractorRoutes(
   app: FastifyInstance,
   store: Store,
@@ -132,69 +267,7 @@ export function illustrationProfileExtractorRoutes(
       if (!selected) throw new AppError(409, 'MODEL_REQUIRED', { role: 'auxiliary' });
       const model = store.product.modelSnapshot(selected.id, 'script');
 
-      const resolved = resolvePackageProfile(store.product, store.profiles.get(chatId));
-      let remainingChars = 120_000;
-      const takeChars = (value: string, max: number) => {
-        const budget = Math.max(0, Math.min(max, remainingChars));
-        const sliced = value.slice(0, budget);
-        remainingChars -= sliced.length;
-        return sliced;
-      };
-      const sources = (resolved.packageAttachments ?? []).flatMap((attachment) => {
-        if (attachment.role !== 'bot' && attachment.role !== 'persona') return [];
-        const pkg = resolved.packages?.find(
-          (item) => item.id === attachment.id && item.revision === attachment.revision
-        );
-        if (!pkg) return [];
-        if (!pkg.nativeRisu) {
-          const description = takeChars(String(pkg.body ?? pkg.description ?? ''), 40_000);
-          const loreLines: string[] = [];
-          for (const lore of pkg.lore) {
-            if (remainingChars <= 0) break;
-            const content = lore.text.trim();
-            if (!content) continue;
-            const sliced = takeChars(`${lore.title}: ${content}`, 4_000);
-            if (sliced) loreLines.push(sliced);
-          }
-          return [
-            {
-              role: attachment.role,
-              title: pkg.title,
-              description,
-              personality: '',
-              loreSnippet: loreLines.join('\n'),
-            },
-          ];
-        }
-        const card = pkg.nativeRisu.card as Record<string, unknown>;
-        const entries = Array.isArray(
-          (card.character_book as { entries?: unknown[] } | undefined)?.entries
-        )
-          ? ((card.character_book as { entries: unknown[] }).entries ?? [])
-          : [];
-        const description = takeChars(String(card.description ?? pkg.body ?? ''), 40_000);
-        const personality = takeChars(String(card.personality ?? ''), 12_000);
-        const loreLines: string[] = [];
-        for (const e of entries) {
-          if (remainingChars <= 0) break;
-          const r = e as { enabled?: boolean; comment?: string; name?: string; content?: string };
-          if (r.enabled === false) continue;
-          const content = String(r.content ?? '').trim();
-          if (!content) continue;
-          const line = `${r.comment || r.name || ''}: ${content}`;
-          const sliced = takeChars(line, 4_000);
-          if (sliced) loreLines.push(sliced);
-        }
-        return [
-          {
-            role: attachment.role,
-            title: pkg.title,
-            description,
-            personality,
-            loreSnippet: loreLines.join('\n'),
-          },
-        ];
-      });
+      const sources = collectIllustrationExtractorSources(store, chatId);
 
       const input: ProviderRequest = {
         role: 'script',

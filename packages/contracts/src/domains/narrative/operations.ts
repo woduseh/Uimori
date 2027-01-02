@@ -239,6 +239,7 @@ export const entityProjectionConfigSchema = z.strictObject({
       appearanceMd: z.string().max(16_000).optional(),
       gender: z.string().max(100).optional(),
       referenceImageId: safeId.optional(),
+      referenceCrop: cropRectSchema.optional(),
       outfits: z
         .array(
           z.strictObject({
@@ -270,6 +271,7 @@ const entityProjectionPatchSchema = entityProjectionConfigSchema.extend({
     .unwrap()
     .extend({
       referenceImageId: safeId.nullish(),
+      referenceCrop: cropRectSchema.nullish(),
       activeOutfitId: safeId.nullish(),
     })
     .optional(),

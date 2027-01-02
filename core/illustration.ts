@@ -393,7 +393,7 @@ export type IllustrationJobInput = {
   characterProfiles?: IllustrationCharacterProfile[];
   visualCanon?: { name: string; appearance: string }[];
   research?: {
-    packages?: import('./risu-content.js').RisuContent[];
+    packages?: import('./risu-content.js').AttachmentPackage[];
     attachments?: import('./risu-content.js').ContentAttachment[];
     packagesHash?: string;
     prior: { id: string; sourceHash: string; caption: string; prompt: string }[];

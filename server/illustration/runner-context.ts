@@ -32,7 +32,8 @@ import {
 import { visibleStoryHistory } from '../../core/narrative-visibility.js';
 import { novelAIEffectiveModel, novelAIIsMediumEffort } from '../../core/novelai-settings.js';
 import { modelTimeoutMs, type Connection, type ModelSnapshot } from '../../core/product.js';
-import type { ContentAttachment, RisuContent } from '../../core/risu-content.js';
+import type { AttachmentPackage, ContentAttachment } from '../../core/risu-content.js';
+import { buildNativeWorkIllustrationBody } from './illustration-research.js';
 import { sceneInContext } from '../../core/scene-context.js';
 import {
   executeProvider,
@@ -129,11 +130,14 @@ export function buildIllustrationScene(
 ): IllustrationScene {
   const body = (role: string) => {
     const ref = snapshot.profile?.packageAttachments?.find((item) => item.role === role);
-    return (
-      snapshot.profile?.packages?.find(
-        (item) => item.id === ref?.id && item.revision === ref?.revision
-      )?.body ?? null
-    );
+    const pkgBody = snapshot.profile?.packages?.find(
+      (item) => item.id === ref?.id && item.revision === ref?.revision
+    )?.body;
+    if (pkgBody) return pkgBody;
+    if (role === 'bot' && snapshot.profile?.nativeWork) {
+      return buildNativeWorkIllustrationBody(snapshot.profile.nativeWork) || null;
+    }
+    return null;
   };
   const sceneText = input.target ? illustrationTargetText(source, input.target) : source.text;
   const selectedLoreIds = new Set(
@@ -247,7 +251,7 @@ export function resolveResearchSnapshot(
     if (row) {
       try {
         const parsed = JSON.parse(String(row.value)) as {
-          packages?: RisuContent[];
+          packages?: AttachmentPackage[];
           attachments?: ContentAttachment[];
         };
         if (Array.isArray(parsed.packages)) {
