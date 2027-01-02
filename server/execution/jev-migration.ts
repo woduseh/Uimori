@@ -8,7 +8,9 @@ import {
 import { TYPESAFE_API_ENDPOINT, type Connection, type ModelPreset } from '../../core/product.js';
 import type { Store } from '../store.js';
 
+/** @deprecated Legacy standalone JEV settings key (auto-migrated to standard connections; v2.0 removal). */
 export const LEGACY_JEV_SETTINGS_KEY = 'jev-settings';
+/** @deprecated 1.x one-time JEV-to-connection migration marker (v2.0 removal). */
 export const LEGACY_JEV_MIGRATION_KEY = 'migration:jev-to-connection:v1';
 
 type LegacyJevMigrationReceipt = {
@@ -32,6 +34,7 @@ function readMigrationReceipt(db: DatabaseSync): LegacyJevMigrationReceipt | nul
   return null;
 }
 
+/** @deprecated 1.x helper for legacy migrated JEV connection receipt (v2.0 removal). */
 export function migratedJevConnectionId(db: DatabaseSync): string | null {
   return readMigrationReceipt(db)?.connectionId ?? null;
 }

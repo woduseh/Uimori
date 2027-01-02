@@ -1,5 +1,4 @@
 import { z } from 'zod/v4';
-import { defineOperation } from '../../endpoint.js';
 import { modelRefSchema } from '../prompts/operations.js';
 import { revision } from '../revision.js';
 import { WRITTEN_LANGUAGES } from './written-language.js';
@@ -21,11 +20,3 @@ export const saveAutoTranslationDefaultsInput = z.strictObject({
   refusalFallbackModel: modelRefSchema.nullable().optional(),
 });
 export type SaveAutoTranslationDefaults = z.infer<typeof saveAutoTranslationDefaultsInput>;
-
-export const translationOperations = {
-  readAutoTranslationDefaults: defineOperation(
-    'translation.readAutoTranslationDefaults',
-    z.strictObject({}),
-    autoTranslationDefaults
-  ),
-};

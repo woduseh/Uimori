@@ -42,6 +42,7 @@ export function resolveCanonicalOutfitValue(
   return matched ? matched.id : rawOutfit;
 }
 
+/** @deprecated 1.x compatibility helper for pruning legacy slug/name/alias outfit keys (v2.0 removal). */
 export function collectLegacyOutfitKeysForEntity(
   entity: OutfitResolvableEntity,
   existingKeys: readonly string[]
@@ -95,7 +96,7 @@ export function resolveOutfitMapForVisibleEntities(
     stateOutfitByEntity[exact.id] = outfit;
   }
 
-  // Pass 2: legacy slug/name/alias keys fill only entities not already resolved by canonical ID.
+  // @deprecated Pass 2 (1.x compat; v2.0 removal): legacy slug/name/alias keys fill only entities not resolved by canonical ID.
   for (const [rawEntityKey, outfit] of entries) {
     if (entityById.has(rawEntityKey)) continue;
     const matched = findEntityForOutfit(visibleEntities, rawEntityKey);

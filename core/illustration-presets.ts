@@ -621,6 +621,7 @@ export function parseIllustrationPresetFile(value: unknown): IllustrationPresetD
       'ILLUSTRATION_PRESET_GENERATOR_REQUIRED',
       'preset.generator: a version 2 file needs codex, comfyui or novelai.'
     );
+  // @deprecated v1 preset files (without `preset.generator`) are retained for 1.x import compatibility (v2.0 removal).
   return validateIllustrationPreset(
     file.version === 1 ? { ...preset, generator: undefined } : preset
   );

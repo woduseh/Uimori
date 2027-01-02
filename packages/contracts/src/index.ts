@@ -5,7 +5,6 @@ export * from './endpoint.js';
 export * from './domains/limits.js';
 export * from './domains/story-ui-styles.js';
 export * from './domains/translation/written-language.js';
-export * from './domains/translation/endpoints.js';
 export type * from './domains/translation/operations.js';
 export * from './domains/appearance/theme-vocabulary.js';
 export * from './domains/appearance/endpoints.js';
