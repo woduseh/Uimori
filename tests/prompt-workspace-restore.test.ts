@@ -34,17 +34,12 @@ function fixture() {
     current,
     save: (model: unknown) => call('save', { model }),
     undo: (expectedRevision?: number) => call('undo', { expectedRevision }),
-    checkpoint: async (): Promise<string> =>
-      (await call('checkpoint', { checkpointAction: 'create' })).checkpoint.id,
-    restore: (checkpointId: string, expectedRevision?: number) =>
-      call('checkpoint', { checkpointAction: 'restore', checkpointId, expectedRevision }),
   };
 }
 
 describe('prompt workspace resource restore', () => {
-  test('undo and checkpoint restore include translation policy and main judgment settings', async () => {
+  test('undo includes translation policy and main judgment settings', async () => {
     const f = fixture();
-    const checkpoint = await f.checkpoint();
     const original = {
       translationPolicy: f.current().translationPolicy,
       mainJudgmentEnabled: false,
@@ -57,21 +52,14 @@ describe('prompt workspace resource restore', () => {
     };
     expect(await f.save(changes)).toMatchObject({ revision: 2 });
     expect(f.current()).toMatchObject(changes);
-    expect(await f.restore(checkpoint, 1)).toMatchObject({ code: 'REVISION_CONFLICT' });
     expect(await f.undo(1)).toMatchObject({ code: 'REVISION_CONFLICT' });
     expect(await f.undo()).toMatchObject({ revision: 3 });
     expect(f.current()).toMatchObject(original);
-    await f.save(changes);
-    expect(await f.restore(checkpoint)).toMatchObject({ revision: 5 });
-    expect(f.current()).toMatchObject(original);
-    await f.undo();
-    expect(f.current()).toMatchObject(changes);
   });
 
-  test('consecutive edits of the same preset can be undone or restored after restart', async () => {
+  test('consecutive edits of the same preset can be undone after restart', async () => {
     const f = fixture();
     const original = f.current().translation;
-    const checkpoint = await f.checkpoint();
     const translation = {
       title: '번역 1',
       program: { kind: 'native-translation-v1', version: 1, constitution: {}, direction: {} },
@@ -85,11 +73,6 @@ describe('prompt workspace resource restore', () => {
     expect(f.current().translation.title).toBe('번역 1');
     expect(await f.undo()).toMatchObject({ revision: 5 });
     expect(f.current().translation).toEqual({ ...original, presetRevision: 5 });
-    await f.save({ translation });
-    expect(await f.restore(checkpoint)).toMatchObject({ revision: 7 });
-    expect(f.current().translation).toEqual({ ...original, presetRevision: 7 });
-    expect(await f.undo()).toMatchObject({ revision: 8 });
-    expect(f.current().translation.title).toBe('번역 1');
   });
 
   test('restores saved defaults and explicit workspace overrides after removing a control', async () => {
@@ -127,7 +110,6 @@ describe('prompt workspace resource restore', () => {
 
   test('independent preset saves break the restore chain even across later workspace edits', async () => {
     const f = fixture();
-    const checkpoint = await f.checkpoint();
     const rename = (title: string) =>
       f.save({
         main: { ...f.current().main, title },
@@ -147,31 +129,11 @@ describe('prompt workspace resource restore', () => {
     );
     const independent = f.current();
     expect(await f.undo()).toMatchObject({ code: 'REVISION_CONFLICT' });
-    expect(await f.restore(checkpoint)).toMatchObject({ code: 'REVISION_CONFLICT' });
     expect(f.current()).toEqual(independent);
     await rename('작업공간 재편집');
     expect(await f.undo()).toMatchObject({ revision: independent.revision + 2 });
     expect(f.current().translation.title).toBe('독립 편집');
     expect(await f.undo()).toMatchObject({ code: 'RESOURCE_UNDO_UNAVAILABLE' });
-    expect(await f.restore(checkpoint)).toMatchObject({ code: 'REVISION_CONFLICT' });
     expect(f.current().translation.title).toBe('독립 편집');
-  });
-
-  test('checkpoint restoration cannot overwrite a different preset selected at the same revision', async () => {
-    const f = fixture();
-    const checkpoint = await f.checkpoint();
-    const replacement = f.store.product.promptPreset({
-      title: '새 프리셋',
-      role: 'main',
-      program: createEmptyNativeCreativeProgram(),
-    });
-    applyWorkspacePromptPreset(f.store, {
-      role: 'main',
-      presetId: replacement.id,
-      expectedRevision: f.current().revision,
-    });
-    expect(await f.restore(checkpoint)).toMatchObject({ code: 'REVISION_CONFLICT' });
-    expect(f.current().main.presetId).toBe(replacement.id);
-    expect(f.current().main.title).toBe('새 프리셋');
   });
 });

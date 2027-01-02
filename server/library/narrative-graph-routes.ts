@@ -43,8 +43,12 @@ export function narrativeGraphRoutes(
     operations.updateEntity,
     ({ id, entityId, ...patch }) => published(updateEntity(store, id, entityId, patch))
   );
-  registerEndpoint(app, endpoints.deleteEntity, operations.deleteEntity, ({ id, entityId }) =>
-    published(deleteEntity(store, id, entityId))
+  registerEndpoint(
+    app,
+    endpoints.deleteEntity,
+    operations.deleteEntity,
+    ({ id, entityId, expectedRevision }) =>
+      published(deleteEntity(store, id, entityId, expectedRevision))
   );
 
   registerEndpoint(app, endpoints.createRelation, operations.createRelation, ({ id, ...input }) =>
@@ -56,8 +60,12 @@ export function narrativeGraphRoutes(
     operations.updateRelation,
     ({ id, relationId, ...patch }) => published(updateRelation(store, id, relationId, patch))
   );
-  registerEndpoint(app, endpoints.deleteRelation, operations.deleteRelation, ({ id, relationId }) =>
-    published(deleteRelation(store, id, relationId))
+  registerEndpoint(
+    app,
+    endpoints.deleteRelation,
+    operations.deleteRelation,
+    ({ id, relationId, expectedRevision }) =>
+      published(deleteRelation(store, id, relationId, expectedRevision))
   );
 
   registerEndpoint(app, endpoints.createVoiceSeed, operations.createVoiceSeed, ({ id, ...input }) =>
@@ -69,8 +77,12 @@ export function narrativeGraphRoutes(
     operations.updateVoiceSeed,
     ({ id, seedId, ...patch }) => published(updateVoiceSeed(store, id, seedId, patch))
   );
-  registerEndpoint(app, endpoints.deleteVoiceSeed, operations.deleteVoiceSeed, ({ id, seedId }) =>
-    published(deleteVoiceSeed(store, id, seedId))
+  registerEndpoint(
+    app,
+    endpoints.deleteVoiceSeed,
+    operations.deleteVoiceSeed,
+    ({ id, seedId, expectedRevision }) =>
+      published(deleteVoiceSeed(store, id, seedId, expectedRevision))
   );
 
   registerEndpoint(app, endpoints.createEpistemic, operations.createEpistemic, ({ id, ...input }) =>
@@ -86,7 +98,8 @@ export function narrativeGraphRoutes(
     app,
     endpoints.deleteEpistemic,
     operations.deleteEpistemic,
-    ({ id, epistemicId }) => published(deleteEpistemic(store, id, epistemicId))
+    ({ id, epistemicId, expectedRevision }) =>
+      published(deleteEpistemic(store, id, epistemicId, expectedRevision))
   );
   registerEndpoint(
     app,
@@ -99,7 +112,7 @@ export function narrativeGraphRoutes(
     app,
     endpoints.deleteEpistemicHolder,
     operations.deleteEpistemicHolder,
-    ({ id, epistemicId, holderEntityId }) =>
-      published(deleteEpistemicHolder(store, id, epistemicId, holderEntityId))
+    ({ id, epistemicId, holderEntityId, expectedRevision }) =>
+      published(deleteEpistemicHolder(store, id, epistemicId, holderEntityId, expectedRevision))
   );
 }

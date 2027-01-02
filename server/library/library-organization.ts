@@ -11,7 +11,7 @@ import {
 } from '#contracts';
 import { libraryOperations } from '#contracts/operations';
 import { HttpError } from '../request-validation.js';
-import { AppError } from '../app-errors.js';
+import { AppError, assertRevision } from '../app-errors.js';
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Content } from '../../core/product.js';
@@ -24,13 +24,16 @@ export class LibraryOrganizationStore {
   constructor(store: Store) {
     this.store = store;
   }
-  snapshot(): LibraryOrganization {
+  private revision() {
     const state = this.store.db
       .prepare('SELECT revision FROM library_organization_state WHERE id=1')
       .get() as { revision: number } | undefined;
     if (!state) throw new HttpError(400, 'Missing library organization state');
+    return state.revision;
+  }
+  snapshot(): LibraryOrganization {
     return {
-      revision: state.revision,
+      revision: this.revision(),
       folders: this.store.db
         .prepare(
           'SELECT f.id,f.category,f.title,f.sort_position AS sortPosition,c.hash AS coverImageHash FROM library_folders f LEFT JOIN library_folder_covers c ON c.folder_id=f.id ORDER BY f.category,f.sort_position,f.id'
@@ -46,8 +49,9 @@ export class LibraryOrganizationStore {
   private bump() {
     this.store.db.exec('UPDATE library_organization_state SET revision=revision+1 WHERE id=1');
   }
-  private edit(action: () => void) {
+  private edit(expectedRevision: number | undefined, action: () => void) {
     return this.store.transaction(() => {
+      if (expectedRevision !== undefined) assertRevision(this.revision(), expectedRevision);
       action();
       this.bump();
       this.store.invalidated('resources');
@@ -73,8 +77,8 @@ export class LibraryOrganizationStore {
       throw new HttpError(409, 'Folder is outside this category');
     return folder;
   }
-  createFolder({ category: kind, title }: CreateLibraryFolder) {
-    return this.edit(() => {
+  createFolder({ category: kind, title, expectedRevision }: CreateLibraryFolder) {
+    return this.edit(expectedRevision, () => {
       const count = this.snapshot().folders.filter((folder) => folder.category === kind).length;
       this.store.db
         .prepare('INSERT INTO library_folders VALUES(?,?,?,?)')
@@ -97,8 +101,8 @@ export class LibraryOrganizationStore {
     this.store.db.prepare('INSERT INTO library_folder_covers VALUES(?,?)').run(id, hash);
   }
   updateFolder(input: UpdateLibraryFolder, expectedCategory?: LibraryCategory) {
-    const { id, title, coverImageHash, beforeFolderId: anchor } = input;
-    return this.edit(() => {
+    const { id, title, expectedRevision, coverImageHash, beforeFolderId: anchor } = input;
+    return this.edit(expectedRevision, () => {
       const folder = this.folder(id, expectedCategory);
       if (title !== undefined)
         this.store.db.prepare('UPDATE library_folders SET title=? WHERE id=?').run(title, id);
@@ -122,8 +126,8 @@ export class LibraryOrganizationStore {
       update.run(index, id);
     });
   }
-  deleteFolder({ id }: DeleteLibraryFolder, expectedCategory?: LibraryCategory) {
-    return this.edit(() => {
+  deleteFolder({ id, expectedRevision }: DeleteLibraryFolder, expectedCategory?: LibraryCategory) {
+    return this.edit(expectedRevision, () => {
       const folder = this.folder(id, expectedCategory);
       this.clearCover(id);
       this.store.db
@@ -137,8 +141,8 @@ export class LibraryOrganizationStore {
       );
     });
   }
-  move({ items, category: destination, folderId }: MoveLibraryItems) {
-    return this.edit(() => {
+  move({ items, category: destination, folderId, expectedRevision }: MoveLibraryItems) {
+    return this.edit(expectedRevision, () => {
       if (folderId !== null && this.folder(folderId).category !== destination)
         throw new HttpError(400, 'Destination folder belongs to another category');
       for (const item of items)

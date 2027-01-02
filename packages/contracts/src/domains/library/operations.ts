@@ -50,9 +50,11 @@ export const libraryOrganization = z.strictObject({
 });
 export type LibraryOrganization = z.infer<typeof libraryOrganization>;
 
+const organizationEdit = { expectedRevision: revision.optional() };
 const folderTitle = nonBlank(200).transform((title) => title.trim());
 
 export const createLibraryFolderInput = z.strictObject({
+  ...organizationEdit,
   category: libraryCategory,
   title: folderTitle,
 });
@@ -60,6 +62,7 @@ export type CreateLibraryFolder = z.infer<typeof createLibraryFolderInput>;
 
 export const updateLibraryFolderInput = z
   .strictObject({
+    ...organizationEdit,
     id,
     title: folderTitle.optional(),
     beforeFolderId: id.nullable().optional(),
@@ -74,10 +77,10 @@ export const updateLibraryFolderInput = z
   );
 export type UpdateLibraryFolder = z.infer<typeof updateLibraryFolderInput>;
 
-export const deleteLibraryFolderInput = z.strictObject({ id });
+export const deleteLibraryFolderInput = z.strictObject({ id, ...organizationEdit });
 export type DeleteLibraryFolder = z.infer<typeof deleteLibraryFolderInput>;
 
-const moveTarget = { folderId: id.nullable() };
+const moveTarget = { ...organizationEdit, folderId: id.nullable() };
 const distinctItems = <T extends { id: string }>(items: z.ZodType<T>) =>
   z
     .array(items)

@@ -13,7 +13,7 @@ import {
   type WorkField,
   type WorkValues,
 } from '../../core/work-fields.js';
-import { AppError, validationAppError } from '../app-errors.js';
+import { AppError, assertRevision, validationAppError } from '../app-errors.js';
 import { independentTextMedia } from './chat-media.js';
 import { registerEndpoint } from '../endpoint.js';
 import { resolveFlashbackReadScope } from '../execution/flashback-scope.js';
@@ -125,9 +125,7 @@ export function updateChatWorkControls(
     ensureSceneCheckpointInTransaction(store, chatId, targetKey);
     const existing = readSceneCheckpoint(store, chatId, targetKey);
     const currentRevision = existing?.workControlsRevision ?? 0;
-    if (input.expectedRevision !== undefined && currentRevision !== input.expectedRevision) {
-      throw new AppError(409, 'REVISION_CONFLICT');
-    }
+    assertRevision(currentRevision, input.expectedRevision);
 
     let normalized: WorkValues;
     try {

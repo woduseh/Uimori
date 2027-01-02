@@ -750,7 +750,7 @@ export function EntityDetailPanel({
 
             <EntityVoiceSection
               ref={voiceSectionRef}
-              key={draft.id ?? '__new__'}
+              key={`voice:${draft.id ?? '__new__'}`}
               contentId={contentId}
               entityId={currentEntity?.id ?? null}
               voiceProfile={draft.voiceProfile}
@@ -770,7 +770,7 @@ export function EntityDetailPanel({
             />
 
             <EntityProjectionSection
-              key={draft.id ?? '__new__'}
+              key={`projection:${draft.id ?? '__new__'}`}
               slug={draft.slug}
               projection={draft.projection}
               images={images}

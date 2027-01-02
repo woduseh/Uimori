@@ -185,6 +185,78 @@ function sendSse(response: import('node:http').ServerResponse, events: unknown[]
   response.end();
 }
 
+test('model test disconnect aborts one live request, releases the model and keeps only usage', async () => {
+  let disconnected = false;
+  const provider = await loopbackProvider((_request, response) => {
+    if (!disconnected) {
+      response.once('close', () => {
+        disconnected = true;
+      });
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.flushHeaders();
+      return;
+    }
+    sendSse(
+      response,
+      interactionEvents({
+        text: 'private test reply',
+        usage: { total_input_tokens: 5, total_output_tokens: 3 },
+      })
+    );
+  });
+  owned.push({ close: provider.close });
+  const { app, url } = await setupApp();
+  const { model } = await configureGeminiMain(url, provider.origin + '/v1beta');
+  const path = '/api/provider-management/models/' + model.id + '/test';
+  const attempts = () =>
+    app.store.db
+      .prepare(
+        "SELECT status,request,response,input_tokens,output_tokens FROM attempts WHERE usage_kind='connection-test' ORDER BY rowid"
+      )
+      .all();
+  await api(url, path, { expectedRevision: 999 }, 'POST', 409);
+  expect(attempts()).toEqual([]);
+  const controller = new AbortController();
+  const pending = fetch(url + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+    signal: controller.signal,
+  });
+  try {
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(1), { timeout: 5000 });
+    expect(attempts()).toMatchObject([{ status: 'running' }]);
+    expect(await api(url, path, {}, 'POST', 409)).toMatchObject({
+      code: 'CONNECTION_TEST_RUNNING',
+    });
+  } finally {
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  }
+  await vi.waitFor(
+    () => {
+      expect(disconnected).toBe(true);
+      expect(attempts()).toMatchObject([{ status: 'cancelled' }]);
+    },
+    { timeout: 5000 }
+  );
+  expect(await api(url, path, {})).toMatchObject({
+    status: 'completed',
+    text: 'private test reply',
+    usage: { inputTokens: 5, outputTokens: 3 },
+  });
+  expect(provider.requests).toHaveLength(2);
+  expect(attempts()).toMatchObject([
+    { status: 'cancelled' },
+    { status: 'completed', input_tokens: 5, output_tokens: 3 },
+  ]);
+  expect(JSON.stringify(attempts())).not.toMatch(
+    /private test reply|Reply with OK|synthetic-gemini-key/
+  );
+  expect(app.store.db.prepare('SELECT 1 FROM provider_connection_tests').get()).toBeUndefined();
+  expect(app.hasRoute({ method: 'GET', url: '/api/provider-management/tests/:id' })).toBe(false);
+});
+
 describe('sanitizePartialStoryText and canAcceptPartialRun', () => {
   test('strips unclosed story-ui, ruby, comment, CBS, tag, and surrogate tails while preserving prose and fenced examples', () => {
     expect(

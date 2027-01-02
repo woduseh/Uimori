@@ -6,13 +6,13 @@ import {
   type IllustrationPresetFolder,
   type IllustrationPresetPreferences,
 } from '../../core/illustration-presets.js';
-import { HelperToolError } from '../app-errors.js';
+import { assertRevision, HelperToolError } from '../app-errors.js';
 import { parseInput } from '../endpoint.js';
 import {
   illustrationPresetPreferences,
   updateIllustrationPresetOrganization,
 } from '../illustration/illustration-presets.js';
-import { HttpError, record } from '../request-validation.js';
+import { HttpError, number, record } from '../request-validation.js';
 import type { Store } from '../store.js';
 
 const illustrationPresetFolderId = nonBlank(100);
@@ -160,25 +160,36 @@ function organizeIllustrationPresetFolders(store: Store, action: unknown, rawBod
 }
 
 export function organizeHelperLibrary(store: Store, args: Record<string, unknown>) {
-  if (isIllustrationPresetCategory(args.body))
+  if (isIllustrationPresetCategory(args.body)) {
+    if (args.expectedRevision !== undefined)
+      assertRevision(
+        illustrationPresetPreferences(store).revision,
+        number(args.expectedRevision, 'revision', 0)
+      );
     return organizeIllustrationPresetFolders(store, args.action, args.body);
+  }
   const organization = store.libraryOrganization;
   if (args.action === 'read') {
     const preferences = illustrationPresetPreferences(store);
     return {
       ...organization.snapshot(),
       illustrationPresets: {
+        revision: preferences.revision,
         folders: preferences.folders,
         presetFolders: preferences.presetFolders,
       },
     };
   }
+  const input: Record<string, unknown> = {
+    ...record(args.body),
+    expectedRevision: args.expectedRevision,
+  };
   if (args.action === 'create-folder')
-    return organization.createFolder(parseInput(libraryOperations.createFolder.input, args.body));
+    return organization.createFolder(parseInput(libraryOperations.createFolder.input, input));
   if (args.action === 'move')
-    return organization.move(parseInput(libraryOperations.moveItems.input, args.body));
+    return organization.move(parseInput(libraryOperations.moveItems.input, input));
   if (args.action === 'update-folder' || args.action === 'delete-folder') {
-    const { folderId, category, ...body } = record(args.body);
+    const { folderId, category, ...body } = input;
     const expectedCategory = parseInput(libraryCategory, category);
     return args.action === 'delete-folder'
       ? organization.deleteFolder(

@@ -1,6 +1,6 @@
 import { patchHelperResource } from './helper-resource-editing.js';
 import { HelperToolError } from '../app-errors.js';
-import { HttpError, number, record, text } from '../request-validation.js';
+import { HttpError, optionalRevision, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
 
 type PatchItem = {
@@ -53,8 +53,7 @@ export function helperResourceBatchItems(rawItems: unknown): PatchItem[] {
         );
       kind = inputKind;
       id = text(item.id, 'id', 200);
-      const expectedRevision =
-        item.expectedRevision === undefined ? undefined : number(item.expectedRevision, 'revision');
+      const expectedRevision = optionalRevision(item.expectedRevision);
       if (item.dryRun !== undefined && typeof item.dryRun !== 'boolean') {
         throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'dryRun must be a boolean');
       }

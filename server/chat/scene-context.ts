@@ -68,7 +68,7 @@ export function updateSceneContext(store: Store, sourceId: string, value: unknow
   return store.transaction(() => {
     const source = store.sourceMetadata(sourceId);
     const current = readSceneContext(store.db, sourceId);
-    if (expectedRevision !== undefined) assertRevision(current.revision, expectedRevision);
+    assertRevision(current.revision, expectedRevision);
     const next: SceneContext = {
       revision: current.revision + 1,
       requestText: requestText === undefined ? current.requestText : requestText,

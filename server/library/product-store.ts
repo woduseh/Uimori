@@ -15,6 +15,7 @@ import {
   choice,
   fields,
   number,
+  optionalRevision,
   parse,
   record,
   text,
@@ -82,7 +83,7 @@ import {
   type LegacyRisuContent,
 } from '../../core/content-model.js';
 import { pruneEntityProjectionImagesInTransaction } from './narrative-graph-store.js';
-import { AppError, validationAppError } from '../app-errors.js';
+import { AppError, assertRevision, validationAppError } from '../app-errors.js';
 import { ValidationError } from '../../core/validation-error.js';
 
 export type ProductKindMap = {
@@ -246,13 +247,18 @@ export class ProductStore {
   isLive(kind: ProductKind, id: string): boolean {
     return this.liveRevision(kind, id) !== undefined;
   }
-  assertAvailable(kind: ProductKind, id: string): number {
+  assertAvailable(kind: ProductKind, id: string, expectedRevision?: number): number {
     const revision = this.liveRevision(kind, id);
     if (revision === undefined) throw new AppError(404, 'LIBRARY_ITEM_DELETED');
+    assertRevision(revision, expectedRevision);
     return revision;
   }
-  available<K extends ProductKind>(kind: K, id: string): ProductKindMap[K] {
-    this.assertAvailable(kind, id);
+  available<K extends ProductKind>(
+    kind: K,
+    id: string,
+    expectedRevision?: number
+  ): ProductKindMap[K] {
+    this.assertAvailable(kind, id, expectedRevision);
     return this.stored(kind, id);
   }
   reference<K extends ProductKind>(
@@ -292,8 +298,7 @@ export class ProductStore {
   }
   editable<K extends ProductKind>(kind: K, id: string, expected?: number): ProductKindMap[K] {
     const current = this.writable(kind, id);
-    if (expected !== undefined && current.revision !== expected)
-      throw new AppError(409, 'REVISION_CONFLICT');
+    assertRevision(current.revision, expected);
     return current;
   }
   save<K extends ProductKind>(
@@ -415,10 +420,7 @@ export class ProductStore {
   }
   validateContentDryRun(value: unknown, id?: string): void {
     const raw = record(value);
-    const expected =
-      id && raw.expectedRevision !== undefined
-        ? number(raw.expectedRevision, 'revision')
-        : undefined;
+    const expected = id ? optionalRevision(raw.expectedRevision) : undefined;
     const prior = id ? this.editable('content', id, expected) : null;
     assertContentFormat(prior, typeof raw.format === 'string' ? raw.format : undefined);
     const { body, prevalidatedNative } = prepareContentInput(this.store, value, id);
@@ -487,8 +489,8 @@ export class ProductStore {
     return this.store.transaction(() => {
       const workspace = promptWorkspace(this.store);
       const current = workspace[role];
-      const fromWorkspace = Object.hasOwn(b, 'workspaceRevision');
-      if (fromWorkspace && (Object.hasOwn(b, 'owner') || Object.hasOwn(b, 'expectedRevision')))
+      const fromWorkspace = b.owner === undefined;
+      if (b.workspaceRevision !== undefined && (!fromWorkspace || b.expectedRevision !== undefined))
         throw new HttpError(400, 'Choose one prompt combination source');
       const owner = fromWorkspace
         ? combinationOwner(current, role)
@@ -499,17 +501,11 @@ export class ProductStore {
           throw new HttpError(400, 'Prompt role mismatch');
         if (!fromWorkspace && current.presetId)
           throw new HttpError(400, 'Current prompt belongs to a preset');
-        const expected = fromWorkspace ? b.workspaceRevision : b.expectedRevision;
-        if (
-          expected !== undefined &&
-          workspace.revision !== number(expected, 'prompt workspace revision')
-        )
-          throw new AppError(409, 'REVISION_CONFLICT');
-      } else {
         const expected =
-          b.expectedRevision === undefined
-            ? undefined
-            : number(b.expectedRevision, 'prompt revision');
+          b.workspaceRevision === undefined ? b.expectedRevision : b.workspaceRevision;
+        assertRevision(workspace.revision, optionalRevision(expected, 'prompt workspace revision'));
+      } else {
+        const expected = optionalRevision(b.expectedRevision, 'prompt revision');
         const preset = this.editable('prompt-preset', owner.id, expected);
         if (preset.role !== role) throw new HttpError(400, 'Prompt role mismatch');
         program = preset.program;
@@ -557,8 +553,7 @@ export class ProductStore {
       throw error;
     }
     return {
-      expected:
-        id && b.expectedRevision !== undefined ? number(b.expectedRevision, 'revision') : undefined,
+      expected: id ? optionalRevision(b.expectedRevision) : undefined,
       preset: {
         title: text(b.title, 'title', 200),
         role,
@@ -602,8 +597,7 @@ export class ProductStore {
   prepareModel(value: unknown, id?: string, validationConnection?: Connection) {
     let b = record(value);
     fields(b, [...SAVED_MODEL_INPUT_KEYS, 'displayOrder', 'expectedRevision']);
-    const expectedRevision =
-      id && b.expectedRevision !== undefined ? number(b.expectedRevision, 'revision') : undefined;
+    const expectedRevision = id ? optionalRevision(b.expectedRevision) : undefined;
     const current = id ? this.editable('model', id, expectedRevision) : undefined;
     if (
       current &&
@@ -746,11 +740,11 @@ export class ProductStore {
   }
   private moveProviderSetting(kind: 'model' | 'connection', id: string, value: unknown) {
     const body = record(value);
-    fields(body, ['targetId', 'position', 'expectedOrder']);
+    fields(body, ['targetId', 'position', 'expectedOrder', 'expectedRevision']);
     const targetId = text(body.targetId, 'display order target', 100);
     const position = choice(body.position, ['before', 'after'], 'display order position');
     return this.store.transaction(() => {
-      const item = this.writable(kind, id);
+      const item = this.editable(kind, id, optionalRevision(body.expectedRevision));
       const group = this.all(kind)
         .filter(
           (candidate) =>
@@ -763,8 +757,9 @@ export class ProductStore {
             : compareModelDisplayOrder(a as ModelPreset, b as ModelPreset)
         );
       if (
-        !Array.isArray(body.expectedOrder) ||
-        JSON.stringify(body.expectedOrder) !== JSON.stringify(group.map((item) => item.id))
+        body.expectedOrder !== undefined &&
+        (!Array.isArray(body.expectedOrder) ||
+          JSON.stringify(body.expectedOrder) !== JSON.stringify(group.map((item) => item.id)))
       )
         throw new AppError(409, 'REVISION_CONFLICT');
       const index = group.findIndex((item) => item.id === id);

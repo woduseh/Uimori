@@ -7,7 +7,7 @@ import {
   type UserNotesSnapshot,
 } from '../../core/user-notes.js';
 import { sourceHash, type SourceScope } from '../../core/source-history.js';
-import { fields, HttpError, number, record, text } from '../request-validation.js';
+import { fields, HttpError, optionalRevision, record, text } from '../request-validation.js';
 import {
   captureSceneCheckpointInTransaction,
   readSceneCheckpoint,
@@ -17,7 +17,7 @@ import {
 } from '../chat/scene-tree.js';
 import type { RunSnapshot } from '../../core/types.js';
 import type { Store } from '../store.js';
-import { AppError } from '../app-errors.js';
+import { AppError, assertRevision } from '../app-errors.js';
 
 type Row = Record<string, any>;
 const notesHash = (notes: UserNote[]) =>
@@ -189,10 +189,7 @@ export class UserNotesStore {
       'kind',
       'origin',
     ]);
-    const expectedRevision =
-      body.expectedRevision === undefined
-        ? undefined
-        : number(body.expectedRevision, 'notes revision', 0);
+    const expectedRevision = optionalRevision(body.expectedRevision, 'notes revision');
     if (body.idempotencyKey !== undefined) text(body.idempotencyKey, 'request key', 120);
     if (body.retired !== undefined && body.retired !== true)
       throw new HttpError(400, 'Invalid note retirement');
@@ -210,8 +207,7 @@ export class UserNotesStore {
     if (body.retired && !replacesId) throw new HttpError(400, 'Retirement requires a note');
     return this.store.transaction(() => {
       const currentRevision = this.revision(chatId);
-      if (expectedRevision !== undefined && currentRevision !== expectedRevision)
-        throw new AppError(409, 'REVISION_CONFLICT');
+      assertRevision(currentRevision, expectedRevision);
       const chat = this.store.chat(chatId);
       if (
         body.expectedHeadRevision !== undefined &&

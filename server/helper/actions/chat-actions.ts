@@ -69,10 +69,13 @@ const chatManageSchema = z.strictObject({
   title: z.string().min(1).max(200).optional().describe('Title for create/rename/fork/bookmark.'),
   beforeChatId: itemId.optional(),
   pinned: z.boolean().optional(),
+  expectedProfileRevision: nonNegInt
+    .optional()
+    .describe('Optional profileRevision for profile_update.'),
   expectedRevision: nonNegInt
     .optional()
     .describe(
-      'Optional revision check (titleRevision for rename, profile revision for profile_update, bookmark revision for bookmark).'
+      'Optional revision check (titleRevision for rename, profile revision for profile_update, bookmark revision for bookmark, organizationRevision for move or defaults.revision for set-default-persona).'
     ),
   sourceId: itemId.optional().describe('Scene source ID for fork or bookmark.'),
   headRevision: itemId

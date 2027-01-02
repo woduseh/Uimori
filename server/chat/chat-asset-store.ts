@@ -139,7 +139,7 @@ export class ChatAssetStore {
   }: EndpointInput<typeof chatEndpoints.updateAsset>) {
     return this.store.transaction(() => {
       const current = this.writable(chatId, assetId);
-      if (expectedRevision !== undefined) assertRevision(current.revision, expectedRevision);
+      assertRevision(current.revision, expectedRevision);
       const next: Asset = {
         ...current,
         revision: current.revision + 1,

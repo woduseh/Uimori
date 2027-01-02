@@ -12,7 +12,6 @@ import { HELPER_ASSET_KINDS, prepareHelperAssetUploadBatch } from '../helper-ass
 import { commitHelperAssetUploads } from '../helper-asset-tools.js';
 import { deleteOrPruneHelperAsset } from '../helper-asset-removal.js';
 import {
-  checkpointHelperResource,
   cloneHelperResource,
   deleteHelperResource,
   listContents,
@@ -34,7 +33,6 @@ import {
   openObject,
   patchableResourceKindSchema,
   patchChangeSchema,
-  posInt,
   resourceKindSchema,
   strMap,
 } from './schema-primitives.js';
@@ -157,7 +155,7 @@ export const resourceReadTool: SingleToolDef<typeof resourceReadSchema> = {
 const resourcePatchItemSchema = z.strictObject({
   kind: patchableResourceKindSchema,
   id: z.string(),
-  expectedRevision: posInt.optional(),
+  expectedRevision: nonNegInt.optional(),
   dryRun: z.boolean().optional(),
   changes: z.array(patchChangeSchema).min(1),
 });
@@ -165,7 +163,7 @@ const resourcePatchItemSchema = z.strictObject({
 const resourcePatchSchema = z.strictObject({
   kind: patchableResourceKindSchema.optional(),
   id: z.string().optional(),
-  expectedRevision: posInt.optional(),
+  expectedRevision: nonNegInt.optional(),
   dryRun: z
     .boolean()
     .optional()
@@ -196,7 +194,11 @@ export const resourcePatchTool: SingleToolDef<typeof resourcePatchSchema> = {
         args.items.length > 0 &&
         args.items.every((item) => item.dryRun === true));
     if (Array.isArray(args.items)) {
-      const exec = () => patchHelperResources(ctx.store, args.items!, args.dryRun === true);
+      const items = args.items.map((item) => ({
+        expectedRevision: args.expectedRevision,
+        ...item,
+      }));
+      const exec = () => patchHelperResources(ctx.store, items, args.dryRun === true);
       return isDryRun ? exec() : ctx.runMutation(exec);
     }
     const exec = () => patchSingleResource(ctx.store, args);
@@ -208,7 +210,6 @@ const RESOURCE_SAVE_ACTIONS = [
   'save',
   'clone',
   'undo',
-  'checkpoint',
   'delete',
   'organize',
   'image_metadata',
@@ -270,7 +271,11 @@ const resourceSaveSchema = z.strictObject({
   kind: resourceKindSchema.optional(),
   id: z.string().optional().describe('Omit when creating.'),
   sourceId: itemId.optional(),
-  expectedRevision: nonNegInt.optional(),
+  expectedRevision: nonNegInt
+    .optional()
+    .describe(
+      'Optional revision of the resource or, for organize, the folder list. Omit to use the latest version.'
+    ),
   expectedSourceRevision: nonNegInt.optional(),
   syncNativeName: z.boolean().optional(),
   model: openObject
@@ -284,16 +289,6 @@ const resourceSaveSchema = z.strictObject({
       'For kind=content, omit graph fields or sections to preserve existing data; only supplied sections (entities, relations, voiceSeeds, epistemics) are replaced. Pass [] for any section you want to clear, or use resource_patch for item-level edits. Undo does not restore revoked next-turn reveal permissions.'
     ),
   title: z.string().optional(),
-  checkpointAction: z
-    .enum(['create', 'list', 'restore', 'delete'])
-    .optional()
-    .describe('Sub-action for action="checkpoint" (defaults to "list").'),
-  checkpointId: itemId.optional().describe('Checkpoint ID for action="checkpoint" restore/delete.'),
-  label: z
-    .string()
-    .max(120)
-    .optional()
-    .describe('Human-readable label for action="checkpoint" create.'),
   folderAction: z
     .enum(['read', 'create-folder', 'update-folder', 'delete-folder', 'move'])
     .optional(),
@@ -346,7 +341,7 @@ export const resourceSaveTool: MultiActionToolDef<
   kind: 'multi',
   name: 'resource_save',
   description:
-    'Save/create (including single-call NativeWork body + narrativeGraph + custom views), clone, undo, manage named resource checkpoints (create/list/restore/delete for multi-edit rollback), delete, organize folders, upload/attach/delete/prune work & theme assets (asset_upload_batch via filePath, uploadId, or base64), or update image metadata.',
+    'Save/create (including single-call NativeWork body + narrativeGraph + custom views), clone, undo up to 25 edits, delete, organize folders, upload/attach/delete/prune work & theme assets (asset_upload_batch via filePath, uploadId, or base64), or update image metadata.',
   schema: resourceSaveSchema,
   actionNames: RESOURCE_SAVE_ACTIONS,
   mcpExposed: true,
@@ -372,19 +367,6 @@ export const resourceSaveTool: MultiActionToolDef<
         return ctx.runMutation(() => undoHelperResource(ctx.store, rest));
       },
     },
-    checkpoint: {
-      effects: {
-        readOnly: (args) => args.checkpointAction === undefined || args.checkpointAction === 'list',
-        mcp: 'full',
-      },
-      handler: (args, ctx) => {
-        const rest = omitAction(args);
-        if (args.checkpointAction === undefined || args.checkpointAction === 'list') {
-          return checkpointHelperResource(ctx.store, rest);
-        }
-        return ctx.runMutation(() => checkpointHelperResource(ctx.store, rest));
-      },
-    },
     delete: {
       effects: {
         readOnly: false,
@@ -403,7 +385,7 @@ export const resourceSaveTool: MultiActionToolDef<
         mcp: 'full',
       },
       handler: (args, ctx) => {
-        const { action: _action, folderAction, body, ...extra } = args;
+        const { action: _action, folderAction, body, expectedRevision, ...extra } = args;
         const extraKeys = Object.keys(extra);
         if (extraKeys.length)
           throw new HelperToolError(
@@ -413,6 +395,7 @@ export const resourceSaveTool: MultiActionToolDef<
           );
         const orgArgs = {
           action: folderAction ?? 'read',
+          expectedRevision,
           ...(body !== undefined ? { body } : {}),
         };
         if (orgArgs.action === 'read') return organizeHelperLibrary(ctx.store, orgArgs);

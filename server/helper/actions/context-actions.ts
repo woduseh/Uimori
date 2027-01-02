@@ -14,7 +14,6 @@ import {
 } from '../../story/work-state-action-routes.js';
 import { undoWriterWriteback } from '../../story/writer-writeback.js';
 import { HelperToolError } from '../../app-errors.js';
-import { chatVariableView } from '../../chat/chat-variable-context.js';
 import { resolveWorkControlsAtRevision } from '../../chat/scene-tree.js';
 import { readChatWorkControls, updateChatWorkControls } from '../../chat/work-controls.js';
 import type { WorkValues } from '../../../core/work-fields.js';
@@ -50,7 +49,9 @@ const CONTEXT_NOTES_ACTIONS = [
 const contextNotesSchema = z.strictObject({
   action: z.enum(CONTEXT_NOTES_ACTIONS),
   chatId: itemId.optional(),
-  expectedRevision: nonNegInt.optional(),
+  expectedRevision: nonNegInt
+    .optional()
+    .describe('Optional revision of the notes, variables or work controls being edited.'),
   expectedHeadRevision: itemId.nullable().optional(),
   expectedFrameRevision: nonNegInt
     .optional()
@@ -205,21 +206,9 @@ export const contextNotesTool: MultiActionToolDef<
       effects: { readOnly: false, mcp: 'full', chatScoped: true },
       handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
-        const raw = omitChatAndAction(args);
-        const { set, unset, expectedRevision, expectedSourceHash, ...rest } = raw;
-        const result = ctx.runMutation(() => {
-          const currentView = chatVariableView(ctx.store, targetChat);
-          const normalized: Record<string, unknown> = {
-            ...rest,
-            expectedRevision:
-              expectedRevision !== undefined ? expectedRevision : currentView.revision,
-            expectedSourceHash:
-              expectedSourceHash !== undefined ? expectedSourceHash : currentView.sourceHash,
-            ...(set !== undefined ? { set } : {}),
-            ...(unset !== undefined ? { unset } : {}),
-          };
-          return updateHelperChatVariables(ctx.store, targetChat, normalized);
-        });
+        const result = ctx.runMutation(() =>
+          updateHelperChatVariables(ctx.store, targetChat, omitChatAndAction(args))
+        );
         if (result.changed) ctx.effects.chatChanged(targetChat);
         return result;
       },

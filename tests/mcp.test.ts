@@ -505,6 +505,126 @@ test('the refusal names the delete setting and its menu', () => {
   expect(MCP_SETTINGS_MENU).toBeTruthy();
 });
 
+test('MCP edits use the latest version unless an explicit resource, graph or settings guard conflicts', async () => {
+  const target = await app({ mcpToken });
+  const { store } = target;
+  const bot = store.product.content(fixtureBotInput('Harbor'));
+  const chat = store.createChat('Harbor', { botId: bot.id });
+  const stale = { isError: true, value: { code: 'REVISION_CONFLICT' } };
+  const patch = {
+    kind: 'content',
+    id: bot.id,
+    changes: [{ op: 'set', path: '/description', value: 'New harbor' }],
+  };
+  expect(await call(target, 'resource_patch', patch)).toMatchObject({ isError: false });
+  expect(
+    await call(target, 'resource_patch', { ...patch, expectedRevision: bot.revision })
+  ).toMatchObject(stale);
+
+  const entity = {
+    action: 'entity_upsert',
+    contentId: bot.id,
+    kind: 'character',
+    name: 'Mira',
+    slug: 'mira',
+  };
+  const saved = await call(target, 'entity_manage', entity);
+  expect(saved).toMatchObject({ isError: false, value: { contentRevision: bot.revision + 2 } });
+  const update = {
+    action: 'entity_upsert',
+    contentId: bot.id,
+    entityId: saved.value.entity.id,
+    name: 'Ada',
+  };
+  expect(
+    await call(target, 'entity_manage', { ...update, expectedRevision: bot.revision })
+  ).toMatchObject(stale);
+  expect(
+    await call(target, 'entity_manage', {
+      ...update,
+      expectedRevision: saved.value.contentRevision,
+    })
+  ).toMatchObject({
+    isError: false,
+    value: { entity: { name: 'Ada' } },
+  });
+  const secret = {
+    action: 'epistemic_upsert',
+    contentId: bot.id,
+    title: 'Fog',
+    truthMd: 'The bell is silent.',
+  };
+  expect(
+    await call(target, 'entity_manage', {
+      ...secret,
+      expectedRevision: saved.value.contentRevision,
+    })
+  ).toMatchObject(stale);
+  expect(await call(target, 'entity_manage', secret)).toMatchObject({ isError: false });
+  const previous = store.product.stored('content', bot.id).revision;
+  const undo = { action: 'undo', kind: 'content', id: bot.id };
+  expect(await call(target, 'resource_save', undo)).toMatchObject({ isError: false });
+  expect(
+    await call(target, 'resource_save', { ...undo, expectedRevision: previous })
+  ).toMatchObject(stale);
+
+  for (const [tool, args] of [
+    [
+      'resource_save',
+      {
+        action: 'organize',
+        folderAction: 'create-folder',
+        body: { category: 'bot', title: 'Ships' },
+      },
+    ],
+    [
+      'resource_save',
+      {
+        action: 'organize',
+        folderAction: 'create-folder',
+        body: { category: 'illustration-preset', title: 'Watercolor' },
+      },
+    ],
+    [
+      'chat_manage',
+      { action: 'organize', organizeAction: 'set-default-persona', botId: bot.id, persona: 'none' },
+    ],
+    ['chat_manage', { action: 'profile_update', chatId: chat.id, authorNote: 'Keep watch' }],
+    ['context_notes', { action: 'variables_update', chatId: chat.id, set: { weather: 'fog' } }],
+    [
+      'settings_manage',
+      { action: 'theme_select', scope: 'global', dimension: 'theme', themeId: null },
+    ],
+    ['settings_manage', { action: 'update', chatId: chat.id, setting: 'chat.maxCalls', value: 3 }],
+  ] as const) {
+    expect(await call(target, tool, args), JSON.stringify(args)).toMatchObject({ isError: false });
+    expect(
+      await call(target, tool, { ...args, expectedRevision: 0 }),
+      JSON.stringify(args)
+    ).toMatchObject(stale);
+  }
+  expect(store.libraryOrganization.snapshot().folders).toHaveLength(1);
+});
+
+test('MCP checks mixed optional settings guards against the start of the batch', async () => {
+  const target = await app({ mcpToken });
+  const chat = createFixtureChat(target.store, 'Mixed revisions');
+  const edit = (value: number) =>
+    call(target, 'settings_manage', {
+      action: 'update',
+      chatId: chat.id,
+      updates: [
+        { setting: 'chat.maxCalls', value },
+        { setting: 'chat.storyUi', value: true, expectedRevision: chat.settingsRevision },
+      ],
+    });
+  expect(await edit(4)).toMatchObject({ isError: false });
+  const saved = target.store.chat(chat.id);
+  expect(saved.settings).toMatchObject({ maxCalls: 4, storyUi: true });
+  expect(await edit(2)).toMatchObject({ isError: true, value: { code: 'REVISION_CONFLICT' } });
+  expect(target.store.chat(chat.id)).toEqual(saved);
+});
+
 test('MCP saves answer a stale or deleted target with REVISION_CONFLICT before other checks', async () => {
   const target = await app({ mcpToken });
   const store = target.store;

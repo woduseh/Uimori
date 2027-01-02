@@ -149,12 +149,10 @@ test('closed maintenance blocks queued runs and jobs until reopened and resumed'
 test('recoverOnStartup interrupts leftover running runs and invokes recovery hooks', () => {
   const onBeforeRecover = vi.fn();
   const onAfterRecover = vi.fn();
-  const recoverConnectionTests = vi.fn();
 
   const { store, runtime } = setup({
     onBeforeRecover,
     onAfterRecover,
-    connectionTests: { recover: recoverConnectionTests },
   });
 
   const chat = createFixtureChat(store, 'Recovery test');
@@ -182,7 +180,6 @@ test('recoverOnStartup interrupts leftover running runs and invokes recovery hoo
 
   expect(onBeforeRecover).toHaveBeenCalledTimes(1);
   expect(onAfterRecover).toHaveBeenCalledTimes(1);
-  expect(recoverConnectionTests).toHaveBeenCalledTimes(1);
   expect(store.run(run.id).status).toBe('interrupted');
 });
 

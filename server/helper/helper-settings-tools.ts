@@ -35,7 +35,15 @@ import { loreContextDefaults, updateLoreContextDefaults } from '../story/lore-co
 import { deleteLibraryItem } from '../library/library-deletion.js';
 import { modelInUse } from './helper-model-in-use.js';
 import { HelperToolError } from '../app-errors.js';
-import { choice, fields, HttpError, number, record, text } from '../request-validation.js';
+import {
+  choice,
+  fields,
+  HttpError,
+  number,
+  optionalRevision,
+  record,
+  text,
+} from '../request-validation.js';
 import type { Store } from '../store.js';
 import { USAGE_BREAKDOWNS, usageReport, usageReportDate } from '../providers/usage-report.js';
 import { writingUsage } from './writing-usage.js';
@@ -155,10 +163,7 @@ function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId
       'INVALID_SETTING',
       `unknown setting "${setting}" (allowed: ${settings.join(', ')})`
     );
-  const expectedRevision =
-    args.expectedRevision === undefined
-      ? undefined
-      : number(args.expectedRevision, 'settings revision', 0);
+  const expectedRevision = optionalRevision(args.expectedRevision, 'settings revision');
   const revisionArg = expectedRevision !== undefined ? { expectedRevision } : {};
   if (setting === 'newChat.loreContext') {
     const { revision, ...policy } = updateLoreContextDefaults(
@@ -302,10 +307,6 @@ function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId
   };
 }
 
-function updateSettingWithTarget(store: Store, args: Record<string, unknown>, chatId?: string) {
-  return { result: updateSingleSetting(store, args, chatId) };
-}
-
 export function listWorkspaceModels(store: Store, value: unknown) {
   const args = record(value);
   fields(args, ['includeCatalog', 'catalogQuery']);
@@ -407,10 +408,7 @@ export function deleteWorkspaceModel(store: Store, value: unknown) {
   fields(args, ['modelId', 'expectedRevision']);
   const modelId = text(args.modelId, 'saved model ID', 100);
   return store.transaction(() => {
-    const expectedRevision =
-      args.expectedRevision === undefined
-        ? undefined
-        : number(args.expectedRevision, 'model revision');
+    const expectedRevision = optionalRevision(args.expectedRevision, 'model revision');
     const model = store.product.editable('model', modelId, expectedRevision);
     const use = modelInUse(store, modelId);
     if (use) throw new HelperToolError(409, 'MODEL_IN_USE', `${use}`);
@@ -556,16 +554,26 @@ export function applyHelperSettingsUpdate(
       throw new HelperToolError(
         400,
         'INVALID_SETTINGS_UPDATES',
-        `updates must be a non-empty array of at most ${SETTINGS_UPDATE_BATCH_MAX} { setting, expectedRevision, value } objects.`
+        `updates must be a non-empty array of at most ${SETTINGS_UPDATE_BATCH_MAX} { setting, value } objects with optional expectedRevision.`
       );
-    const groups = new Map<string, { expected: number | undefined; current: number }>();
+    // An explicit guard anywhere in a group describes its revision before the batch.
+    const guards = new Map<string, number>();
     const parsedItems = args.updates.map((raw) => {
       const item = record(raw);
       fields(item, ['setting', 'expectedRevision', 'value']);
-      return {
-        item,
-        setting: text(item.setting, 'setting', 100),
-      };
+      const setting = text(item.setting, 'setting', 100);
+      const group = settingGroup(setting);
+      const expected = optionalRevision(item.expectedRevision, 'settings revision');
+      if (expected !== undefined) {
+        if (guards.has(group) && guards.get(group) !== expected)
+          throw new HelperToolError(
+            409,
+            'SETTINGS_REVISION_MISMATCH',
+            `When checking revisions, use one expectedRevision for the ${setting} group.`
+          );
+        guards.set(group, expected);
+      }
+      return { item, setting, group };
     });
     // Coalesce multiple auxiliary-model aliases in one batch with unified priority
     // (`auxiliaryModel` > `scriptModel` > `contextModel` > `titleModel`) so a trailing
@@ -596,51 +604,18 @@ export function applyHelperSettingsUpdate(
         resolvedBatchAuxValue = chosen;
       }
     }
-    const updates: unknown[] = [];
-    for (const { item, setting } of parsedItems) {
-      const effectiveItem =
+    const updates = parsedItems.map(({ item, setting, group }) => {
+      const expectedRevision = guards.get(group);
+      guards.delete(group);
+      const value =
         resolvedBatchAuxValue !== undefined && (auxPriority as readonly string[]).includes(setting)
-          ? { ...item, value: resolvedBatchAuxValue }
-          : item;
-      const expected =
-        effectiveItem.expectedRevision === undefined
-          ? undefined
-          : number(effectiveItem.expectedRevision, 'settings revision', 0);
-      const group = settingGroup(setting);
-      const chained = groups.get(group);
-      if (
-        chained &&
-        expected !== undefined &&
-        chained.expected !== undefined &&
-        chained.expected !== expected
-      )
-        throw new HelperToolError(
-          409,
-          'SETTINGS_REVISION_MISMATCH',
-          `give every update of ${setting}'s group the same expectedRevision from settings_manage read.`
-        );
-      const updated = updateSettingWithTarget(
-        store,
-        {
-          ...effectiveItem,
-          setting,
-          ...(chained?.expected !== undefined
-            ? { expectedRevision: chained.current }
-            : expected !== undefined
-              ? { expectedRevision: expected }
-              : {}),
-        },
-        chatId
-      );
-      groups.set(group, {
-        expected: chained?.expected ?? expected,
-        current: updated.result.revision,
-      });
-      updates.push(updated.result);
-    }
+          ? resolvedBatchAuxValue
+          : item.value;
+      return updateSingleSetting(store, { setting, value, expectedRevision }, chatId);
+    });
     return { updates };
   }
-  return updateSettingWithTarget(store, args, chatId).result;
+  return updateSingleSetting(store, args, chatId);
 }
 
 export function applyWorkspaceModelPricingMutation(

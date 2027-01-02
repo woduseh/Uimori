@@ -423,16 +423,14 @@ describe('legacy JEV to unified TypeSafe AI connection migration', () => {
         signal: new AbortController().signal,
         track: () => {},
       });
-      const started = runner.start(
-        {
-          id: currentModel.id,
-          expectedRevision: currentModel.revision,
-          idempotencyKey: randomUUID(),
-        },
-        () => {}
+      const finalTest = await runner(
+        { id: currentModel.id, expectedRevision: currentModel.revision },
+        () => {},
+        new AbortController().signal
       );
-      await started.done;
-      const finalTest = runner.get(started.view.id);
+      expect(
+        store.db.prepare("SELECT status FROM attempts WHERE usage_kind='connection-test'").all()
+      ).toEqual([{ status: 'completed' }]);
       expect(finalTest.status).toBe('completed');
       expect(JSON.parse(finalTest.text ?? '{}')).toEqual({ scores: { relevant: 0.87 } });
       expect(finalTest.usage).toEqual({ inputTokens: 42, outputTokens: 3, costUsd: null });

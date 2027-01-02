@@ -9,7 +9,7 @@ import {
 } from '../../core/chat-settings.js';
 import type { Settings } from '../../core/types.js';
 import type { Store } from '../store.js';
-import { AppError } from '../app-errors.js';
+import { assertRevision } from '../app-errors.js';
 import { registerEndpoint } from '../endpoint.js';
 import { assertModelSelection } from '../providers/provider-selection.js';
 
@@ -51,8 +51,7 @@ export function saveChatGenerationDefaults(
 ): ChatGenerationDefaults {
   return store.transaction(() => {
     const previous = chatGenerationDefaults(store.db);
-    if (expectedRevision !== undefined && previous.revision !== expectedRevision)
-      throw new AppError(409, 'REVISION_CONFLICT');
+    assertRevision(previous.revision, expectedRevision);
     const refusalFallbackModel =
       values.refusalFallbackModel === undefined
         ? previous.refusalFallbackModel

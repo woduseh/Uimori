@@ -93,7 +93,6 @@ export const appErrorMessages = {
     '이 채팅에 고정한 창작 프롬프트를 사용할 수 없어요. 채팅 설정에서 사용 가능한 프롬프트를 다시 선택하거나 고정을 해제해 주세요.',
   PINNED_PROMPT_NOT_MAIN: '이 채팅에는 창작 프롬프트만 고정할 수 있어요.',
   RESOURCE_UNDO_UNAVAILABLE: '직전 저장본이 없어요.',
-  RESOURCE_CHECKPOINT_NOT_FOUND: '지정한 리소스 체크포인트를 찾을 수 없어요.',
   SCENE_CHECKPOINT_CORRUPT:
     '저장된 장면 상태 체크포인트가 손상되어 안전하게 읽거나 덮어쓸 수 없어요. 백업과 DB 상태를 먼저 확인해 주세요.',
   RESOURCE_BUNDLE_MODULE_CYCLE: '모듈 연결에 순환이 있어요.',

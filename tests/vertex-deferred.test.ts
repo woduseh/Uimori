@@ -979,17 +979,10 @@ describe('End-to-end Vertex Deferred for main runs, translation jobs, pricing, a
     const testStart = await app.inject({
       method: 'POST',
       url: `/api/provider-management/models/${model.id}/test`,
-      payload: { expectedRevision: model.revision, idempotencyKey: 'conn-test-1' },
+      payload: { expectedRevision: model.revision },
     });
-    expect(testStart.statusCode).toBe(202);
-    const testId = testStart.json().id as string;
-    const testDone = await until(
-      async () =>
-        (
-          await app.inject({ method: 'GET', url: `/api/provider-management/tests/${testId}` })
-        ).json(),
-      (view) => view.status !== 'running'
-    );
+    expect(testStart.statusCode).toBe(200);
+    const testDone = testStart.json();
     expect(testDone).toMatchObject({
       status: 'completed',
       text: 'OK',

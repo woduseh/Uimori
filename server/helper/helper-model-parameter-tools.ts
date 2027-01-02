@@ -2,7 +2,7 @@ import { protocolOptionKeys } from '../../core/model-capabilities.js';
 import type { Connection, ModelPreset } from '../../core/product.js';
 import { SAVED_MODEL_INPUT_KEYS } from '../providers/provider-validation.js';
 import { HelperToolError } from '../app-errors.js';
-import { fields, HttpError, number, record, text } from '../request-validation.js';
+import { fields, HttpError, optionalRevision, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
 
 const PARAMETER_KEYS = [
@@ -68,10 +68,7 @@ export function updateModelParameters(
   fields(args, ['modelId', 'expectedRevision', 'changes']);
   const modelId = text(args.modelId, 'saved model ID', 100);
   return store.transaction(() => {
-    const expectedRevision =
-      args.expectedRevision === undefined
-        ? undefined
-        : number(args.expectedRevision, 'model revision', 1);
+    const expectedRevision = optionalRevision(args.expectedRevision, 'model revision');
     const model = store.product.editable('model', modelId, expectedRevision);
     const changes = record(args.changes);
     const supported = view(store, model).supported as string[];

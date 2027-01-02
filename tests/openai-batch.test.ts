@@ -1141,19 +1141,13 @@ test('the app resumes OpenAI writing and translation across server restarts, inc
   const testRun = await app.inject({
     method: 'POST',
     url: '/api/provider-management/models/' + main.id + '/test',
-    payload: { idempotencyKey: 'openai-test-key' },
+    payload: {},
   });
-  expect(testRun.statusCode).toBe(202);
-  const tested = await until(
-    async () =>
-      (
-        await app.inject({
-          method: 'GET',
-          url: '/api/provider-management/tests/' + testRun.json().id,
-        })
-      ).json(),
-    (r) => r.status !== 'running'
-  );
+  expect(testRun.statusCode).toBe(200);
+  const tested = testRun.json();
+  expect(
+    app.store.db.prepare("SELECT status FROM attempts WHERE usage_kind='connection-test'").all()
+  ).toEqual([{ status: 'completed' }]);
   expect(tested).toMatchObject({ status: 'completed', text: 'OK' });
   expect(tested.estimatedCost.usd).toBeCloseTo(0.00058, 8);
   expect(server.requests.map((r) => r.url)).toEqual(['/v1/responses']);

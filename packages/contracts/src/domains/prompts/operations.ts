@@ -54,6 +54,7 @@ export const updatePromptCombinationInput = z.strictObject({
 export type UpdatePromptCombination = z.infer<typeof updatePromptCombinationInput>;
 
 export const movePromptCombinationInput = z.strictObject({
+  expectedRevision: revision.optional(),
   id,
   targetId: id,
   position: z.enum(['before', 'after']),

@@ -15,7 +15,14 @@ import {
 import { illustrationReferenceCandidates } from '../illustration/illustration-settings.js';
 import { processImageUpload } from '../illustration/image-processing.js';
 import { putImageBlob } from '../illustration/package-images.js';
-import { fields, HttpError, isSha256Hex, number, record, text } from '../request-validation.js';
+import {
+  fields,
+  HttpError,
+  isSha256Hex,
+  optionalRevision,
+  record,
+  text,
+} from '../request-validation.js';
 import type { Store } from '../store.js';
 
 export function applyHelperIllustrationPresetSelect(store: Store, args: Record<string, unknown>) {
@@ -132,8 +139,7 @@ export async function prepareHelperIllustrationPresetPreview(
     'base64',
   ]);
   const presetId = text(args.presetId, 'preset ID', 100);
-  const expectedRevision =
-    args.expectedRevision === undefined ? undefined : number(args.expectedRevision, 'revision', 0);
+  const expectedRevision = optionalRevision(args.expectedRevision);
   if (args.portrait !== undefined && typeof args.portrait !== 'boolean') {
     throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'portrait must be a boolean');
   }

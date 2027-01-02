@@ -18,7 +18,7 @@ A prompt preset is a library resource of `kind="prompt-preset"` (`kind='prompt'`
 - **Discovery and reading**: `resource_read` (`kind="prompt-preset"`, `action="list"`) lists presets, and `db_query` over `agent_resources` (`WHERE kind='prompt'`) searches titles and documents. `resource_read` inspects native sections (`/program/constitution/*`, `/program/direction/*`, `/program/defaultPolicy`, `/program/controls/<id>`, `/program/defaultControlValues`) or legacy Risu arrays (`promptTemplate`, `regex`, with `includeBodies=true`).
 - **Editing and options**: `resource_patch` applies atomic `changes[]` (`insert`, `remove`, `move`, `set`, `replaceText` with optional `replaceAll`), supports `dryRun: true` and batch `items[]`, and automatically reconciles saved values when `controls` or toggle definitions change (`reconciledValues`). `settings_manage` manages per-chat option overrides (`options_read`/`options_update`/`options_fix`) and saved option combinations (`combinations_list`, `combination_save`/`update`/`apply`/`delete`).
 - **Diagnosis and preview**: `code_check` (`action="diagnose"`) validates legacy Risu CBS/regex/compatibility (and checks native presets cleanly). `chat_manage` (`action="preview"`) compiles the next request locally with the active preset, lore or Narrative Graph, and history — returning ordered messages, excluded blocks with reasons, and token estimates.
-- **Reversibility**: `expectedRevision` is optional on preset and combination edits. `resource_save` provides `clone` for variants, 25-step `undo`, and up to 10 named `checkpoint` snapshots per preset.
+- `expectedRevision` is optional on preset and combination edits. Use `resource_save` to clone a preset or undo up to 25 edits.
 
 ## Guides
 

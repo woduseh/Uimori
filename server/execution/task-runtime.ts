@@ -74,7 +74,6 @@ export type TaskRuntimeOptions = {
     resumeDeferred: () => void;
     cancel: (chatId: string) => void;
   };
-  connectionTests?: { recover: () => void };
   onPrecomputePresentation?: (sourceId: string) => void;
   currentIllustrationSessionKey?: () => string | undefined;
   closeIllustrationSession?: () => Promise<void>;
@@ -646,7 +645,6 @@ export class TaskRuntime implements TaskQueuePort {
     if (this.forcedClosed) return;
     this.options.onBeforeRecover?.();
     this.recoveredRuns = this.store.recover();
-    this.options.connectionTests?.recover();
     this.options.onAfterRecover?.();
   }
 

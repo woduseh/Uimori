@@ -25,7 +25,14 @@ import { ValidationError } from '../../core/validation-error.js';
 import { AppError, validationAppError } from '../app-errors.js';
 import { independentTextMedia } from '../chat/chat-media.js';
 import { assertPackageImageReferences } from '../illustration/package-image-references.js';
-import { choice, fields, HttpError, number, record, text } from '../request-validation.js';
+import {
+  choice,
+  fields,
+  HttpError,
+  optionalRevision,
+  record,
+  text,
+} from '../request-validation.js';
 import { projectNativeRisuPackage } from '../risu/risu-native-projection.js';
 import type { Store } from '../store.js';
 import { assertContentModuleReferences, assertPackageReferences } from './package-features.js';
@@ -110,8 +117,7 @@ export function prepareContentInput(
   createId?: string
 ): { body: ProductKindValue<'content'>; expected?: number; prevalidatedNative: boolean } {
   const b = record(value);
-  const expected =
-    id && b.expectedRevision !== undefined ? number(b.expectedRevision, 'revision') : undefined;
+  const expected = id ? optionalRevision(b.expectedRevision) : undefined;
   if (b.format !== undefined) {
     return {
       body: validateNative(() => prepareNative(b, store, id)),

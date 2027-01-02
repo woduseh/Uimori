@@ -45,6 +45,9 @@ export const number = (value: unknown, name: string, min = 1, max = 1e9): number
   return Number(value);
 };
 
+export const optionalRevision = (value: unknown, name = 'revision'): number | undefined =>
+  value === undefined ? undefined : number(value, name, 0);
+
 export const parse = (s: any) => (s == null ? null : JSON.parse(String(s)));
 export const choice = <T extends string>(v: unknown, values: T[], name: string): T => {
   if (!values.includes(v as T))

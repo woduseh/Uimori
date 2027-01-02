@@ -81,9 +81,7 @@ export function validateResourceDryRun(
 ): void {
   const id = edit.kind === 'prompt-workspace' ? 'current' : edit.id;
   const previous = readForEdit(store, edit.kind, id);
-  if (edit.expectedRevision !== undefined && previous.revision !== edit.expectedRevision) {
-    throw new AppError(409, 'REVISION_CONFLICT');
-  }
+  assertRevision(previous.revision, edit.expectedRevision);
   if (edit.kind === 'illustration-preset') {
     if (id.startsWith('builtin:')) {
       throw new HelperToolError(
@@ -138,7 +136,6 @@ export function saveResource(
   },
   internal?: {
     popUndo?: ReturnType<typeof readPreviousSnapshotRow>;
-    restoreCheckpoint?: boolean;
     skipUndo?: boolean;
     previousGraphOverride?: PortableNarrativeGraph | null;
     currentGraphOverride?: PortableNarrativeGraph | null;
@@ -147,12 +144,7 @@ export function saveResource(
   return store.transaction(() => {
     const id = edit.kind === 'prompt-workspace' ? 'current' : edit.id;
     const previous = id ? readForEdit(store, edit.kind, id) : null;
-    if (
-      previous &&
-      edit.expectedRevision !== undefined &&
-      previous.revision !== edit.expectedRevision
-    )
-      throw new AppError(409, 'REVISION_CONFLICT');
+    if (previous) assertRevision(previous.revision, edit.expectedRevision);
     const effectiveExpectedRevision = previous ? previous.revision : edit.expectedRevision;
     const previousGraph =
       previous && id && edit.kind === 'content' && !internal?.popUndo && !internal?.skipUndo
@@ -178,7 +170,7 @@ export function saveResource(
                   ...parseInput(promptWorkspaceModel, edit.model),
                   expectedRevision: previous!.revision,
                 },
-                internal?.popUndo || internal?.restoreCheckpoint ? 'restore' : undefined,
+                internal?.popUndo ? 'restore' : undefined,
                 true
               )
             : edit.kind === 'content'
@@ -220,9 +212,7 @@ export function saveResource(
 export function cloneResource(store: Store, request: CloneResource) {
   return store.transaction(() => {
     const source = readForEdit(store, request.kind, request.sourceId);
-    if (request.expectedSourceRevision !== undefined) {
-      assertRevision(source.revision, request.expectedSourceRevision);
-    }
+    assertRevision(source.revision, request.expectedSourceRevision);
     const model = structuredClone(editableResource(request.kind, source));
     if (request.kind === 'content') {
       if (isAnyNativeContent(model as ContentEditModel)) {
@@ -292,9 +282,7 @@ export function readPreviousResource(store: Store, kind: ResourceKind, id: strin
 export function undoResource(store: Store, kind: ResourceKind, id: string, revision?: number) {
   return store.transaction(() => {
     const current = readForEdit(store, kind, id);
-    if (revision !== undefined) {
-      assertRevision(current.revision, revision);
-    }
+    assertRevision(current.revision, revision);
     const top = readPreviousSnapshotRow(store, kind, id);
     const { savedRevision, snapshot } = top;
     if (savedRevision !== current.revision) throw new AppError(409, 'REVISION_CONFLICT');

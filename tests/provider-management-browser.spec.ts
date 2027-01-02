@@ -933,22 +933,23 @@ test('an external Responses endpoint keeps a saved batch inactive until the user
   expect(observed.generations).toEqual([]);
 });
 
-test('PMUI14 an uncertain response test reuses its key until an explicit new test follows a completed result', async ({
+test('PMUI14 a response test runs once per click, reports uncertain errors and can be cancelled', async ({
   page,
   request,
 }) => {
   const title = 'PMUI14 ' + Date.now(),
     connection = await api<Connection>(request, '/connections', connectionInput(title)),
     model = await api<ModelPreset>(request, '/model-presets', modelInput(connection, title));
-  const keys: string[] = [];
+  const requests: unknown[] = [];
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   const complete: ProviderTestStatus = {
-    id: 'synthetic-idempotent-test',
     modelId: model.id,
     modelRevision: model.revision,
     providerModelId: model.modelId,
     connectionId: connection.id,
-    createdAt: '2026-09-07T00:00:00.000Z',
-    finishedAt: '2026-09-07T00:00:00.010Z',
     status: 'completed',
     text: 'OK',
     truncated: false,
@@ -957,14 +958,10 @@ test('PMUI14 an uncertain response test reuses its key until an explicit new tes
     usage: { inputTokens: 5, outputTokens: 1, costUsd: null },
   };
   await page.route(`**/api/provider-management/models/${model.id}/test`, (route) => {
-    keys.push(route.request().postDataJSON().idempotencyKey);
-    return keys.length === 1
-      ? route.abort('failed')
-      : route.fulfill({
-          status: 202,
-          contentType: 'application/json',
-          body: JSON.stringify(complete),
-        });
+    requests.push(route.request().postDataJSON());
+    if (requests.length === 1) return route.abort('failed');
+    if (requests.length === 2) return route.fulfill({ json: complete });
+    return pending.then(() => route.fulfill({ json: complete }));
   });
   await settings(page);
   await page.getByLabel('프로바이더와 모델 검색').fill(title);
@@ -978,24 +975,36 @@ test('PMUI14 an uncertain response test reuses its key until an explicit new tes
   await revealProviderDiagnostics(page, title);
   await button.click();
   await expect(result).toContainText('응답에 성공했어요.');
-  expect(keys).toHaveLength(2);
-  expect(keys[1]).toBe(keys[0]);
+  expect(requests).toEqual([
+    { expectedRevision: model.revision },
+    { expectedRevision: model.revision },
+  ]);
   await revealProviderDiagnostics(page, title);
   await button.click();
-  await expect.poll(() => keys.length).toBe(3);
-  expect(keys[2]).not.toBe(keys[1]);
+  try {
+    await expect(result.getByRole('status')).toContainText('응답 확인 중');
+    await expect.poll(() => requests.length).toBe(3);
+    const aborted = page.waitForEvent('requestfailed', (request) =>
+      request.url().endsWith('/' + model.id + '/test')
+    );
+    await result.getByRole('button', { name: title + ' 응답 테스트 취소' }).click();
+    await aborted;
+    await expect(result).toContainText('테스트가 취소됐어요.');
+  } finally {
+    release();
+  }
 });
 
-test('PMUI17 a response test refused before admission says why and starts the next test with a new key', async ({
+test('PMUI17 a response test refused before admission says why and allows a new request', async ({
   page,
   request,
 }) => {
   const title = 'PMUI17 ' + Date.now(),
     connection = await api<Connection>(request, '/connections', connectionInput(title)),
     model = await api<ModelPreset>(request, '/model-presets', modelInput(connection, title));
-  const keys: string[] = [];
+  const requests: unknown[] = [];
   await page.route(`**/api/provider-management/models/${model.id}/test`, (route) => {
-    keys.push(route.request().postDataJSON().idempotencyKey);
+    requests.push(route.request().postDataJSON());
     return route.fulfill({ status: 409, json: { code: 'CONNECTION_TEST_RUNNING' } });
   });
   await settings(page);
@@ -1011,8 +1020,7 @@ test('PMUI17 a response test refused before admission says why and starts the ne
   await revealProviderDiagnostics(page, title);
   await expect(button).toHaveText('응답 테스트');
   await button.click();
-  await expect.poll(() => keys.length).toBe(2);
-  expect(keys[1]).not.toBe(keys[0]);
+  await expect.poll(() => requests.length).toBe(2);
 });
 
 test('PMUI16 a busy Codex sign-in names why it was refused instead of a generic failure', async ({
@@ -2038,16 +2046,13 @@ test.describe('PMUI22 unified TypeSafe AI / JEV provider registration and judgme
     // Standard model test shows judgment-specific confirmation and score
     await page.route(`**/api/provider-management/models/${savedModel.id}/test`, (route) =>
       route.fulfill({
-        status: 202,
+        status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          id: 'synthetic-jev-test',
           modelId: savedModel.id,
           modelRevision: savedModel.revision,
           providerModelId: savedModel.modelId,
           connectionId: connection.id,
-          createdAt: '2026-09-07T00:00:00.000Z',
-          finishedAt: '2026-09-07T00:00:00.020Z',
           status: 'completed',
           text: JSON.stringify({ scores: { relevant: 0.875 } }),
           truncated: false,

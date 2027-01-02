@@ -359,8 +359,9 @@ export const narrativeGraphOutput = z.strictObject({
   epistemics: z.array(narrativeEpistemicOutput),
 });
 
+const graphTarget = { id: contentId, expectedRevision: revision.optional() };
 const createEntityInput = z.strictObject({
-  id: contentId,
+  ...graphTarget,
   slug,
   kind: narrativeEntityKindSchema,
   name: nonBlank(200),
@@ -375,13 +376,13 @@ const createEntityInput = z.strictObject({
 });
 
 const updateEntityInput = createEntityInput.partial().extend({
-  id: contentId,
+  ...graphTarget,
   entityId: safeId,
   projection: entityProjectionPatchSchema.optional(),
 });
 
 const createRelationInput = z.strictObject({
-  id: contentId,
+  ...graphTarget,
   fromEntityId: safeId,
   toEntityId: safeId,
   relationKind: nonBlank(100),
@@ -393,12 +394,12 @@ const createRelationInput = z.strictObject({
 });
 
 const updateRelationInput = createRelationInput.partial().extend({
-  id: contentId,
+  ...graphTarget,
   relationId: safeId,
 });
 
 const createVoiceSeedInput = z.strictObject({
-  id: contentId,
+  ...graphTarget,
   entityId: safeId,
   title: z.string().max(200).optional(),
   channel: voiceSeedChannelSchema.optional(),
@@ -411,7 +412,7 @@ const createVoiceSeedInput = z.strictObject({
 });
 
 const updateVoiceSeedInput = z.strictObject({
-  id: contentId,
+  ...graphTarget,
   seedId: safeId,
   entityId: safeId.optional(),
   title: z.string().max(200).optional(),
@@ -425,7 +426,7 @@ const updateVoiceSeedInput = z.strictObject({
 });
 
 const createEpistemicInput = z.strictObject({
-  id: contentId,
+  ...graphTarget,
   slug,
   subjectEntityId: safeId.nullable().optional(),
   title: nonBlank(200),
@@ -436,12 +437,12 @@ const createEpistemicInput = z.strictObject({
 });
 
 const updateEpistemicInput = createEpistemicInput.partial().extend({
-  id: contentId,
+  ...graphTarget,
   epistemicId: safeId,
 });
 
 const upsertEpistemicHolderInput = z.strictObject({
-  id: contentId,
+  ...graphTarget,
   epistemicId: safeId,
   holderEntityId: safeId,
   state: z.enum(['knows', 'believes', 'suspects', 'unaware']).optional(),
@@ -690,7 +691,7 @@ export const narrativeOperations = {
   ),
   deleteEntity: defineOperation(
     'narrative.deleteEntity',
-    z.strictObject({ id: contentId, entityId: safeId }),
+    z.strictObject({ ...graphTarget, entityId: safeId }),
     z.strictObject({ contentRevision: revision, deleted: z.literal(true), id: z.string() })
   ),
   createRelation: defineOperation(
@@ -705,7 +706,7 @@ export const narrativeOperations = {
   ),
   deleteRelation: defineOperation(
     'narrative.deleteRelation',
-    z.strictObject({ id: contentId, relationId: safeId }),
+    z.strictObject({ ...graphTarget, relationId: safeId }),
     z.strictObject({ contentRevision: revision, deleted: z.literal(true), id: z.string() })
   ),
   createVoiceSeed: defineOperation(
@@ -720,7 +721,7 @@ export const narrativeOperations = {
   ),
   deleteVoiceSeed: defineOperation(
     'narrative.deleteVoiceSeed',
-    z.strictObject({ id: contentId, seedId: safeId }),
+    z.strictObject({ ...graphTarget, seedId: safeId }),
     z.strictObject({ contentRevision: revision, deleted: z.literal(true), id: z.string() })
   ),
   createEpistemic: defineOperation(
@@ -735,7 +736,7 @@ export const narrativeOperations = {
   ),
   deleteEpistemic: defineOperation(
     'narrative.deleteEpistemic',
-    z.strictObject({ id: contentId, epistemicId: safeId }),
+    z.strictObject({ ...graphTarget, epistemicId: safeId }),
     z.strictObject({ contentRevision: revision, deleted: z.literal(true), id: z.string() })
   ),
   upsertEpistemicHolder: defineOperation(
@@ -745,7 +746,7 @@ export const narrativeOperations = {
   ),
   deleteEpistemicHolder: defineOperation(
     'narrative.deleteEpistemicHolder',
-    z.strictObject({ id: contentId, epistemicId: safeId, holderEntityId: safeId }),
+    z.strictObject({ ...graphTarget, epistemicId: safeId, holderEntityId: safeId }),
     z.strictObject({ contentRevision: revision, deleted: z.literal(true) })
   ),
   readLedger: defineOperation(

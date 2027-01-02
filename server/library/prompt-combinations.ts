@@ -58,10 +58,10 @@ export function updatePromptCombination(
 
 export function movePromptCombination(
   store: Store,
-  { id, targetId, position }: MovePromptCombination
+  { id, targetId, position, expectedRevision }: MovePromptCombination
 ) {
   return store.transaction(() => {
-    const moving = store.product.writable('prompt-combination', id);
+    const moving = store.product.editable('prompt-combination', id, expectedRevision);
     if (targetId === id) return { moved: false };
     const group = store.product
       .all('prompt-combination')

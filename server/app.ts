@@ -230,7 +230,6 @@ export async function createApp(options: AppOptions): Promise<App> {
 
   let acp!: AcpRuntime;
   let titles!: ChatTitleService;
-  let connectionTests!: ReturnType<typeof createModelTestRunner>;
   let pushService: PushService | undefined;
   let backups!: BackupService;
   let manuscriptSearch!: ManuscriptSearch;
@@ -306,9 +305,6 @@ export async function createApp(options: AppOptions): Promise<App> {
       resumeDeferred: () => titles.resumeDeferred(),
       cancel: (chatId) => titles.cancel(chatId),
     },
-    connectionTests: {
-      recover: () => connectionTests.recover(),
-    },
     onPrecomputePresentation: (sourceId) => presentationRuntime.precompute(sourceId),
     currentIllustrationSessionKey,
     closeIllustrationSession,
@@ -341,7 +337,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     },
   });
 
-  connectionTests = createModelTestRunner(store, {
+  const connectionTests = createModelTestRunner(store, {
     resolveCredential,
     executeCodex,
     signal: runtime.signal,

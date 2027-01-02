@@ -18,7 +18,7 @@ import {
 import { validatePackageMediaBytes, type StoredPackageMedia } from '../library/package-media.js';
 import { prepareThemeAssetBytes, type PreparedThemeAsset } from '../library/theme-assets.js';
 import { deleteUpload, readUpload } from '../library/uploads.js';
-import { number } from '../request-validation.js';
+import { optionalRevision } from '../request-validation.js';
 import type { Store } from '../store.js';
 
 export const HELPER_ASSET_KINDS = ['work-image', 'work-audio', 'work-font', 'theme-asset'] as const;
@@ -382,8 +382,7 @@ export async function prepareHelperAssetUpload(
       ? args.mime.trim().toLowerCase()
       : decoded.dataUriMime;
 
-  const explicitRevision =
-    args.expectedRevision === undefined ? undefined : number(args.expectedRevision, 'revision', 0);
+  const explicitRevision = optionalRevision(args.expectedRevision);
 
   const common = {
     args,

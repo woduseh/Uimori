@@ -362,6 +362,97 @@ describe('v2 frictionless agent mutations with optional CAS protection', () => {
     ).rejects.toThrow(/REVISION_CONFLICT/u);
   });
 
+  test('library, graph, appearance and chat writes accept omitted guards and return 409 for stale ones', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'uimori-crud-'));
+    tempDirs.push(dir);
+    const app = await createApp({
+      dbPath: join(dir, 'app.sqlite'),
+      buildId: 'crud',
+      testMode: true,
+    });
+    openApps.push(app);
+    const store = app.store;
+    const work = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: '등대',
+      description: '',
+      work: createEmptyNativeWork(),
+    });
+    const chat = store.createChat('기록', { botId: work.id });
+    const base = '/api/content/' + work.id;
+    const edit = async (
+      method: 'POST' | 'PATCH' | 'PUT' | 'DELETE',
+      url: string,
+      payload: Record<string, unknown>,
+      guard = 'expectedRevision'
+    ) => {
+      const saved = await app.inject({ method, url, payload });
+      expect(saved.statusCode, saved.body).toBe(200);
+      const conflict = await app.inject({ method, url, payload: { ...payload, [guard]: 0 } });
+      expect(conflict.statusCode, conflict.body).toBe(409);
+      expect(conflict.json().code).toBe('REVISION_CONFLICT');
+      return saved.json();
+    };
+    await edit('PATCH', '/api/bots/' + work.id + '/defaults', { persona: { mode: 'none' } });
+    await edit(
+      'PATCH',
+      '/api/chats/' + chat.id + '/settings',
+      { maxCalls: 3 },
+      'expectedSettingsRevision'
+    );
+    await edit(
+      'PUT',
+      '/api/chats/' + chat.id + '/profile',
+      { authorNote: '밤' },
+      'expectedProfileRevision'
+    );
+    await edit('POST', '/api/themes/background', { scope: 'global', background: null });
+    await edit('POST', '/api/themes/selection', {
+      scope: 'global',
+      dimension: 'palette',
+      paletteId: null,
+    });
+    const folders = await edit('POST', '/api/library/folders', {
+      category: 'bot',
+      title: '첫 번째',
+    });
+    await edit('PATCH', '/api/library/folders/' + folders.folders[0].id, { title: '항구' });
+    const first = await edit('POST', base + '/narrative-entities', {
+      slug: 'keeper',
+      name: '지기',
+      kind: 'character',
+    });
+    const second = await edit('POST', base + '/narrative-entities', {
+      slug: 'visitor',
+      name: '손님',
+      kind: 'character',
+    });
+    const relation = await edit('POST', base + '/narrative-relations', {
+      fromEntityId: first.entity.id,
+      toEntityId: second.entity.id,
+      relationKind: 'friend',
+    });
+    const secret = await edit('POST', base + '/narrative-epistemics', {
+      slug: 'fog',
+      title: '안개',
+      truthMd: '섬이 보여요.',
+    });
+    const staleDelete = await app.inject({
+      method: 'DELETE',
+      url: base + '/narrative-relations/' + relation.relation.id,
+      payload: { expectedRevision: relation.contentRevision },
+    });
+    expect(staleDelete.statusCode).toBe(409);
+    expect(store.product.stored('content', work.id).revision).toBe(secret.contentRevision);
+    expect(
+      (await app.inject({ method: 'GET', url: base + '/narrative-graph' })).json().relations
+    ).toHaveLength(1);
+    store.credentials.set('test-credential', 'synthetic-value');
+    expect(() => store.credentials.set('test-credential', null, 0)).toThrow('REVISION_CONFLICT');
+    expect(store.credentials.status('test-credential')).toEqual({ revision: 1, configured: true });
+  });
+
   test('general CRUD HTTP endpoints accept omitted expectedRevision while still enforcing explicit stale guards', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'uimori-wave1a-http-'));
     tempDirs.push(dir);

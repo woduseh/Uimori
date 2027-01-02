@@ -3,17 +3,44 @@ import { expect, test, vi } from 'vitest';
 import * as codec from '../server/db/undo-codec.js';
 import { deferImageCleanup, PendingImageCleanup } from '../server/db/unused-data.js';
 import { planUnusedData, UndoReferenceCache } from '../server/db/unused-data-scan.js';
-import { resourceCheckpointKey } from '../server/db/resource-checkpoint-storage.js';
 import {
   cleanupDroppedUndoPayloadsInTransaction,
   pushResourceUndoSnapshotInTransaction,
   RESOURCE_UNDO_STACK_LIMIT,
 } from '../server/library/work-undo.js';
-import { createTestStore } from './fixtures/story.js';
+import { createTestStore, reopenTestStore } from './fixtures/story.js';
 
 const digest = (s: string) => createHash('sha256').update(s).digest('hex');
 const compressed = (body: unknown) =>
   codec.encodeUndoModel(JSON.stringify({ prose: '바닷가'.repeat(2000), body }));
+
+test('reopening a 1.x database discards only retired snapshots and test jobs', () => {
+  let store = createTestStore();
+  const undo = compressed({ title: '남아 있는 편집 이력' });
+  store.db.prepare("INSERT INTO resource_undo_entries VALUES('content','work',1,1,?)").run(undo);
+  store.db.exec(`
+    INSERT INTO app_metadata VALUES ('resource-checkpoint:content:work:old','legacy'),
+      ('resource-checkpoint:theme:theme-id:broken','{'),
+      ('resource-checkpoint-other','unrelated');
+    CREATE UNIQUE INDEX one_active_connection_test_per_model ON provider_connection_tests(model_id) WHERE status='running';
+    INSERT INTO provider_connection_tests VALUES('test','key','model',1,'running',NULL,'{}');
+  `);
+  for (let i = 0; i < 2; i++) {
+    store = reopenTestStore(store);
+    expect(
+      store.db.prepare("SELECT value FROM app_metadata WHERE key GLOB 'resource-checkpoint*'").all()
+    ).toEqual([{ value: 'unrelated' }]);
+    expect(
+      store.db.prepare('SELECT model FROM resource_undo_entries WHERE id=?').get('work')?.model
+    ).toBe(undo);
+    expect(store.db.prepare('SELECT 1 FROM provider_connection_tests').get()).toBeUndefined();
+    expect(
+      store.db
+        .prepare("SELECT 1 FROM sqlite_schema WHERE name='one_active_connection_test_per_model'")
+        .get()
+    ).toBeUndefined();
+  }
+});
 
 test('cached scans still follow live hidden IDs, rollback, reused undo slots and revision changes', () => {
   const { db } = createTestStore();
@@ -123,29 +150,16 @@ test('unchanged images on the 26th save do not read the other 25 snapshots', () 
   );
 });
 
-test('expiry queues only unreferenced hashes, preserving adjacent hex, compressed undo and checkpoints', () => {
+test('expiry queues only unreferenced hashes, preserving adjacent hex and compressed undo', () => {
   const store = createTestStore();
   const { db } = store;
-  const hashes = ['live', 'retained', 'checkpoint', 'orphan'].map(digest);
-  const [live, retained, checkpoint, orphan] = hashes;
+  const hashes = ['live', 'retained', 'orphan'].map(digest);
+  const [live, retained, orphan] = hashes;
   store.observeImageCleanup(() => {});
   const add = db.prepare("INSERT INTO image_blobs(hash,mime,bytes) VALUES(?,'image/png',?)");
   for (const [i, hash] of hashes.entries()) add.run(hash, Buffer.from(String(i)));
   db.prepare("INSERT INTO resource_undo_entries VALUES('content','work',1,1,?)").run(
     compressed({ hash: retained })
-  );
-  db.prepare('INSERT INTO app_metadata VALUES(?,?)').run(
-    resourceCheckpointKey('content', 'work', 'cp'),
-    JSON.stringify({
-      version: 1,
-      kind: 'content',
-      id: 'cp',
-      resourceId: 'work',
-      label: 'saved',
-      sourceRevision: 1,
-      createdAt: new Date().toISOString(),
-      payload: compressed({ hash: checkpoint }),
-    })
   );
   store.transaction(() =>
     cleanupDroppedUndoPayloadsInTransaction(

@@ -107,9 +107,8 @@ export class ChatProfileStore {
     return this.store.transaction(() => {
       const chat = this.store.writableChat(chatId);
       const prior = this.get(chatId, chat);
-      if (change.expectedRevision !== undefined) {
-        assertRevision(prior.revision, change.expectedRevision);
-      }
+      assertRevision(prior.revision, change.expectedRevision);
+      assertRevision(prior.revision, change.expectedProfileRevision);
       const product = this.store.product;
       let requestedLore: ReturnType<typeof validateLoreContextPolicy> | undefined;
       try {

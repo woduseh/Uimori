@@ -16,11 +16,10 @@ import {
 import { appearanceOperations as operations } from '#contracts/operations';
 import { HttpError } from '../request-validation.js';
 import { assertAppearanceTargetLive } from './appearance-scope.js';
-import { AppError, asAppError, HelperToolError } from '../app-errors.js';
+import { AppError, assertRevision, asAppError, HelperToolError } from '../app-errors.js';
 import { NOT_MODIFIED, registerEndpoint } from '../endpoint.js';
 import { matchesEntityTag } from '../private-etag.js';
 import { parseUndoModel } from '../db/undo-codec.js';
-import { deleteAllResourceCheckpointsInTransaction } from '../db/resource-checkpoint-storage.js';
 import { BUILTIN_THEMES, getBuiltinTheme } from '../../core/builtin-themes.js';
 import {
   normalizeThemePreferences,
@@ -146,6 +145,7 @@ function setChoice<T>(map: Record<string, T>, targetId: string, value: T | null)
 export function selectTheme(store: Store, input: SelectThemeRequest): ThemePreferences {
   return store.transaction(() => {
     const p = themePreferences(store);
+    assertRevision(p.revision, input.expectedRevision);
     assertSelectionTarget(store, input);
     if (input.dimension === 'palette') {
       const { paletteId } = input;
@@ -170,6 +170,7 @@ export function selectThemeBackground(
   const { background } = input;
   return store.transaction(() => {
     const p = themePreferences(store);
+    assertRevision(p.revision, input.expectedRevision);
     assertSelectionTarget(store, input);
     if (
       background?.imageHash &&
@@ -181,18 +182,16 @@ export function selectThemeBackground(
     return writePreferences(store, p);
   });
 }
-export function deleteTheme(store: Store, id: string) {
+export function deleteTheme(store: Store, id: string, expectedRevision?: number) {
   if (id.startsWith('builtin:')) throw new HelperToolError(400, 'THEME_BUILTIN_READONLY');
   return store.transaction(() => {
-    const theme = store.product.available('theme', id);
+    const theme = store.product.available('theme', id, expectedRevision);
     const undoRows = store.db
       .prepare("SELECT model FROM resource_undo_entries WHERE kind='theme' AND id=?")
       .all(id) as { model: string }[];
-    const removedCheckpoints = deleteAllResourceCheckpointsInTransaction(store.db, 'theme', id);
     const owned = [
       ...themeAssetHashes(theme),
       ...undoRows.flatMap((row) => themeAssetHashes(parseUndoModel(row.model))),
-      ...removedCheckpoints.flatMap((payload) => themeAssetHashes(payload)),
     ];
     const p = themePreferences(store);
     if (p.defaultThemeId === id) p.defaultThemeId = DEFAULT_THEME_ID;
@@ -226,9 +225,7 @@ export function savePalette(
   if (id && isPaletteId(id))
     throw new HelperToolError(400, 'PALETTE_BUILTIN_READONLY', 'Save a copy without an ID.');
   const saved = store.transaction(() => {
-    const prior = id ? store.product.writable('palette', id) : undefined;
-    if (prior && expectedRevision !== undefined && prior.revision !== expectedRevision)
-      throw new AppError(409, 'REVISION_CONFLICT');
+    const prior = id ? store.product.editable('palette', id, expectedRevision) : undefined;
     let model: ReturnType<typeof validatePalette>;
     try {
       model = validatePalette(value);
@@ -240,10 +237,10 @@ export function savePalette(
   store.invalidated('themes');
   return saved;
 }
-export function deletePalette(store: Store, id: string) {
+export function deletePalette(store: Store, id: string, expectedRevision?: number) {
   if (isPaletteId(id)) throw new HelperToolError(400, 'PALETTE_BUILTIN_READONLY');
   return store.transaction(() => {
-    store.product.assertAvailable('palette', id);
+    store.product.assertAvailable('palette', id, expectedRevision);
     const p = themePreferences(store);
     if (p.defaultPaletteId === id) p.defaultPaletteId = THEME_PALETTE_ID;
     for (const map of [p.botPalettes, p.chatPalettes])
@@ -290,8 +287,8 @@ export function themeRoutes(app: FastifyInstance, store: Store) {
     operations.selectThemeBackground,
     (input) => selectThemeBackground(store, input)
   );
-  registerEndpoint(app, endpoints.deleteTheme, operations.deleteTheme, ({ id }) =>
-    deleteTheme(store, id)
+  registerEndpoint(app, endpoints.deleteTheme, operations.deleteTheme, ({ id, expectedRevision }) =>
+    deleteTheme(store, id, expectedRevision)
   );
   registerEndpoint(app, endpoints.createPalette, operations.createPalette, ({ model }) =>
     savePalette(store, model)
@@ -302,7 +299,10 @@ export function themeRoutes(app: FastifyInstance, store: Store) {
     operations.updatePalette,
     ({ id, model, expectedRevision }) => savePalette(store, model, id, expectedRevision)
   );
-  registerEndpoint(app, endpoints.deletePalette, operations.deletePalette, ({ id }) =>
-    deletePalette(store, id)
+  registerEndpoint(
+    app,
+    endpoints.deletePalette,
+    operations.deletePalette,
+    ({ id, expectedRevision }) => deletePalette(store, id, expectedRevision)
   );
 }

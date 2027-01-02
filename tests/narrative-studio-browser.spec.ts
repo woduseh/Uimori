@@ -186,7 +186,8 @@ test('NARRUI01 streamlined native work creator builds a zero-entity native-work-
   await expect(library).toBeVisible();
   await expect(library.getByRole('button', { name: '새 작품', exact: true })).toBeVisible();
   await expect(library.getByRole('button', { name: '새 봇', exact: true })).toHaveCount(0);
-  await expect(library.getByLabel('봇 더보기', { exact: true })).toBeVisible();
+  await expect(library.getByLabel('봇 더보기', { exact: true })).toHaveCount(0);
+  await expect(library.getByRole('button', { name: '자료 가져오기', exact: true })).toBeVisible();
 
   await library.getByRole('button', { name: '새 작품', exact: true }).click();
   const creatorDialog = page.getByRole('dialog', { name: '새 작품', exact: true });

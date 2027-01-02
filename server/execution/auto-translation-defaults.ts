@@ -24,8 +24,7 @@ export function saveAutoTranslationDefaults(
 ): AutoTranslationDefaults {
   return store.transaction(() => {
     const previous = autoTranslationDefaults(store.db);
-    if (input.expectedRevision !== undefined)
-      assertRevision(previous.revision, input.expectedRevision);
+    assertRevision(previous.revision, input.expectedRevision);
     const refusalFallbackModel =
       input.refusalFallbackModel === undefined
         ? previous.refusalFallbackModel

@@ -45,7 +45,7 @@ import {
 } from '../../core/novelai-settings.js';
 import { packageImages } from '../../core/package-images.js';
 import type { Asset, ModelRef } from '../../core/product.js';
-import { AppError } from '../app-errors.js';
+import { AppError, assertRevision } from '../app-errors.js';
 import { parseInput } from '../endpoint.js';
 import { resolvePackageProfile } from '../library/package-features.js';
 import {
@@ -54,7 +54,14 @@ import {
 } from '../library/prompt-workspace.js';
 import { CredentialStore, apiKey } from '../providers/credentials.js';
 import { assertModelSelection } from '../providers/provider-selection.js';
-import { HttpError, fields, number, record, text } from '../request-validation.js';
+import {
+  HttpError,
+  fields,
+  number,
+  optionalRevision,
+  record,
+  text,
+} from '../request-validation.js';
 import type { Store } from '../store.js';
 import { validateComfyBaseUrl } from './comfyui-client.js';
 import {
@@ -319,11 +326,10 @@ export function updateIllustrationSettings(
   const token = novelaiToken === undefined ? undefined : apiKey(novelaiToken);
   return store.transaction(() => {
     const prior = illustrationSettings(store);
-    if (
-      expectedRevision !== undefined &&
-      prior.revision !== number(expectedRevision, 'illustration settings revision')
-    )
-      throw new AppError(409, 'REVISION_CONFLICT');
+    assertRevision(
+      prior.revision,
+      optionalRevision(expectedRevision, 'illustration settings revision')
+    );
     const next = validateIllustrationSettings(rest, { revision: prior.revision + 1, testMode });
     assertModelSelection(store.product, next.codex.model, prior.codex.model);
     assertCodexModel(store, next.codex.model);
@@ -480,11 +486,7 @@ export function updateIllustrationReferences(
     throw new HttpError(400, 'Duplicate illustration reference');
   return store.transaction(() => {
     const prior = illustrationReferences(store, chatId);
-    if (
-      b.expectedRevision !== undefined &&
-      prior.revision !== number(b.expectedRevision, 'reference revision', 0)
-    )
-      throw new AppError(409, 'REVISION_CONFLICT');
+    assertRevision(prior.revision, optionalRevision(b.expectedRevision, 'reference revision'));
     const explicitOverrides = Object.hasOwn(b, 'chatCharacterProfiles');
     const rawProfiles = explicitOverrides
       ? b.chatCharacterProfiles
