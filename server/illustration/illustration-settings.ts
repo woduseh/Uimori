@@ -36,11 +36,6 @@ import {
   type IllustrationCharacterGender,
 } from '../../core/illustration-profiles.js';
 import {
-  collectArchivedOnlyImageIds,
-  collectArchivedVisualImageIds,
-} from '../../core/native-visuals.js';
-import { visualAssetForImage } from '../../core/native-work-visuals.js';
-import {
   NOVELAI_CHARACTER_REFERENCE_MODES,
   NOVELAI_EFFORTS,
   NOVELAI_NOISE_SCHEDULES,
@@ -62,7 +57,10 @@ import { assertModelSelection } from '../providers/provider-selection.js';
 import { HttpError, fields, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { validateComfyBaseUrl } from './comfyui-client.js';
-import { defaultIllustrationProfiles } from './illustration-profile-defaults.js';
+import {
+  defaultIllustrationProfiles,
+  visibleNativeWorkImageIds,
+} from './illustration-profile-defaults.js';
 import { readImage } from './image-storage.js';
 
 export const NOVELAI_CREDENTIAL_ID = 'novelai';
@@ -360,11 +358,11 @@ export function clearIllustrationRefusalFallbackIfHidden(store: Store): boolean 
   return true;
 }
 
-import { isVisibilityRuleAllowed } from '../../core/visibility-rule.js';
-import { readNarrativeGraph } from '../library/narrative-graph-store.js';
-import { resolveVisibleContextForChat } from '../story/narrative-context.js';
-
-export function illustrationReferenceCandidates(store: Store, chatId: string): Asset[] {
+export function illustrationReferenceCandidates(
+  store: Store,
+  chatId: string,
+  options?: { throughSourceId?: string | null }
+): Asset[] {
   store.chat(chatId);
   const profile = {
     chatId,
@@ -373,33 +371,26 @@ export function illustrationReferenceCandidates(store: Store, chatId: string): A
   let pkgImages = packageImages(profile);
   const nativeWork = profile.nativeWork;
   if (nativeWork) {
-    const graph = readNarrativeGraph(store.db, nativeWork.id);
-    const { archivedEntityIds, archivedOnlyImageIds } = collectArchivedOnlyImageIds(graph.entities);
-    const archivedImageIds = new Set(
-      collectArchivedVisualImageIds(nativeWork.work, archivedEntityIds, archivedOnlyImageIds)
+    const allowedIds = visibleNativeWorkImageIds(
+      store,
+      chatId,
+      nativeWork,
+      options?.throughSourceId
     );
-    const visibleCtx = resolveVisibleContextForChat(store, chatId, 'reader');
-    const truthVisibleSet = new Set(visibleCtx?.visible.truthVisibleEpistemicIds ?? []);
-    pkgImages = pkgImages.filter((asset) => {
-      if (asset.packageOwner?.id !== nativeWork.id) return true;
-      const imageId = asset.packageOwner.imageId;
-      if (archivedImageIds.has(imageId)) return false;
-      const meta = visualAssetForImage(nativeWork.work.visuals, imageId);
-      if (meta?.use === 'hidden') return false;
-      if (meta?.visibility && meta.visibility.kind !== 'public') {
-        if (!visibleCtx) return false;
-        if (!isVisibilityRuleAllowed(meta.visibility, visibleCtx.visible.scope, truthVisibleSet)) {
-          return false;
-        }
-      }
-      return true;
-    });
+    pkgImages = pkgImages.filter(
+      (asset) =>
+        asset.packageOwner?.id !== nativeWork.id || allowedIds.has(asset.packageOwner.imageId)
+    );
   }
   return [...store.assets.list(chatId), ...pkgImages];
 }
 
 // Chat slots need the owner-qualified ref. Short image IDs can collide across attached packages.
-export function chatOutfitResolver(store: Store, chatId: string) {
+export function chatOutfitResolver(
+  store: Store,
+  chatId: string,
+  options?: { throughSourceId?: string | null }
+) {
   let refs: Map<string, string | null> | undefined;
   return (slot: IllustrationOutfitSlot, allowMissing = false): IllustrationOutfitSlot => {
     const { referenceImageId, ...rest } = slot;
@@ -407,7 +398,7 @@ export function chatOutfitResolver(store: Store, chatId: string) {
     if (rest.referenceRef) return rest;
     if (!refs) {
       refs = new Map();
-      for (const asset of illustrationReferenceCandidates(store, chatId)) {
+      for (const asset of illustrationReferenceCandidates(store, chatId, options)) {
         const id = asset.packageOwner?.imageId ?? asset.id;
         refs.set(id, refs.has(id) ? null : asset.id);
       }
@@ -441,7 +432,7 @@ export function illustrationReferences(
   const chatCharacterProfiles = saved.characterProfiles.map((profile) =>
     normalizeIllustrationProfile(profile)
   );
-  const resolveOutfit = chatOutfitResolver(store, chatId);
+  const resolveOutfit = chatOutfitResolver(store, chatId, options);
   for (const profile of chatCharacterProfiles) {
     if (profile.outfits?.some((slot) => slot.referenceImageId)) {
       profile.outfits = profile.outfits.map((slot) => resolveOutfit(slot, true));
@@ -760,19 +751,31 @@ export function promoteIllustrationToReference(
   });
 }
 
+function sameCropRect(left?: IllustrationCropRect, right?: IllustrationCropRect): boolean {
+  if (!left && !right) return true;
+  if (!left || !right) return false;
+  return left.x === right.x && left.y === right.y && left.w === right.w && left.h === right.h;
+}
+
 export function frozenIllustrationReferences(
   store: Store,
-  chatId: string
+  chatId: string,
+  options?: { throughSourceId?: string | null }
 ): FrozenIllustrationReference[] {
   const candidates = new Map(
-    illustrationReferenceCandidates(store, chatId).map((asset) => [asset.id, asset])
+    illustrationReferenceCandidates(store, chatId, options).map((asset) => [asset.id, asset])
   );
-  const current = illustrationReferences(store, chatId);
+  const current = illustrationReferences(store, chatId, options);
   const entries: IllustrationReference[] = [...current.references];
   for (const profile of current.characterProfiles) {
     if (profile.referenceRef) {
       const ref = profile.referenceRef;
-      const existingIndex = entries.findIndex((item) => item.ref === ref && item.role !== 'outfit');
+      const existingIndex = entries.findIndex(
+        (item) =>
+          item.ref === ref &&
+          item.role !== 'outfit' &&
+          (!profile.referenceCrop || !item.crop || sameCropRect(item.crop, profile.referenceCrop))
+      );
       const existing = existingIndex >= 0 ? entries[existingIndex] : undefined;
       const crop = profile.referenceCrop ?? existing?.crop;
       const next: IllustrationReference = {
@@ -786,7 +789,14 @@ export function frozenIllustrationReferences(
     const activeOutfit = profile.outfits?.find((slot) => slot.id === profile.activeOutfitId);
     if (activeOutfit?.referenceRef) {
       const ref = activeOutfit.referenceRef;
-      const existingIndex = entries.findIndex((item) => item.ref === ref && item.role === 'outfit');
+      const existingIndex = entries.findIndex(
+        (item) =>
+          item.ref === ref &&
+          item.role === 'outfit' &&
+          (!activeOutfit.referenceCrop ||
+            !item.crop ||
+            sameCropRect(item.crop, activeOutfit.referenceCrop))
+      );
       const existing = existingIndex >= 0 ? entries[existingIndex] : undefined;
       const crop = activeOutfit.referenceCrop ?? existing?.crop;
       const next: IllustrationReference = {

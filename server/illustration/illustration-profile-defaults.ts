@@ -3,6 +3,8 @@ import {
   contentExplicitAppearanceProfiles,
   contentImages,
   isLegacyRisuContent,
+  isNativeWorkContent,
+  type NativeWorkContent,
 } from '../../core/content-model.js';
 import { projectEntitiesToIllustrationProfiles } from '../../core/entity-projection.js';
 import type { IllustrationCharacterProfile } from '../../core/illustration.js';
@@ -11,11 +13,52 @@ import {
   readIllustrationAppearanceProfiles,
   type IllustrationAppearanceProfile,
 } from '../../core/illustration-profiles.js';
+import {
+  collectArchivedOnlyImageIds,
+  collectArchivedVisualImageIds,
+} from '../../core/native-visuals.js';
+import { visualAssetForImage } from '../../core/native-work-visuals.js';
+import { isVisibilityRuleAllowed } from '../../core/visibility-rule.js';
 import { resolveWorkStateAtRevision } from '../chat/scene-tree.js';
+import { readNarrativeGraph } from '../library/narrative-graph-store.js';
 import { resolvePackageProfile } from '../library/package-features.js';
 import { resolveVisibleContextForChat } from '../story/narrative-context.js';
 import { resolveOutfitMapForVisibleEntities } from '../story/outfit-state.js';
 import type { Store } from '../store.js';
+
+export function visibleNativeWorkImageIds(
+  store: Store,
+  chatId: string,
+  nativeWork: NativeWorkContent,
+  throughSourceId?: string | null
+): Set<string> {
+  const graph = readNarrativeGraph(store.db, nativeWork.id);
+  const { archivedEntityIds, archivedOnlyImageIds } = collectArchivedOnlyImageIds(graph.entities);
+  const archivedImageIds = new Set(
+    collectArchivedVisualImageIds(nativeWork.work, archivedEntityIds, archivedOnlyImageIds)
+  );
+  const visibleCtx = resolveVisibleContextForChat(
+    store,
+    chatId,
+    'reader',
+    throughSourceId !== undefined ? { throughSourceId } : undefined
+  );
+  const truthVisibleSet = new Set(visibleCtx?.visible.truthVisibleEpistemicIds ?? []);
+  const allowed = new Set<string>();
+  for (const image of nativeWork.work.images) {
+    if (archivedImageIds.has(image.id)) continue;
+    const meta = visualAssetForImage(nativeWork.work.visuals, image.id);
+    if (meta?.use === 'hidden') continue;
+    if (meta?.visibility && meta.visibility.kind !== 'public') {
+      if (!visibleCtx) continue;
+      if (!isVisibilityRuleAllowed(meta.visibility, visibleCtx.visible.scope, truthVisibleSet)) {
+        continue;
+      }
+    }
+    allowed.add(image.id);
+  }
+  return allowed;
+}
 
 export function defaultIllustrationProfiles(
   store: Store,
@@ -91,7 +134,7 @@ export function defaultIllustrationProfiles(
   const visibleCtx = resolveVisibleContextForChat(
     store,
     chatId,
-    'illustrator',
+    'reader',
     throughSourceId !== undefined ? { throughSourceId } : undefined
   );
   if (!visibleCtx) return cardProfiles;
@@ -102,10 +145,21 @@ export function defaultIllustrationProfiles(
     branchWorkState.outfits,
     visibleCtx.visible.entities
   );
+  const visibleBotImages = isNativeWorkContent(visibleCtx.bot)
+    ? (() => {
+        const allowedIds = visibleNativeWorkImageIds(
+          store,
+          chatId,
+          visibleCtx.bot,
+          throughSourceId
+        );
+        return visibleCtx.bot.work.images.filter((image) => allowedIds.has(image.id));
+      })()
+    : contentImages(visibleCtx.bot);
   const entityProfiles = projectEntitiesToIllustrationProfiles(
     visibleCtx.visible,
     visibleCtx.bot.id,
-    contentImages(visibleCtx.bot),
+    visibleBotImages,
     { activeOutfitByEntity: stateOutfitByEntity }
   );
   if (!entityProfiles.length) return cardProfiles;

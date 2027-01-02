@@ -31,6 +31,7 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { AddIcon, DeleteIcon } from '../../ui/ui-icons.js';
 import { CustomViewSurface, type CustomViewScriptRuntimeEnv } from '../reader/CustomViewSurface.js';
+import { useStudioItem } from './EditorStudio.js';
 import {
   DraftCommitInput,
   NativeWorkAudioSubpanel,
@@ -183,12 +184,16 @@ export function NativeWorkViewsMediaPanel({
   const focusSubTab = focus?.subTab;
   const focusIndex = focus?.index;
   const lastFocusEpoch = useRef<number | undefined>(undefined);
+  const [scriptFocus, setScriptFocus] = useState<{ index: number; epoch: number } | null>(null);
   useEffect(() => {
     if (focusEpoch === undefined || lastFocusEpoch.current === focusEpoch) return;
     lastFocusEpoch.current = focusEpoch;
     if (focusSubTab) setSubTab(focusSubTab);
     if (focusSubTab === 'views' && typeof focusIndex === 'number' && focusIndex >= 0) {
       setSelectedViewIdx(focusIndex);
+    }
+    if (focusSubTab === 'scripts' && typeof focusIndex === 'number' && focusIndex >= 0) {
+      setScriptFocus({ index: focusIndex, epoch: focusEpoch });
     }
   }, [focusEpoch, focusSubTab, focusIndex]);
 
@@ -204,6 +209,11 @@ export function NativeWorkViewsMediaPanel({
   const audioTracks = work.audio?.tracks ?? [];
   const audioThemes = work.audio?.themes ?? {};
   const activeView = views[selectedViewIdx] ?? views[0];
+  const activeViewIndex = activeView ? views.indexOf(activeView) : -1;
+  useStudioItem(
+    subTab === 'views' && activeViewIndex >= 0 ? activeViewIndex : null,
+    activeView ? activeView.title || `<ui:${activeView.tag}>` : ''
+  );
 
   const fontPreviewCss = useMemo(() => buildWorkFontFaceCss(fonts), [fonts]);
 
@@ -255,7 +265,7 @@ export function NativeWorkViewsMediaPanel({
         };
     onChangeWork((current) => {
       const needsStarterScript =
-        template?.tag === STARTER_STATUS_VIEW.tag && !current.scripts?.modules.length;
+        template?.tag === STARTER_STATUS_VIEW.tag && !current.scripts?.modules?.length;
       return {
         ...current,
         views: [...(current.views ?? []), nextView],
@@ -388,7 +398,7 @@ export function NativeWorkViewsMediaPanel({
   );
 
   const previewScriptRuntime = useMemo<CustomViewScriptRuntimeEnv | undefined>(() => {
-    if (!work.scripts?.modules.length || hasTsScripts) return undefined;
+    if (!work.scripts?.modules?.length || hasTsScripts) return undefined;
     const modules = work.scripts.modules.map((m) => ({ id: m.id, js: m.source }));
     const digest = modules.map((m) => `${m.id}:${m.js.length}:${m.js}`).join('\0');
     return {
@@ -804,11 +814,8 @@ export function NativeWorkViewsMediaPanel({
           <NativeWorkScriptsSubpanel
             work={work}
             disabled={disabled}
-            focus={
-              focus?.subTab === 'scripts' && typeof focus.index === 'number'
-                ? { index: focus.index, epoch: focus.epoch }
-                : null
-            }
+            focus={scriptFocus}
+            onConsumeFocus={() => setScriptFocus(null)}
             onChangeWork={onChangeWork}
           />
         )}

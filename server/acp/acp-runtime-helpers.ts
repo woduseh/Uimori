@@ -412,13 +412,40 @@ export function buildAcpContextHeader(
       if (typeof focus.section === 'string' && focus.section) {
         lines.push(`editorFocusSection: ${focus.section}`);
       }
-      const item = focus.item as { label?: unknown } | undefined;
+      const item = focus.item as { index?: unknown; label?: unknown } | undefined;
       if (typeof item?.label === 'string' && item.label) {
-        lines.push(`editorFocusItem: ${item.label}`);
+        lines.push(
+          typeof item.index === 'number'
+            ? `editorFocusItem: #${item.index} ${item.label}`
+            : `editorFocusItem: ${item.label}`
+        );
       }
-      const field = focus.field as { label?: unknown; path?: unknown } | undefined;
+      const field = focus.field as
+        | { label?: unknown; field?: unknown; item?: unknown; language?: unknown }
+        | undefined;
       if (typeof field?.label === 'string' && field.label) {
-        lines.push(`editorFocusField: ${field.label}`);
+        const fieldMeta = [
+          typeof field.field === 'string' && field.field ? `key=${field.field}` : '',
+          typeof field.item === 'number' ? `item=${field.item}` : '',
+          typeof field.language === 'string' && field.language ? `lang=${field.language}` : '',
+        ]
+          .filter(Boolean)
+          .join(', ');
+        lines.push(
+          fieldMeta
+            ? `editorFocusField: ${field.label} (${fieldMeta})`
+            : `editorFocusField: ${field.label}`
+        );
+      }
+      const selection = focus.selection as
+        | { from?: unknown; to?: unknown; text?: unknown; truncated?: unknown }
+        | undefined;
+      if (typeof selection?.text === 'string' && selection.text) {
+        const range =
+          typeof selection.from === 'number' && typeof selection.to === 'number'
+            ? ` (${selection.from}..${selection.to}${selection.truncated ? ', truncated' : ''})`
+            : '';
+        lines.push(`editorFocusSelection${range}: ${JSON.stringify(selection.text.slice(0, 600))}`);
       }
     }
     if (editor.source === 'unsaved') {

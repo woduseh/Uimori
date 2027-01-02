@@ -9,7 +9,7 @@ import {
   type DragEvent,
 } from 'react';
 import { buildAssetDirectoryTree } from '../../../core/asset-tree.js';
-import { analyzeAssetNames } from '../../../core/image-names.js';
+import { analyzeAssetNames, IMAGE_PLACEMENT_INLINE_MAX_CHARS } from '../../../core/image-names.js';
 import type { NarrativeEntity, NarrativeEpistemic } from '../../../core/narrative-entities.js';
 import {
   buildNativeVisualCatalog,
@@ -94,12 +94,14 @@ export function NativeWorkAssetsPanel({
   entities,
   epistemics = [],
   disabled,
+  onBusyChange,
   onChangeWork,
 }: {
   work: NativeWork;
   entities: readonly NarrativeEntity[];
   epistemics?: readonly NarrativeEpistemic[];
   disabled: boolean;
+  onBusyChange?: (busy: boolean) => void;
   onChangeWork: (updater: (current: NativeWork) => NativeWork) => void;
 }) {
   const variantSelectId = useId();
@@ -130,6 +132,7 @@ export function NativeWorkAssetsPanel({
   const stageScrollRef = useRef<HTMLDivElement>(null);
   const dragDepthRef = useRef(0);
   const copyTimerRef = useRef<number | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
 
   useLayoutEffect(() => {
     if (!area) return;
@@ -141,8 +144,13 @@ export function NativeWorkAssetsPanel({
   useEffect(() => {
     return () => {
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      uploadAbortRef.current?.abort();
     };
   }, []);
+
+  useEffect(() => {
+    onBusyChange?.(assetBusy);
+  }, [assetBusy, onBusyChange]);
 
   const activeEntities = useMemo(() => entities.filter((entity) => !entity.archived), [entities]);
   const characters = useMemo(
@@ -474,7 +482,9 @@ export function NativeWorkAssetsPanel({
     setAssetBusy(true);
     setAssetError(null);
     setAssetNotice(null);
+    uploadAbortRef.current?.abort();
     const controller = new AbortController();
+    uploadAbortRef.current = controller;
     try {
       const result = await uploadPackageImageBatch({
         files: list,
@@ -482,7 +492,7 @@ export function NativeWorkAssetsPanel({
         signal: controller.signal,
         allowedUse: 'both',
       });
-      if (result.uploaded.length) {
+      if (!controller.signal.aborted && result.uploaded.length) {
         onChangeWork((current) => ({
           ...current,
           images: [...current.images, ...result.uploaded],
@@ -491,9 +501,10 @@ export function NativeWorkAssetsPanel({
         setAssetNotice(`이미지 ${formatNumber(result.uploaded.length)}개를 추가했어요.`);
       }
       const issue = formatPackageImageBatchIssue(result);
-      if (issue) setAssetError(issue);
+      if (!controller.signal.aborted && issue) setAssetError(issue);
     } finally {
-      setAssetBusy(false);
+      if (uploadAbortRef.current === controller) uploadAbortRef.current = null;
+      if (!controller.signal.aborted) setAssetBusy(false);
     }
   }
 
@@ -504,9 +515,12 @@ export function NativeWorkAssetsPanel({
     setAssetBusy(true);
     setAssetError(null);
     setAssetNotice(null);
+    uploadAbortRef.current?.abort();
     const controller = new AbortController();
+    uploadAbortRef.current = controller;
     try {
       const uploaded = await uploadPackageImage(file, controller.signal, target.allowedUse);
+      if (controller.signal.aborted) return;
       onChangeWork((current) => ({
         ...current,
         images: current.images.map((img) =>
@@ -515,9 +529,12 @@ export function NativeWorkAssetsPanel({
       }));
       setAssetNotice('이미지 파일을 교체했어요. 기존 ID와 연결 설정은 그대로 유지돼요.');
     } catch (cause) {
-      setAssetError(toUiMessage(cause, '이미지를 교체하지 못했어요.'));
+      if (!controller.signal.aborted) {
+        setAssetError(toUiMessage(cause, '이미지를 교체하지 못했어요.'));
+      }
     } finally {
-      setAssetBusy(false);
+      if (uploadAbortRef.current === controller) uploadAbortRef.current = null;
+      if (!controller.signal.aborted) setAssetBusy(false);
     }
   }
 
@@ -624,6 +641,10 @@ export function NativeWorkAssetsPanel({
   const hasActiveFilters = Boolean(
     search || usageFilter !== 'all' || roleFilter !== 'all' || effectiveVariant || effectiveFolderId
   );
+
+  const showCompressionFooter =
+    work.visuals?.defaultDensity !== 'off' &&
+    tree.compression.compressedChars <= IMAGE_PLACEMENT_INLINE_MAX_CHARS;
 
   return (
     <div
@@ -828,6 +849,7 @@ export function NativeWorkAssetsPanel({
                       expanded={effectiveExpanded}
                       treeFilter={treeFilter}
                       estimatedCompressedTokens={estimatedCompressedTokens}
+                      showFooter={showCompressionFooter}
                       onTreeFilterChange={setTreeFilter}
                       onSelectFolder={selectFolder}
                       onToggleFolder={toggleFolder}
@@ -847,6 +869,7 @@ export function NativeWorkAssetsPanel({
                     expanded={effectiveExpanded}
                     treeFilter={treeFilter}
                     estimatedCompressedTokens={estimatedCompressedTokens}
+                    showFooter={showCompressionFooter}
                     onTreeFilterChange={setTreeFilter}
                     onSelectFolder={selectFolder}
                     onToggleFolder={toggleFolder}

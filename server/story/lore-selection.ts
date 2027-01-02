@@ -758,6 +758,19 @@ async function selectOne(
   }
 }
 
+async function hasJudgmentCredential(judgment?: LoreJudgmentHooks): Promise<boolean> {
+  const target = judgment?.target;
+  try {
+    const key = await (
+      judgment?.credential ??
+      (() => (!target || target.provider === 'typesafe' ? process.env.TYPESAFE_API_KEY : undefined))
+    )();
+    return Boolean(key && !/[\r\n]/u.test(key));
+  } catch {
+    return false;
+  }
+}
+
 export async function prepareLoreSelection(
   snapshot: RunSnapshot,
   hooks: MainHooks,
@@ -773,10 +786,29 @@ export async function prepareLoreSelection(
   const keywordTargets = targets.filter(
     (target) => target.package.loreActivation?.mode === 'risu-keyword'
   );
-  const modelTargets = targets.filter(
+  const nativeWork = snapshot.profile?.nativeWork;
+  const nativeWorkKey = nativeWork
+    ? loreSelectionKey({ id: nativeWork.id, revision: nativeWork.revision, role: 'bot' })
+    : null;
+  let modelTargets = targets.filter(
     (target) => target.package.loreActivation?.mode !== 'risu-keyword'
   );
+  if (
+    nativeWorkKey &&
+    modelTargets.some((target) => loreSelectionKey(target.attachment) === nativeWorkKey) &&
+    !(await hasJudgmentCredential(options.judgment))
+  ) {
+    modelTargets = modelTargets.filter(
+      (target) => loreSelectionKey(target.attachment) !== nativeWorkKey
+    );
+  }
   for (const target of keywordTargets) entries.push(selectByRisuKeyword(target));
+  if (modelTargets.length === 0) {
+    return {
+      snapshot: { ...snapshot, loreSelection: { version: 1, entries } },
+      usage,
+    };
+  }
   if (modelTargets.length > 1) {
     const batch = batchJudgmentInputs(modelTargets);
     const selected = await selectOne(

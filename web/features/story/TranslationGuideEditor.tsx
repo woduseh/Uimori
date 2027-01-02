@@ -45,8 +45,27 @@ export function TranslationGuideEditor({
     setGenerating(true);
     setGenerateError(null);
     try {
-      const response = await callEndpoint(readerEndpoints.generateTranslationGuide, {
+      const clampedContext = {
         ...generateContext,
+        title: generateContext.title.slice(0, 200),
+        ...(generateContext.description !== undefined
+          ? { description: generateContext.description.slice(0, 40_000) }
+          : {}),
+        ...(generateContext.personality !== undefined
+          ? { personality: generateContext.personality.slice(0, 16_000) }
+          : {}),
+        ...(generateContext.scenario !== undefined
+          ? { scenario: generateContext.scenario.slice(0, 16_000) }
+          : {}),
+        ...(generateContext.firstMessage !== undefined
+          ? { firstMessage: generateContext.firstMessage.slice(0, 16_000) }
+          : {}),
+        ...(generateContext.loreExcerpt !== undefined
+          ? { loreExcerpt: generateContext.loreExcerpt.slice(0, 32_000) }
+          : {}),
+      };
+      const response = await callEndpoint(readerEndpoints.generateTranslationGuide, {
+        ...clampedContext,
         existingGuide: value.instructions.trim() || value.terms.length ? value : undefined,
       });
       onChange(response.guide);

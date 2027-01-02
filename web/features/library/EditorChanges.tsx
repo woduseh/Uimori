@@ -17,7 +17,12 @@ import {
   type ChangeTarget,
   type ReviewCard,
 } from './change-review.js';
-import { changedValuePaths, editorFieldChanges, revertEditorChange } from './editor-values.js';
+import {
+  changedValuePaths,
+  editorFieldChanges,
+  normalizeRevertedEditorModel,
+  revertEditorChange,
+} from './editor-values.js';
 import { queryKeys } from '../../lib/query-client.js';
 import type { ResourceModel } from '../../../core/resource-editing.js';
 import type { ResourceEditorCommands } from './resource-editor.js';
@@ -96,10 +101,11 @@ export function EditorChanges<K extends string>({
   };
   const revert = (card: ReviewCard<K>) => {
     const previous = session.snapshot().local.model;
-    const next = [card.change, ...card.related].reduce(
+    const reverted = [card.change, ...card.related].reduce(
       (model, change) => revertEditorChange(model, base, change),
       previous
     );
+    const next = normalizeRevertedEditorModel(reverted);
     session.setModel(next);
     setUndo({ previous, next: session.snapshot().local.model, name: card.name });
   };

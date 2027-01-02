@@ -215,7 +215,27 @@ export function requestLore(
         () => (hasSemanticLore(item) ? 'full' : 'unverified')
       );
     }
-  } else if (request.role === 'main')
+    for (const id of snapshot.narrative?.loadedResourceIds ?? []) {
+      if (!id.startsWith('doc:') || dynamicIds.has(id)) continue;
+      if (options.pinned.some((pinned) => pinned.id === id)) continue;
+      const resource = resources.get(id);
+      const docText = resource?.text;
+      if (!resource || !docText?.trim()) continue;
+      dynamicIds.add(id);
+      const docItem: PinnedSource = {
+        id: resource.id,
+        title: resource.title,
+        text: docText,
+        kind: 'lore',
+      };
+      add(docItem, 'selected', () =>
+        hasSemanticLore(docItem) || contains(docItem) ? 'full' : 'unverified'
+      );
+    }
+  } else if (request.role === 'main') {
+    const nativeSelectedIds = new Set(
+      nativeWorkSelectedLoreResources(snapshot).map((item) => item.id)
+    );
     for (const message of request.prompt?.messages ?? []) {
       if (!message.id.startsWith('lore-reference:')) continue;
       for (const part of message.content) {
@@ -233,10 +253,15 @@ export function requestLore(
           if (reference?.retention !== 'selection' || typeof reference.id !== 'string') continue;
           const source = object(reference.risuSource);
           const via =
-            source &&
-            selected.has(
-              sourceKey(String(source.contentId), String(source.sourceRole), String(source.entryId))
-            )
+            (source &&
+              selected.has(
+                sourceKey(
+                  String(source.contentId),
+                  String(source.sourceRole),
+                  String(source.entryId)
+                )
+              )) ||
+            nativeSelectedIds.has(reference.id)
               ? 'selected'
               : 'retained';
           dynamicIds.add(reference.id);
@@ -246,6 +271,7 @@ export function requestLore(
         }
       }
     }
+  }
   const excludedGuidance = isSemantic
     ? excludedAssetGuidanceSet(snapshot.settings)
     : new Set<string>();

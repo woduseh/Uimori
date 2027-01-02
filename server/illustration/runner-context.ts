@@ -29,6 +29,7 @@ import {
   generationWithDefaultAutomaticCache,
   lowEffortGenerationFromModel,
 } from '../../core/model-capabilities.js';
+import { nativeWorkSelectedLoreResources } from '../../core/lore-selection.js';
 import { visibleStoryHistory } from '../../core/narrative-visibility.js';
 import { novelAIEffectiveModel, novelAIIsMediumEffort } from '../../core/novelai-settings.js';
 import { modelTimeoutMs, type Connection, type ModelSnapshot } from '../../core/product.js';
@@ -146,11 +147,14 @@ export function buildIllustrationScene(
     )
   );
   const activeLoreTitles = selectedLoreIds.size
-    ? (snapshot.profile?.packages ?? []).flatMap((pkg) =>
-        pkg.lore
-          .filter((item) => item.loading === 'discoverable' && selectedLoreIds.has(item.id))
-          .map((item) => item.title)
-      )
+    ? [
+        ...(snapshot.profile?.packages ?? []).flatMap((pkg) =>
+          pkg.lore
+            .filter((item) => item.loading === 'discoverable' && selectedLoreIds.has(item.id))
+            .map((item) => item.title)
+        ),
+        ...nativeWorkSelectedLoreResources(snapshot).map((item) => item.title),
+      ]
     : undefined;
   const largeCast = (input.characterProfiles?.length ?? 0) > ILLUSTRATION_PROMPT_PROFILE_THRESHOLD;
   const selectedProfiles = input.characterProfiles?.length
@@ -203,6 +207,15 @@ export function buildIllustrationScene(
   };
 }
 
+function sameIllustrationCrop(
+  left?: { x: number; y: number; w: number; h: number },
+  right?: { x: number; y: number; w: number; h: number }
+): boolean {
+  if (!left && !right) return true;
+  if (!left || !right) return false;
+  return left.x === right.x && left.y === right.y && left.w === right.w && left.h === right.h;
+}
+
 export function resolveLabeledReferences(
   input: IllustrationJobInput
 ): LabeledIllustrationReference[] {
@@ -211,7 +224,12 @@ export function resolveLabeledReferences(
       if (reference.role === 'outfit') {
         const outfitLabels = input.characterProfiles?.flatMap((profile) => {
           const active = profile.outfits?.find(
-            (slot) => slot.id === profile.activeOutfitId && slot.referenceRef === reference.ref
+            (slot) =>
+              slot.id === profile.activeOutfitId &&
+              slot.referenceRef === reference.ref &&
+              (!reference.crop ||
+                !slot.referenceCrop ||
+                sameIllustrationCrop(slot.referenceCrop, reference.crop))
           );
           return active ? [`${profile.name} · ${active.label}`] : [];
         });
@@ -222,7 +240,13 @@ export function resolveLabeledReferences(
         };
       }
       const names = input.characterProfiles
-        ?.filter((profile) => profile.referenceRef === reference.ref)
+        ?.filter(
+          (profile) =>
+            profile.referenceRef === reference.ref &&
+            (!reference.crop ||
+              !profile.referenceCrop ||
+              sameIllustrationCrop(profile.referenceCrop, reference.crop))
+        )
         .map((profile) => profile.name);
       return {
         ...reference,

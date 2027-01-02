@@ -218,6 +218,8 @@ export function nativeRisuContext(snapshot: RunSnapshot) {
     return Object.fromEntries(Object.entries(raw).filter(([key]) => risuControlIds.has(key)));
   })();
   const assetUrls: Record<string, string> = Object.create(null);
+  const nativeWorkAssetUrls: Record<string, string> = Object.create(null);
+  let hasNativeWorkAssets = false;
   if (!disableAssets) {
     for (const entry of entries) {
       const images = new Map(entry.pkg.images?.map((image) => [image.id, image]));
@@ -234,7 +236,11 @@ export function nativeRisuContext(snapshot: RunSnapshot) {
       const projectedUrls = snapshot.narrative?.storyUiAssetUrls;
       if (projectedUrls) {
         for (const [name, url] of Object.entries(projectedUrls)) {
-          if (typeof url === 'string' && url && !(name in assetUrls)) assetUrls[name] = url;
+          if (typeof url === 'string' && url && !(name in assetUrls)) {
+            assetUrls[name] = url;
+            nativeWorkAssetUrls[name] = url;
+            hasNativeWorkAssets = true;
+          }
         }
       } else {
         const catalog = buildNativeVisualCatalog({
@@ -245,7 +251,11 @@ export function nativeRisuContext(snapshot: RunSnapshot) {
           botAssetsEnabled: true,
         });
         for (const [name, url] of catalog.urlMap) {
-          if (typeof url === 'string' && url && !(name in assetUrls)) assetUrls[name] = url;
+          if (typeof url === 'string' && url && !(name in assetUrls)) {
+            assetUrls[name] = url;
+            nativeWorkAssetUrls[name] = url;
+            hasNativeWorkAssets = true;
+          }
         }
       }
     }
@@ -317,6 +327,7 @@ export function nativeRisuContext(snapshot: RunSnapshot) {
     },
     messages: nativeRisuMessages(snapshot),
     assetUrls,
+    ...(hasNativeWorkAssets ? { nativeWorkAssetUrls } : {}),
     ...(disableAssets ? { disableAssets: true } : {}),
   };
 }

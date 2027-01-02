@@ -16,7 +16,7 @@ import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import { CheckIcon, CopyIcon, FolderIcon } from '../../ui/ui-icons.js';
 import { TranslationGuideEditor } from '../story/TranslationGuideEditor.js';
-import { StudioPanel } from './EditorStudio.js';
+import { StudioPanel, useStudioCurrentSection } from './EditorStudio.js';
 import { LinkedModulesEditor } from './LinkedModulesEditor.js';
 import { NativeWorkAssetsPanel } from './NativeWorkAssetsPanel.js';
 import { NativeWorkControlsEditor } from './NativeWorkControlsEditor.js';
@@ -81,17 +81,26 @@ export function NativeWorkFields({
   const descId = useId();
   const premiseId = useId();
   const worldId = useId();
+  const currentSection = useStudioCurrentSection();
   const [jump, setJump] = useState<{
     section: NativeWorkSection;
     index: number | null;
     field: string | null;
+    path?: string;
     epoch: number;
   } | null>(null);
   const [sourceScope, setSourceScope] = useState<'work' | 'full'>('work');
   const [copiedJson, setCopiedJson] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
   const arrival = useRef<AbortController | null>(null);
   const revealed = useRef(0);
-  useEffect(() => () => arrival.current?.abort(), []);
+  useEffect(
+    () => () => {
+      arrival.current?.abort();
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    },
+    []
+  );
 
   function jumpTo(use: EditorJumpTarget) {
     const target = use.section as NativeWorkSection;
@@ -101,6 +110,7 @@ export function NativeWorkFields({
         section: target,
         index: use.item,
         field: use.field,
+        ...(use.path ? { path: use.path } : {}),
         epoch: --nativeJumpEpoch,
       });
     }
@@ -169,6 +179,7 @@ export function NativeWorkFields({
     linkedModulesCount > 0 ? `${formatNumber(linkedModulesCount)}개` : '미설정';
 
   const translationGenerateLoreExcerpt = useMemo(() => {
+    if (currentSection !== 'translation') return '';
     const entityEntries = activeEntities.map((entity) => {
       const tr = entity.projection.translation;
       const lines = [
@@ -196,9 +207,18 @@ export function NativeWorkFields({
       enabled: true,
     }));
     return buildNativeDocumentsExcerpt([...entityEntries, ...docEntries]);
-  }, [activeEntities, work.documents]);
+  }, [currentSection, activeEntities, work.documents]);
+
+  const defaultOpeningText = useMemo(() => {
+    const preferred =
+      typeof work.defaultOpeningId === 'string'
+        ? work.openings.find((item) => item.id === work.defaultOpeningId)
+        : undefined;
+    return (preferred ?? work.openings[0])?.textMd ?? '';
+  }, [work.defaultOpeningId, work.openings]);
 
   const sourceJsonText = useMemo(() => {
+    if (currentSection !== 'source') return '';
     const payload =
       sourceScope === 'work'
         ? {
@@ -217,7 +237,16 @@ export function NativeWorkFields({
             epistemics,
           };
     return JSON.stringify(payload, null, 2);
-  }, [sourceScope, value.title, value.description, work, saved, entities, epistemics]);
+  }, [
+    currentSection,
+    sourceScope,
+    value.title,
+    value.description,
+    work,
+    saved,
+    entities,
+    epistemics,
+  ]);
 
   const documentsFocus =
     jump?.section === 'documents' && jump.index !== null
@@ -231,11 +260,17 @@ export function NativeWorkFields({
     jump?.section === 'views'
       ? {
           subTab:
-            jump.field === 'readerCss' || jump.field === 'viewCss'
+            jump.path?.startsWith('/work/presentation/css') ||
+            jump.field === 'readerCss' ||
+            jump.field === 'viewCss'
               ? ('css' as const)
-              : jump.field === 'source'
+              : jump.path?.startsWith('/work/scripts') || jump.field === 'source'
                 ? ('scripts' as const)
-                : ('views' as const),
+                : jump.path?.startsWith('/work/fonts')
+                  ? ('fonts' as const)
+                  : jump.path?.startsWith('/work/audio')
+                    ? ('audio' as const)
+                    : ('views' as const),
           index: jump.index,
           epoch: jump.epoch,
         }
@@ -615,7 +650,7 @@ export function NativeWorkFields({
               description: work.premiseMd,
               personality: '',
               scenario: work.worldMd,
-              firstMessage: work.openings[0]?.textMd ?? '',
+              firstMessage: defaultOpeningText,
               loreExcerpt: translationGenerateLoreExcerpt,
             }}
             onChange={(guide) =>
@@ -647,6 +682,7 @@ export function NativeWorkFields({
           entities={entities}
           epistemics={epistemics}
           disabled={disabled}
+          onBusyChange={onPortraitBusy}
           onChangeWork={updateWork}
         />
       </StudioPanel>
@@ -682,10 +718,15 @@ export function NativeWorkFields({
                   className="secondary"
                   data-testid="native-work-source-copy"
                   onClick={() => {
-                    void navigator.clipboard?.writeText(sourceJsonText).then(() => {
-                      setCopiedJson(true);
-                      setTimeout(() => setCopiedJson(false), 1800);
-                    });
+                    void navigator.clipboard
+                      ?.writeText(sourceJsonText)
+                      .then(() => {
+                        setCopiedJson(true);
+                        if (copyTimerRef.current !== null)
+                          window.clearTimeout(copyTimerRef.current);
+                        copyTimerRef.current = window.setTimeout(() => setCopiedJson(false), 1800);
+                      })
+                      .catch(() => {});
                   }}
                 >
                   {copiedJson ? (
@@ -697,18 +738,7 @@ export function NativeWorkFields({
                 </button>
               </div>
             </div>
-            <pre
-              className="studio-prose-area"
-              style={{
-                maxHeight: '65vh',
-                overflow: 'auto',
-                fontFamily: 'var(--font-mono)',
-                fontSize: 'var(--font-small)',
-                whiteSpace: 'pre',
-              }}
-            >
-              {sourceJsonText}
-            </pre>
+            <pre className="studio-json-source-pre">{sourceJsonText}</pre>
           </div>
         </div>
       </StudioPanel>

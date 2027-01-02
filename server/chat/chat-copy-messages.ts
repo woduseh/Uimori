@@ -300,11 +300,16 @@ export function restoreCopiedMessages(
   const mapId = (id: string): string =>
     id.replace(/^(source|request|native):([^:]+)(.*)$/u, (raw, kind, sourceId, suffix) => {
       const mapped = sources.get(sourceId);
-      return mapped
-        ? mapped.before.opening && !mapped.before.authored && kind === 'source'
-          ? `native:${mapped.after.id}:0`
-          : `${kind}:${mapped.after.id}${suffix}`
-        : raw;
+      if (!mapped) return raw;
+      if (mapped.before.nativeOpening) {
+        if (kind === 'source' || (kind === 'native' && suffix === ':0')) {
+          return `source:${mapped.after.id}`;
+        }
+        return `${kind}:${mapped.after.id}${suffix}`;
+      }
+      return mapped.before.opening && !mapped.before.authored && kind === 'source'
+        ? `native:${mapped.after.id}:0`
+        : `${kind}:${mapped.after.id}${suffix}`;
     });
   for (const [index, state] of states.entries()) {
     const source = restoredSources[index]!;

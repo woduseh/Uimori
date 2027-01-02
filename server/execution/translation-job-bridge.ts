@@ -1,3 +1,4 @@
+import { isNativeWorkContent } from '../../core/content-model.js';
 import { modelRefSchema } from '#contracts/operations';
 import {
   stageTranslationJudgment,
@@ -14,6 +15,7 @@ import {
   readSourceStoredSnapshot,
   readSourceTranslationSelection,
 } from './run-projections.js';
+import { resolvePackageProfile } from '../library/package-features.js';
 import { buildTranslationNativeCbsContext } from '../risu/risu-native-translation.js';
 import type { ModelSnapshot } from '../../core/product.js';
 import type { TranslationJobBridge } from './translation-executor.js';
@@ -92,14 +94,33 @@ export function createTranslationJobBridge(
           ? translationPolicy(job.input.translationPolicy as TranslationPolicy)
           : undefined;
       const source = store.sourceAtHash(job.sourceRevision, job.sourceHash);
+      const storedSnapshot = readSourceStoredSnapshot(store, source);
       const snapshot =
         policy?.contextMode === 'source-only'
           ? readSourceTranslationSelection(store, source, job.input)
           : resolveJobPrompt(readSourceRunSnapshot(store, source), job.input);
       const recovery = translationRecovery(job.input, source.hash);
       const translationCbsContext = !recovery
-        ? buildTranslationNativeCbsContext(store, source, readSourceStoredSnapshot(store, source))
+        ? buildTranslationNativeCbsContext(store, source, storedSnapshot)
         : undefined;
+      const resolvedProfile =
+        policy?.contextMode === 'source-only'
+          ? resolvePackageProfile(store.product, store.profiles.get(source.chatId))
+          : snapshot.profile;
+      const nativeCustomViews =
+        resolvedProfile?.nativeWork?.work.views ??
+        (() => {
+          try {
+            const bot = store.product.stored('content', store.chat(source.chatId).botId);
+            return isNativeWorkContent(bot) ? bot.work.views : undefined;
+          } catch {
+            return undefined;
+          }
+        })();
+      const hasNativeRisu = Boolean(
+        resolvedProfile?.packages?.some((pkg) => Boolean(pkg.nativeRisu))
+      );
+      const protectMedia = !hasNativeRisu;
       const partialContinuation = translationPartialContinuation(job.input, source.hash);
       onTranslation?.(snapshot.profile?.models.translation, recovery !== undefined);
       const refusalFallbackModel = !recovery
@@ -132,6 +153,8 @@ export function createTranslationJobBridge(
         snapshot,
         judgmentRecovery: recovery,
         ...(translationCbsContext ? { translationCbsContext } : {}),
+        ...(nativeCustomViews?.length ? { nativeCustomViews } : {}),
+        protectMedia,
         ...(partialContinuation ? { partialContinuation } : {}),
         ...(refusalFallbackModel ? { refusalFallbackModel } : {}),
         ...(replayInitialInput ? { replayInitialInput } : {}),

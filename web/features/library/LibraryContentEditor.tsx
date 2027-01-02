@@ -605,6 +605,7 @@ export function LibraryContentEditor({
                           section: target.section,
                           item: target.item,
                           field: target.field,
+                          ...(target.path ? { path: target.path } : {}),
                           range: { from: target.offset ?? 0, to: target.offset ?? 0 },
                           epoch: ++revealEpoch.current,
                         });

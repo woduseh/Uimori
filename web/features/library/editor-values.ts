@@ -428,6 +428,38 @@ export function revertEditorChange<Model>(model: Model, base: unknown, change: E
   ) as Model;
 }
 
+export function normalizeRevertedEditorModel<Model>(model: Model): Model {
+  if (!record(model) || !record(model.work)) return model;
+  const work = model.work;
+  let nextWork: Record<string, unknown> | null = null;
+  const ensureWork = () => {
+    if (!nextWork) nextWork = { ...work };
+    return nextWork;
+  };
+  if (work.scripts !== undefined) {
+    const scripts = record(work.scripts) ? work.scripts : null;
+    const modules = Array.isArray(scripts?.modules) ? scripts.modules : null;
+    if (!scripts || !modules || modules.length === 0) {
+      delete ensureWork().scripts;
+    } else if (
+      typeof scripts.entry !== 'string' ||
+      !modules.some((mod) => record(mod) && mod.id === scripts.entry)
+    ) {
+      const firstId =
+        record(modules[0]) && typeof modules[0].id === 'string' ? modules[0].id : undefined;
+      if (firstId) ensureWork().scripts = { ...scripts, entry: firstId };
+      else delete ensureWork().scripts;
+    }
+  }
+  if (typeof work.defaultOpeningId === 'string' && Array.isArray(work.openings)) {
+    const exists = work.openings.some(
+      (opening) => record(opening) && opening.id === work.defaultOpeningId
+    );
+    if (!exists) delete ensureWork().defaultOpeningId;
+  }
+  return nextWork ? ({ ...model, work: nextWork } as Model) : model;
+}
+
 export type EditorChangeView =
   | { type: 'text'; diff: TextDiff; before: string; after: string }
   | { type: 'value'; before: unknown; after: unknown }

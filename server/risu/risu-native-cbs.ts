@@ -46,6 +46,7 @@ export type NativeRisuCbsContext = {
   globalNote?: string;
   authorNote?: string;
   assetUrls?: Record<string, string>;
+  nativeWorkAssetUrls?: Record<string, string>;
   disableAssets?: boolean;
 };
 const string = (value: unknown) => (typeof value === 'string' ? value : '');

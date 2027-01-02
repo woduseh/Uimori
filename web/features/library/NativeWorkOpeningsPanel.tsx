@@ -2,7 +2,12 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { NarrativeEntity } from '../../../core/narrative-entities.js';
 import { extractNativeMediaTokens } from '../../../core/native-media.js';
 import { buildNativeVisualCatalog, resolveNativeVisualCue } from '../../../core/native-visuals.js';
-import type { NativeOpening, NativeOpeningCard, NativeWork } from '../../../core/native-work.js';
+import {
+  NATIVE_WORK_MAX_OPENINGS,
+  type NativeOpening,
+  type NativeOpeningCard,
+  type NativeWork,
+} from '../../../core/native-work.js';
 import {
   collectOpeningLanguages,
   hasOpeningGalleryCards,
@@ -37,6 +42,7 @@ import {
 import { Prose } from '../reader/Prose.js';
 import { SceneStage, type SceneStageActorInput } from '../reader/visuals/SceneStage.js';
 import '../reader/visuals/reader-visuals.css';
+import { useStudioItem } from './EditorStudio.js';
 import { NativeOpeningCardFields } from './NativeOpeningCardFields.js';
 import { OpeningCoverMedia } from './OpeningCoverMedia.js';
 import { OpeningGallery } from './OpeningGallery.js';
@@ -101,6 +107,11 @@ export function NativeWorkOpeningsPanel({
   const selectedOpeningIndex = selectedOpening
     ? work.openings.findIndex((item) => item.id === selectedOpening.id)
     : -1;
+  const isFiltered = Boolean(openingSearch.trim() || openingLangFilter !== 'all');
+  useStudioItem(
+    selectedOpeningIndex >= 0 ? selectedOpeningIndex : null,
+    selectedOpening?.title || selectedOpening?.id || ''
+  );
 
   const presetEntries = useMemo(
     () => Object.entries(work.visuals?.presets ?? {}),
@@ -249,6 +260,7 @@ export function NativeWorkOpeningsPanel({
   }, [work.images, work.visuals, work.portraitImageId, activeEntities, selectedOpening?.textMd]);
 
   function addOpening() {
+    if (work.openings.length >= NATIVE_WORK_MAX_OPENINGS) return;
     const id = `opening-${crypto.randomUUID().slice(0, 8)}`;
     const nextOpening: NativeOpening = {
       id,
@@ -311,12 +323,17 @@ export function NativeWorkOpeningsPanel({
   }
 
   function duplicateOpening(target: NativeOpening) {
+    if (work.openings.length >= NATIVE_WORK_MAX_OPENINGS) return;
     const id = `opening-${crypto.randomUUID().slice(0, 8)}`;
     const copy: NativeOpening = {
       ...structuredClone(target),
       id,
       title: `${target.title || '첫 장면'} 사본`.slice(0, 200),
     };
+    if (copy.card?.routeId && copy.card?.language) {
+      delete copy.card.routeId;
+      if (Object.keys(copy.card).length === 0) delete copy.card;
+    }
     const at = work.openings.findIndex((item) => item.id === target.id);
     onChangeWork((current) => {
       const list = [...current.openings];
@@ -478,6 +495,7 @@ export function NativeWorkOpeningsPanel({
             <button
               type="button"
               className="secondary"
+              disabled={work.openings.length >= NATIVE_WORK_MAX_OPENINGS}
               data-testid="opening-mobile-add-button"
               onClick={addOpening}
             >
@@ -489,13 +507,18 @@ export function NativeWorkOpeningsPanel({
           <div className="native-item-list studio-directory-rail">
             <div className="native-list-heading">
               <strong>{'첫 장면'}</strong>
-              <button type="button" className="secondary" onClick={addOpening}>
+              <button
+                type="button"
+                className="secondary"
+                disabled={work.openings.length >= NATIVE_WORK_MAX_OPENINGS}
+                onClick={addOpening}
+              >
                 <AddIcon size={16} aria-hidden="true" />
                 {'추가'}
               </button>
             </div>
 
-            {work.openings.length > 4 && (
+            {(work.openings.length > 4 || isFiltered) && (
               <div className="entity-list-filters">
                 <div className="studio-search-box">
                   <SearchIcon size={14} aria-hidden="true" />
@@ -594,7 +617,7 @@ export function NativeWorkOpeningsPanel({
                     icon={UpIcon}
                     size={16}
                     label="첫 장면 위로 이동"
-                    disabled={selectedOpeningIndex <= 0}
+                    disabled={isFiltered || selectedOpeningIndex <= 0}
                     onClick={() => moveOpening(selectedOpening.id, -1)}
                   />
                   <IconButton
@@ -603,13 +626,16 @@ export function NativeWorkOpeningsPanel({
                     size={16}
                     label="첫 장면 아래로 이동"
                     disabled={
-                      selectedOpeningIndex < 0 || selectedOpeningIndex >= work.openings.length - 1
+                      isFiltered ||
+                      selectedOpeningIndex < 0 ||
+                      selectedOpeningIndex >= work.openings.length - 1
                     }
                     onClick={() => moveOpening(selectedOpening.id, 1)}
                   />
                   <button
                     type="button"
                     className="ghost"
+                    disabled={work.openings.length >= NATIVE_WORK_MAX_OPENINGS}
                     onClick={() => duplicateOpening(selectedOpening)}
                   >
                     <CopyIcon size={16} aria-hidden="true" />

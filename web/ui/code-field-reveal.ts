@@ -8,6 +8,7 @@ export type EditorJumpTarget = {
   section: string;
   item: number | null;
   field: string | null;
+  path?: string;
   range: CbsRange;
 };
 export type EditorReveal = EditorJumpTarget & { epoch: number };

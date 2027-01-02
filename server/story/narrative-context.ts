@@ -270,11 +270,18 @@ export function resolveNarrativeContext(
         .filter((tag) => tag.length >= 2)
     );
     const requestLower = (snapshot.request ?? '').toLocaleLowerCase();
+    const matchesRequestTag = (normalized: string) => {
+      if (/^[a-z0-9_-]+$/u.test(normalized)) {
+        const escapedTag = normalized.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+        return new RegExp(`(?<![a-z0-9_])${escapedTag}(?![a-z0-9_])`, 'u').test(requestLower);
+      }
+      return requestLower.includes(normalized);
+    };
     const MAX_AUTO_PRELOAD_DOC_TOKENS = 2_400;
     const picked: NonNullable<typeof bot.work.documents>[number][] = [];
     let usedTokens = 0;
     for (const doc of bot.work.documents ?? []) {
-      if (doc.mode !== 'on-demand' || !doc.textMd.trim()) continue;
+      if (doc.mode === 'canon' || !doc.textMd.trim()) continue;
       if (
         doc.visibility &&
         !isVisibilityRuleAllowed(doc.visibility, writerDocScope, truthSetForWriter)
@@ -287,14 +294,13 @@ export function resolveNarrativeContext(
           const normalized = tag.trim().toLocaleLowerCase();
           return (
             normalized.length >= 2 &&
-            (openingSituationTags.has(normalized) || requestLower.includes(normalized))
+            (openingSituationTags.has(normalized) || matchesRequestTag(normalized))
           );
         })
       );
       if (!entityMatch && !tagMatch) continue;
       const cost = countTextTokens(`### ${doc.title}\n${doc.textMd.trim()}\n\n`);
-      if (usedTokens + cost > MAX_AUTO_PRELOAD_DOC_TOKENS && picked.length > 0) continue;
-      if (cost > MAX_AUTO_PRELOAD_DOC_TOKENS && picked.length === 0) continue;
+      if (usedTokens + cost > MAX_AUTO_PRELOAD_DOC_TOKENS) continue;
       picked.push(doc);
       usedTokens += cost;
     }
