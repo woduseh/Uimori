@@ -75,6 +75,7 @@ export type NativeWorkSection =
   | 'openings'
   | 'controls'
   | 'presentation'
+  | 'translation'
   | 'views'
   | 'assets';
 export type NativePersonaSection = 'basic' | 'documents' | 'appearances' | 'translation' | 'assets';
@@ -316,11 +317,9 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
       filled(work.worldMd) ||
       !!work.policy ||
       !!work.portraitImageId ||
-      Boolean(work.modules?.length) ||
-      filled(work.translationInstructionsMd) ||
-      Boolean(work.extraTranslationTerms?.length),
+      Boolean(work.modules?.length),
     owns: (path) =>
-      /^\/(title|description)$|^\/work\/(premiseMd|worldMd|policy|portraitImageId|modules|defaultCastIds|protagonistIds|defaultLocationId|translationInstructionsMd|extraTranslationTerms)(\/|$)/u.test(
+      /^\/(title|description)$|^\/work\/(premiseMd|worldMd|policy|portraitImageId|modules|defaultCastIds|protagonistIds|defaultLocationId)(\/|$)/u.test(
         path
       ),
     layout: 'canvas',
@@ -388,6 +387,18 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
     owns: matches(
       /^\/work\/(presentation\/reader|visuals\/(defaultDensity|guideMd|variants|expressionAliases|presets))(\/|$)/u
     ),
+    layout: 'canvas',
+  },
+  {
+    id: 'translation',
+    group: 'presentation',
+    label: '번역 지침',
+    kinds: ['bot'],
+    defaultFor: ['bot'],
+    hasData: (work) =>
+      filled(work.translationInstructionsMd) || Boolean(work.extraTranslationTerms?.length),
+    count: (work) => work.extraTranslationTerms?.length ?? 0,
+    owns: matches(/^\/work\/(translationInstructionsMd|extraTranslationTerms)(\/|$)/u),
     layout: 'canvas',
   },
   {

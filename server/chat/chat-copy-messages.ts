@@ -391,12 +391,14 @@ export function restoreCopiedMessages(
         ...(state.authored.greeting ? { greeting: true } : {}),
       } satisfies NativeRisuAuthored;
     } else if (state.opening) {
-      snapshot.nativeRisuAuthored = {
-        version: 1,
-        action: 'copied-opening',
-        greeting: true,
-        messages: [{ role: 'char', data: source.text }],
-      };
+      if (!state.nativeOpening) {
+        snapshot.nativeRisuAuthored = {
+          version: 1,
+          action: 'copied-opening',
+          greeting: true,
+          messages: [{ role: 'char', data: source.text }],
+        };
+      }
       if (state.nativeOpening) {
         if (
           typeof state.nativeOpening !== 'object' ||

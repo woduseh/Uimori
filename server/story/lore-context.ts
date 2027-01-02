@@ -39,11 +39,10 @@ export const DETACHED_LORE_CANON_HASH = 'v1-detached';
  * prefix caching and therefore continue retaining `selection` entries intact.
  */
 export function isSemanticIrSnapshot(snapshot: RunSnapshot): boolean {
+  if (snapshot.promptCompilerVersion === PROMPT_COMPILER_VERSION) return false;
   const program = snapshot.profile?.promptPresets?.main?.program;
-  return (
-    Boolean(program && isNativeCreativeProgram(program)) &&
-    snapshot.promptCompilerVersion !== PROMPT_COMPILER_VERSION
-  );
+  if (program) return isNativeCreativeProgram(program);
+  return Boolean(snapshot.profile?.nativeWork);
 }
 
 export const loreDependencies = (snapshot: RunSnapshot): LoreDependency[] =>

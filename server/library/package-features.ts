@@ -189,6 +189,40 @@ function attachmentSummary(pkg: AttachmentPackage, content: Content): Attachment
   return summary;
 }
 
+function nativeWorkAttachmentSummary(content: NativeWorkContent): AttachmentSummary {
+  const guide = contentExplicitTranslationGuide(content);
+  const portrait = content.work.images.find(
+    (image) => image.id === content.work.portraitImageId && image.allowedUse !== 'inline'
+  );
+  const summary: AttachmentSummary = {
+    id: content.id,
+    revision: content.revision,
+    title: content.title,
+    description: content.description,
+    lore: (content.work.documents ?? [])
+      .filter((doc) => !doc.visibility || doc.visibility.kind === 'public')
+      .map((doc) => ({
+        id: `doc:${doc.id}`,
+        title: doc.title,
+        loading: doc.mode === 'canon' ? 'pinned' : 'discoverable',
+      })),
+  };
+  if (portrait) {
+    summary.coverImage = {
+      url: `/api/package-image-blobs/${portrait.blobHash}`,
+      title: portrait.title,
+    };
+  }
+  if (guide && hasTranslationGuideContent(guide)) {
+    const chars = Array.from(guide.instructions.trim());
+    summary.guide = {
+      instructions: chars.length > 200 ? chars.slice(0, 200).join('') + '…' : chars.join(''),
+      termCount: guide.terms.length,
+    };
+  }
+  return summary;
+}
+
 export function packageFeatureRoutes(app: FastifyInstance, store: Store) {
   registerEndpoint(
     app,
@@ -197,14 +231,18 @@ export function packageFeatureRoutes(app: FastifyInstance, store: Store) {
     ({ attachments, view }) => {
       const roots = attachments.map(validateContentAttachment);
       const resolved = resolvePackageModules(store.product, roots, { latest: true });
+      const packageSummaries =
+        view === 'summary'
+          ? [
+              ...(resolved.nativeWork ? [nativeWorkAttachmentSummary(resolved.nativeWork)] : []),
+              ...resolved.packages.map((pkg) =>
+                attachmentSummary(pkg, resolved.contentById.get(pkg.id)!)
+              ),
+            ]
+          : resolved.packages;
       return {
         attachments: resolved.attachments,
-        packages:
-          view === 'summary'
-            ? resolved.packages.map((pkg) =>
-                attachmentSummary(pkg, resolved.contentById.get(pkg.id)!)
-              )
-            : resolved.packages,
+        packages: packageSummaries,
         required: resolved.attachments.filter(
           (ref) => !roots.some((root) => root.id === ref.id && root.role === ref.role)
         ),

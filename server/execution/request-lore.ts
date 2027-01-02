@@ -114,7 +114,13 @@ export function requestLore(
     delivery: () => RequestLore['entries'][number]['delivery']
   ) => {
     const resource = { ...resources.get(identity.id), ...identity };
-    if (resource.kind !== 'lore' || (resource.sourceKind && resource.sourceKind !== 'lore')) return;
+    if (
+      resource.kind !== 'lore' ||
+      (resource.sourceKind &&
+        resource.sourceKind !== 'lore' &&
+        resource.sourceKind !== 'narrative-entity')
+    )
+      return;
     const source = resource.risuSource;
     const id = resource.id;
     const entry: RequestLore['entries'][number] = {
