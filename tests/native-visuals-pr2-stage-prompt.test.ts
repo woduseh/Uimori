@@ -19,9 +19,20 @@ import {
   toFrozenVisualScene,
 } from '../core/native-visual-scene.js';
 import {
+  FACTORED_IMAGE_NAMES_GUIDANCE,
+  IMAGE_NAME_TREE_GUIDANCE,
+  ON_DEMAND_ASSETS_GUIDANCE,
+  expandFactoredImageNames,
+  type FactoredImageNameCatalog,
+} from '../core/image-names.js';
+import {
   buildNativeVisualCatalog,
+  collectPublicNativeVisualNames,
+  NATIVE_VISUAL_PUBLIC_CATALOG_HEADING,
   NATIVE_VISUAL_SEARCH_TOOL_CONTRACT,
   NATIVE_VISUAL_WRITER_CONTRACT,
+  renderNativeWorkPublicVisualCatalog,
+  renderNativeWorkVisualGuide,
   type NativeVisualEntityLike,
 } from '../core/native-visuals.js';
 import { createEmptyNativeWork, type NativeWork } from '../core/native-work.js';
@@ -55,7 +66,11 @@ import { freezeReservationSnapshot } from '../server/execution/reservation-snaps
 import { readStoredRunSnapshot } from '../server/execution/run-projections.js';
 import { putImageBlob } from '../server/illustration/package-images.js';
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
-import { createEntity, createEpistemic } from '../server/library/narrative-graph-store.js';
+import {
+  createEntity,
+  createEpistemic,
+  updateEntity,
+} from '../server/library/narrative-graph-store.js';
 import { compileNativePresetToSemanticIr } from '../server/library/native-preset-compiler.js';
 import { buildPackagePresentation } from '../server/library/package-presentation.js';
 import { createPackageStart } from '../server/library/package-start.js';
@@ -1164,14 +1179,22 @@ describe('PR 2.2: Zone 1~2 0-byte prefix cache invariance, static assets.search,
       expect(z12B).toBe(z12A);
       expect(z12C).toBe(z12A);
 
-      // Zone 2 contains <work_visual_guide> (with Phēmē contract + guideMd) even when storyUi === false!
+      // Zone 2 contains <work_visual_guide> (contract + guideMd + compressed public catalog) even when storyUi === false!
+      const visualGuideBlock = compA.messages.find((m) => m.id === 'semantic.canon.visual-guide');
+      const visualGuideText =
+        (visualGuideBlock?.content[0] as { text?: string } | undefined)?.text ?? '';
       expect(z12A).toContain('<work_visual_guide>');
-      expect(z12A).toContain(NATIVE_VISUAL_WRITER_CONTRACT);
-      expect(z12A).toContain('Let the clubroom feel like a lively visual novel.');
+      expect(visualGuideText).toContain(NATIVE_VISUAL_WRITER_CONTRACT);
+      expect(visualGuideText).toContain('Let the clubroom feel like a lively visual novel.');
+      expect(visualGuideText).toContain(NATIVE_VISUAL_PUBLIC_CATALOG_HEADING);
+      expect(visualGuideText).toContain(IMAGE_NAME_TREE_GUIDANCE);
       expect(z12A).not.toContain('<work_story_ui_guide>');
       expect(z12A).not.toContain('STORY_UI_ONLY_GUIDE_SENTINEL');
       expect(z12A).not.toContain('imagePlacement');
       expect(z12A).not.toContain('bg_extra_000');
+      expect(z12A).not.toContain('cg_secret_truth');
+      expect(z12A).not.toContain('cg_hidden_draft');
+      expect(z12A).not.toContain('work_cover');
 
       // Static contract & static tools are 0-byte identical across A, B, C!
       const model = {
@@ -1855,5 +1878,177 @@ describe('PR 2.4: Variants (workSession -> resolvedReaderPresentation) & Package
       frame: 'panel',
     });
     expect(parsedNoir.visualScene?.resolvedReaderPresentation?.stage?.atmosphere).toBe('rain');
+  });
+
+  test('Zone 2 <work_visual_guide> compresses public visual catalogs, enforces fail-closed filtering, and falls back cleanly above 12,000 chars', () => {
+    const hash = 'a'.repeat(64);
+    const makeImg = (
+      id: string,
+      allowedUse: PackageImage['allowedUse'] = 'inline'
+    ): PackageImage => ({
+      id,
+      title: id,
+      description: '',
+      blobHash: hash,
+      mime: 'image/webp',
+      allowedUse,
+    });
+
+    // 1) 3-axis structured catalog (chars x outfits x exprs + standalone CGs) -> factored compression
+    const chars = ['Hana', 'Mina', 'Sora', 'Yuna', 'Rina', 'Kana'];
+    const outfits = ['Casual', 'Uniform', 'Swim'];
+    const exprs = ['Default', 'Smile', 'Angry', 'Sad', 'Blush', 'Surprised'];
+    const structuredNames: string[] = [];
+    for (const c of chars) {
+      for (const o of outfits) {
+        for (const e of exprs) {
+          structuredNames.push(`${c}_${o}_${e}`);
+        }
+      }
+    }
+    structuredNames.push('CG_Opening_01', 'CG_Festival_02');
+
+    let blobReads = 0;
+    const makeGuardedImg = (
+      id: string,
+      allowedUse: PackageImage['allowedUse'] = 'inline'
+    ): PackageImage => ({
+      id,
+      title: id,
+      description: '',
+      get blobHash() {
+        blobReads++;
+        return hash;
+      },
+      mime: 'image/webp',
+      allowedUse,
+    });
+
+    const structuredWork: Pick<NativeWork, 'images' | 'portraitImageId' | 'visuals'> = {
+      portraitImageId: 'default_cover',
+      images: [
+        makeGuardedImg('default_cover', 'both'),
+        makeGuardedImg('profile_only', 'profile'),
+        makeGuardedImg('hidden_draft'),
+        makeGuardedImg('secret_reveal'),
+        makeGuardedImg('author_only_note'),
+        makeGuardedImg('known_by_only'),
+        makeGuardedImg('archived_char_smile'),
+        ...structuredNames.map((id) => makeGuardedImg(id)),
+      ],
+      visuals: {
+        assets: {
+          hidden_draft: { role: 'cg', use: 'hidden' },
+          secret_reveal: { role: 'cg', visibility: { kind: 'requires-secret', secretId: 's-1' } },
+          author_only_note: { role: 'illustration', visibility: { kind: 'author-only' } },
+          known_by_only: {
+            role: 'cg',
+            visibility: { kind: 'known-by', entityIds: ['e-1'] },
+          },
+          archived_char_smile: { role: 'portrait', entityId: 'e-archived' },
+        },
+      },
+    };
+
+    const excluded = new Set(['archived_char_smile']);
+    const rendered = renderNativeWorkVisualGuide(structuredWork, { excludedImageIds: excluded });
+    expect(rendered).toBeDefined();
+    expect(blobReads).toBe(0);
+    expect(rendered).toContain(NATIVE_VISUAL_PUBLIC_CATALOG_HEADING);
+    expect(rendered).toContain(FACTORED_IMAGE_NAMES_GUIDANCE);
+    for (const forbidden of [
+      'default_cover',
+      'profile_only',
+      'hidden_draft',
+      'secret_reveal',
+      'author_only_note',
+      'known_by_only',
+      'archived_char_smile',
+    ]) {
+      expect(rendered).not.toContain(forbidden);
+    }
+    const payloadLine = rendered!.split('\n').at(-1)!;
+    const parsedCatalog = JSON.parse(payloadLine) as FactoredImageNameCatalog;
+    expect(expandFactoredImageNames(parsedCatalog)).toEqual([...structuredNames].sort());
+    expect(payloadLine.length).toBeLessThan(JSON.stringify(structuredNames).length * 0.5);
+
+    // 2) Explicit alias preference & case-insensitive collision fallback to `work/<id>`
+    const aliasWork: Pick<NativeWork, 'images' | 'portraitImageId' | 'visuals'> = {
+      images: [makeImg('img_001'), makeImg('img_002'), makeImg('img_003'), makeImg('shared_alias')],
+      visuals: {
+        assets: {
+          img_001: { role: 'portrait', aliases: ['mina_happy'] },
+          img_002: { role: 'portrait', aliases: ['dup_alias'] },
+          img_003: { role: 'portrait', aliases: ['DUP_ALIAS'] },
+          shared_alias: { role: 'cg' },
+        },
+      },
+    };
+    expect(collectPublicNativeVisualNames(aliasWork)).toEqual([
+      'img_002',
+      'img_003',
+      'mina_happy',
+      'shared_alias',
+    ]);
+    const idCollisionWork: Pick<NativeWork, 'images' | 'portraitImageId' | 'visuals'> = {
+      images: [makeImg('hero_pose'), makeImg('other_img')],
+      visuals: {
+        assets: {
+          other_img: { role: 'portrait', aliases: ['HERO_POSE'] },
+        },
+      },
+    };
+    expect(collectPublicNativeVisualNames(idCollisionWork)).toEqual([
+      'other_img',
+      'work/hero_pose',
+    ]);
+
+    // 3) Over-12,000-char unstructured mega-catalog falls back to ON_DEMAND_ASSETS_GUIDANCE
+    const megaImages = Array.from({ length: 700 }, (_, i) =>
+      makeImg(`unique_${sha256Hex(`asset:${i}`).slice(0, 24)}`)
+    );
+    const megaCatalog = renderNativeWorkPublicVisualCatalog({ images: megaImages });
+    expect(megaCatalog).toBeDefined();
+    expect(megaCatalog).toContain(ON_DEMAND_ASSETS_GUIDANCE);
+    expect(megaCatalog).toContain('700 public assets');
+    expect(megaCatalog!.length).toBeLessThan(500);
+
+    // 4) End-to-end archived entity exclusion in Zone 2 <work_visual_guide>
+    const store = createTestStore();
+    const { work, entities } = createRichVisualWork(store);
+    updateEntity(store, work.id, entities.eunha.id, { archived: true });
+    const chat = store.createChat('Archived Visual Exclusion Chat', { botId: work.id });
+    const cur = store.chat(chat.id);
+    const profile = store.profiles.snapshot(chat.id, 'inspect', cur.headRevision);
+    const frozen = freezeReservationSnapshot(
+      store,
+      {
+        chatId: chat.id,
+        parentRevision: null,
+        settingsRevision: cur.settingsRevision,
+        settings: cur.settings,
+        request: '동아리방으로 들어선다.',
+        history: [],
+        resources: store.profiles.resources(chat.id, profile),
+        profile,
+      },
+      { purpose: 'preview-main', executionClock: FIXED_CLOCK }
+    );
+    expect(frozen.narrative?.archivedVisualImageIds).toEqual(
+      expect.arrayContaining(['seoeunha_neon_default', 'seoeunha_neon_smile'])
+    );
+    const comp = compileNativePresetToSemanticIr({
+      program: createEmptyNativeCreativeProgram(),
+      snapshot: frozen,
+      packages: [],
+      input: buildMainInput(frozen, [], [], { excludeIndexedEntityCatalog: true }),
+    });
+    const visualGuideMsg = comp.messages.find((m) => m.id === 'semantic.canon.visual-guide');
+    expect(visualGuideMsg).toBeDefined();
+    const guideText = (visualGuideMsg!.content[0] as { text: string }).text;
+    expect(guideText).toContain(NATIVE_VISUAL_PUBLIC_CATALOG_HEADING);
+    expect(guideText).not.toContain('seoeunha_neon');
+    expect(guideText).not.toContain('cg_secret_truth');
+    expect(guideText).not.toContain('cg_hidden_draft');
   });
 });

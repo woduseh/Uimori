@@ -114,6 +114,8 @@ export type FrozenNarrativeInput = {
   storyUiAssetUrls: Readonly<Record<string, string | null>>;
   allowedVisualImageIds?: readonly string[];
   allowedVisualImageUrls?: readonly string[];
+  /** Static image IDs owned exclusively by archived entities (session-static, excluded from Zone 2 catalog). */
+  archivedVisualImageIds?: readonly string[];
   visualEntities?: readonly NativeVisualEntityLike[];
   visualScene?: FrozenVisualScene;
   inlineBotAssets: readonly InlineBotAssetEntry[];

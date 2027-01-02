@@ -227,6 +227,7 @@ export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderR
   const workDirectionText =
     workFields?.length && workValues ? renderWorkDirection(workFields, workValues) : '';
   const isSemantic = snapshot.promptCompilation?.compilerVersion === SEMANTIC_PROMPT_IR_VERSION;
+  const archivedVisualImageIds = snapshot.narrative?.archivedVisualImageIds;
   const workVisualGuide =
     !isSemantic && botAssetsEnabled(snapshot.settings) && snapshot.profile?.nativeWork
       ? (() => {
@@ -238,6 +239,9 @@ export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderR
           }).defaultDensity;
           return renderNativeWorkVisualGuide(nativeWork, {
             ...(effectiveVisualDensity ? { effectiveDensity: effectiveVisualDensity } : {}),
+            ...(archivedVisualImageIds?.length
+              ? { excludedImageIds: new Set(archivedVisualImageIds) }
+              : {}),
           });
         })()
       : undefined;

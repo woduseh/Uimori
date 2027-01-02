@@ -27,6 +27,7 @@ import {
 } from '../../core/native-visual-scene.js';
 import {
   collectArchivedOnlyImageIds,
+  collectArchivedVisualImageIds,
   type NativeVisualCatalog,
   type NativeVisualEntityLike,
 } from '../../core/native-visuals.js';
@@ -412,6 +413,9 @@ export function projectSceneAssets(
     ? indexRisuAssetUrls(nativeRisuPackages(snapshot))
     : new Map<string, string | null>();
   const { archivedEntityIds, archivedOnlyImageIds } = collectArchivedOnlyImageIds(graph.entities);
+  const archivedVisualImageIds = isNative
+    ? collectArchivedVisualImageIds(bot.work, archivedEntityIds, archivedOnlyImageIds)
+    : undefined;
   const projectableImages = isNative
     ? contentImages(bot)
     : (() => {
@@ -443,6 +447,7 @@ export function projectSceneAssets(
       storyUiAssetUrls: Object.fromEntries(projectedAssets.urlMap),
       allowedVisualImageIds: projectedAssets.catalog.items.map((item) => item.imageId),
       allowedVisualImageUrls: projectedAssets.allowedImageUrls,
+      ...(archivedVisualImageIds?.length ? { archivedVisualImageIds } : {}),
       visualEntities: buildVisualEntities(visible.entities),
       inlineBotAssets: projectedAssets.inlineAssets,
     },
