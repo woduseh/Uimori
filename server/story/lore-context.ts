@@ -6,10 +6,11 @@ import {
   readLoreRetention,
 } from './lore-retention-state.js';
 import { countTextTokens } from '../../core/text-tokens.js';
-import { nativeWorkSelectedLoreResources } from '../../core/lore-selection.js';
+import {
+  isSemanticIrSnapshot,
+  nativeWorkSelectedLoreResources,
+} from '../../core/lore-selection.js';
 import { compiledPackages } from '../../core/package-context.js';
-import { isNativeCreativeProgram } from '../../core/native-creative-program.js';
-import { PROMPT_COMPILER_VERSION } from '../../core/risu-prompt.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
   appendLoreReads,
@@ -39,12 +40,7 @@ export const DETACHED_LORE_CANON_HASH = 'v1-detached';
  * pin prior `selection` lore before their originating turn (`loreHistory`) for byte-exact
  * prefix caching and therefore continue retaining `selection` entries intact.
  */
-export function isSemanticIrSnapshot(snapshot: RunSnapshot): boolean {
-  if (snapshot.promptCompilerVersion === PROMPT_COMPILER_VERSION) return false;
-  const program = snapshot.profile?.promptPresets?.main?.program;
-  if (program) return isNativeCreativeProgram(program);
-  return Boolean(snapshot.profile?.nativeWork);
-}
+export { isSemanticIrSnapshot };
 
 export const loreDependencies = (snapshot: RunSnapshot): LoreDependency[] =>
   snapshot.history.map((e) => ({

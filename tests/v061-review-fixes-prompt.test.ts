@@ -32,6 +32,7 @@ import {
   isSemanticProviderPrompt,
 } from '../core/provider-prompt.js';
 import { effectiveRisuControls } from '../core/risu-effective-controls.js';
+import { MAX_TURN_FRAME_DISCLOSURES } from '../core/turn-frame-ledger.js';
 import {
   PROMPT_COMPILER_VERSION,
   promptControls,
@@ -902,8 +903,8 @@ end)
     expect(rendered.turnFrameMd).not.toContain('절대 노출되면 안 되는 비등장 비밀 본문.');
     expect(rendered.turnFrameMd).not.toContain('화면 밖 인물의 표정.');
 
-    // 4) Under disclosure cap saturation (>32 disclosures), activeLocId (+80) beats score-0 off-stage items
-    for (let i = 1; i <= 35; i++) {
+    // 4) Under disclosure cap saturation, the active location outranks off-stage items.
+    for (let i = 1; i <= MAX_TURN_FRAME_DISCLOSURES; i++) {
       graph.epistemics.push({
         id: `epi-pad-${String(i).padStart(2, '0')}`,
         contentId: 'work-1',

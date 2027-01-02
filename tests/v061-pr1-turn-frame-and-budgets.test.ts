@@ -1130,12 +1130,12 @@ describe('v0.61 PR 1 — 1M Era Token & Context Budgets (P0~P2)', () => {
 
   test('P1~P2: single-ID knowledge.read auto-expands with headroom, all P1~P2 constants & schemas align, and intentional safety lines stay untouched', async () => {
     // Verify P0~P2 constants
-    expect(MAX_TURN_FRAME_DISCLOSURE_TOKENS).toBe(4_000);
-    expect(MAX_TURN_FRAME_DISCLOSURES).toBe(32);
-    expect(MAX_TURN_FRAME_FACT_TOKENS).toBe(2_400);
-    expect(MAX_TURN_FRAME_FACTS).toBe(32);
-    expect(MAX_TURN_FRAME_THREAD_TOKENS).toBe(1_600);
-    expect(MAX_TURN_FRAME_THREADS).toBe(24);
+    expect(MAX_TURN_FRAME_DISCLOSURE_TOKENS).toBe(8_000);
+    expect(MAX_TURN_FRAME_DISCLOSURES).toBe(64);
+    expect(MAX_TURN_FRAME_FACT_TOKENS).toBe(5_000);
+    expect(MAX_TURN_FRAME_FACTS).toBe(64);
+    expect(MAX_TURN_FRAME_THREAD_TOKENS).toBe(3_200);
+    expect(MAX_TURN_FRAME_THREADS).toBe(48);
     expect(CATALOG_TOKENS).toBe(4_800);
     expect(CATALOG_SUMMARY_TOKENS).toBe(64);
     expect(KNOWLEDGE_READ_TOKENS).toBe(6_000);

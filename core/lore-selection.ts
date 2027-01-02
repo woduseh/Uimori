@@ -1,3 +1,5 @@
+import { isNativeCreativeProgram } from './native-creative-program.js';
+import { PROMPT_COMPILER_VERSION } from './risu-prompt.js';
 import {
   contentAttachmentKey,
   type AttachmentPackage,
@@ -45,20 +47,43 @@ export function projectLoreSelectionReceipt(
   return new Set(entry.selected);
 }
 
+/** Match compileSnapshotPrompt's default for Native Work without an explicit preset. */
+export function isSemanticIrSnapshot(snapshot: RunSnapshot): boolean {
+  if (snapshot.promptCompilerVersion === PROMPT_COMPILER_VERSION) return false;
+  const program = snapshot.profile?.promptPresets?.main?.program;
+  if (program) return isNativeCreativeProgram(program);
+  return Boolean(snapshot.profile?.nativeWork);
+}
+
+export function isNativeWorkEntityResourceId(id: string, workId: string): boolean {
+  return id.startsWith(`entity:${workId}:`);
+}
+
+/** Only frozen, discoverable resources can be selected or replayed from a receipt. */
 export function nativeWorkJevCandidates(snapshot: RunSnapshot): Resource[] {
   const nativeWork = snapshot.profile?.nativeWork;
   const narrative = snapshot.narrative;
   if (!nativeWork || !narrative) return [];
   const loaded = new Set(narrative.loadedResourceIds);
   const docPrefix = `doc:${nativeWork.id}:`;
-  return narrative.visibleResources.filter(
-    (resource) =>
-      resource.kind === 'lore' &&
-      resource.loading === 'discoverable' &&
-      resource.id.startsWith(docPrefix) &&
-      !loaded.has(resource.id) &&
-      resource.text.trim().length > 0
-  );
+  const includeEntities =
+    isSemanticIrSnapshot(snapshot) && narrative.effectivePolicy.context.preloadActiveCast !== false;
+  const docs: Resource[] = [];
+  const entities: Resource[] = [];
+  for (const resource of narrative.visibleResources) {
+    if (
+      resource.kind !== 'lore' ||
+      resource.loading !== 'discoverable' ||
+      loaded.has(resource.id) ||
+      !resource.text.trim()
+    )
+      continue;
+    if (resource.id.startsWith(docPrefix)) docs.push(resource);
+    else if (includeEntities && isNativeWorkEntityResourceId(resource.id, nativeWork.id))
+      entities.push(resource);
+  }
+  // Keep document order and their slots under the shared catalog limit.
+  return [...docs, ...entities];
 }
 
 export function nativeWorkSelectedLoreResources(snapshot: RunSnapshot): Resource[] {

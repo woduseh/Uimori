@@ -51,7 +51,9 @@ import {
   createRelation,
   createVoiceSeed,
   readNarrativeGraph,
+  updateEntity,
   updateEpistemic,
+  updateRelation,
   upsertEpistemicHolder,
 } from '../server/library/narrative-graph-store.js';
 import { sourceTimeContext } from '../server/execution/translation-job-helpers.js';
@@ -66,6 +68,7 @@ import { loreSelectionInputHash, loreSelectionTargets } from '../server/story/lo
 import { resolveVisibleContextForChat } from '../server/story/narrative-context.js';
 import { storyUiAssetResolver } from '../server/story/story-ui-assets.js';
 import { createFixtureChat } from './fixtures/chat.js';
+import { selectWithMockJev } from './fixtures/lore-selection.js';
 import { updateTestProfile } from './fixtures/model-workspace.js';
 import { completedSource, queued } from './fixtures/story.js';
 
@@ -218,7 +221,10 @@ function setWorkScene(
   );
 }
 
-function seedWorld(variant: SecretVariant, options: { hybridRisu?: boolean } = {}): SeededWorld {
+function seedWorld(
+  variant: SecretVariant,
+  options: { hybridRisu?: boolean; pheme?: boolean } = {}
+): SeededWorld {
   const { store, dbPath } = makeStore();
   const storedImgHash = putPng(store, TINY_PNG);
 
@@ -434,7 +440,7 @@ function seedWorld(variant: SecretVariant, options: { hybridRisu?: boolean } = {
   // A hybrid Risu card has no work policy. Exercise the same limited, strict
   // perspective via its active writing prompt and via the native work itself.
   if (!options.hybridRisu) setWorkScene({ store, workId, bookshopId: bookshop.id }, yujin.id);
-  configureModels(store, chatId, options.hybridRisu ? yujin.name : undefined);
+  configureModels(store, chatId, options.hybridRisu || options.pheme ? yujin.name : undefined);
 
   const scene1 = completedSource(
     store,
@@ -592,6 +598,83 @@ const VARIANT_BETA: SecretVariant = {
 
 describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
   describe('Suite A: Formal Non-Interference (Work A vs Work B under unaware limited POV strict)', () => {
+    test('Native Work JEV preserves candidate order and request bytes across hidden changes and writer-only relation reveals', async () => {
+      const world = seedWorld(VARIANT_ALPHA, { pheme: true });
+      const { store, workId, chatId, scene2Id, seohaId, yujinId, epistemicId, secretRelId } = world;
+      const seoha = `entity:${workId}:${seohaId}`;
+      const detail = '찻집의 오래된 시계와 홍차 보관함에 관한 기록. '.repeat(50);
+      updateEntity(store, workId, seohaId, { canonDetailMd: detail });
+      updateSceneContext(store, scene2Id, { expectedRevision: 0, sceneEnabled: false });
+
+      // Reuse the same IDs so even the unmodified fetch body can be compared byte for byte.
+      async function captureJev(writerOnlyRelation?: string) {
+        const snapshot = await prepareWorldSnapshot(world, '유진은 서하에게 차를 청했다.');
+        const writer = snapshot.narrative!.visibleResources.find((r) => r.id === seoha)!;
+        expect(writer.text).toContain(detail.trim());
+        if (writerOnlyRelation) expect(writer.text).toContain(writerOnlyRelation);
+        else expect(writer.text).not.toContain('CANARY_');
+        const ids = loreSelectionTargets(snapshot).flatMap((target) =>
+          target.package.lore.map((entry) => entry.id)
+        );
+        expect(ids).toEqual(expect.arrayContaining([seoha, `entity:${workId}:${yujinId}`]));
+
+        const { body, questions } = await selectWithMockJev(snapshot);
+        expect(body).not.toContain('CANARY_');
+        const entries = questions.map((q) => q.entry);
+        expect(entries.map((entry) => entry.id)).toEqual(ids);
+        const compact = entries.find((entry) => entry.id === seoha)!.text;
+        expect(compact).toContain('찻집의 오래된 시계');
+        expect(compact.length).toBeLessThan(detail.length);
+        return { ids, body, compact };
+      }
+
+      const baseline = await captureJev();
+      updateEpistemic(store, workId, epistemicId, {
+        title: VARIANT_BETA.epistemicTitle,
+        truthMd: VARIANT_BETA.truthMd,
+        revealConditionMd: VARIANT_BETA.revealConditionMd,
+      });
+      updateRelation(store, workId, secretRelId, {
+        summaryMd: VARIANT_BETA.secretRelSummary,
+        voiceHintMd: VARIANT_BETA.secretRelVoiceHint,
+      });
+      editSource(store, scene2Id, { text: VARIANT_BETA.truthMd });
+      expect(await captureJev()).toEqual(baseline);
+
+      store.narrativeLedger.updateFrame(chatId, {
+        direction: { revealAuthorizations: [{ secretId: epistemicId, scope: 'next-generation' }] },
+      });
+      expect(await captureJev(VARIANT_BETA.secretRelSummary)).toEqual(baseline);
+      updateRelation(store, workId, secretRelId, { summaryMd: VARIANT_ALPHA.secretRelSummary });
+      expect(await captureJev(VARIANT_ALPHA.secretRelSummary)).toEqual(baseline);
+
+      // Keep the thread withheld: a reveal would change the writer's cast and loaded references.
+      store.narrativeLedger.updateFrame(chatId, { direction: null });
+      store.narrativeLedger.appendEvent(chatId, {
+        sourceId: world.scene3Id,
+        kind: 'thread',
+        op: 'assert',
+        claimId: 'private-investigation',
+        payload: {
+          kind: 'thread',
+          title: 'CANARY_PRIVATE_THREAD',
+          summaryMd: '민재와 항구역에서 만날 예정.',
+          entityIds: [yujinId, world.minjaeId, world.stationId],
+          visibility: { kind: 'requires-secret', secretId: epistemicId },
+        },
+      });
+      expect(await captureJev()).toEqual(baseline);
+
+      const publicRelation = readNarrativeGraph(store.db, workId).relations.find(
+        (relation) => relation.visibility === 'public'
+      )!;
+      const clue = '등대 시계를 함께 고치는 사이';
+      updateRelation(store, workId, publicRelation.id, { summaryMd: clue });
+      const changed = await captureJev();
+      expect(changed.body).not.toBe(baseline.body);
+      expect(changed.compact).toContain(clue);
+    });
+
     for (const mode of [
       { label: 'NativeWork', hybridRisu: false },
       { label: 'Hybrid Risu + Phēmē V6.1.1', hybridRisu: true },

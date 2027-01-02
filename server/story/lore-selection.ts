@@ -9,6 +9,7 @@ import type { AttachmentPackage, ContentAttachment } from '../../core/risu-conte
 import { validateLoreContextPolicy, retainsLoreBody } from '../../core/lore-context.js';
 import { countTextTokens, textTokenExcerpt } from '../../core/text-tokens.js';
 import {
+  isNativeWorkEntityResourceId,
   LORE_SELECTION_LIMITS,
   loreSelectionKey,
   loreSelectionLore,
@@ -43,7 +44,15 @@ export type LoreSelectionTarget = {
   snapshot: RunSnapshot;
   attachment: ContentAttachment;
   package: AttachmentPackage;
+  nativeWork?: true;
 };
+const ENTITY_PREFETCH = {
+  maxEntries: 8,
+  maxTokens: 10_000,
+  maxEntryTokens: 3_000,
+  task: "Would the writer materially benefit from reading this entry's additional details to write the next reply? Consider continuity, characterization, relationships, and setting. Mere mention or possible appearance is insufficient.",
+};
+const NATIVE_PREFETCH_TIMEOUT_MS = 6_000;
 const selectedLoreTokens = (entry: Candidate) =>
   entry.parts.reduce((sum, part) => sum + countTextTokens(part.text), 0);
 export function selectedLoreReceiptTokens(snapshot: RunSnapshot, key: string): number {
@@ -94,6 +103,7 @@ export function loreSelectionTargets(snapshot: RunSnapshot): LoreSelectionTarget
       targets.push({
         snapshot,
         attachment,
+        nativeWork: true,
         package: {
           version: 2,
           id: nativeWork.id,
@@ -128,8 +138,36 @@ type Candidate = {
   title: string;
   description: string;
   text: string;
+  judgmentText?: string;
+  entity?: { currentlyInTurnFrame: boolean; bodyHash: string };
   parts: CandidatePart[];
 };
+
+// Keep the title and summary in their existing question fields. Preserve aliases
+// and scene brief cues alongside the material beyond the summary even on long sheets.
+function entityJudgmentText(text: string): string {
+  const excerpt = (value: string, limit: number) =>
+    textTokenExcerpt(value, limit, { marker: '…' }).text;
+  if (countTextTokens(text) <= 160) return text;
+  const parts = text.split(/(?=^## )/mu);
+  const aliasLine = parts[0]
+    ?.split(/\r?\n/u)
+    .find((line) => line.startsWith('별칭:'))
+    ?.trim();
+  const aliasPrefix = aliasLine ? excerpt(aliasLine, 24) : '';
+  const remainingBudget = aliasPrefix ? 136 : 156;
+  const sections = parts
+    .filter((part) => /^## (?:장면 브리프|상세 설정|기본 말투|관계)\r?\n/u.test(part))
+    .slice(0, 4);
+  if (!sections.length) {
+    const body = excerpt(text, remainingBudget);
+    return aliasPrefix && !body.startsWith('별칭:') ? `${aliasPrefix}\n${body}` : body;
+  }
+  const perSection = Math.max(24, Math.floor(remainingBudget / sections.length));
+  const body = sections.map((part) => excerpt(part.trim(), perSection)).join('\n');
+  return aliasPrefix ? `${aliasPrefix}\n${body}` : body;
+}
+
 function candidateCatalog(
   target: LoreSelectionTarget,
   packages = compiledPackages(target.snapshot, 'main')
@@ -159,10 +197,36 @@ function candidateCatalog(
     rendered.set(id, parts);
   }
   const excluded = excludedAssetGuidanceSet(target.snapshot.settings);
+  const narrative = target.nativeWork ? target.snapshot.narrative : undefined;
+  // A one-turn reveal can add writer-only relationships to a sheet. Only the
+  // frozen reader projection may supply its judgment card. The writer still
+  // receives (and pays the selection budget for) the original visible body.
+  const reader = narrative?.readerVisibleResources
+    ? new Map(narrative.readerVisibleResources.map((item) => [item.id, item]))
+    : undefined;
+  const castIds = new Set([
+    ...(narrative?.cast.map((member) => `entity:${target.package.id}:${member.entityId}`) ?? []),
+    ...(narrative?.activeLocationId
+      ? [`entity:${target.package.id}:${narrative.activeLocationId}`]
+      : []),
+  ]);
   const catalog = loreSelectionLore(target.package)
     .filter((lore) => !excluded.has(assetGuidanceLoreId(target.package.id, lore.id)))
     .slice(0, LORE_SELECTION_LIMITS.ids)
-    .map((lore) => {
+    .map((lore): Candidate | undefined => {
+      if (target.nativeWork && isNativeWorkEntityResourceId(lore.id, target.package.id)) {
+        const card = reader ? reader.get(lore.id) : lore;
+        if (!card?.text.trim()) return undefined;
+        return {
+          id: lore.id,
+          title: card.title,
+          description: textTokenExcerpt(card.description, 32, { marker: '…' }).text,
+          text: lore.text,
+          parts: [lore],
+          judgmentText: entityJudgmentText(card.text),
+          entity: { currentlyInTurnFrame: castIds.has(lore.id), bodyHash: sha256Hex(lore.text) },
+        };
+      }
       let parts = rendered.get(lore.id);
       if (!parts) {
         const effective = compiled?.package.lore.find((entry) => entry.id === lore.id) ?? lore;
@@ -188,6 +252,7 @@ function candidateCatalog(
         parts,
       };
     })
+    .filter((item) => item !== undefined)
     .filter((item) => !target.package.nativeRisu || item.parts.some((part) => part.text.length > 0))
     .filter(
       (item) =>
@@ -195,7 +260,7 @@ function candidateCatalog(
           retainsLoreBody(target.snapshot.loreContext?.entries ?? [], {
             id: part.id,
             revision: target.package.revision,
-            hash: sha256Hex(part.text),
+            hash: item.entity?.bodyHash ?? sha256Hex(part.text),
             text: part.text,
           })
         )
@@ -320,6 +385,16 @@ function selectionInputs(
       package: { id: target.package.id, revision: target.package.revision },
       model: JEV_MODEL,
       ...payload,
+      ...(catalog.some((entry) => entry.entity)
+        ? {
+            entityPrefetch: ENTITY_PREFETCH,
+            catalog: catalog.map((entry) => {
+              if (!entry.entity) return entry;
+              const { parts: _parts, text: _body, ...card } = entry;
+              return card;
+            }),
+          }
+        : {}),
     })
   );
   return { key: loreSelectionKey(target.attachment), payload, partial, policy, inputHash };
@@ -541,7 +616,11 @@ async function selectOne(
     const textTokens = new Map<string, number>();
     const eligible = payload.catalog.filter((entry) => {
       const tokens = selectedLoreTokens(entry);
-      if (entry.parts.length <= payload.maxEntries && tokens <= entryTokenLimit) {
+      if (
+        entry.parts.length <= payload.maxEntries &&
+        tokens <= entryTokenLimit &&
+        (!entry.entity || tokens <= ENTITY_PREFETCH.maxEntryTokens)
+      ) {
         textTokens.set(entry.id, tokens);
         return true;
       }
@@ -555,7 +634,8 @@ async function selectOne(
       id: entry.id,
       title: entry.title,
       ...(entry.description ? { description: entry.description } : {}),
-      text: entry.text,
+      text: entry.judgmentText ?? entry.text,
+      ...(entry.entity ? { currentlyInTurnFrame: entry.entity.currentlyInTurnFrame } : {}),
     });
     const questions = new Map(
       eligible.map((entry) => [
@@ -563,7 +643,9 @@ async function selectOne(
         {
           type: 'noul' as const,
           instructions: {
-            task: `Is the information in \`entry\` needed to write the next reply to \`request\`, given \`conversation\`${payload.summary ? ' and earlier `summary`' : ''}? Judge relevance only.`,
+            task: entry.entity
+              ? ENTITY_PREFETCH.task
+              : `Is the information in \`entry\` needed to write the next reply to \`request\`, given \`conversation\`${payload.summary ? ' and earlier `summary`' : ''}? Judge relevance only.`,
             entry: modelEntry(entry),
           },
         },
@@ -649,7 +731,7 @@ async function selectOne(
         eligible.map((entry) => ({
           id: entry.id,
           title: entry.title,
-          text: `${entry.description}\n${entry.text}`,
+          text: `${entry.description}\n${entry.judgmentText ?? entry.text}`,
         }))
       );
       const ids = search.rank([
@@ -706,8 +788,9 @@ async function selectOne(
       const selected: string[] = [],
         omitted: LoreSelectionEntry['omitted'] = [...base.omitted];
       let selectedTokens = 0,
-        retainedCost = 0,
-        retainedCount = 0;
+        retainedCount = 0,
+        entityTokens = 0,
+        entityCount = 0;
       for (const { entry, probability } of ranked) {
         if (probability < policy.judgment.threshold) {
           omitted.push({ id: entry.id, reason: 'irrelevant' });
@@ -715,17 +798,22 @@ async function selectOne(
         }
         const tokens = textTokens.get(entry.id)!;
         if (
-          selectedTokens + tokens > policy.judgment.maxSelectedTokens ||
-          retainedCost + tokens > payload.budget ||
-          retainedCount + entry.parts.length > payload.maxEntries
+          selectedTokens + tokens > entryTokenLimit ||
+          retainedCount + entry.parts.length > payload.maxEntries ||
+          (entry.entity &&
+            (entityCount >= ENTITY_PREFETCH.maxEntries ||
+              entityTokens + tokens > ENTITY_PREFETCH.maxTokens))
         ) {
           omitted.push({ id: entry.id, reason: 'budget' });
           continue;
         }
         selected.push(entry.id);
         selectedTokens += tokens;
-        retainedCost += tokens;
         retainedCount += entry.parts.length;
+        if (entry.entity) {
+          entityCount++;
+          entityTokens += tokens;
+        }
       }
       return {
         ...base,
@@ -786,21 +874,14 @@ export async function prepareLoreSelection(
   const keywordTargets = targets.filter(
     (target) => target.package.loreActivation?.mode === 'risu-keyword'
   );
-  const nativeWork = snapshot.profile?.nativeWork;
-  const nativeWorkKey = nativeWork
-    ? loreSelectionKey({ id: nativeWork.id, revision: nativeWork.revision, role: 'bot' })
-    : null;
   let modelTargets = targets.filter(
     (target) => target.package.loreActivation?.mode !== 'risu-keyword'
   );
   if (
-    nativeWorkKey &&
-    modelTargets.some((target) => loreSelectionKey(target.attachment) === nativeWorkKey) &&
+    modelTargets.some((target) => target.nativeWork) &&
     !(await hasJudgmentCredential(options.judgment))
   ) {
-    modelTargets = modelTargets.filter(
-      (target) => loreSelectionKey(target.attachment) !== nativeWorkKey
-    );
+    modelTargets = modelTargets.filter((target) => !target.nativeWork);
   }
   for (const target of keywordTargets) entries.push(selectByRisuKeyword(target));
   if (modelTargets.length === 0) {
@@ -858,7 +939,13 @@ export async function prepareLoreSelection(
     }
     return { snapshot: { ...snapshot, loreSelection: { version: 1, entries } }, usage };
   }
-  for (const target of modelTargets)
-    entries.push(await selectOne(target, hooks, usage, options.reserveCalls, options.judgment));
+  const target = modelTargets[0]!;
+  const judgment = target.nativeWork
+    ? {
+        ...options.judgment,
+        timeoutMs: Math.min(options.judgment?.timeoutMs ?? Infinity, NATIVE_PREFETCH_TIMEOUT_MS),
+      }
+    : options.judgment;
+  entries.push(await selectOne(target, hooks, usage, options.reserveCalls, judgment));
   return { snapshot: { ...snapshot, loreSelection: { version: 1, entries } }, usage };
 }

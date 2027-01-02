@@ -11,12 +11,16 @@ import {
 import { renderPolicyPerspectiveDirective } from '../../core/creative-policy.js';
 import { renderNativeWorkCustomViewsGuide } from '../../core/custom-views.js';
 import { dynamicPinnedLoreIds } from '../../core/dynamic-cbs.js';
-import type { RetainedLore } from '../../core/lore-context.js';
-import { nativeWorkSelectedLoreResources } from '../../core/lore-selection.js';
+import { retainsLoreBody, type RetainedLore } from '../../core/lore-context.js';
+import {
+  isNativeWorkEntityResourceId,
+  nativeWorkSelectedLoreResources,
+} from '../../core/lore-selection.js';
 import { projectVisibleLogicalHistory } from '../../core/narrative-visibility.js';
 import { resolveWorkVisualPresentation } from '../../core/native-visual-scene.js';
 import { renderNativeWorkVisualGuide } from '../../core/native-visuals.js';
 import { renderNativeWorkAudioGuide } from '../../core/native-work.js';
+import { sha256Hex } from '../../core/sha256.js';
 import type { UserNote } from '../../core/user-notes.js';
 import type { ResolvedPackage } from '../../core/package-context.js';
 import { pinnedSlotSources, type MainInput } from '../../core/writer-tools.js';
@@ -136,6 +140,47 @@ export function renderRetainedReferences(entries: readonly RetainedLore[]): stri
     }
   }
   return rendered.join('\n');
+}
+
+// Edit only the generated manifest. The frozen frame can already contain
+// projectContext suppressions, and a partial read still needs its lookup key.
+function narrativeFrameForTurn(
+  snapshot: RunSnapshot,
+  selected: ReadonlySet<string>,
+  delivered: readonly RetainedLore[]
+): string {
+  const narrative = snapshot.narrative;
+  const frame = narrative?.turnFrameMd ?? '';
+  if (!narrative?.isNativeWork || !delivered.length || !frame.includes('<loaded_references>'))
+    return frame;
+  const retained = new Set(delivered.map((entry) => entry.id));
+  const full = new Set<string>();
+  for (const item of narrative.visibleResources) {
+    if (!retained.has(item.id) || !isNativeWorkEntityResourceId(item.id, narrative.workId))
+      continue;
+    if (
+      selected.has(item.id) ||
+      retainsLoreBody(delivered, { ...item, hash: sha256Hex(item.text) })
+    )
+      full.add(item.id);
+  }
+  if (!full.size) return frame;
+  // The generated list is the last section. Leave literal examples in
+  // earlier authored documents alone, even if they use the same tags.
+  const lines = frame.split('\n');
+  const start = lines.lastIndexOf('<loaded_references>');
+  const end = lines.lastIndexOf('</loaded_references>');
+  if (start < 0 || end <= start) return frame;
+  const remaining = lines.slice(start + 1, end).filter((line) => {
+    const key = /^- .*`(entity:[^`]+)`$/u.exec(line)?.[1];
+    return !key || !full.has(narrative.entityResourceAliases?.[key] ?? key);
+  });
+  if (remaining.length) lines.splice(start + 1, end - start - 1, ...remaining);
+  else {
+    const first = lines[start - 1] === '' ? start - 1 : start;
+    lines.splice(first, end - first + 1);
+  }
+  return lines.join('\n');
 }
 
 export { renderPolicyPerspectiveDirective };
@@ -702,14 +747,15 @@ export function assembleSemanticPromptZones(
   }
 
   // Narrative Turn Frame (active cast, visible relations, situational voice, epistemic surfaces, ledger)
-  if (snapshot.narrative?.turnFrameMd.trim()) {
+  const narrativeFrame = narrativeFrameForTurn(snapshot, selectedIds, retainedPlainEntries);
+  if (narrativeFrame.trim()) {
     turnContext.push({
       id: 'semantic.turn.narrative-frame',
       zone: 'turnFrame',
       authority: 'reference',
       stability: 'volatile',
       category: 'turn-context',
-      content: [{ type: 'text', text: snapshot.narrative.turnFrameMd }],
+      content: [{ type: 'text', text: narrativeFrame }],
       provenance: {
         blockId: 'semantic.turn.narrative-frame',
         origin: 'prompt',

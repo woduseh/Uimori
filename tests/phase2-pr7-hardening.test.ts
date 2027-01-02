@@ -24,6 +24,7 @@ import { buildMainInput, executeTool, roleResources } from '../core/writer-tools
 import { isSemanticProviderPrompt } from '../core/provider-prompt.js';
 import { SEMANTIC_DYNAMIC_HOST_CONTEXT_ID } from '../core/semantic-prompt-ir.js';
 import { countTextTokens } from '../core/text-tokens.js';
+import { MAX_TURN_FRAME_DISCLOSURES } from '../core/turn-frame-ledger.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
 import { createApp } from '../server/app.js';
 import {
@@ -1139,7 +1140,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
       name: '도윤',
       summaryMd: '동행하는 기록가',
     }).entity;
-    // Add 35 more entities without canonDetailMd + 40 secrets to exercise dedup, short stable keys & disclosure budget
+    // Add entities without canonDetailMd and enough secrets to exceed the disclosure budget.
     for (let i = 0; i < 35; i++) {
       createEntity(store, work.id, {
         slug: `npc-${i}`,
@@ -1148,7 +1149,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
         summaryMd: `항구 주민 ${i + 1}의 간략 소개`,
       });
     }
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < MAX_TURN_FRAME_DISCLOSURES + 8; i++) {
       const ep = createEpistemic(store, work.id, {
         slug: `ep-${i}`,
         title: `비밀 항목 ${i + 1}`,
@@ -1273,7 +1274,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     expect(frameAuto.turnFrameMd).not.toContain(`entity:${work.id}:${companion.id}`);
     expect(frameAuto.turnFrameMd).not.toContain('entity:doyun');
 
-    // Omniscient Turn Frame localizes holder states to Korean and caps 40 disclosures cleanly via relevance budget (MAX_TURN_FRAME_DISCLOSURES=32)!
+    // Omniscient Turn Frame localizes holder states and prioritizes focal disclosures.
     const visOmni = evaluateNarrativeVisibility(
       graph,
       replayed,
@@ -1291,8 +1292,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     const frameOmni = renderNarrativeTurnFrame(visOmni, castAuto, [], omniPolicy, work.id);
     expect(frameOmni.turnFrameMd).not.toMatch(/\b(believes|suspects|unaware)\b/u);
     expect(frameOmni.turnFrameMd).toMatch(/다르게 믿고 있음|의심함|모르고 있음/u);
-    // Epistemic budget keeps Turn Frame bounded (< 40 items) while preserving focal-relevant secret #1!
-    expect(frameOmni.turnFrameMd).toContain('비밀 항목 1');
+    expect(frameOmni.turnFrameMd).toContain('비밀 항목 1:');
     expect(frameOmni.turnFrameMd).toContain('외 8건의 공개된 인식 기록');
     expect(frameOmni.hasOmittedLedgerItems).toBe(true);
   });
@@ -1313,7 +1313,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
       summaryMd: '비밀 보유자',
     }).entity;
 
-    for (let i = 0; i < 36; i++) {
+    for (let i = 0; i < MAX_TURN_FRAME_DISCLOSURES + 1; i++) {
       const ep = createEpistemic(store, work.id, {
         slug: `irony-${i}`,
         title: `아이러니 비밀 ${i + 1}`,
