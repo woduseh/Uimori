@@ -54,7 +54,7 @@ import { useDirtyGuard } from '../../lib/dirty-registry.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { useAction } from '../../lib/useAction.js';
 
-const saveSections = ['profile', 'image', 'reference', 'runtime', 'variables'] as const;
+const saveSections = ['profile', 'reference', 'runtime', 'variables'] as const;
 const generationSections = ['profile', 'runtime'] as const;
 const discardAllSections = ['variables'] as const;
 
@@ -121,7 +121,6 @@ export function ChatSettingsPanel({
   const searchInput = useRef<HTMLInputElement>(null);
   const searching = hasSettingsSearch(search);
   const [profileDirty, setProfileDirty] = useState(false);
-  const [imageDirty, setImageDirty] = useState(false);
   const [referenceDirty, setReferenceDirty] = useState(false);
   const [runtimeDirty, setRuntimeDirty] = useState(false);
   const [variablesDirty, setVariablesDirty] = useState(false);
@@ -135,7 +134,7 @@ export function ChatSettingsPanel({
   const discardGroup = useSettingsSaveGroup(generationSections);
   const variablesDiscardGroup = useSettingsSaveGroup(discardAllSections);
   const [confirmGenerationDiscard, setConfirmGenerationDiscard] = useState(false);
-  const dirty = profileDirty || imageDirty || referenceDirty || runtimeDirty || variablesDirty;
+  const dirty = profileDirty || referenceDirty || runtimeDirty || variablesDirty;
   const compact = useCompactLayout();
   const showingDetail = !compact || detailOpen;
   const root = useRef<HTMLElement>(null);
@@ -517,8 +516,6 @@ export function ChatSettingsPanel({
                             chat={detail.chat}
                             onSaved={() => state.refresh(state.selected)}
                             onError={state.setError}
-                            hideHeading
-                            hideSaveActions
                             disabled={savingPage}
                             onSaveRequest={() => void saveGeneration()}
                             onDirtyChange={setRuntimeDirty}
@@ -629,11 +626,8 @@ export function ChatSettingsPanel({
                               <AssetEditor
                                 chatId={state.selected}
                                 assets={visibleAssets}
-                                expanded
                                 refresh={() => state.refresh(state.selected)}
                                 onError={state.setError}
-                                onDirtyChange={setImageDirty}
-                                onSaveHandlerChange={saveGroup.registrations.image}
                               />
                             </div>
                           </details>
@@ -714,7 +708,6 @@ export function ChatSettingsPanel({
               if (
                 !(await saveGroup.save({
                   profile: profileDirty,
-                  image: imageDirty,
                   reference: referenceDirty,
                   runtime: runtimeDirty,
                   variables: variablesDirty,

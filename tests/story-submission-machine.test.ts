@@ -34,7 +34,6 @@ function baseInput(overrides: Partial<PlanStorySubmissionInput> = {}): PlanStory
     composerText: 'Next scene please',
     draftRevision: 5,
     draftImageCount: 0,
-    loreResetDraft: false,
     previous: null,
     ...overrides,
   };
@@ -53,7 +52,7 @@ function reusableRun(overrides: Partial<ReusableRunCandidate> = {}): ReusableRun
 describe('story submission state machine', () => {
   test('plans all 6 submission flows with exact payload and draft preservation rules', () => {
     // 1. Composer flow
-    const composer = planStorySubmission(baseInput({ draftImageCount: 2, loreResetDraft: true }));
+    const composer = planStorySubmission(baseInput({ draftImageCount: 2 }));
     expect(composer.ok).toBe(true);
     if (!composer.ok) return;
     expect(composer.flow).toBe('composer');
@@ -62,7 +61,6 @@ describe('story submission state machine', () => {
     expect(composer.needsImageUpload).toBe(true);
     expect(composer.payload).toEqual({
       request: 'Next scene please',
-      loreContextReset: true,
       expectedRevision: 'src-1',
       expectedSettingsRevision: 3,
       expectedProfileRevision: 2,
@@ -120,7 +118,7 @@ describe('story submission state machine', () => {
       baseInput({
         composerText: '',
         draftImageCount: 1,
-        queued: { text: 'Queued turn', loreContextReset: true, ...queuedContext },
+        queued: { text: 'Queued turn', ...queuedContext },
       })
     );
     expect(queued.ok).toBe(true);
@@ -129,7 +127,7 @@ describe('story submission state machine', () => {
     expect(queued.preserveDraft).toBe(true);
     expect(queued.needsImageUpload).toBe(false);
     expect(queued.payload.request).toBe('Queued turn');
-    expect(queued.payload.loreContextReset).toBe(true);
+    expect(queued.payload).not.toHaveProperty('loreContextReset');
     expect(queued.payload.expectedQueueOptions).toEqual({
       optionsRevision: 0,
       workspaceRevision: 9,
@@ -151,6 +149,7 @@ describe('story submission state machine', () => {
         preserveDraft: true,
         payload: JSON.stringify({
           request: 'Pending turn',
+          loreContextReset: true,
           expectedRevision: 'src-1',
           expectedSettingsRevision: 3,
         }),
@@ -171,6 +170,7 @@ describe('story submission state machine', () => {
     expect(replay.needsImageUpload).toBe(false);
     expect(replay.preserveDraft).toBe(true);
     expect(replay.replayKey).toBe('cmd-1');
+    expect(replay.payload.loreContextReset).toBe(true);
   });
 
   test('rejects invalid states cleanly before any side effects', () => {
@@ -226,7 +226,7 @@ describe('story submission state machine', () => {
       planStorySubmission(
         baseInput({
           previous,
-          queued: { text: 'Queued', loreContextReset: false, ...queuedContext },
+          queued: { text: 'Queued', ...queuedContext },
         })
       )
     ).toEqual({ ok: false, reason: 'queued-blocked-by-previous' });
@@ -243,7 +243,7 @@ describe('story submission state machine', () => {
         planStorySubmission(
           baseInput({
             ...change,
-            queued: { text: 'Queued', loreContextReset: false, ...queuedContext },
+            queued: { text: 'Queued', ...queuedContext },
           })
         )
       ).toEqual({ ok: false, reason: 'queued-settings-changed' });
@@ -255,7 +255,7 @@ describe('story submission state machine', () => {
       planStorySubmission(
         baseInput({
           headRevision: 'other-scene',
-          queued: { text: 'Queued', loreContextReset: false, ...queuedContext },
+          queued: { text: 'Queued', ...queuedContext },
         })
       )
     ).toEqual({ ok: false, reason: 'queued-head-changed' });
@@ -329,7 +329,6 @@ describe('story submission state machine', () => {
       sameView: true,
       sameEpoch: true,
     });
-    expect(replaySuccessWithDraft.clearLoreReset).toBe(true);
     expect(replaySuccessWithDraft.clearComposerDraft).toBe(true);
     expect(replaySuccessWithDraft.notice).toContain('새 초안은 보내지 않았어요');
 

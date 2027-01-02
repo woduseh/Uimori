@@ -648,8 +648,6 @@ export class CodexRuntime implements CodexRuntimeService {
         dynamicTools,
         toolNames,
         onToolCall: options.onToolCall,
-        onCommentary: options.onCommentary,
-        onSteerReady: options.onSteerReady,
       };
     } catch (caught) {
       return codexFailure(options.signal.aborted ? 'CANCELLED' : safeCodexError(caught));

@@ -63,7 +63,6 @@ type StoryWorkspaceContextValue = {
   modelCheckReady: boolean;
   mainDescription: string;
   mainShortDescription: string;
-  inputTranslationDisabled: boolean;
   composerStatus: string;
   resolvedWorkPresentation?: NativeReaderPresentation;
   workVisualDefaults?: WorkVisualDefaults;
@@ -329,12 +328,6 @@ export function StoryProvider({ children }: { children: ReactNode }) {
         ? '모델 확인 필요'
         : '모델 선택';
 
-  const inputTranslationDisabled =
-    optionsBusy ||
-    !story.detail ||
-    story.hasPendingRequest ||
-    story.submitting.includes(story.viewKey);
-
   const composerStatus = [
     story.hasPendingRequest && !story.submitting.includes(story.viewKey)
       ? '이전 요청이 접수됐는지 확인해 주세요.'
@@ -384,7 +377,6 @@ export function StoryProvider({ children }: { children: ReactNode }) {
       modelCheckReady,
       mainDescription,
       mainShortDescription,
-      inputTranslationDisabled,
       composerStatus,
       resolvedWorkPresentation: resolvedWorkVisuals?.resolvedReaderPresentation,
       workVisualDefaults: resolvedWorkVisuals?.workVisualDefaults,
@@ -415,7 +407,6 @@ export function StoryProvider({ children }: { children: ReactNode }) {
       modelCheckReady,
       mainDescription,
       mainShortDescription,
-      inputTranslationDisabled,
       composerStatus,
       resolvedWorkVisuals?.resolvedReaderPresentation,
       resolvedWorkVisuals?.workVisualDefaults,

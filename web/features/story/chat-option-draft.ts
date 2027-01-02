@@ -5,7 +5,6 @@ import {
   type PromptValue,
 } from '../../../core/risu-prompt.js';
 
-export type OptionScope = 'fixed' | 'oneoff';
 export type OptionDraft = Record<string, { value: PromptValue } | { inherit: true }>;
 
 export function reviewOptionDraft(
@@ -39,54 +38,22 @@ export function reviewOptionDraft(
   return retained;
 }
 
-export function optionDraftValues(base: ChatOptionState, draft: OptionDraft) {
+export function optionDraftValues(base: ChatOptionState, draft: OptionDraft): OptionValues {
   const fixed = { ...base.fixedValues };
-  const oneoff: OptionValues = {};
   for (const [id, edit] of Object.entries(draft)) {
-    if ('value' in edit) {
-      fixed[id] = edit.value;
-      oneoff[id] = edit.value;
-    } else {
-      delete fixed[id];
-      const control = (base.controls ?? promptControls(base.program)).find(
-        (item) => item.id === id
-      );
-      oneoff[id] =
-        base.globalValues[id] ??
-        control?.default ??
-        (control?.type === 'text'
-          ? ''
-          : control?.type === 'boolean'
-            ? false
-            : control?.type === 'multi'
-              ? '[]'
-              : '0');
-    }
+    if ('value' in edit) fixed[id] = edit.value;
+    else delete fixed[id];
   }
-  return { fixed, oneoff };
+  return fixed;
 }
 
-export function editOptionDraft(
-  base: ChatOptionState,
-  draft: OptionDraft,
-  scope: OptionScope,
-  values: OptionValues
-): OptionDraft {
-  const previous = optionDraftValues(base, draft)[scope];
-  const next = { ...draft };
-  for (const id of new Set([...Object.keys(previous), ...Object.keys(values)])) {
-    const present = Object.hasOwn(values, id);
-    if (present === Object.hasOwn(previous, id) && values[id] === previous[id]) continue;
-    if (!present) {
-      if (scope === 'fixed' && Object.hasOwn(base.fixedValues, id)) next[id] = { inherit: true };
-      else delete next[id];
-    } else if (
-      scope === 'fixed' &&
-      Object.hasOwn(base.fixedValues, id) &&
-      values[id] === base.fixedValues[id]
-    ) {
-      delete next[id];
-    } else next[id] = { value: values[id]! };
+export function editOptionDraft(base: ChatOptionState, values: OptionValues): OptionDraft {
+  const draft: OptionDraft = {};
+  for (const id of Object.keys(base.fixedValues)) {
+    if (!Object.hasOwn(values, id)) draft[id] = { inherit: true };
   }
-  return next;
+  for (const [id, value] of Object.entries(values)) {
+    if (value !== base.fixedValues[id]) draft[id] = { value };
+  }
+  return draft;
 }

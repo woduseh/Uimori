@@ -1,18 +1,12 @@
 import { SettingLabel } from './setting-fields.js';
 import { useQuery } from '@tanstack/react-query';
 import { toUiMessage } from '../../lib/api-errors.js';
-import { TransientNotice } from '../../ui/TransientNotice.js';
 import { Badge } from '../../ui/Badge.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import { Dialog } from '../../ui/Dialog.js';
-import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 import { ChevronRight } from 'lucide-react';
-import { UndoIcon } from '../../ui/ui-icons.js';
-import { SaveButton } from '../../ui/SaveButton.js';
 import { SelectionCheckbox, Switch } from '../../ui/BooleanControls.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
-import '../../ui/settings-actions.css';
 import { useEffect, useRef, useState } from 'react';
 import { formatNumber } from '../../lib/format.js';
 import type { Chat, Settings } from '../../../core/types.js';
@@ -42,21 +36,17 @@ export function ChatGenerationSettings({
   onDirtyChange,
   onSaveHandlerChange,
   onDiscardHandlerChange,
-  hideHeading = false,
-  hideSaveActions = false,
   onSaveRequest,
-  disabled = false,
+  disabled,
 }: {
   chat: Chat;
   onSaved: () => Promise<void>;
   onError: (error: string | null) => void;
-  onDirtyChange?: (dirty: boolean) => void;
-  onSaveHandlerChange?: SettingsSaveRegistration;
-  onDiscardHandlerChange?: SettingsSaveRegistration;
-  hideHeading?: boolean;
-  hideSaveActions?: boolean;
-  onSaveRequest?: () => void;
-  disabled?: boolean;
+  onDirtyChange: (dirty: boolean) => void;
+  onSaveHandlerChange: SettingsSaveRegistration;
+  onDiscardHandlerChange: SettingsSaveRegistration;
+  onSaveRequest: () => void;
+  disabled: boolean;
 }) {
   const form = useRef<HTMLFormElement>(null);
   const [accepted, setAccepted] = useState<Chat | null>(null);
@@ -66,9 +56,7 @@ export function ChatGenerationSettings({
   const value = { ...current.settings, ...changes };
   const dirty = Object.keys(changes).length > 0;
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
-  const [confirmReload, setConfirmReload] = useState(false);
   const generationPolicyQuery = useQuery({
     queryKey: queryKeys.generationPolicy,
     queryFn: ({ signal }) => callEndpoint(chatEndpoints.readGenerationPolicy, {}, signal),
@@ -107,23 +95,18 @@ export function ChatGenerationSettings({
     update('excludedAssetGuidanceIds', undefined);
   }
   useEffect(() => {
-    onDirtyChange?.(dirty || saving);
+    onDirtyChange(dirty || saving);
   }, [dirty, saving, onDirtyChange]);
-  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   useSettingsSaveHandler(onSaveHandlerChange, save);
   useSettingsSaveHandler(onDiscardHandlerChange, async () => {
-    discard();
+    setChanges({});
+    setLocalError(null);
+    onError(null);
     return true;
   });
   function update<K extends keyof Settings>(key: K, next: Settings[K]) {
-    setNotice(null);
     setChanges((old) => ({ ...old, [key]: next }));
-  }
-  function discard() {
-    setChanges({});
-    setLocalError(null);
-    setNotice(null);
-    onError(null);
   }
   async function save() {
     if (saving) return false;
@@ -155,9 +138,7 @@ export function ChatGenerationSettings({
       })) as Chat;
       setAccepted(saved);
       setChanges({});
-      setNotice('실행 설정을 저장했어요.');
       onError(null);
-      setSaving(false);
       void onSaved().catch((error) => {
         setLocalError(
           `실행 설정은 저장했어요. 화면을 다시 불러오지 못했어요. ${toUiMessage(error)}`
@@ -173,13 +154,11 @@ export function ChatGenerationSettings({
   }
   return (
     <section className="settings" aria-label={'생성 설정'}>
-      {!hideHeading && <h3>{'자동 번역과 호출 한도'}</h3>}
       <form
         ref={form}
         onSubmit={(event) => {
           event.preventDefault();
-          if (onSaveRequest) onSaveRequest();
-          else void save();
+          onSaveRequest();
         }}
       >
         <fieldset className="editor-fields full chat-runtime-fields" disabled={saving || disabled}>
@@ -530,46 +509,13 @@ export function ChatGenerationSettings({
               </label>
             </div>
           </details>
-          {!hideSaveActions && (
-            <div className="form-actions full settings-save-actions">
-              {dirty && (
-                <button type="button" className="secondary" onClick={() => setConfirmReload(true)}>
-                  <UndoIcon size={18} aria-hidden="true" />
-                  {'변경 취소'}
-                </button>
-              )}
-              <SaveButton label={'설정 저장'} disabled={!dirty || saving} aria-busy={saving} />
-            </div>
-          )}
         </fieldset>
-        <TransientNotice content={hideSaveActions ? null : notice} />
         {localError && (
           <NoticeBanner tone="error" className="full">
             {localError}
           </NoticeBanner>
         )}
       </form>
-      <Dialog
-        open={confirmReload}
-        title={'생성 설정 변경 취소'}
-        variant="confirmation"
-        role="alertdialog"
-        onClose={() => {
-          if (!saving) setConfirmReload(false);
-        }}
-      >
-        <p>{'저장하지 않은 변경 내용을 버릴까요?'}</p>
-        <DraftDiscardActions
-          open={confirmReload}
-          disabled={saving}
-          onContinue={() => setConfirmReload(false)}
-          onDiscard={() => {
-            discard();
-            setConfirmReload(false);
-          }}
-          discardLabel={'변경 버리기'}
-        />
-      </Dialog>
     </section>
   );
 }

@@ -148,9 +148,7 @@ export function useInputSuggestion(
     !s.reuseBlocked &&
     !s.queuedRequest &&
     !s.imagesDecoding &&
-    !s.draftImages.length &&
-    !s.inputTranslation.busy &&
-    !s.loreContextReset;
+    !s.draftImages.length;
   const eligible = baseEligible && (empty || draftPrefixCandidate);
   // The reader and frame arrive independently after run.completed. Match the head:
   // the frame revision only advances when a direction changes.

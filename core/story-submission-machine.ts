@@ -196,7 +196,6 @@ export type PlanStorySubmissionInput = {
   composerText: string;
   draftRevision: number;
   draftImageCount: number;
-  loreResetDraft: boolean;
   previous: ParsedPendingCommand | null;
   retryRunId?: string;
   retryRun?: ReusableRunCandidate;
@@ -205,7 +204,6 @@ export type PlanStorySubmissionInput = {
   retryMode?: 'replace' | 'copy';
   queued?: {
     text: string;
-    loreContextReset: boolean;
     revisions: QueuedRevisions;
     predecessorSource: string | null;
   };
@@ -264,12 +262,6 @@ export function planStorySubmission(input: PlanStorySubmissionInput): StorySubmi
             : 'retry'
         : 'composer';
 
-  const loreContextReset = input.retryRun
-    ? input.retryRun.snapshot.loreContextReset === true
-    : input.queued
-      ? input.queued.loreContextReset
-      : input.loreResetDraft;
-
   const payload: RunPayload = input.previous?.payload ?? {
     request:
       input.editedRequest ?? input.retryRun?.request ?? input.queued?.text ?? input.composerText,
@@ -277,6 +269,7 @@ export function planStorySubmission(input: PlanStorySubmissionInput): StorySubmi
     ...(input.retryRun
       ? {
           retryOf: input.retryRun.id,
+          ...(input.retryRun.snapshot.loreContextReset === true ? { loreContextReset: true } : {}),
           ...(input.judgmentRecovery
             ? { judgmentRecovery: true as const }
             : input.retryMode
@@ -284,7 +277,6 @@ export function planStorySubmission(input: PlanStorySubmissionInput): StorySubmi
               : {}),
         }
       : {}),
-    ...(loreContextReset ? { loreContextReset: true } : {}),
     expectedRevision: input.headRevision,
     expectedSettingsRevision: input.settingsRevision,
     ...(input.profileRevision !== undefined
@@ -346,9 +338,7 @@ export function verifyPostUploadGuard(input: {
 export type SubmissionSuccessResolution = {
   phase: Extract<StorySubmissionPhase, { status: 'accepted' }>;
   clearSavedCommand: boolean;
-  clearInputTranslation: boolean;
   clearRequestEditRunId: string | null;
-  clearLoreReset: boolean;
   clearComposerDraft: boolean;
   notice: string | null;
   switchToChatId: string | null;
@@ -393,10 +383,8 @@ export function resolveSubmissionSuccess(input: {
       runId: input.admittedRunId,
     },
     clearSavedCommand: true,
-    clearInputTranslation: !input.preserveDraft,
     clearRequestEditRunId:
       input.payload.editedRequest && input.payload.retryOf ? input.payload.retryOf : null,
-    clearLoreReset: !input.preserveDraft && input.payload.loreContextReset === true,
     clearComposerDraft: !input.preserveDraft,
     notice,
     switchToChatId,

@@ -105,8 +105,6 @@ export const storageKeys = {
   chatSettingsSection: exact('uimori:chat-settings-section', local, 'setting'),
   appSettingsSection: exact('uimori:app-settings-section', local, 'setting'),
   dismissedReleaseVersion: exact('uimori:dismissed-release-version', local, 'setting'),
-  inputTranslationLanguage: exact('uimori:input-translation-language', local, 'setting'),
-  selectionRevisionContext: exact('uimori:selection-revision-context', local, 'setting'),
   lastWorkspace: exact('uimori:last-workspace', local, 'setting'),
   activitySections: exact('uimori:activity-sections:v1', local, 'setting'),
   botTree: exact('uimori.bot-tree.v1', local, 'setting'),
@@ -139,8 +137,6 @@ export const storageKeys = {
   draft: keyed('draft:', both, 'chat', one, { work: true }),
   draftPointer: keyed('uimori:draft-pointer:', session, 'chat', one),
   draftCursor: keyed('cursor:', session, 'chat', one),
-  loreReset: keyed('lore-reset:', session, 'chat', one, { work: true }),
-  inputTranslationOriginal: keyed('input-translation:', session, 'chat', one, { work: true }),
   queuedRequest: keyed('queued-request:', both, 'chat', one, { work: true }),
   requestEdit: keyed('request-edit:', session, 'chat', one, { work: true }),
   forkCommand: keyed(

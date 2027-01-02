@@ -123,6 +123,31 @@ describe('official Codex runtime boundary using a synthetic stdio executable', (
       CODEX_LIVE_WEB_SEARCH_CONFIG
     );
   });
+  it.each(['image-native', 'image-saved-path'])(
+    'returns the generated image and final caption from one %s turn',
+    async (mode) => {
+      const caption = JSON.stringify({ caption: 'A brass lantern.' });
+      const { runtime, records } = setup(mode, { UIMORI_CODEX_FIXTURE_OUTPUT: caption });
+      const result = await runtime.generateImage(
+        connection,
+        {
+          modelId: request().modelId,
+          developerInstructions: 'Return a caption for the illustration.',
+          text: 'A brass lantern.',
+          outputSchema: { type: 'object' },
+          references: [],
+        },
+        { signal: new AbortController().signal }
+      );
+      expect(result).toMatchObject({
+        status: 'completed',
+        images: [{ mime: 'image/png', bytes: expect.any(Buffer) }],
+        text: caption,
+        usage: { raw: { itemCounts: { imageGeneration: 1 } } },
+      });
+      expect(records().filter((row) => row.method === 'turn/start')).toHaveLength(1);
+    }
+  );
   it('keeps host tool results and plain assistant final output inside one native turn', async () => {
     const { runtime, records } = setup('agent-normal');
     const base64 = Buffer.from('RIFF\x04\x00\x00\x00WEBP', 'binary').toString('base64');
@@ -136,12 +161,10 @@ describe('official Codex runtime boundary using a synthetic stdio executable', (
       })
       .mockResolvedValueOnce({ success: true, text: 'host result' });
     const onProgress = vi.fn();
-    const onCommentary = vi.fn();
     const result = await runtime.executeAgent(connection, agentRequest(), {
       signal: new AbortController().signal,
       onToolCall,
       onProgress,
-      onCommentary,
     });
     expect(result).toMatchObject({
       status: 'completed',
@@ -157,7 +180,6 @@ describe('official Codex runtime boundary using a synthetic stdio executable', (
       { text: 'Saved ', offset: 6 },
       { text: 'the draft.', offset: 16 },
     ]);
-    expect(onCommentary).toHaveBeenCalledExactlyOnceWith('Checking the draft.');
     expect(result.usage.raw).not.toHaveProperty('nativeActivity');
     expect(records().filter((row) => row.method === 'thread/start')).toHaveLength(1);
     expect(records().find((row) => row.method === 'thread/start').params.config).toMatchObject(
@@ -201,67 +223,6 @@ describe('official Codex runtime boundary using a synthetic stdio executable', (
         result: { contentItems: [{ type: 'inputText', text: 'host result' }], success: true },
       },
     ]);
-  });
-  async function startSteerableTurn(mode: 'agent-normal' | 'agent-steer-exit', text: string) {
-    const { runtime, records } = setup(mode);
-    let steer!: (text: string) => Promise<void>;
-    let ready!: () => void;
-    const registered = new Promise<void>((resolve) => {
-      ready = resolve;
-    });
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const cleanup = vi.fn();
-    const result = runtime.executeAgent(connection, agentRequest(), {
-      signal: new AbortController().signal,
-      onToolCall: async () => {
-        await gate;
-        return { success: true, text };
-      },
-      onSteerReady: (send) => {
-        steer = send;
-        ready();
-        return cleanup;
-      },
-    });
-    await registered;
-    return { records, steer, release, result, cleanup };
-  }
-  it('steers user input into the active native turn and detaches when it finishes', async () => {
-    const { records, steer, release, result, cleanup } = await startSteerableTurn(
-      'agent-normal',
-      'host result'
-    );
-    await steer('지금은 설명문만 확인해줘.');
-    expect(records().filter((row) => row.method === 'turn/steer')).toEqual([
-      expect.objectContaining({
-        params: {
-          threadId: 'fixture-thread-1',
-          expectedTurnId: 'fixture-turn-1',
-          input: [{ type: 'text', text: '지금은 설명문만 확인해줘.', text_elements: [] }],
-        },
-      }),
-    ]);
-    release();
-    expect(await result).toMatchObject({ status: 'completed', text: 'Saved the draft.' });
-    expect(cleanup).toHaveBeenCalledTimes(1);
-    await expect(steer('이미 끝난 작업의 추가 지시')).rejects.toThrow('CODEX_STEER_UNAVAILABLE');
-    expect(records().filter((row) => row.method === 'turn/steer')).toHaveLength(1);
-    expect(records().filter((row) => row.method === 'turn/start')).toHaveLength(1);
-  });
-  it('does not replay steering when the native process exits before acknowledging it', async () => {
-    const { records, steer, release, result, cleanup } = await startSteerableTurn(
-      'agent-steer-exit',
-      'late result'
-    );
-    await expect(steer('추가 지시')).rejects.toThrow();
-    expect(await result).toMatchObject({ status: 'error' });
-    release();
-    expect(cleanup).toHaveBeenCalledTimes(1);
-    expect(records().filter((row) => row.method === 'turn/steer')).toHaveLength(1);
-    expect(records().filter((row) => row.method === 'turn/start')).toHaveLength(1);
   });
   it.each(['agent-wrong-turn', 'agent-unknown-tool'])(
     'rejects %s before invoking a host tool',
