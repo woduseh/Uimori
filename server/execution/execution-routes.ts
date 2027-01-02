@@ -11,7 +11,7 @@ import { detectBotAssetGuidanceTargets } from '../../core/bot-assets.js';
 import type { ProviderExecutionOptions } from '../../core/transport.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { acknowledgedActivities, acknowledgeActivities, activityFeed } from '../activity-feed.js';
-import { AppError } from '../app-errors.js';
+import { AppError, assertRevision } from '../app-errors.js';
 import { createChatAsync } from '../chat/chat-creation.js';
 import type { ChatTitleService } from '../chat/chat-title.js';
 import { composerRunSnapshot } from '../chat/composer-run.js';
@@ -194,8 +194,9 @@ export function executionRoutes(
     app,
     chatEndpoints.updateSettings,
     chatOperations.updateSettings,
-    ({ chatId, expectedSettingsRevision, ...settingsBody }) => {
+    ({ chatId, expectedSettingsRevision, expectedRevision, ...settingsBody }) => {
       const existing = store.chat(chatId);
+      assertRevision(existing.settingsRevision, expectedRevision);
       const mergedSettings =
         settingsBody.risuOnboardingDone === undefined &&
         existing.settings.risuOnboardingDone !== undefined

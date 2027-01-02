@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { ChatVariableCommand, ChatVariableView, WriteVariablesInput } from '#contracts';
+import type { ChatVariableCommand, WriteVariablesInput } from '#contracts';
 import {
   CHAT_VARIABLE_LIMITS,
   validateChatVariableState,
@@ -69,18 +69,17 @@ function validateMergedVariables(values: Record<string, string>): Record<string,
   }
 }
 
-export function updateChatVariables(
+export function updateChatVariables<T>(
   store: Store,
   input: WriteVariablesInput,
-  viewFor: (chatId: string, saved?: ChatVariableState) => ChatVariableView
-): { view: ChatVariableView; changed: boolean } {
+  viewFor: (chatId: string, saved: ChatVariableState) => T
+): { view: T; changed: boolean } {
   const { chatId } = input;
   return store.transaction(() => {
     const chat = store.writableChat(chatId);
     if (chatVariablesPending(store, chatId)) throw new HttpError(409, 'CHAT_VARIABLE_CHAT_BUSY');
     const current = readChatVariables(store, chatId);
-    if (input.expectedRevision !== undefined)
-      assertRevision(current.revision, input.expectedRevision);
+    assertRevision(current.revision, input.expectedRevision);
     const source = chat.headRevision ? store.source(chat.headRevision) : null;
     if (source && source.chatId !== chatId) throw new HttpError(400, 'CHAT_VARIABLE_SOURCE_OWNER');
     if (
@@ -111,17 +110,23 @@ export function updateChatVariables(
   });
 }
 
-function applyChatVariablesInTransaction(
+export function writeChatVariables(
+  store: Store,
+  chatId: string,
+  command: ChatVariableCommand
+): ChatVariableState {
+  return updateChatVariables(store, { ...command, chatId }, (_id, saved) => saved).view;
+}
+
+// A run commits its frozen variables against the exact branch it generated from.
+export function writeChatVariablesInTransaction(
   store: Store,
   chatId: string,
   command: ChatVariableCommand,
-  checkActivity: boolean,
   syncHeadCheckpoint = true
 ): ChatVariableState {
   if (!store.db.isTransaction) throw new Error('CHAT_VARIABLE_TRANSACTION_REQUIRED');
   const chat = store.writableChat(chatId);
-  if (checkActivity && chatVariablesPending(store, chatId))
-    throw new HttpError(409, 'CHAT_VARIABLE_CHAT_BUSY');
   const current = readChatVariables(store, chatId);
   if (current.revision !== command.expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
   const source = chat.headRevision ? store.source(chat.headRevision) : null;
@@ -135,21 +140,4 @@ function applyChatVariablesInTransaction(
     command.values,
     syncHeadCheckpoint
   );
-}
-
-export function writeChatVariables(
-  store: Store,
-  chatId: string,
-  command: ChatVariableCommand
-): ChatVariableState {
-  return store.transaction(() => applyChatVariablesInTransaction(store, chatId, command, true));
-}
-
-export function writeChatVariablesInTransaction(
-  store: Store,
-  chatId: string,
-  command: ChatVariableCommand,
-  syncHeadCheckpoint = true
-): ChatVariableState {
-  return applyChatVariablesInTransaction(store, chatId, command, false, syncHeadCheckpoint);
 }

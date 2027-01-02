@@ -5,7 +5,15 @@ import {
   type Connection,
 } from '../../core/product.js';
 import { isVertexFileReference, validCredentialRef } from '../../core/credential-reference.js';
-import { fields, record, choice, number, text, boolean, HttpError } from '../request-validation.js';
+import {
+  fields,
+  record,
+  choice,
+  optionalRevision,
+  text,
+  boolean,
+  HttpError,
+} from '../request-validation.js';
 import { apiKey } from './credentials.js';
 import { AppError } from '../app-errors.js';
 import { prepareVertexAccount, validateVertexCredential } from './vertex-credentials.js';
@@ -25,10 +33,7 @@ function prepareConnection(product: ProductStore, value: unknown, id?: string) {
     'displayOrder',
     'expectedRevision',
   ]);
-  const expectedRevision =
-    id && body.expectedRevision !== undefined
-      ? number(body.expectedRevision, 'revision')
-      : undefined;
+  const expectedRevision = id ? optionalRevision(body.expectedRevision) : undefined;
   const prior = id ? product.editable('connection', id, expectedRevision) : undefined;
   // Ordinary edits reuse the current connection. Never rebind a credential
   // to another project or host through a location change.

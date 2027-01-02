@@ -201,6 +201,7 @@ export function readEntity(store: Store, contentId: string, entityId: string) {
 }
 
 export type CreateEntityInput = {
+  expectedRevision?: number;
   slug: string;
   kind: NarrativeEntityKind;
   name: string;
@@ -216,7 +217,7 @@ export type CreateEntityInput = {
 
 export function createEntity(store: Store, contentId: string, input: CreateEntityInput) {
   return store.transaction(() => {
-    const owner = store.product.available('content', contentId);
+    const owner = store.product.available('content', contentId, input.expectedRevision);
     const count = Number(
       store.db
         .prepare('SELECT COUNT(*) AS n FROM narrative_entities WHERE content_id=?')
@@ -296,7 +297,7 @@ export function updateEntity(
   patch: UpdateEntityInput
 ) {
   return store.transaction(() => {
-    const owner = store.product.available('content', contentId);
+    const owner = store.product.available('content', contentId, patch.expectedRevision);
     const existingRow = store.db
       .prepare('SELECT * FROM narrative_entities WHERE content_id=? AND id=?')
       .get(contentId, entityId) as Row | undefined;
@@ -392,9 +393,14 @@ export function updateEntity(
   });
 }
 
-export function deleteEntity(store: Store, contentId: string, entityId: string) {
+export function deleteEntity(
+  store: Store,
+  contentId: string,
+  entityId: string,
+  expectedRevision?: number
+) {
   return store.transaction(() => {
-    const owner = store.product.available('content', contentId);
+    const owner = store.product.available('content', contentId, expectedRevision);
     const existingRow = store.db
       .prepare('SELECT * FROM narrative_entities WHERE content_id=? AND id=?')
       .get(contentId, entityId) as Row | undefined;
@@ -517,6 +523,7 @@ export function deleteEntity(store: Store, contentId: string, entityId: string) 
 }
 
 export type CreateRelationInput = {
+  expectedRevision?: number;
   fromEntityId: string;
   toEntityId: string;
   relationKind: string;
@@ -529,7 +536,7 @@ export type CreateRelationInput = {
 
 export function createRelation(store: Store, contentId: string, input: CreateRelationInput) {
   return store.transaction(() => {
-    store.product.assertAvailable('content', contentId);
+    store.product.assertAvailable('content', contentId, input.expectedRevision);
     const count = Number(
       store.db
         .prepare('SELECT COUNT(*) AS n FROM narrative_relations WHERE content_id=?')
@@ -593,7 +600,7 @@ export function updateRelation(
   patch: UpdateRelationInput
 ) {
   return store.transaction(() => {
-    store.product.available('content', contentId);
+    store.product.available('content', contentId, patch.expectedRevision);
     const existingRow = store.db
       .prepare('SELECT * FROM narrative_relations WHERE content_id=? AND id=?')
       .get(contentId, relationId) as Row | undefined;
@@ -655,9 +662,14 @@ export function updateRelation(
   });
 }
 
-export function deleteRelation(store: Store, contentId: string, relationId: string) {
+export function deleteRelation(
+  store: Store,
+  contentId: string,
+  relationId: string,
+  expectedRevision?: number
+) {
   return store.transaction(() => {
-    store.product.assertAvailable('content', contentId);
+    store.product.assertAvailable('content', contentId, expectedRevision);
     const existingRow = store.db
       .prepare(
         'SELECT summary_md,voice_hint_md FROM narrative_relations WHERE content_id=? AND id=?'
@@ -675,6 +687,7 @@ export function deleteRelation(store: Store, contentId: string, relationId: stri
 }
 
 export type CreateVoiceSeedInput = {
+  expectedRevision?: number;
   entityId: string;
   title?: string;
   channel?: VoiceSeedChannel;
@@ -704,7 +717,7 @@ function assertVoiceSeedRefs(
 
 export function createVoiceSeed(store: Store, contentId: string, input: CreateVoiceSeedInput) {
   return store.transaction(() => {
-    store.product.assertAvailable('content', contentId);
+    store.product.assertAvailable('content', contentId, input.expectedRevision);
     const count = Number(
       store.db
         .prepare('SELECT COUNT(*) AS n FROM narrative_voice_seeds WHERE content_id=?')
@@ -772,7 +785,7 @@ export function updateVoiceSeed(
   patch: UpdateVoiceSeedInput
 ) {
   return store.transaction(() => {
-    store.product.assertAvailable('content', contentId);
+    store.product.assertAvailable('content', contentId, patch.expectedRevision);
     const existingRow = store.db
       .prepare('SELECT * FROM narrative_voice_seeds WHERE content_id=? AND id=?')
       .get(contentId, seedId) as Row | undefined;
@@ -835,9 +848,14 @@ export function updateVoiceSeed(
   });
 }
 
-export function deleteVoiceSeed(store: Store, contentId: string, seedId: string) {
+export function deleteVoiceSeed(
+  store: Store,
+  contentId: string,
+  seedId: string,
+  expectedRevision?: number
+) {
   return store.transaction(() => {
-    store.product.assertAvailable('content', contentId);
+    store.product.assertAvailable('content', contentId, expectedRevision);
     const existingRow = store.db
       .prepare('SELECT text_md FROM narrative_voice_seeds WHERE content_id=? AND id=?')
       .get(contentId, seedId) as Row | undefined;

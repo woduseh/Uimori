@@ -10,7 +10,7 @@ import { parseInput } from '../endpoint.js';
 import { deleteLibraryItem } from '../library/library-deletion.js';
 import { updatePromptCombination } from '../library/prompt-combinations.js';
 import { applyPromptCombination, promptWorkspace } from '../library/prompt-workspace.js';
-import { fields, HttpError, number, record, text } from '../request-validation.js';
+import { fields, HttpError, optionalRevision, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
 
 function roleOf(value: unknown): PromptRole {
@@ -82,15 +82,15 @@ export function deletePromptCombination(store: Store, value: unknown) {
 
 export function savePromptCombinationDirect(store: Store, value: unknown) {
   const args = record(value);
-  fields(args, ['role', 'title', 'values', 'workspaceRevision']);
+  fields(args, ['role', 'title', 'values', 'workspaceRevision', 'expectedRevision']);
   const promptRole = roleOf(args.role);
   return store.transaction(() => {
-    const workspace = promptWorkspace(store);
     const saved = store.product.promptCombination({
       title: args.title,
       role: promptRole,
-      values: args.values ?? workspace[promptRole].values,
-      workspaceRevision: args.workspaceRevision ?? workspace.revision,
+      values: args.values ?? promptWorkspace(store)[promptRole].values,
+      expectedRevision: args.expectedRevision,
+      workspaceRevision: args.workspaceRevision,
     }) as SavedPromptCombination;
     return {
       saved,
@@ -120,8 +120,7 @@ export function applyPromptCombinationDirect(store: Store, value: unknown) {
   const combinationId = text(args.id, 'option preset', 100);
   return store.transaction(() => {
     const rawRev = args.workspaceRevision ?? args.expectedRevision;
-    const expectedRevision =
-      rawRev === undefined ? undefined : number(rawRev, 'prompt workspace revision');
+    const expectedRevision = optionalRevision(rawRev, 'prompt workspace revision');
     const updated = applyPromptCombination(store, {
       role: roleOf(args.role),
       combinationId,

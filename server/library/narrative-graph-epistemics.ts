@@ -57,6 +57,7 @@ export function readEpistemic(store: Store, contentId: string, epistemicId: stri
 }
 
 export type CreateEpistemicInput = {
+  expectedRevision?: number;
   slug: string;
   subjectEntityId?: string | null;
   title: string;
@@ -68,7 +69,7 @@ export type CreateEpistemicInput = {
 
 export function createEpistemic(store: Store, contentId: string, input: CreateEpistemicInput) {
   return store.transaction(() => {
-    store.product.assertAvailable('content', contentId);
+    store.product.assertAvailable('content', contentId, input.expectedRevision);
     const count = Number(
       store.db
         .prepare('SELECT COUNT(*) AS n FROM narrative_epistemics WHERE content_id=?')
@@ -139,7 +140,7 @@ export function updateEpistemic(
   patch: UpdateEpistemicInput
 ) {
   return store.transaction(() => {
-    store.product.available('content', contentId);
+    store.product.available('content', contentId, patch.expectedRevision);
     const existingRow = store.db
       .prepare('SELECT * FROM narrative_epistemics WHERE content_id=? AND id=?')
       .get(contentId, epistemicId) as Row | undefined;
@@ -213,9 +214,14 @@ export function updateEpistemic(
   });
 }
 
-export function deleteEpistemic(store: Store, contentId: string, epistemicId: string) {
+export function deleteEpistemic(
+  store: Store,
+  contentId: string,
+  epistemicId: string,
+  expectedRevision?: number
+) {
   return store.transaction(() => {
-    store.product.assertAvailable('content', contentId);
+    store.product.assertAvailable('content', contentId, expectedRevision);
     const existingRow = store.db
       .prepare(
         'SELECT truth_md,reveal_condition_md FROM narrative_epistemics WHERE content_id=? AND id=?'
@@ -305,6 +311,7 @@ export function deleteEpistemic(store: Store, contentId: string, epistemicId: st
 }
 
 export type UpsertEpistemicHolderInput = {
+  expectedRevision?: number;
   state?: EpistemicHolderState;
   perceivedMd?: string;
   observableBehaviorMd?: string;
@@ -320,7 +327,7 @@ export function upsertEpistemicHolder(
   input: UpsertEpistemicHolderInput
 ) {
   return store.transaction(() => {
-    store.product.assertAvailable('content', contentId);
+    store.product.assertAvailable('content', contentId, input.expectedRevision);
     assertEpistemicExists(store.db, contentId, epistemicId);
     assertEntityExists(store.db, contentId, holderEntityId);
 
@@ -414,10 +421,11 @@ export function deleteEpistemicHolder(
   store: Store,
   contentId: string,
   epistemicId: string,
-  holderEntityId: string
+  holderEntityId: string,
+  expectedRevision?: number
 ) {
   return store.transaction(() => {
-    store.product.assertAvailable('content', contentId);
+    store.product.assertAvailable('content', contentId, expectedRevision);
     assertEpistemicExists(store.db, contentId, epistemicId);
     assertEntityExists(store.db, contentId, holderEntityId);
     const existing = store.db

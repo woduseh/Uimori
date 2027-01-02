@@ -4,7 +4,7 @@ import { constants, gunzipSync, gzipSync, zstdCompressSync, zstdDecompressSync }
 const GZIP_PREFIX = 'gz:';
 const COMPRESS_MIN_BYTES = 2048;
 
-// Checkpoints live inside JSON, so their payload and older stacks remain strings.
+// Non-work resources and older stacks use plain JSON or gzip strings.
 export function isCompressedUndoModel(raw: unknown): boolean {
   return raw instanceof Uint8Array || (typeof raw === 'string' && raw.startsWith(GZIP_PREFIX));
 }

@@ -117,8 +117,8 @@ export function saveHelperPalette(store: Store, value: unknown) {
 
 export function deleteHelperPalette(store: Store, value: unknown) {
   const args = record(value);
-  const { id } = parseInput(appearanceOperations.deletePalette.input, args);
-  return deletePalette(store, id);
+  const { id, expectedRevision } = parseInput(appearanceOperations.deletePalette.input, args);
+  return deletePalette(store, id, expectedRevision);
 }
 
 export function selectHelperTheme(store: Store, args: Record<string, unknown>) {

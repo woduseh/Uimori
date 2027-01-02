@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { buffer } from 'node:stream/consumers';
+import { createEmptyNativeCreativeProgram } from '../core/native-creative-program.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { NATIVE_WORK_FORMAT } from '../core/product.js';
 import { nativeArchiveStream } from '../server/library/native-transfer-archive-codec.js';
@@ -8,6 +9,7 @@ import { fixtureBotInput } from './fixtures/chat.js';
 import { createReadingChat } from './fixtures/personal-workspace.js';
 import {
   navigationAction,
+  openChatSettings,
   selectChatSettingsSection,
   selectSettingsSection,
   visibleNavigation,
@@ -232,11 +234,24 @@ test('pure native chat hides empty chat variables tab and search entry, showing 
   expect(chatRes.ok()).toBe(true);
   const chat = (await chatRes.json()) as { id: string };
 
+  // An inherited Risu preset can declare variables even when the chat has no stored values.
+  const preset = await request.post('/api/prompt-presets', {
+    data: {
+      title: `빈 변수 프리셋 ${chat.id}`,
+      role: 'main',
+      program: createEmptyNativeCreativeProgram(),
+      values: {},
+    },
+  });
+  expect(preset.ok(), await preset.text()).toBe(true);
+  const profile = await request.put(`/api/chats/${chat.id}/profile`, {
+    data: { pinned: { mainPromptPresetId: (await preset.json()).id } },
+  });
+  expect(profile.ok(), await profile.text()).toBe(true);
+
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
   await page.goto('/?chat=' + chat.id);
-  const chatSettingsBtn = page.getByRole('button', { name: '채팅 설정', exact: true });
-  await expect(chatSettingsBtn).toBeVisible();
-  await chatSettingsBtn.click();
+  await openChatSettings(page);
 
   const dialog = page.getByRole('dialog', { name: '채팅 설정', exact: true });
   await expect(dialog).toBeVisible();
@@ -265,8 +280,7 @@ test('pure native chat hides empty chat variables tab and search entry, showing 
   expect(writeVarRes.ok()).toBe(true);
 
   await page.reload();
-  await expect(chatSettingsBtn).toBeVisible();
-  await chatSettingsBtn.click();
+  await openChatSettings(page);
   await expect(dialog.getByRole('tab', { name: '채팅 변수', exact: true })).toBeVisible();
   await search.fill('채팅 변수');
   await expect(dialog.getByRole('option', { name: /채팅 변수/ })).toHaveCount(1);

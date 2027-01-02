@@ -51,13 +51,6 @@ export const providerEndpoints = {
     operation: 'providers.startModelTest',
     method: 'POST',
     path: '/provider-management/models/:id/test',
-    status: 202,
-    cache: 'no-store',
-  }),
-  readProviderTest: defineEndpoint<typeof operations.readProviderTest>()({
-    operation: 'providers.readProviderTest',
-    method: 'GET',
-    path: '/provider-management/tests/:id',
     cache: 'no-store',
   }),
   validateVertexCredential: defineEndpoint<typeof operations.validateVertexCredential>()({

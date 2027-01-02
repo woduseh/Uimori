@@ -298,26 +298,16 @@ export function invokeChatOptions(
   const service = new ChatOptionsStore(store);
   const args = value === undefined ? {} : value;
   if (name === 'options.read') return readHelperOptions(store, chatId, args);
-  const rawRecord =
-    args && typeof args === 'object' && !Array.isArray(args)
-      ? (args as Record<string, unknown>)
-      : undefined;
-  const withDefaults = (base: unknown) => {
-    if (!rawRecord) return base;
-    if (rawRecord.expectedRevision !== undefined && rawRecord.binding !== undefined) return base;
-    const snap = service.get(chatId);
-    return {
-      ...rawRecord,
-      ...(rawRecord.expectedRevision === undefined ? { expectedRevision: snap.revision } : {}),
-      ...(rawRecord.binding === undefined && snap.binding ? { binding: snap.binding } : {}),
-    };
-  };
+  const withBinding = (base: unknown) =>
+    base && typeof base === 'object' && !Array.isArray(base) && !Object.hasOwn(base, 'binding')
+      ? { ...base, binding: service.get(chatId).binding }
+      : base;
   if (name === 'options.oneoff') {
-    const input = parseInput(helperOptionInputs.stage, withDefaults(args));
+    const input = parseInput(helperOptionInputs.stage, withBinding(args));
     return helperOptionState(service.stage(chatId, input));
   }
   if (name !== 'options.fix') throw new HttpError(400, 'Unknown option tool');
-  const { set, unset, ...saved } = parseInput(helperOptionInputs.fix, withDefaults(args));
+  const { set, unset, ...saved } = parseInput(helperOptionInputs.fix, withBinding(args));
   const given = args as { values?: object; set?: object };
   for (const [field, kept] of [
     ['values', saved.values],
@@ -325,13 +315,12 @@ export function invokeChatOptions(
   ] as const)
     if (kept && Object.keys(given[field] ?? {}).length !== Object.keys(kept).length)
       throw new HttpError(400, `Option ${field} lost a key while parsing`);
-  store.writableChat(chatId);
-  const current = service.get(chatId);
   let values = saved.values;
   if (set !== undefined || unset !== undefined) {
     if (values !== undefined) throw new HttpError(400, 'Give either values or set/unset, not both');
     if (!Object.keys(set ?? {}).length && !unset?.length)
       throw new HttpError(400, 'Pass set or unset with at least one option');
+    const current = service.get(chatId);
     if (current.conflicts.includes('fixed_definition_changed'))
       throw new AppError(409, 'REVISION_CONFLICT');
     const controls = new Set(current.controls?.map((control) => control.id));

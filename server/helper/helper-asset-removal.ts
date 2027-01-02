@@ -28,7 +28,7 @@ import { readNarrativeGraph } from '../library/narrative-graph-store.js';
 import { saveResource, readForEdit } from '../library/resource-service.js';
 import { pruneThemeAssets } from '../library/theme-assets.js';
 import { readTheme } from '../library/themes.js';
-import { number, text } from '../request-validation.js';
+import { optionalRevision, text } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { normalizeThemeAssetName } from './helper-asset-model.js';
 
@@ -461,8 +461,7 @@ function removeWorkAssets(store: Store, content: NativeWorkContent, args: Record
 }
 
 export function deleteOrPruneHelperAsset(store: Store, args: Record<string, unknown>) {
-  const explicitRevision =
-    args.expectedRevision === undefined ? undefined : number(args.expectedRevision, 'revision', 0);
+  const explicitRevision = optionalRevision(args.expectedRevision);
 
   const isThemeAssetTarget =
     args.assetKind === 'theme-asset' ||

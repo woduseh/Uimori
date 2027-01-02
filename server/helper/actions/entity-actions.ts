@@ -60,6 +60,9 @@ const GRAPH_SECTIONS = ['entities', 'relations', 'voiceSeeds', 'epistemics'] as 
 
 const entityManageSchema = z.strictObject({
   action: z.enum(ENTITY_MANAGE_ACTIONS),
+  expectedRevision: nonNegInt
+    .optional()
+    .describe('Optional contentRevision of the owning work. Omit to edit the latest version.'),
   contentId: itemId.describe('Target library content (bot/work) ID.'),
   entityId: itemId.optional().describe('Target entity ID (omit on entity_upsert to create).'),
   relationId: itemId.optional().describe('Target relation ID (omit on relation_upsert to create).'),
@@ -483,6 +486,7 @@ export const entityManageTool: MultiActionToolDef<
         ctx.runMutation(() =>
           args.entityId
             ? updateEntity(ctx.store, args.contentId, args.entityId, {
+                expectedRevision: args.expectedRevision,
                 ...(args.slug !== undefined ? { slug: args.slug } : {}),
                 ...(args.kind !== undefined ? { kind: args.kind as NarrativeEntityKind } : {}),
                 ...(args.name !== undefined ? { name: args.name } : {}),
@@ -500,6 +504,7 @@ export const entityManageTool: MultiActionToolDef<
                 ...(args.archived !== undefined ? { archived: args.archived } : {}),
               })
             : createEntity(ctx.store, args.contentId, {
+                expectedRevision: args.expectedRevision,
                 slug:
                   args.slug?.trim() ||
                   normalizeEntitySlug(requireField(args.name, 'name'), 'entity'),
@@ -530,7 +535,12 @@ export const entityManageTool: MultiActionToolDef<
       },
       handler: (args, ctx) =>
         ctx.runMutation(() =>
-          deleteEntity(ctx.store, args.contentId, requireField(args.entityId, 'entityId'))
+          deleteEntity(
+            ctx.store,
+            args.contentId,
+            requireField(args.entityId, 'entityId'),
+            args.expectedRevision
+          )
         ),
     },
 
@@ -540,6 +550,7 @@ export const entityManageTool: MultiActionToolDef<
         ctx.runMutation(() =>
           args.relationId
             ? updateRelation(ctx.store, args.contentId, args.relationId, {
+                expectedRevision: args.expectedRevision,
                 ...(args.fromEntityId !== undefined ? { fromEntityId: args.fromEntityId } : {}),
                 ...(args.toEntityId !== undefined ? { toEntityId: args.toEntityId } : {}),
                 ...(args.relationKind !== undefined ? { relationKind: args.relationKind } : {}),
@@ -554,6 +565,7 @@ export const entityManageTool: MultiActionToolDef<
                 ...(args.epistemicId !== undefined ? { epistemicId: args.epistemicId } : {}),
               })
             : createRelation(ctx.store, args.contentId, {
+                expectedRevision: args.expectedRevision,
                 fromEntityId: requireField(args.fromEntityId, 'fromEntityId'),
                 toEntityId: requireField(args.toEntityId, 'toEntityId'),
                 relationKind: requireField(args.relationKind, 'relationKind'),
@@ -579,7 +591,12 @@ export const entityManageTool: MultiActionToolDef<
       },
       handler: (args, ctx) =>
         ctx.runMutation(() =>
-          deleteRelation(ctx.store, args.contentId, requireField(args.relationId, 'relationId'))
+          deleteRelation(
+            ctx.store,
+            args.contentId,
+            requireField(args.relationId, 'relationId'),
+            args.expectedRevision
+          )
         ),
     },
 
@@ -589,6 +606,7 @@ export const entityManageTool: MultiActionToolDef<
         ctx.runMutation(() =>
           args.seedId
             ? updateVoiceSeed(ctx.store, args.contentId, args.seedId, {
+                expectedRevision: args.expectedRevision,
                 ...(args.entityId !== undefined ? { entityId: args.entityId } : {}),
                 ...(args.title !== undefined ? { title: args.title } : {}),
                 ...(args.channel !== undefined
@@ -604,6 +622,7 @@ export const entityManageTool: MultiActionToolDef<
                 ...(args.priority !== undefined ? { priority: args.priority } : {}),
               })
             : createVoiceSeed(ctx.store, args.contentId, {
+                expectedRevision: args.expectedRevision,
                 entityId: requireField(args.entityId, 'entityId'),
                 textMd: requireField(args.textMd, 'textMd'),
                 ...(args.title !== undefined ? { title: args.title } : {}),
@@ -630,7 +649,12 @@ export const entityManageTool: MultiActionToolDef<
       },
       handler: (args, ctx) =>
         ctx.runMutation(() =>
-          deleteVoiceSeed(ctx.store, args.contentId, requireField(args.seedId, 'seedId'))
+          deleteVoiceSeed(
+            ctx.store,
+            args.contentId,
+            requireField(args.seedId, 'seedId'),
+            args.expectedRevision
+          )
         ),
     },
 
@@ -640,6 +664,7 @@ export const entityManageTool: MultiActionToolDef<
         ctx.runMutation(() =>
           typeof args.epistemicId === 'string' && args.epistemicId.trim()
             ? updateEpistemic(ctx.store, args.contentId, args.epistemicId, {
+                expectedRevision: args.expectedRevision,
                 ...(args.slug !== undefined ? { slug: args.slug } : {}),
                 ...(args.subjectEntityId !== undefined
                   ? { subjectEntityId: args.subjectEntityId }
@@ -657,6 +682,7 @@ export const entityManageTool: MultiActionToolDef<
                   : {}),
               })
             : createEpistemic(ctx.store, args.contentId, {
+                expectedRevision: args.expectedRevision,
                 slug:
                   args.slug?.trim() ||
                   normalizeEntitySlug(requireField(args.title, 'title'), 'secret'),
@@ -687,7 +713,12 @@ export const entityManageTool: MultiActionToolDef<
       },
       handler: (args, ctx) =>
         ctx.runMutation(() =>
-          deleteEpistemic(ctx.store, args.contentId, requireField(args.epistemicId, 'epistemicId'))
+          deleteEpistemic(
+            ctx.store,
+            args.contentId,
+            requireField(args.epistemicId, 'epistemicId'),
+            args.expectedRevision
+          )
         ),
     },
 
@@ -701,6 +732,7 @@ export const entityManageTool: MultiActionToolDef<
             requireField(args.epistemicId, 'epistemicId'),
             requireField(args.holderEntityId, 'holderEntityId'),
             {
+              expectedRevision: args.expectedRevision,
               state: requireField(args.state, 'state') as EpistemicHolderState,
               ...(args.perceivedMd !== undefined ? { perceivedMd: args.perceivedMd } : {}),
               ...(args.observableBehaviorMd !== undefined
@@ -728,7 +760,8 @@ export const entityManageTool: MultiActionToolDef<
             ctx.store,
             args.contentId,
             requireField(args.epistemicId, 'epistemicId'),
-            requireField(args.holderEntityId, 'holderEntityId')
+            requireField(args.holderEntityId, 'holderEntityId'),
+            args.expectedRevision
           )
         ),
     },

@@ -19,10 +19,6 @@ import { Store } from '../server/store.js';
 import { blobFilePath, blobStoreDir } from '../server/db/blob-store.js';
 import { DATABASE_SCHEMA_VERSION } from '../server/db/database-schema.js';
 import { storeImage } from '../server/illustration/image-storage.js';
-import {
-  createResourceCheckpoint,
-  restoreResourceCheckpoint,
-} from '../server/library/resource-checkpoints.js';
 import { saveResource, undoResource } from '../server/library/resource-service.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 import { chatWithSource } from './fixtures/story.js';
@@ -83,19 +79,17 @@ function workspace(directory: string, title: string) {
   }
 }
 
-test('compaction reclaims free pages while preserving the closed gate, undo and checkpoints', () => {
+test('compaction reclaims free pages while preserving the closed gate and compressed undo', () => {
   const root = mkdtempSync(join(tmpdir(), 'uimori-oracle-compact-'));
   tempDirs.push(root);
   const { file, chat, source, blob, bytes } = workspace(root, 'Compaction');
   const id = chat.botId;
   const store = new Store(file);
-  let checkpointId: string;
   try {
     for (const title of ['First', 'Second']) {
       const model = fixtureBotInput(title, title.repeat(1500));
       saveResource(store, { kind: 'content', id, model });
     }
-    checkpointId = createResourceCheckpoint(store, 'content', id).checkpoint.id;
     // Simulate the free pages left by a migration without depending on a particular schema.
     store.db.exec(`
       CREATE TABLE reclaimed(bytes BLOB);
@@ -128,13 +122,13 @@ test('compaction reclaims free pages while preserving the closed gate, undo and 
   try {
     expect(reopened.source(source.id).text).toBe(source.text);
     expect(readFileSync(blob)).toEqual(bytes);
+    expect(reopened.product.stored('content', id)).toMatchObject({
+      title: 'Second',
+      text: 'Second'.repeat(1500),
+    });
     expect(undoResource(reopened, 'content', id).saved).toMatchObject({
       title: 'First',
       text: 'First'.repeat(1500),
-    });
-    expect(restoreResourceCheckpoint(reopened, 'content', id, checkpointId).saved).toMatchObject({
-      title: 'Second',
-      text: 'Second'.repeat(1500),
     });
   } finally {
     reopened.close();

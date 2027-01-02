@@ -28,51 +28,61 @@ const cropRectSchema = z
     message: 'Crop rectangle exceeds image bounds',
   });
 
+const presetEdit = { expectedRevision: z.int().min(0).optional() };
 export const illustrationPresetOrganizationInput = z.discriminatedUnion('action', [
   z.strictObject({
+    ...presetEdit,
     action: z.literal('reorder-presets'),
     presetOrder: z.array(nonBlank(100)).max(2000),
   }),
   z.strictObject({
+    ...presetEdit,
     action: z.literal('toggle-pin'),
     presetId: nonBlank(100),
     pinned: z.boolean(),
   }),
   z.strictObject({
+    ...presetEdit,
     action: z.literal('create-folder'),
     title: nonBlank(ILLUSTRATION_PRESET_FOLDER_TITLE_MAX_CHARS),
   }),
   z.strictObject({
+    ...presetEdit,
     action: z.literal('rename-folder'),
     folderId: nonBlank(100),
     title: nonBlank(ILLUSTRATION_PRESET_FOLDER_TITLE_MAX_CHARS),
   }),
   z.strictObject({
+    ...presetEdit,
     action: z.literal('reorder-folders'),
     folderIds: z.array(nonBlank(100)).max(ILLUSTRATION_PRESET_MAX_FOLDERS),
   }),
   z.strictObject({
+    ...presetEdit,
     action: z.literal('delete-folder'),
     folderId: nonBlank(100),
   }),
   z.strictObject({
+    ...presetEdit,
     action: z.literal('move-preset'),
     presetId: nonBlank(100),
     folderId: nonBlank(100).nullable(),
     presetOrder: z.array(nonBlank(100)).max(2000).optional(),
   }),
   z.strictObject({
+    ...presetEdit,
     action: z.literal('set-builtin-hidden'),
     hidden: z.boolean(),
   }),
   z.strictObject({
+    ...presetEdit,
     action: z.literal('reset-order'),
   }),
   z.strictObject({
+    ...presetEdit,
     action: z.literal('set-preview'),
     presetId: nonBlank(100),
     imageHash: sha256.nullable(),
-    expectedRevision: z.int().min(0).optional(),
   }),
 ]);
 export type IllustrationPresetOrganizationInput = z.infer<
@@ -88,11 +98,11 @@ export const selectIllustrationPresetInput = z.strictObject({
 
 export const deleteIllustrationPresetInput = z.strictObject({
   id: nonBlank(100),
-  expectedRevision: z.int().min(1).optional(),
+  expectedRevision: z.int().min(0).optional(),
 });
 
 export const updateIllustrationSettingsInput = z.looseObject({
-  expectedRevision: z.int().min(1).optional(),
+  expectedRevision: z.int().min(0).optional(),
 });
 
 export const updateIllustrationReferencesInput = z.strictObject({

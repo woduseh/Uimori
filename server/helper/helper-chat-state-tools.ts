@@ -29,8 +29,16 @@ import { readSceneContext, updateSceneContext } from '../chat/scene-context.js';
 import { sceneRequestLore } from '../execution/request-lore.js';
 import { sceneTitle, setSceneTitle } from '../chat/scene-titles.js';
 import { inspectNextRequest } from '../execution/request-preview.js';
-import { fields, HttpError, isSha256Hex, number, record, text } from '../request-validation.js';
-import { AppError, HelperToolError } from '../app-errors.js';
+import {
+  fields,
+  HttpError,
+  isSha256Hex,
+  number,
+  optionalRevision,
+  record,
+  text,
+} from '../request-validation.js';
+import { AppError, assertRevision, HelperToolError } from '../app-errors.js';
 import { attachableContent } from '../library/package-features.js';
 import type { Store } from '../store.js';
 
@@ -436,19 +444,26 @@ function attachable(
 }
 
 export function updateChatProfile(store: Store, chatId: string, args: Record<string, unknown>) {
-  fields(args, ['expectedRevision', 'persona', 'modules', 'loreContext', 'authorNote']);
-  const explicitExpected =
-    args.expectedRevision === undefined
-      ? undefined
-      : number(args.expectedRevision, 'profile revision', 0);
+  fields(args, [
+    'expectedRevision',
+    'expectedProfileRevision',
+    'persona',
+    'modules',
+    'loreContext',
+    'authorNote',
+  ]);
+  const explicitExpected = optionalRevision(args.expectedRevision, 'profile revision');
   const requested = ['persona', 'modules', 'loreContext', 'authorNote'].filter(
     (key) => args[key] !== undefined
   );
   if (!requested.length) throw new HttpError(400, 'Pass at least one change');
   return store.transaction(() => {
     const prior = store.profiles.get(chatId);
-    if (explicitExpected !== undefined && prior.revision !== explicitExpected)
-      throw new AppError(409, 'REVISION_CONFLICT');
+    assertRevision(prior.revision, explicitExpected);
+    assertRevision(
+      prior.revision,
+      optionalRevision(args.expectedProfileRevision, 'profile revision')
+    );
     const current = prior.packageAttachments ?? [];
     let packageAttachments: ContentAttachment[] | undefined;
     if (args.persona !== undefined || args.modules !== undefined) {
@@ -590,12 +605,7 @@ export function changeBookmark(
       'BOOKMARK_NOT_FOUND',
       'List the bookmarks of this chat with chat_manage action=bookmark.'
     );
-  if (
-    args.expectedRevision !== undefined &&
-    number(args.expectedRevision, 'bookmark revision', 1) !== current.revision
-  ) {
-    throw new AppError(409, 'REVISION_CONFLICT');
-  }
+  assertRevision(current.revision, optionalRevision(args.expectedRevision, 'bookmark revision'));
   if (args.action === 'delete') {
     deleteBookmark(store, parseInput(personalWorkspaceOperations.deleteBookmark.input, { id }));
     return { changed: true, deleted: id };

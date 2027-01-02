@@ -3,7 +3,6 @@ import type { PortableNarrativeGraph } from '../../core/narrative-entities.js';
 import { normalizeLegacyWorkPolicy } from '../../core/native-work-policy-compat.js';
 import type { ResourceKind, ResourceModel } from '../../core/resource-editing.js';
 import type { Store } from '../store.js';
-import { collectRemainingCheckpointDecodedModels } from '../db/resource-checkpoint-storage.js';
 import { decodeUndoModel, parseUndoModel } from '../db/undo-codec.js';
 import { appendUndo, readUndoRows, removeUndoTop, type StoredUndo } from '../db/undo-history.js';
 import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
@@ -36,7 +35,7 @@ export function buildWorkUndoPayload(
 }
 
 // Normalize only the decoded copy. Older undo frames can depend on its exact
-// original bytes as a compression dictionary; checkpoints use the same envelope.
+// original bytes as a compression dictionary.
 function restoredModel(model: unknown): ResourceModel {
   if (isNativeWorkContent(model)) {
     model.work = normalizeLegacyWorkPolicy(model.work) as typeof model.work;
@@ -115,10 +114,6 @@ export function cleanupDroppedUndoPayloadsInTransaction(
     );
     for (const row of readUndoRows(history.iterate(kind, id))) {
       keep(decodeUndoModel(row.model) ?? '');
-      if (!candidates.size) return;
-    }
-    for (const checkpoint of collectRemainingCheckpointDecodedModels(store.db, kind, id)) {
-      keep(checkpoint);
       if (!candidates.size) return;
     }
   }

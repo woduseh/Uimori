@@ -83,8 +83,9 @@ export function applyHelperChatOrganization(
   named(`bot ${botId}`, () => organization.bot(botId));
   switch (args.action) {
     case 'move': {
-      fields(args, ['action', 'botId', 'chatId', 'beforeChatId']);
+      fields(args, ['action', 'botId', 'chatId', 'beforeChatId', 'expectedRevision']);
       const input = parseInput(chatOperations.moveChat.input, {
+        expectedRevision: args.expectedRevision,
         chatId: args.chatId,
         ...(args.beforeChatId === undefined ? {} : { beforeChatId: args.beforeChatId }),
       });
@@ -110,9 +111,10 @@ export function applyHelperChatOrganization(
       return { changedChatIds: [chatId], chatId, pinned: !!chat.pinnedAt };
     }
     case 'set-default-persona': {
-      fields(args, ['action', 'botId', 'persona']);
+      fields(args, ['action', 'botId', 'persona', 'expectedRevision']);
       const choice = text(args.persona, 'persona', 100);
       const input = parseInput(chatOperations.updateBotDefaults.input, {
+        expectedRevision: args.expectedRevision,
         botId,
         persona:
           choice === 'inherit' || choice === 'none'

@@ -33,7 +33,7 @@ export function saveUserPreferences(
 ): UserPreferences {
   return store.transaction(() => {
     const previous = readUserPreferences(store.db);
-    if (expectedRevision !== undefined) assertRevision(previous.revision, expectedRevision);
+    assertRevision(previous.revision, expectedRevision);
     const next: UserPreferences = {
       ...previous,
       revision: previous.revision + 1,

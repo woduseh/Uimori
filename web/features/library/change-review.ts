@@ -197,7 +197,6 @@ const CODE_FIELDS: Record<string, readonly string[]> = {
 };
 const ITEM_BODY: Partial<Record<EditorListKind, string>> = {
   lore: 'content',
-  documents: 'textMd',
   scripts: 'source',
   views: 'css',
   prompt: 'text',

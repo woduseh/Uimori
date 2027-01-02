@@ -545,9 +545,6 @@ export function pruneExpiredExecutionInputs(
     jsonIllustrationIds
   );
 
-  db.prepare(
-    "DELETE FROM provider_connection_tests WHERE status != 'running' AND sent_at IS NOT NULL AND sent_at <= ?"
-  ).run(cutoffIso);
   pruneImportOperations(db, cutoffIso);
   pruneUnreferencedIllustrationResearch(db, {
     ...(options.maxEndedIllustrationResearchBytes !== undefined

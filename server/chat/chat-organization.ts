@@ -13,7 +13,7 @@ import type { Store } from '../store.js';
 import { loreContextDefaults } from '../story/lore-context-defaults.js';
 import { newChatPersona, type BotDefaults } from '../../core/bot-defaults.js';
 import type { WorkSession } from '../../core/work-fields.js';
-import { AppError } from '../app-errors.js';
+import { AppError, assertRevision } from '../app-errors.js';
 import { registerEndpoint } from '../endpoint.js';
 import { attachableContent, resolvePackageModules } from '../library/package-features.js';
 
@@ -42,9 +42,10 @@ export class ChatOrganizationStore {
     const row = this.store.db.prepare('SELECT body FROM bot_defaults WHERE bot_id=?').get(botId);
     return row ? JSON.parse(String(row.body)) : { revision: 1, persona: { mode: 'inherit' } };
   }
-  updateDefaults({ botId, persona: selection }: UpdateBotDefaults): BotDefaults {
+  updateDefaults({ botId, persona: selection, expectedRevision }: UpdateBotDefaults): BotDefaults {
     return this.store.transaction(() => {
       const prior = this.defaults(botId);
+      assertRevision(prior.revision, expectedRevision);
       const next: BotDefaults = {
         revision: prior.revision + 1,
         persona:
@@ -175,11 +176,12 @@ export class ChatOrganizationStore {
       .prepare('INSERT INTO chat_organization VALUES(?,?,1,?)')
       .run(newId, original.botId, this.firstPosition(original.botId));
   }
-  move({ chatId, beforeChatId = null }: MoveChat) {
+  move({ chatId, beforeChatId = null, expectedRevision }: MoveChat) {
     return this.store.transaction(() => {
       this.store.chat(chatId);
       const prior = this.metadata(chatId);
       if (!prior) throw new HttpError(404, 'Chat organization not found');
+      assertRevision(prior.organizationRevision, expectedRevision);
       const siblings = this.orderedIds(prior.botId).filter((id) => id !== chatId);
       const index = beforeChatId === null ? siblings.length : siblings.indexOf(beforeChatId);
       if (index < 0) throw new HttpError(400, 'Move anchor is outside the bot');

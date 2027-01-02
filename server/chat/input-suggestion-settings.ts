@@ -84,7 +84,7 @@ export function saveInputSuggestionSettings(
 ): InputSuggestionSettings {
   return store.transaction(() => {
     const previous = inputSuggestionSettings(store.db);
-    if (expectedRevision !== undefined) assertRevision(previous.revision, expectedRevision);
+    assertRevision(previous.revision, expectedRevision);
     const modelSource: InputSuggestionModelSource =
       values.modelSource ?? (values.model ? 'custom' : previous.modelSource);
     const model = modelSource === 'custom' ? values.model : null;

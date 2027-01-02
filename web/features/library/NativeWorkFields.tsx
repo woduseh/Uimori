@@ -119,7 +119,9 @@ export function NativeWorkFields({
     revealEditorTarget(
       () => (idPrefix ? document.getElementById(`${idPrefix}-${target}-panel`) : null),
       use,
-      '.native-item-detail, .studio-writing-sheet',
+      target === 'documents'
+        ? '.native-detail-heading'
+        : '.native-item-detail, .studio-writing-sheet',
       arrival.current.signal
     );
   }

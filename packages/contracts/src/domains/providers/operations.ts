@@ -48,26 +48,14 @@ export const costEstimate = z.strictObject({
 export type CostEstimate = z.infer<typeof costEstimate>;
 
 export const providerTestStatus = z.strictObject({
-  id: z.string(),
   modelId: z.string(),
   modelRevision: revision,
   providerModelId: z.string(),
   connectionId: z.string(),
-  location: z.string().optional(),
-  createdAt: z.string(),
-  finishedAt: z.string().nullable(),
-  status: z.enum([
-    'running',
-    'completed',
-    'refused',
-    'partial',
-    'error',
-    'cancelled',
-    'interrupted',
-  ]),
+  status: z.enum(['completed', 'refused', 'partial', 'error', 'cancelled', 'interrupted']),
   text: z.string(),
   truncated: z.boolean(),
-  latencyMs: z.number().nullable(),
+  latencyMs: z.number(),
   error: z.string().nullable(),
   transportCause: z.string().optional(),
   rejection: providerRejection.optional(),
@@ -155,12 +143,10 @@ export const checkAgentCliUpdatesInput = z.strictObject({
 });
 
 const none = z.strictObject({});
-const idempotencyKey = nonBlank(200);
 
 export const startModelTestInput = z.strictObject({
   id: nonBlank(100),
   expectedRevision: revision.optional(),
-  idempotencyKey,
 });
 export type StartModelTest = z.infer<typeof startModelTestInput>;
 
@@ -183,11 +169,6 @@ export const providerOperations = {
   startModelTest: defineOperation(
     'providers.startModelTest',
     startModelTestInput,
-    providerTestStatus
-  ),
-  readProviderTest: defineOperation(
-    'providers.readProviderTest',
-    z.strictObject({ id: nonBlank(200) }),
     providerTestStatus
   ),
   validateVertexCredential: defineOperation(

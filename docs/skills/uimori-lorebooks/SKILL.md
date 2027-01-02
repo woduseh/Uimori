@@ -16,7 +16,7 @@ description: Read, edit, reorganize, and diagnose bot and module lorebook entrie
 - **Discovery and reading**: `resource_read` (`kind="content"`, `action="list"`) lists bots and modules, and `db_query` over `agent_resources` (`json_each` on `$.card.character_book.entries`, `$.module.lorebook`, or native `$.module.documents` / `$.persona.documents` / `$.work.documents`) searches entries quickly. `resource_read` reads Legacy Risu lore at `source.lorePath` (with `target` anchors) or native documents at `/documents` (pass `includeBodies=true` to inline bodies in one call).
 - **Editing and diagnosis**: `resource_patch` applies atomic `changes[]` (`insert`, `remove`, `move`, `set`, `replaceText` with optional `replaceAll`), `dryRun: true`, and batch `items[]`. Using each entry's `target` anchor keeps multi-op edits stable even when array indexes shift. `code_check` (`action="diagnose"`, `sections=["lore","cbs","compatibility"]`) validates keys, CBS, and `@@` decorators.
 - **Inspecting actual delivery**: `story_edit` (`action="lore"`) shows which lore entries reached the writer for a saved scene, and `chat_manage` (`action="preview"`) assembles the next request locally with token estimates without calling a model.
-- **Reversibility**: `expectedRevision` is optional (pass it if you want optimistic locking on index/anchor edits). Grouping a reorganization into one `changes[]` call makes it revertible in a single `resource_save` (`action="undo"`, up to 25 steps), and `resource_save` (`action="checkpoint"`) keeps up to 10 named snapshots per resource.
+- `expectedRevision` is optional. Group related edits in one `changes[]` call to undo them together with `resource_save` (`action="undo"`, up to 25 steps).
 
 ## Guides
 

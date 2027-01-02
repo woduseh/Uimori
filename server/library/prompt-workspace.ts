@@ -430,8 +430,8 @@ function resolveSelection(
   };
 }
 
-// A named checkpoint can outlive the undo stack. Only consecutive preset edits made
-// through this selection may be crossed by a restore. A separate preset save breaks the range.
+// Only consecutive edits through this workspace selection are undoable.
+// Saving the preset independently breaks the range.
 function workspaceEditStart(selection: PromptSelection | CurrentPrompt, current: CurrentPrompt) {
   const edits = 'workspaceEdits' in selection ? selection.workspaceEdits : undefined;
   return edits && selection.presetId === current.presetId && edits.to === current.presetRevision
@@ -756,8 +756,7 @@ export function updateModelWorkspace(store: Store, input: UpdateModelWorkspace):
       Object.hasOwn(saved, 'illustrationPromptModel') &&
       saved.illustrationPromptModel !== undefined;
     const prior = promptWorkspace(store);
-    if (input.expectedRevision !== undefined)
-      assertRevision(prior.revision, input.expectedRevision);
+    assertRevision(prior.revision, input.expectedRevision);
     const priorIllustrationPrompt = prior.illustrationPromptModel ?? null;
     const hasIllustrationPromptInput = Object.hasOwn(input, 'illustrationPromptModel');
     const promotedLegacy = !savedHasExplicitIllustrationPrompt && priorIllustrationPrompt !== null;
@@ -897,7 +896,7 @@ export function updatePromptWorkspace(
 ): PromptWorkspace {
   const apply = () => {
     const prior = promptWorkspace(store);
-    if (b.expectedRevision !== undefined) assertRevision(prior.revision, b.expectedRevision);
+    assertRevision(prior.revision, b.expectedRevision);
     const restoring = source === 'restore' ? savedWorkspace(store) : undefined;
     const updates = Object.fromEntries(
       roles
@@ -1087,7 +1086,7 @@ export function applyPromptCombination(
 ) {
   return store.transaction(() => {
     const workspace = promptWorkspace(store);
-    if (expectedRevision !== undefined) assertRevision(workspace.revision, expectedRevision);
+    assertRevision(workspace.revision, expectedRevision);
     const preset = store.product.available('prompt-combination', combinationId);
     if (preset.role !== role) throw new HttpError(400, 'Prompt role mismatch');
     const current = workspace[role];

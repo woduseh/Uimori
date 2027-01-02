@@ -57,7 +57,8 @@ export const renameChatInput = z.strictObject({
 
 export const updateChatSettingsInput = z.strictObject({
   ...chatTarget,
-  expectedSettingsRevision: z.int().min(1).max(1e9).optional(),
+  expectedSettingsRevision: revision.optional(),
+  expectedRevision: revision.optional(),
   maxCalls: z.unknown().optional(),
   autoTranslate: z.unknown().optional(),
   storyUi: z.unknown().optional(),
@@ -85,12 +86,14 @@ const chatDetail = z.looseObject({
 
 export const updateBotDefaultsInput = z.strictObject({
   ...botTarget,
+  expectedRevision: revision.optional(),
   persona: personaMode(personaChoice),
 });
 export type UpdateBotDefaults = z.infer<typeof updateBotDefaultsInput>;
 
 export const moveChatInput = z.strictObject({
   ...chatTarget,
+  expectedRevision: revision.optional(),
   beforeChatId: id.nullable().optional(),
 });
 export type MoveChat = z.infer<typeof moveChatInput>;
@@ -142,6 +145,7 @@ export const pinnedProfile = z.strictObject({
 export const updateChatProfileInput = z.strictObject({
   ...chatTarget,
   expectedRevision: revision.optional(),
+  expectedProfileRevision: revision.optional(),
   packageAttachments: packageAttachments.optional(),
   loreContext: z.unknown().optional(),
   pinned: pinnedProfile.optional(),

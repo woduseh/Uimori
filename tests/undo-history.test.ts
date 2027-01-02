@@ -21,10 +21,6 @@ import {
   updateEntity,
 } from '../server/library/narrative-graph-store.js';
 import {
-  createResourceCheckpoint,
-  restoreResourceCheckpoint,
-} from '../server/library/resource-checkpoints.js';
-import {
   readPreviousResource,
   saveResource,
   undoResource,
@@ -198,7 +194,7 @@ test('v31 migration preserves exact snapshots, gaps, short entries and unrelated
   }
 });
 
-test('v32 restores old work policies from checkpoints and relative undo frames without rewriting compressed history', () => {
+test('v32 restores old work policies from relative undo frames without rewriting compressed history', () => {
   let store = createTestStore();
   const id = 'work';
   const policy = { context: { voice: 'off' } } as const;
@@ -213,11 +209,10 @@ test('v32 restores old work policies from checkpoints and relative undo frames w
       work: { ...createEmptyNativeWork(), premiseMd: prose, defaultPolicy },
     } as const;
   };
-  const saved = { ...legacy('checkpoint'), id, revision: 3 };
+  const saved = { ...legacy('current'), id, revision: 3 };
   store.db
     .prepare("INSERT INTO versions(kind,id,revision,body) VALUES('content',?,3,?)")
     .run(id, JSON.stringify(saved));
-  const { checkpoint } = createResourceCheckpoint(store, 'content', id);
   appendUndo(store.db, 'content', id, 2, legacy('first'));
   appendUndo(store.db, 'content', id, 3, buildWorkUndoPayload(legacy('second'), null));
   const frames = () =>
@@ -237,8 +232,6 @@ test('v32 restores old work policies from checkpoints and relative undo frames w
     const restored = undoResource(store, 'content', id, preview.savedRevision);
     expect(editableResource('content', restored.saved)).toEqual(preview.model);
   }
-  const restored = restoreResourceCheckpoint(store, 'content', id, checkpoint.id);
-  expect(editableResource('content', restored.saved)).toEqual({ ...legacy('checkpoint'), work });
 });
 
 test('cleanup reaches an image held only by a relative snapshot and reuses the cached reference scan', () => {

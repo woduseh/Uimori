@@ -19,7 +19,7 @@ Uimori runs legacy Risu scripting natively — CBS (`{{...}}`), Lua triggers (`t
 - **CBS reference**: `guide_read` (`name="CBS-REFERENCE"`, with optional `query`) returns the live evaluator's exact registered CBS functions and aliases.
 - **Editing**: Read `source.regexPath`, `source.triggerPath`, or preset `regex` via `resource_read` (`includeBodies=true` to inline bodies), and apply atomic `resource_patch` edits (`insert`, `remove`, `move`, `set`, `replaceText` with optional `replaceAll`, `target` anchors, `dryRun: true`).
 - **Runtime preview**: Static `diagnose` checks syntax and compatibility only; `code_check` (`action="preview"` with 0-based `greeting` on cards or draft `text` on cards/standalone modules, plus `toggles` and `userName`) runs CBS, regex, and Lua display passes read-only and returns rendered `html` and `issues`. Keep in mind `code_check` inspects one resource at a time, so attached modules, presets, or live chat variables can add runtime state.
-- **Reversibility**: `expectedRevision` is optional on `resource_patch`, `resource_save`, and `context_notes` (`variables_update`, `notes_write`, `work_controls_update`); `resource_save` keeps 25 `undo` steps and up to 10 named `checkpoint` snapshots per resource.
+- `resource_patch`, `resource_save` and `context_notes` accept an optional `expectedRevision`. Use `resource_save` with `action="undo"` to undo up to 25 edits per resource.
 
 ## Guides
 

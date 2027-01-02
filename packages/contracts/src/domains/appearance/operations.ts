@@ -115,10 +115,11 @@ export const themeCatalog = z.strictObject({
 });
 
 const selectionId = nonBlank(100);
-const globalChoice = { scope: z.literal('global') };
+const globalChoice = { scope: z.literal('global'), expectedRevision: revision.optional() };
 const targetChoice = {
   scope: z.literal('bot'),
   targetId: selectionId,
+  expectedRevision: revision.optional(),
 };
 const themeChoice = { dimension: z.literal('theme'), themeId: selectionId.nullable() };
 const paletteChoice = { dimension: z.literal('palette'), paletteId: selectionId.nullable() };
@@ -133,6 +134,7 @@ export const selectThemeInput = z.discriminatedUnion('dimension', [
   ]),
   z.strictObject({
     dimension: z.literal('storyUi'),
+    expectedRevision: revision.optional(),
     scope: z.literal('bot'),
     targetId: selectionId,
     themeId: selectionId.nullable(),
@@ -166,7 +168,7 @@ const themeOperations = {
   ),
   deleteTheme: defineOperation(
     'appearance.deleteTheme',
-    z.strictObject({ id: resourceId }),
+    z.strictObject({ id: resourceId, expectedRevision: revision.optional() }),
     z.strictObject({ deleted: z.string() })
   ),
   createPalette: defineOperation(
@@ -181,7 +183,7 @@ const themeOperations = {
   ),
   deletePalette: defineOperation(
     'appearance.deletePalette',
-    z.strictObject({ id: resourceId }),
+    z.strictObject({ id: resourceId, expectedRevision: revision.optional() }),
     z.strictObject({ deleted: z.string() })
   ),
   uploadThemeAsset: defineOperation(

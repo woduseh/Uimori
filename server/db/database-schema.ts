@@ -271,6 +271,17 @@ export function databaseSchemaVersion(db: DatabaseSync): number {
   return version;
 }
 
+// Retired 1.x snapshots and test jobs. Usage remains in attempts and scene
+// checkpoints are independent of library undo.
+function pruneRetiredData(db: DatabaseSync): void {
+  db.exec(`
+    DELETE FROM app_metadata WHERE key GLOB 'resource-checkpoint:*';
+    DROP INDEX IF EXISTS one_active_connection_test_per_model;
+    DELETE FROM provider_connection_tests;
+  `);
+  pruneThemeAssets(db, 'abandoned');
+}
+
 export function initializeDatabaseSchema(
   db: DatabaseSync,
   initializeFresh: () => void = () => createCanonicalSchema(db),
@@ -279,7 +290,7 @@ export function initializeDatabaseSchema(
   const previous = databaseSchemaVersion(db);
   if (previous === DATABASE_SCHEMA_VERSION) {
     initDatabaseReadIndexes(db);
-    pruneThemeAssets(db, 'abandoned');
+    pruneRetiredData(db);
     return;
   }
   if (previous !== 0) {
@@ -294,7 +305,7 @@ export function initializeDatabaseSchema(
       if (previous <= 33) migrateNarrativeFrames(db);
       if (previous <= 35) migrateV35ToV36(db);
       initDatabaseReadIndexes(db);
-      pruneThemeAssets(db, 'abandoned');
+      pruneRetiredData(db);
       const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
       if (fkViolations.length) {
         throw new Error(`DATABASE_MIGRATION_FOREIGN_KEY_ERROR:${fkViolations.length}`);

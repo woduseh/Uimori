@@ -37,12 +37,6 @@ import {
   updateEntity,
 } from '../server/library/narrative-graph-store.js';
 import { modelWorkspace, updateModelWorkspace } from '../server/library/prompt-workspace.js';
-import {
-  createResourceCheckpoint,
-  deleteResourceCheckpoint,
-  listResourceCheckpoints,
-  RESOURCE_CHECKPOINT_LIMIT,
-} from '../server/library/resource-checkpoints.js';
 import { readForEdit, saveResource } from '../server/library/resource-service.js';
 import {
   applyChatWorkStateAction,
@@ -354,10 +348,10 @@ describe('v0.63.1 patch hardening', () => {
     expect(cycleAncestry).toEqual([b, a]);
   });
 
-  test('4. Named resource checkpoints survive >25 edits, protect active blobs, restore work + graph atomically, and remain undoable', async () => {
+  test('4. resource undo protects images and restores work and graph through MCP', async () => {
     const store = createStore();
     const ctx = makeMcpCtx(store);
-    const pngBytes = Buffer.from('fake-png-bytes-for-checkpoint-retention');
+    const pngBytes = Buffer.from('fake-png-bytes-for-undo-retention');
     const imgHash = createHash('sha256').update(pngBytes).digest('hex');
     store.db
       .prepare('INSERT INTO image_blobs(hash,mime,bytes) VALUES(?,?,?)')
@@ -389,24 +383,8 @@ describe('v0.63.1 patch hardening', () => {
       summaryMd: '원본 시녀 설정',
     });
 
-    // 1) Create named checkpoint via MCP resource_save(action='checkpoint')
-    const createdCp = (await executeAgentTool(
-      'resource_save',
-      {
-        action: 'checkpoint',
-        checkpointAction: 'create',
-        kind: 'content',
-        id: bot.id,
-        label: '대개편 전 안전지점',
-      },
-      ctx
-    )) as { checkpoint: { id: string; label: string; sourceRevision: number }; total: number };
-    expect(createdCp.checkpoint.label).toBe('대개편 전 안전지점');
-    expect(createdCp.total).toBe(1);
-
-    // 2) Perform 28 consecutive edits (> 25 undo limit), remove image and delete entity
     deleteEntity(store, bot.id, yeonhwa.id);
-    for (let i = 1; i <= 28; i++) {
+    for (let i = 1; i <= 24; i++) {
       const current = readForEdit(store, 'content', bot.id);
       const model = structuredClone(current) as Record<string, any>;
       delete model.id;
@@ -417,52 +395,19 @@ describe('v0.63.1 patch hardening', () => {
     }
     expect(readNarrativeGraph(store.db, bot.id).entities).toHaveLength(0);
 
-    // 3) Unused-data scanner must preserve blob referenced by active checkpoint!
+    // Only the undo history still references the image.
     store.db.prepare('INSERT OR IGNORE INTO image_cleanup_candidates(hash) VALUES(?)').run(imgHash);
     const planWhileActive = planUnusedData(store.db);
     expect(planWhileActive.images).not.toContain(imgHash);
 
-    // 4) Restore named checkpoint in 1 call -> restores BOTH work body and narrative graph!
-    const restored = (await executeAgentTool(
-      'resource_save',
-      {
-        action: 'checkpoint',
-        checkpointAction: 'restore',
-        kind: 'content',
-        id: bot.id,
-        checkpointId: createdCp.checkpoint.id,
-      },
-      ctx
-    )) as { revision: number; restoredCheckpoint: { id: string; label: string } };
-    expect(restored.restoredCheckpoint.id).toBe(createdCp.checkpoint.id);
+    for (let i = 0; i < 25; i++) {
+      await executeAgentTool('resource_save', { action: 'undo', kind: 'content', id: bot.id }, ctx);
+    }
     const afterRestore = store.product.stored('content', bot.id);
     expect((afterRestore as any).work.premiseMd).toBe('초기 전제 v0');
     expect((afterRestore as any).work.images).toHaveLength(1);
     expect(readNarrativeGraph(store.db, bot.id).entities.map((e) => e.slug)).toEqual(['yeonhwa']);
 
-    // 5) Normal undo reverts the checkpoint restore itself back to v28 + 0 entities!
-    await executeAgentTool('resource_save', { action: 'undo', kind: 'content', id: bot.id }, ctx);
-    const afterUndoRestore = store.product.stored('content', bot.id);
-    expect((afterUndoRestore as any).work.premiseMd).toBe('수정본 v28');
-    expect(readNarrativeGraph(store.db, bot.id).entities).toHaveLength(0);
-
-    // 6) Limit enforcement: creating > RESOURCE_CHECKPOINT_LIMIT evicts oldest automatically
-    for (let i = 0; i < RESOURCE_CHECKPOINT_LIMIT + 1; i++) {
-      createResourceCheckpoint(store, 'content', bot.id, { label: `batch-${i}` });
-    }
-    const listed = listResourceCheckpoints(store, 'content', bot.id);
-    expect(listed.checkpoints).toHaveLength(RESOURCE_CHECKPOINT_LIMIT);
-    expect(listed.checkpoints.some((c) => c.id === createdCp.checkpoint.id)).toBe(false);
-
-    // Delete one checkpoint explicitly
-    const delRes = deleteResourceCheckpoint(store, 'content', bot.id, listed.checkpoints[0]!.id);
-    expect(delRes.deleted).toBe(true);
-
-    // Re-create a checkpoint referencing imgHash by first putting imgHash back then hiding the work
-    const cpBeforeDelete = createResourceCheckpoint(store, 'content', bot.id, {
-      label: '삭제 전',
-    });
-    expect(cpBeforeDelete.checkpoint.id).toBeTruthy();
     const latestBot = store.product.stored('content', bot.id);
     deleteLibraryItem(store, 'content', bot.id, { expectedRevision: latestBot.revision });
     store.db.prepare('INSERT OR IGNORE INTO image_cleanup_candidates(hash) VALUES(?)').run(imgHash);

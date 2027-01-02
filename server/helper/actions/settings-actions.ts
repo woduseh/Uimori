@@ -130,7 +130,11 @@ const settingsManageSchema = z.strictObject({
     .max(200)
     .optional()
     .describe('Filter models_list catalogs. Implies includeCatalog.'),
-  expectedRevision: nonNegInt.optional(),
+  expectedRevision: nonNegInt
+    .optional()
+    .describe(
+      'Optional revision of the settings group or item. Omit to edit the latest saved version.'
+    ),
   workspaceRevision: nonNegInt.optional(),
   sourceRevision: nonNegInt.optional(),
   title: z.string().optional(),

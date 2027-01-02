@@ -87,8 +87,8 @@ export function asAppError<T>(error: T): T | AppError {
   return appError;
 }
 
-export function assertRevision(actual: number, expected: number): void {
-  if (actual !== expected) throw new AppError(409, 'REVISION_CONFLICT');
+export function assertRevision(actual: number, expected: number | undefined): void {
+  if (expected !== undefined && actual !== expected) throw new AppError(409, 'REVISION_CONFLICT');
 }
 
 export class HelperToolError extends HttpError {

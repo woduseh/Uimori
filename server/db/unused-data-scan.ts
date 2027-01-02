@@ -274,7 +274,6 @@ export function planUnusedData(db: DatabaseSync, cache?: UndoReferenceCache): Un
   for (const row of db.prepare('SELECT hash FROM illustration_images').iterate())
     hashes.add(String(row.hash));
   for (const sql of [
-    "SELECT body AS value FROM provider_connection_tests WHERE status='running'",
     "SELECT input AS value FROM illustration_jobs WHERE status IN ('queued','running')",
     `SELECT m.value AS value FROM illustration_jobs j
       JOIN app_metadata m ON m.key = 'illustration-research:' || json_extract(j.input, '$.research.packagesHash')
@@ -287,30 +286,6 @@ export function planUnusedData(db: DatabaseSync, cache?: UndoReferenceCache): Un
     .prepare("SELECT model FROM resource_undo_entries WHERE kind IN ('prompt-workspace','theme')")
     .iterate()) {
     scanUndo(row.model);
-  }
-  const checkpointPrefix = 'resource-checkpoint:';
-  for (const row of db
-    .prepare('SELECT key, value FROM app_metadata WHERE key >= ? AND key < ?')
-    .iterate(checkpointPrefix, `${checkpointPrefix}\uffff`)) {
-    const key = String(row.key);
-    const rest = key.slice(checkpointPrefix.length);
-    const first = rest.indexOf(':');
-    const last = rest.lastIndexOf(':');
-    if (first <= 0 || last <= first + 1) continue;
-    const cpKind = rest.slice(0, first);
-    let cpId: string;
-    try {
-      cpId = decodeURIComponent(rest.slice(first + 1, last));
-    } catch {
-      continue;
-    }
-    if (hidden.has(`${cpKind}:${cpId}`)) continue;
-    try {
-      const stored = JSON.parse(String(row.value)) as { payload?: unknown };
-      if (typeof stored?.payload === 'string') {
-        scanUndo(stored.payload);
-      }
-    } catch {}
   }
   while (queue.length) {
     const node = queue.pop()!;

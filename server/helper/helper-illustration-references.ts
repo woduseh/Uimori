@@ -4,7 +4,14 @@ import {
   updateIllustrationReferences,
 } from '../illustration/illustration-settings.js';
 import { resolveIllustrationCutImage } from './helper-illustration-cuts.js';
-import { choice, fields, HttpError, number, record, text } from '../request-validation.js';
+import {
+  choice,
+  fields,
+  HttpError,
+  optionalRevision,
+  record,
+  text,
+} from '../request-validation.js';
 import type { Store } from '../store.js';
 
 export function saveIllustrationReferenceAssignments(
@@ -13,10 +20,7 @@ export function saveIllustrationReferenceAssignments(
   args: Record<string, unknown>
 ) {
   fields(args, ['expectedRevision', 'assignments']);
-  const explicitExpected =
-    args.expectedRevision === undefined
-      ? undefined
-      : number(args.expectedRevision, 'reference revision', 0);
+  const explicitExpected = optionalRevision(args.expectedRevision, 'reference revision');
   const assignments = args.assignments;
   if (!Array.isArray(assignments) || !assignments.length)
     throw new HttpError(400, 'Supply an image assignment.');

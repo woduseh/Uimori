@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { AppError } from '../app-errors.js';
+import { AppError, assertRevision } from '../app-errors.js';
 
 export class CredentialStore {
   private readonly db: DatabaseSync;
@@ -21,8 +21,7 @@ export class CredentialStore {
 
   set(id: string, value: string | null, expectedRevision?: number): void {
     const current = this.status(id);
-    if (expectedRevision !== undefined && current.revision !== expectedRevision)
-      throw new AppError(409, 'REVISION_CONFLICT');
+    assertRevision(current.revision, expectedRevision);
     this.db
       .prepare(`INSERT INTO credentials(id,revision,value) VALUES(?,?,?)
       ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,value=excluded.value`)

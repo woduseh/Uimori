@@ -4,11 +4,17 @@ import { illustrationEndpoints, type IllustrationPresetOrganizationInput } from 
 import { illustrationOperations } from '#contracts/operations';
 import type { Store } from '../store.js';
 import { registerEndpoint } from '../endpoint.js';
-import { HttpError, choice, fields, number, record, text } from '../request-validation.js';
-import { AppError, HelperToolError, validationAppError } from '../app-errors.js';
+import {
+  HttpError,
+  choice,
+  fields,
+  optionalRevision,
+  record,
+  text,
+} from '../request-validation.js';
+import { AppError, assertRevision, HelperToolError, validationAppError } from '../app-errors.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { scheduleImageCleanup } from '../db/unused-data.js';
-import { deleteAllResourceCheckpointsInTransaction } from '../db/resource-checkpoint-storage.js';
 import { assertAppearanceTargetLive } from '../library/appearance-scope.js';
 import {
   BUILTIN_ILLUSTRATION_PRESET,
@@ -113,12 +119,10 @@ export function selectIllustrationPreset(store: Store, value: unknown) {
   const scope = choice(b.scope, ['global', 'bot', 'chat'], 'scope');
   const presetId = b.presetId === null ? null : text(b.presetId, 'preset ID', 100);
   const targetId = scope === 'global' ? '' : text(b.targetId, 'target ID', 100);
-  const expected =
-    b.expectedRevision === undefined ? undefined : number(b.expectedRevision, 'revision', 0);
+  const expected = optionalRevision(b.expectedRevision);
   return store.transaction(() => {
     const p = illustrationPresetPreferences(store);
-    if (expected !== undefined && p.revision !== expected)
-      throw new AppError(409, 'REVISION_CONFLICT');
+    assertRevision(p.revision, expected);
     if (presetId) {
       readIllustrationPreset(store, presetId);
       if (presetId === DEFAULT_ILLUSTRATION_PRESET_ID) p.hideBuiltinDefault = false;
@@ -149,6 +153,7 @@ export function updateIllustrationPresetOrganization(
 ): { preferences: IllustrationPresetPreferences; folder?: IllustrationPresetFolder } {
   return store.transaction(() => {
     const p = illustrationPresetPreferences(store);
+    assertRevision(p.revision, input.expectedRevision);
     switch (input.action) {
       case 'reorder-presets': {
         const live = livePresetIdSet(store, p.hideBuiltinDefault);
@@ -248,8 +253,6 @@ export function updateIllustrationPresetOrganization(
         return { preferences: writePreferences(store, p) };
       }
       case 'set-preview': {
-        if (input.expectedRevision !== undefined && p.revision !== input.expectedRevision)
-          throw new AppError(409, 'REVISION_CONFLICT');
         if (input.presetId === DEFAULT_ILLUSTRATION_PRESET_ID && p.hideBuiltinDefault)
           throw new HttpError(404, 'Illustration preset not found');
         readIllustrationPreset(store, input.presetId);
@@ -295,7 +298,6 @@ export function deleteIllustrationPreset(store: Store, id: string, expectedRevis
     store.db
       .prepare('DELETE FROM resource_undo_entries WHERE kind=? AND id=?')
       .run('illustration-preset', id);
-    deleteAllResourceCheckpointsInTransaction(store.db, 'illustration-preset', id);
     if (removedPreview) scheduleImageCleanup(store, [removedPreview]);
     return { deleted: id };
   });

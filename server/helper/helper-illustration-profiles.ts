@@ -20,7 +20,14 @@ import {
   illustrationReferences,
   updateIllustrationReferences,
 } from '../illustration/illustration-settings.js';
-import { fields, HttpError, number, record, text } from '../request-validation.js';
+import {
+  fields,
+  HttpError,
+  number,
+  optionalRevision,
+  record,
+  text,
+} from '../request-validation.js';
 import type { Store } from '../store.js';
 
 function effectiveReferences(
@@ -164,10 +171,7 @@ export function saveIllustrationProfiles(
   args: Record<string, unknown>
 ) {
   fields(args, ['expectedRevision', 'profiles']);
-  const explicitExpected =
-    args.expectedRevision === undefined
-      ? undefined
-      : number(args.expectedRevision, 'reference revision', 0);
+  const explicitExpected = optionalRevision(args.expectedRevision, 'reference revision');
   if (!Array.isArray(args.profiles) || !args.profiles.length || args.profiles.length > 32)
     throw new HttpError(400, 'Supply one to 32 illustration profiles.');
   return store.transaction(() => {
