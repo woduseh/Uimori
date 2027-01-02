@@ -18,6 +18,7 @@ import {
 import {
   loreSelectionKey,
   loreSelectionLore,
+  nativeWorkSelectedLoreResources,
   projectLoreSelectionReceipt,
 } from '../../core/lore-selection.js';
 
@@ -198,6 +199,21 @@ export function requestLore(
           () => (hasSemanticLore(item) ? 'full' : 'unverified')
         );
       }
+    }
+    for (const item of nativeWorkSelectedLoreResources(snapshot)) {
+      if (!item.text.trim() || dynamicIds.has(item.id)) continue;
+      if (options.pinned.some((pinned) => pinned.id === item.id)) continue;
+      dynamicIds.add(item.id);
+      add(
+        {
+          id: item.id,
+          title: item.title,
+          text: item.text,
+          kind: 'lore',
+        },
+        'selected',
+        () => (hasSemanticLore(item) ? 'full' : 'unverified')
+      );
     }
   } else if (request.role === 'main')
     for (const message of request.prompt?.messages ?? []) {

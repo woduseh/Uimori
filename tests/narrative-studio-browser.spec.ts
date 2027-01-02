@@ -2722,3 +2722,103 @@ test('NARRUI17 native work asset viewer supports folder tree rail, variant filte
     expect(savedAfter.work.visuals?.assets?.hana_casual_smile?.tags).toEqual(['웃음', '방과후']);
   }
 });
+
+test('NARRUI18 native work studio supports read-only JSON source under More, document/opening reorder-duplicate-delete confirm, and change review jump', async ({
+  page,
+  request,
+}) => {
+  const title = `묶음 D 스튜디오 ${Date.now()}`;
+  const work = createEmptyNativeWork();
+  work.premiseMd = '묶음 D 스튜디오 검증 작품.';
+  work.documents = [
+    { id: 'doc-a', title: '문서 A', mode: 'on-demand', textMd: '문서 A 본문' },
+    { id: 'doc-b', title: '문서 B', mode: 'on-demand', textMd: '문서 B 본문' },
+  ];
+  work.openings = [
+    { id: 'op-a', title: '장면 A', textMd: '첫 번째 장면 본문.' },
+    { id: 'op-b', title: '장면 B', textMd: '두 번째 장면 본문.' },
+  ];
+  const created = await apiJson<Content>(request, 'POST', '/api/content', {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title,
+    description: '묶음 D 설명',
+    work,
+  });
+  await apiJson(request, 'POST', `/api/content/${created.id}/narrative-entities`, {
+    kind: 'character',
+    slug: 'seoha',
+    name: '서하',
+    summaryMd: '등대지기',
+  });
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+  await page.goto('/');
+  const library = page.getByTestId('library-panel');
+  await library.getByLabel('서재 검색', { exact: true }).fill(title);
+  await library.locator('.library-open-content', { hasText: title }).first().click();
+
+  const studio = page.locator('.editor-studio');
+  await expect(studio).toBeVisible();
+
+  // 1) Promoted 번역 지침 tab renders cleanly
+  await selectEditorSection(studio, '번역 지침');
+  await expect(studio.getByTestId('native-work-translation-panel')).toBeVisible();
+
+  // 2) Read-only JSON 소스 tab tucked under 더 보기 (1)
+  await expect(studio.getByText('더 보기 (1)', { exact: true })).toBeVisible();
+  await selectEditorSection(studio, 'JSON 소스');
+  const sourcePanel = studio.getByTestId('native-work-source-panel');
+  await expect(sourcePanel).toBeVisible();
+  await expect(sourcePanel).toContainText('"doc-a"');
+  await sourcePanel.getByRole('radio', { name: '인물과 비밀 포함', exact: true }).click();
+  await expect(sourcePanel).toContainText('"entities"');
+
+  // 3) 참고 문서 duplicate, reorder, and delete confirmation
+  await selectEditorSection(studio, '참고 문서');
+  const docsPanel = studio.getByTestId('native-work-documents-panel');
+  await docsPanel.getByRole('button', { name: '복제', exact: true }).click();
+  await expect(docsPanel.locator('.studio-opening-row-title')).toHaveText([
+    '문서 A',
+    '문서 A 사본',
+    '문서 B',
+  ]);
+  await docsPanel.getByRole('button', { name: '참고 문서 위로 이동', exact: true }).click();
+  await expect(docsPanel.locator('.studio-opening-row-title')).toHaveText([
+    '문서 A 사본',
+    '문서 A',
+    '문서 B',
+  ]);
+  await docsPanel.getByRole('button', { name: '삭제', exact: true }).click();
+  const docDeleteDialog = page.getByRole('alertdialog', { name: '참고 문서 삭제' });
+  await expect(docDeleteDialog).toBeVisible();
+  await docDeleteDialog.getByRole('button', { name: '삭제', exact: true }).click();
+  await expect(docsPanel.locator('.studio-opening-row-title')).toHaveText(['문서 A', '문서 B']);
+
+  // 4) 첫 장면 duplicate, edit, and Change Review jump back to 첫 장면
+  await selectEditorSection(studio, '첫 장면');
+  const openingsPanel = studio.getByRole('tabpanel', { name: /첫 장면/ });
+  await openingsPanel.getByRole('button', { name: '복제', exact: true }).click();
+  await expect(openingsPanel.locator('.studio-opening-row-title')).toHaveText([
+    '장면 A',
+    '장면 A 사본',
+    '장면 B',
+  ]);
+  await selectEditorSection(studio, '기본 정보');
+  await expect(
+    studio.getByRole('button', { name: '작품의 출발점 도우미에게 묻기', exact: true })
+  ).toBeVisible();
+  await editorChanges(studio).click();
+  const reviewDialog = page.getByRole('dialog', { name: '변경 검토', exact: true });
+  await expect(reviewDialog).toBeVisible();
+  await expect(reviewDialog).toContainText('첫 번째 장면 본문.');
+  await reviewDialog.getByRole('button', { name: '장면 A 사본 위치로 이동', exact: true }).click();
+  await expect(reviewDialog).toBeHidden();
+  await expect(studio.getByRole('tab', { name: /첫 장면/ })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  );
+  await expect(
+    openingsPanel.getByRole('heading', { name: '장면 A 사본', exact: true })
+  ).toBeVisible();
+});

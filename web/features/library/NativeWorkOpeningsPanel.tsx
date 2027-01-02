@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { NarrativeEntity } from '../../../core/narrative-entities.js';
 import { extractNativeMediaTokens } from '../../../core/native-media.js';
 import { buildNativeVisualCatalog, resolveNativeVisualCue } from '../../../core/native-visuals.js';
@@ -16,11 +16,24 @@ import type { ReadingImageAliases } from '../../../core/reading-markdown.js';
 import { formatNumber } from '../../lib/format.js';
 import { Badge } from '../../ui/Badge.js';
 import { Chip } from '../../ui/Chip.js';
+import { CodeField } from '../../ui/CodeField.js';
+import { codeFieldName } from '../../ui/code-field-reveal.js';
+import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { DelimitedListInput } from '../../ui/DelimitedListInput.js';
 import { EmptyState } from '../../ui/EmptyState.js';
+import { IconButton } from '../../ui/IconButton.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { ToggleRow } from '../../ui/ToggleRow.js';
-import { AddIcon, CardsIcon, DeleteIcon, PromptIcon, SearchIcon } from '../../ui/ui-icons.js';
+import {
+  AddIcon,
+  CardsIcon,
+  CopyIcon,
+  DeleteIcon,
+  DownIcon,
+  PromptIcon,
+  SearchIcon,
+  UpIcon,
+} from '../../ui/ui-icons.js';
 import { Prose } from '../reader/Prose.js';
 import { SceneStage, type SceneStageActorInput } from '../reader/visuals/SceneStage.js';
 import '../reader/visuals/reader-visuals.css';
@@ -41,6 +54,7 @@ export function NativeWorkOpeningsPanel({
   activeEntities,
   characters,
   locations,
+  focus = null,
   onChangeWork,
 }: {
   saved: { id: string; revision: number } | null;
@@ -50,6 +64,7 @@ export function NativeWorkOpeningsPanel({
   activeEntities: readonly NarrativeEntity[];
   characters: readonly NarrativeEntity[];
   locations: readonly NarrativeEntity[];
+  focus?: { index: number; epoch: number } | null;
   onChangeWork: (updater: (current: NativeWork) => NativeWork) => void;
 }) {
   const openingBodyId = useId();
@@ -61,9 +76,31 @@ export function NativeWorkOpeningsPanel({
   const [openingLangFilter, setOpeningLangFilter] = useState<string>('all');
   const [openingView, setOpeningView] = useState<'write' | 'preview'>('write');
   const [galleryPreviewOpen, setGalleryPreviewOpen] = useState(false);
+  const [pendingDeleteOpening, setPendingDeleteOpening] = useState<NativeOpening | null>(null);
+
+  const focusEpoch = focus?.epoch;
+  const focusIndex = focus?.index;
+  const lastFocusEpoch = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (
+      focusEpoch === undefined ||
+      focusIndex === undefined ||
+      lastFocusEpoch.current === focusEpoch
+    )
+      return;
+    lastFocusEpoch.current = focusEpoch;
+    const target = work.openings[focusIndex];
+    if (target) {
+      setSelectedOpeningId(target.id);
+      setOpeningView('write');
+    }
+  }, [focusEpoch, focusIndex, work.openings]);
 
   const selectedOpening =
     work.openings.find((item) => item.id === selectedOpeningId) ?? work.openings[0] ?? null;
+  const selectedOpeningIndex = selectedOpening
+    ? work.openings.findIndex((item) => item.id === selectedOpening.id)
+    : -1;
 
   const presetEntries = useMemo(
     () => Object.entries(work.visuals?.presets ?? {}),
@@ -258,6 +295,35 @@ export function NativeWorkOpeningsPanel({
       return next;
     });
     setSelectedOpeningId(remaining[0]?.id ?? '');
+  }
+
+  function moveOpening(id: string, delta: -1 | 1) {
+    const from = work.openings.findIndex((item) => item.id === id);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= work.openings.length) return;
+    onChangeWork((current) => {
+      const list = [...current.openings];
+      const [moved] = list.splice(from, 1);
+      if (!moved) return current;
+      list.splice(to, 0, moved);
+      return { ...current, openings: list };
+    });
+  }
+
+  function duplicateOpening(target: NativeOpening) {
+    const id = `opening-${crypto.randomUUID().slice(0, 8)}`;
+    const copy: NativeOpening = {
+      ...structuredClone(target),
+      id,
+      title: `${target.title || '첫 장면'} 사본`.slice(0, 200),
+    };
+    const at = work.openings.findIndex((item) => item.id === target.id);
+    onChangeWork((current) => {
+      const list = [...current.openings];
+      list.splice(at >= 0 ? at + 1 : list.length, 0, copy);
+      return { ...current, openings: list };
+    });
+    setSelectedOpeningId(id);
   }
 
   return (
@@ -522,14 +588,52 @@ export function NativeWorkOpeningsPanel({
             <div className="native-item-detail studio-detail-sheet">
               <div className="native-detail-heading studio-detail-bar">
                 <h3>{selectedOpening.title || '첫 장면'}</h3>
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() => removeOpening(selectedOpening.id)}
-                >
-                  <DeleteIcon size={16} aria-hidden="true" />
-                  {'삭제'}
-                </button>
+                <div className="form-actions">
+                  <IconButton
+                    className="ghost"
+                    icon={UpIcon}
+                    size={16}
+                    label="첫 장면 위로 이동"
+                    disabled={selectedOpeningIndex <= 0}
+                    onClick={() => moveOpening(selectedOpening.id, -1)}
+                  />
+                  <IconButton
+                    className="ghost"
+                    icon={DownIcon}
+                    size={16}
+                    label="첫 장면 아래로 이동"
+                    disabled={
+                      selectedOpeningIndex < 0 || selectedOpeningIndex >= work.openings.length - 1
+                    }
+                    onClick={() => moveOpening(selectedOpening.id, 1)}
+                  />
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() => duplicateOpening(selectedOpening)}
+                  >
+                    <CopyIcon size={16} aria-hidden="true" />
+                    {'복제'}
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() => {
+                      if (
+                        selectedOpening.textMd.trim() ||
+                        selectedOpening.card ||
+                        selectedOpening.visualPresetId
+                      ) {
+                        setPendingDeleteOpening(selectedOpening);
+                      } else {
+                        removeOpening(selectedOpening.id);
+                      }
+                    }}
+                  >
+                    <DeleteIcon size={16} aria-hidden="true" />
+                    {'삭제'}
+                  </button>
+                </div>
               </div>
               <label>
                 <span>{'제목'}</span>
@@ -581,15 +685,23 @@ export function NativeWorkOpeningsPanel({
                   </div>
                 </div>
                 {openingView === 'write' ? (
-                  <textarea
+                  <CodeField
                     id={openingBodyId}
+                    language="markdown"
+                    font="body"
+                    name={codeFieldName(
+                      'openings',
+                      selectedOpeningIndex >= 0 ? selectedOpeningIndex : null,
+                      'textMd'
+                    )}
+                    aria-label="첫 장면 본문"
                     className="native-main-text studio-prose-area"
                     value={selectedOpening.textMd}
                     placeholder="첫 장면에 표시할 본문"
-                    onChange={(event) =>
+                    onChange={(textMd) =>
                       updateOpening(selectedOpening.id, (current) => ({
                         ...current,
-                        textMd: event.target.value,
+                        textMd,
                       }))
                     }
                   />
@@ -899,6 +1011,18 @@ export function NativeWorkOpeningsPanel({
           )}
         </div>
       )}
+
+      <ConfirmDialog
+        open={pendingDeleteOpening !== null}
+        title="첫 장면 삭제"
+        body={`'${pendingDeleteOpening?.title || pendingDeleteOpening?.id || '첫 장면'}' 장면을 삭제할까요? 저장 전에는 편집 취소로 되돌릴 수 있어요.`}
+        action="삭제"
+        onCancel={() => setPendingDeleteOpening(null)}
+        onConfirm={() => {
+          if (pendingDeleteOpening) removeOpening(pendingDeleteOpening.id);
+          setPendingDeleteOpening(null);
+        }}
+      />
     </>
   );
 }

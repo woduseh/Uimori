@@ -69,6 +69,34 @@ const fieldLabels: Partial<Record<EditorListKind, Record<string, string>>> = {
     entityIds: '관련 인물과 항목',
     textMd: '문서 본문',
   },
+  greetings: {
+    title: '첫 장면 제목',
+    textMd: '첫 장면 본문',
+    hidden: '목록에서 숨김',
+    visualPresetId: '시각 프리셋',
+    card: '갤러리 카드',
+    staging: '연출 설정',
+  },
+  controls: {
+    id: '옵션 ID',
+    label: '옵션 이름',
+    type: '입력 형식',
+    default: '기본값',
+    description: '설명',
+  },
+  views: {
+    tag: '태그 이름',
+    title: '뷰 이름',
+    description: '사용 지침',
+    placement: '배치 방식',
+    css: '뷰 전용 CSS',
+    includeInPrompt: '프롬프트 포함',
+  },
+  scripts: {
+    id: '모듈 경로',
+    language: '언어',
+    source: '소스 코드',
+  },
   regex: {
     comment: '이름',
     type: '적용 단계',
@@ -153,16 +181,22 @@ const badges: Partial<Record<EditorChangeKind, string>> = {
   moved: '순서 바뀜',
 };
 const CODE_FIELDS: Record<string, readonly string[]> = {
-  basic: ['description'],
+  basic: ['description', 'premiseMd', 'worldMd'],
   greetings: ['first_mes', 'alternate_greetings'],
+  openings: ['textMd'],
+  documents: ['textMd'],
   instructions: ['post_history_instructions', 'mes_example'],
   lore: ['content'],
   display: ['backgroundHTML', 'backgroundEmbedding'],
+  views: ['css', 'readerCss', 'viewCss', 'source'],
   regex: ['in', 'out'],
   blocks: ['text', 'innerFormat', 'defaultText'],
 };
 const ITEM_BODY: Partial<Record<EditorListKind, string>> = {
   lore: 'content',
+  documents: 'textMd',
+  scripts: 'source',
+  views: 'css',
   prompt: 'text',
   regex: 'in',
 };
@@ -177,6 +211,16 @@ function itemLabel(item: EditorListItem): string {
       return name || '이름 없는 로어';
     case 'documents':
       return name || '이름 없는 참고 문서';
+    case 'controls':
+      return name || `작품 옵션 ${number}`;
+    case 'views': {
+      const tag = (item.value as { tag?: unknown } | null)?.tag;
+      return name || (typeof tag === 'string' && tag ? `<ui:${tag}>` : `커스텀 뷰 ${number}`);
+    }
+    case 'scripts': {
+      const id = (item.value as { id?: unknown } | null)?.id;
+      return typeof id === 'string' && id ? id : name || `스크립트 모듈 ${number}`;
+    }
     case 'regex':
       return name || '정규식';
     case 'prompt': {
@@ -319,8 +363,13 @@ function changedEffect(before: unknown, after: unknown) {
 function targetField(change: EditorFieldChange): { item: number | null; field: string } {
   if (change.item) {
     const { kind, index } = change.item;
-    if (kind === 'greetings') return { item: index + 1, field: 'alternate_greetings' };
     const [first, second] = change.field;
+    if (kind === 'greetings') {
+      if (change.path.startsWith('/work/openings')) {
+        return { item: index, field: first ?? 'textMd' };
+      }
+      return { item: index + 1, field: 'alternate_greetings' };
+    }
     if (first === undefined) return { item: index, field: ITEM_BODY[kind] ?? '' };
     if (kind === 'triggers' && first === 'effect') {
       const effect = second ?? changedEffect(change.before, change.after);

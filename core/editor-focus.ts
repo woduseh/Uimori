@@ -4,7 +4,7 @@ export const EDITOR_FOCUS_SELECTION_MAX_CHARS = 2000;
 export const EDITOR_FOCUS_LABEL_MAX_CHARS = 200;
 export const EDITOR_FOCUS_NAME_MAX_CHARS = 100;
 
-export type EditorFocusLanguage = 'cbs' | 'html' | 'lua';
+export type EditorFocusLanguage = 'cbs' | 'html' | 'lua' | 'js' | 'ts' | 'css' | 'markdown';
 export type EditorFocusItem = { index: number; label: string; id?: string };
 export type EditorFocusField = {
   section: string;

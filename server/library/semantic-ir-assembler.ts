@@ -12,6 +12,7 @@ import { renderPolicyPerspectiveDirective } from '../../core/creative-policy.js'
 import { renderNativeWorkCustomViewsGuide } from '../../core/custom-views.js';
 import { dynamicPinnedLoreIds } from '../../core/dynamic-cbs.js';
 import type { RetainedLore } from '../../core/lore-context.js';
+import { nativeWorkSelectedLoreResources } from '../../core/lore-selection.js';
 import { projectVisibleLogicalHistory } from '../../core/narrative-visibility.js';
 import { resolveWorkVisualPresentation } from '../../core/native-visual-scene.js';
 import { renderNativeWorkVisualGuide } from '../../core/native-visuals.js';
@@ -627,6 +628,27 @@ export function assembleSemanticPromptZones(
   const excludedGuidance = excludedAssetGuidanceSet(snapshot.settings);
   const retainedRisuLoreItems: { text: string; risuSource?: RisuContextSource }[] = [];
   const retainedPlainEntries: RetainedLore[] = [];
+  for (const item of nativeWorkSelectedLoreResources(snapshot)) {
+    if (!item.text.trim() || fixedIds.has(item.id) || selectedIds.has(item.id)) continue;
+    selectedIds.add(item.id);
+    retainedPlainEntries.push({
+      id: item.id,
+      revision: item.revision,
+      hash: '',
+      title: item.title,
+      start: 0,
+      end: item.text.length,
+      text: item.text,
+      retention: 'selection',
+      origin: {
+        sourceRevision: 'current-input',
+        sourceHash: '',
+        runId: '',
+        callId: 'lore-selection',
+      },
+      lastUsed: '',
+    });
+  }
   for (const entry of snapshot.loreContext?.entries ?? []) {
     if (
       fixedIds.has(entry.id) ||

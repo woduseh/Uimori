@@ -25,6 +25,7 @@ import { visibleStoryHistory } from './narrative-visibility.js';
 import { createIndexedEntityCatalogFilter } from './entity-index.js';
 import { validateSourceHistory } from './source-history.js';
 import { projectStoryUiText } from '#story-ui';
+import { nativeWorkSelectedLoreResources } from './lore-selection.js';
 import {
   compiledPackages,
   packageContextFromCompiled,
@@ -229,6 +230,7 @@ function writerDeliveredReferences(
       .flatMap((pkg) => pkg.selectedLore)
       .filter((item) => !item.nativeRisuPosition && item.text)
       .map((item) => item.id),
+    ...nativeWorkSelectedLoreResources(snapshot).map((item) => item.id),
     ...resources
       .filter(
         (resource) =>

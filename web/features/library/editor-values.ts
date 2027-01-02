@@ -52,6 +52,9 @@ export type EditorListKind =
   | 'lore'
   | 'greetings'
   | 'documents'
+  | 'controls'
+  | 'views'
+  | 'scripts'
   | 'regex'
   | 'triggers'
   | 'prompt'
@@ -73,6 +76,10 @@ const LIST_PATHS: readonly [RegExp, EditorListKind][] = [
   [/\/card\/alternate_greetings$/u, 'greetings'],
   [/^\/work\/openings$/u, 'greetings'],
   [/^\/work\/documents$/u, 'documents'],
+  [/^\/work\/controls$/u, 'controls'],
+  [/^\/work\/views$/u, 'views'],
+  [/^\/work\/scripts\/modules$/u, 'scripts'],
+  [/^\/work\/extraTranslationTerms$/u, 'terms'],
   [/\/(customScripts|regex|presetRegex)$/u, 'regex'],
   [/\/(triggerscript|trigger)$/u, 'triggers'],
   [/\/promptTemplate$/u, 'prompt'],
@@ -90,7 +97,16 @@ const itemId = (item: unknown) =>
 export function editorItemName(item: unknown): string {
   if (typeof item === 'string') return '';
   if (!record(item)) return '';
-  for (const candidate of [item.comment, item.name, item.title, item.source, item.key, item.keys]) {
+  for (const candidate of [
+    item.comment,
+    item.name,
+    item.title,
+    item.label,
+    item.tag,
+    item.source,
+    item.key,
+    item.keys,
+  ]) {
     const value = Array.isArray(candidate) ? candidate[0] : candidate;
     if (typeof value === 'string' && value.trim()) return value.trim();
   }
@@ -419,13 +435,15 @@ export type EditorChangeView =
   | { type: 'none' };
 
 const CODE_PATH =
-  /\/(customScripts|regex|presetRegex|triggerscript|trigger|lua|css|backgroundHTML|backgroundEmbedding|defaultVariables|templateDefaultVariables|customModuleToggle|customPromptTemplateToggle|toggles)(\/|$)/u;
+  /\/(customScripts|regex|presetRegex|triggerscript|trigger|lua|scripts|css|backgroundHTML|backgroundEmbedding|defaultVariables|templateDefaultVariables|customModuleToggle|customPromptTemplateToggle|toggles)(\/|$)/u;
 const SUMMARY_PATH = /^\/(package|work|persona|module)\/images(\/|$)|\/(assets|emotions)(\/|$)/u;
 const textual = (value: unknown) =>
   value === undefined || (typeof value === 'string' && !value.startsWith('data:'));
 const ITEM_BODY: Partial<Record<EditorListKind, string>> = {
   lore: 'content',
   documents: 'textMd',
+  scripts: 'source',
+  views: 'css',
   prompt: 'text',
   terms: 'target',
   regex: 'out',
@@ -463,7 +481,16 @@ export function editorChangeView(
   if (item && !change.field.length && kind !== 'changed') {
     const value = kind === 'added' ? after : before;
     const key = ITEM_BODY[item.kind];
-    const body = item.kind === 'greetings' ? value : record(value) && key ? value[key] : undefined;
+    const body =
+      item.kind === 'greetings'
+        ? typeof value === 'string'
+          ? value
+          : record(value) && typeof value.textMd === 'string'
+            ? value.textMd
+            : undefined
+        : record(value) && key
+          ? value[key]
+          : undefined;
     if (typeof body !== 'string' || !body) return { type: 'none' };
     return kind === 'added' ? text('', body) : text(body, '');
   }

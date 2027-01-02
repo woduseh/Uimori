@@ -256,9 +256,54 @@ export function resolveNarrativeContext(
           isVisibilityRuleAllowed(doc.visibility!, writerDocScope, truthSetForWriter)
       )
     : [];
+  const autoPreloadedOnDemandDocs = (() => {
+    if (!isNative || audience !== 'writer' || effectivePolicy.context.preloadActiveCast === false) {
+      return [];
+    }
+    const activeCastEntityIds = new Set(
+      castResult.cast.filter((member) => member.role !== 'absent').map((member) => member.entityId)
+    );
+    if (castResult.activeLocationId) activeCastEntityIds.add(castResult.activeLocationId);
+    const openingSituationTags = new Set(
+      (openingStaging?.situationTags ?? [])
+        .map((tag) => tag.trim().toLocaleLowerCase())
+        .filter((tag) => tag.length >= 2)
+    );
+    const requestLower = (snapshot.request ?? '').toLocaleLowerCase();
+    const MAX_AUTO_PRELOAD_DOC_TOKENS = 2_400;
+    const picked: NonNullable<typeof bot.work.documents>[number][] = [];
+    let usedTokens = 0;
+    for (const doc of bot.work.documents ?? []) {
+      if (doc.mode !== 'on-demand' || !doc.textMd.trim()) continue;
+      if (
+        doc.visibility &&
+        !isVisibilityRuleAllowed(doc.visibility, writerDocScope, truthSetForWriter)
+      ) {
+        continue;
+      }
+      const entityMatch = Boolean(doc.entityIds?.some((id) => activeCastEntityIds.has(id)));
+      const tagMatch = Boolean(
+        doc.tags?.some((tag) => {
+          const normalized = tag.trim().toLocaleLowerCase();
+          return (
+            normalized.length >= 2 &&
+            (openingSituationTags.has(normalized) || requestLower.includes(normalized))
+          );
+        })
+      );
+      if (!entityMatch && !tagMatch) continue;
+      const cost = countTextTokens(`### ${doc.title}\n${doc.textMd.trim()}\n\n`);
+      if (usedTokens + cost > MAX_AUTO_PRELOAD_DOC_TOKENS && picked.length > 0) continue;
+      if (cost > MAX_AUTO_PRELOAD_DOC_TOKENS && picked.length === 0) continue;
+      picked.push(doc);
+      usedTokens += cost;
+    }
+    return picked;
+  })();
+  const turnFrameDocs = [...unlockedPrivateCanonDocs, ...autoPreloadedOnDemandDocs];
   const canonDocumentsMd =
-    unlockedPrivateCanonDocs.length > 0
-      ? `## 참고 문서\n\n${unlockedPrivateCanonDocs
+    turnFrameDocs.length > 0
+      ? `## 참고 문서\n\n${turnFrameDocs
           .map((doc) => `### ${doc.title}\n${doc.textMd.trim()}`)
           .join('\n\n')}`
       : '';
@@ -295,7 +340,7 @@ export function resolveNarrativeContext(
 
   const {
     turnFrameMd,
-    loadedResourceIds,
+    loadedResourceIds: frameLoadedResourceIds,
     hasOmittedLedgerItems,
     telemetry: turnFrameTelemetry,
   } = renderNarrativeTurnFrame(visible, castResult, voices, effectivePolicy, bot.id, {
@@ -310,6 +355,12 @@ export function resolveNarrativeContext(
         ? { flashback: { sceneNumber: 0, sourceId: null } }
         : {}),
   });
+  const loadedResourceIds = [
+    ...new Set([
+      ...frameLoadedResourceIds,
+      ...turnFrameDocs.map((doc) => `doc:${bot.id}:${doc.id}`),
+    ]),
+  ];
   const visibleResources = projectVisibleEntityResources(
     visible,
     bot.id,

@@ -18,6 +18,8 @@ import {
   uniqueMediaSlug,
 } from '../../../core/package-media.js';
 import { formatNumber } from '../../lib/format.js';
+import { CodeField } from '../../ui/CodeField.js';
+import { codeFieldName } from '../../ui/code-field-reveal.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 import { AddIcon, DeleteIcon, UploadIcon } from '../../ui/ui-icons.js';
 import { slugifyMediaId } from './package-media-upload.js';
@@ -91,19 +93,23 @@ export function NativeWorkCssSubpanel({
           </span>
         </div>
         <p className="entity-helper-text">{'본문 영역([data-work-reader-stage])에만 적용돼요.'}</p>
-        <textarea
+        <CodeField
           id={readerCssId}
+          language="css"
+          font="mono"
+          name={codeFieldName('views', null, 'readerCss')}
+          aria-label="작품 리더 스테이지 CSS (readerCss)"
           className="studio-prose-area"
           rows={10}
           disabled={disabled}
+          spellCheck={false}
           maxLength={MAX_WORK_CUSTOM_CSS_CHARS}
           placeholder={
             '.prose { font-family: "MyWorkFont", serif; }\n.prose blockquote { border-inline-start-color: var(--accent); }'
           }
           value={work.presentation?.css?.readerCss ?? ''}
-          onChange={(e) =>
+          onChange={(readerCss) =>
             onChangeWork((current) => {
-              const readerCss = e.target.value;
               const viewCss = current.presentation?.css?.viewCss;
               const nextPres = { ...current.presentation };
               if (readerCss.trim() || viewCss?.trim()) {
@@ -135,19 +141,23 @@ export function NativeWorkCssSubpanel({
         <p className="entity-helper-text">
           {'이 작품의 모든 <ui:*> Shadow DOM 뷰에 공통 디자인 토큰과 유틸리티 클래스로 주입돼요.'}
         </p>
-        <textarea
+        <CodeField
           id={viewCssId}
+          language="css"
+          font="mono"
+          name={codeFieldName('views', null, 'viewCss')}
+          aria-label="모든 커스텀 뷰 공통 CSS (viewCss)"
           className="studio-prose-area"
           rows={8}
           disabled={disabled}
+          spellCheck={false}
           maxLength={MAX_WORK_CUSTOM_CSS_CHARS}
           placeholder={
             ':host { --brand-gold: #c9a25f; }\n.badge { border-radius: 999px; padding: 0.15rem 0.55rem; }'
           }
           value={work.presentation?.css?.viewCss ?? ''}
-          onChange={(e) =>
+          onChange={(viewCss) =>
             onChangeWork((current) => {
-              const viewCss = e.target.value;
               const readerCss = current.presentation?.css?.readerCss;
               const nextPres = { ...current.presentation };
               if (readerCss?.trim() || viewCss.trim()) {

@@ -12,6 +12,8 @@ import {
   LORE_SELECTION_LIMITS,
   loreSelectionKey,
   loreSelectionLore,
+  nativeWorkJevCandidates,
+  nativeWorkSelectedLoreResources,
   type LoreSelectionEntry,
 } from '../../core/lore-selection.js';
 import { assetGuidanceLoreId, excludedAssetGuidanceSet } from '../../core/bot-assets.js';
@@ -45,10 +47,24 @@ export type LoreSelectionTarget = {
 const selectedLoreTokens = (entry: Candidate) =>
   entry.parts.reduce((sum, part) => sum + countTextTokens(part.text), 0);
 export function selectedLoreReceiptTokens(snapshot: RunSnapshot, key: string): number {
-  return compiledPackages(snapshot, 'main')
+  const pkgTokens = compiledPackages(snapshot, 'main')
     .filter((pkg) => loreSelectionKey(pkg.attachment) === key)
     .flatMap((pkg) => pkg.selectedLore)
     .reduce((sum, resource) => sum + countTextTokens(resource.text), 0);
+  const nativeWork = snapshot.profile?.nativeWork;
+  if (
+    nativeWork &&
+    loreSelectionKey({ id: nativeWork.id, revision: nativeWork.revision, role: 'bot' }) === key
+  ) {
+    return (
+      pkgTokens +
+      nativeWorkSelectedLoreResources(snapshot).reduce(
+        (sum, resource) => sum + countTextTokens(resource.text),
+        0
+      )
+    );
+  }
+  return pkgTokens;
 }
 export function loreSelectionTargets(snapshot: RunSnapshot): LoreSelectionTarget[] {
   const profile = snapshot.profile;
@@ -65,6 +81,36 @@ export function loreSelectionTargets(snapshot: RunSnapshot): LoreSelectionTarget
       continue;
     if (targets.length >= LORE_SELECTION_LIMITS.entries) return targets;
     targets.push({ snapshot, attachment, package: pkg });
+  }
+  const nativeWork = profile?.nativeWork;
+  if (nativeWork && targets.length < LORE_SELECTION_LIMITS.entries) {
+    const candidates = nativeWorkJevCandidates(snapshot);
+    if (candidates.length > 0) {
+      const attachment: ContentAttachment = {
+        id: nativeWork.id,
+        revision: nativeWork.revision,
+        role: 'bot',
+      };
+      targets.push({
+        snapshot,
+        attachment,
+        package: {
+          version: 2,
+          id: nativeWork.id,
+          revision: nativeWork.revision,
+          title: nativeWork.title,
+          description: nativeWork.description,
+          loreActivation: { mode: 'model' },
+          lore: candidates.map((res) => ({
+            id: res.id,
+            title: res.title,
+            description: res.description,
+            text: res.text,
+            loading: 'discoverable',
+          })),
+        },
+      });
+    }
   }
   return targets;
 }

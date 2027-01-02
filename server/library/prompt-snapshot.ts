@@ -25,6 +25,7 @@ import { validateSourceIdentity } from '../../core/source-blocks.js';
 import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { DEFAULT_MAIN_PROMPT } from '../../core/prompts.js';
+import { nativeWorkSelectedLoreResources } from '../../core/lore-selection.js';
 import { compiledPackages, type ResolvedPackage } from '../../core/package-context.js';
 import { resolveTemplateVariableContext } from '../../core/template-variables.js';
 import {
@@ -387,27 +388,29 @@ function contextFromPackages(
     ...(snapshot.nativeRisuExecution?.requestPresent === false ? [] : [current]),
   ];
   const fixedIds = new Set(input.pinnedSources?.map((resource) => resource.id));
-  const selected: RetainedLore[] = packages
-    .flatMap((pkg) => pkg.selectedLore)
-    .filter((resource) => !resource.nativeRisuPosition && resource.text)
-    .map((resource) => ({
-      id: resource.id,
-      revision: resource.revision,
-      hash: '',
-      title: resource.title,
-      start: 0,
-      end: resource.text.length,
-      text: resource.text,
-      retention: 'selection',
-      ...(resource.risuSource ? { risuSource: resource.risuSource } : {}),
-      origin: {
-        sourceRevision: 'current-input',
-        sourceHash: '',
-        runId: '',
-        callId: 'lore-selection',
-      },
-      lastUsed: '',
-    }));
+  const selected: RetainedLore[] = [
+    ...packages
+      .flatMap((pkg) => pkg.selectedLore)
+      .filter((resource) => !resource.nativeRisuPosition && resource.text),
+    ...nativeWorkSelectedLoreResources(snapshot),
+  ].map((resource) => ({
+    id: resource.id,
+    revision: resource.revision,
+    hash: '',
+    title: resource.title,
+    start: 0,
+    end: resource.text.length,
+    text: resource.text,
+    retention: 'selection',
+    ...(resource.risuSource ? { risuSource: resource.risuSource } : {}),
+    origin: {
+      sourceRevision: 'current-input',
+      sourceHash: '',
+      runId: '',
+      callId: 'lore-selection',
+    },
+    lastUsed: '',
+  }));
   for (const entry of selected) entry.hash = createHash('sha256').update(entry.text).digest('hex');
   const excludedGuidance = excludedAssetGuidanceSet(snapshot.settings);
   const entries = [

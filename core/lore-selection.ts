@@ -4,6 +4,7 @@ import {
   type ContentAttachment,
   type RisuLoreProjection,
 } from './risu-content.js';
+import type { Resource, RunSnapshot } from './types.js';
 
 export type LoreSelectionEntry = {
   key: string;
@@ -42,4 +43,30 @@ export function projectLoreSelectionReceipt(
   const entry = receipt.entries.find((item) => item.key === key);
   if (!entry || entry.error !== undefined) return undefined;
   return new Set(entry.selected);
+}
+
+export function nativeWorkJevCandidates(snapshot: RunSnapshot): Resource[] {
+  const nativeWork = snapshot.profile?.nativeWork;
+  const narrative = snapshot.narrative;
+  if (!nativeWork || !narrative) return [];
+  const loaded = new Set(narrative.loadedResourceIds);
+  const docPrefix = `doc:${nativeWork.id}:`;
+  return narrative.visibleResources.filter(
+    (resource) =>
+      resource.kind === 'lore' &&
+      resource.loading === 'discoverable' &&
+      resource.id.startsWith(docPrefix) &&
+      !loaded.has(resource.id) &&
+      resource.text.trim().length > 0
+  );
+}
+
+export function nativeWorkSelectedLoreResources(snapshot: RunSnapshot): Resource[] {
+  const nativeWork = snapshot.profile?.nativeWork;
+  const selection = snapshot.loreSelection;
+  if (!nativeWork || !selection) return [];
+  const key = loreSelectionKey({ id: nativeWork.id, revision: nativeWork.revision, role: 'bot' });
+  const chosen = projectLoreSelectionReceipt(selection, key);
+  if (!chosen?.size) return [];
+  return nativeWorkJevCandidates(snapshot).filter((resource) => chosen.has(resource.id));
 }

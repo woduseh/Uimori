@@ -77,7 +77,8 @@ export type NativeWorkSection =
   | 'presentation'
   | 'translation'
   | 'views'
-  | 'assets';
+  | 'assets'
+  | 'source';
 export type NativePersonaSection = 'basic' | 'documents' | 'appearances' | 'translation' | 'assets';
 export type NativeModuleSection = 'documents' | 'basic' | 'translation' | 'appearances' | 'assets';
 export type AnyContentSection =
@@ -435,6 +436,16 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
     count: (work) => work.images.length,
     owns: matches(/^\/work\/(images|visuals\/assets)(\/|$)/u),
     layout: 'list',
+  },
+  {
+    id: 'source',
+    group: 'source',
+    label: 'JSON 소스',
+    kinds: ['bot'],
+    defaultFor: [],
+    hasData: () => false,
+    owns: () => false,
+    layout: 'canvas',
   },
 ];
 
