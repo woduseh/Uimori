@@ -288,7 +288,7 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
           aliases: ['이미지 프리셋', '프리셋 관리'],
           target: 'illustrationPresets',
         },
-        ...fields('생성 환경', 'autoImage'),
+        ...fields('생성 환경', 'autoImage', 'minCuts', 'maxCuts'),
         ...fields('', 'codexImage', 'comfy', 'novel'),
         ...fields('Codex', 'refine', 'references'),
         ...fields('ComfyUI', 'comfyUrl'),
@@ -399,7 +399,7 @@ export const chatCategories = [
         'aux'
       ),
       ...fields('', 'advanced'),
-      ...fields('고급 실행 설정', 'mainLimit', 'retry', 'retries', 'partial'),
+      ...fields('고급 실행 설정', 'mainLimit', 'chatRetry'),
     ],
   },
   {

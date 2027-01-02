@@ -135,6 +135,13 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
     expect(rawRow.body).not.toContain('character_book');
     expect(rawRow.body).not.toContain('first_mes');
 
+    // 1.x callers that omit view still receive the complete work.
+    const library = await app.inject({ method: 'GET', url: '/api/library' });
+    expect(library.statusCode).toBe(200);
+    expect(library.json().contents).toContainEqual(
+      expect.objectContaining({ id: created.id, work: created.work })
+    );
+
     // Summary view omits work body but preserves format + coverImage
     const summaryRes = await app.inject({ method: 'GET', url: '/api/library?view=summary' });
     expect(summaryRes.statusCode).toBe(200);

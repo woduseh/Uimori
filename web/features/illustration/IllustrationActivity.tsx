@@ -98,19 +98,12 @@ export function IllustrationPhases({
   );
 }
 
-export function IllustrationUsageReportView({
-  report,
-  items,
-}: {
-  report: IllustrationUsageReport;
-  items: Illustration[];
-}) {
-  const progress = illustrationProgress(items);
+export function IllustrationUsageReportView({ report }: { report: IllustrationUsageReport }) {
   return (
     <>
       <IllustrationUsageLine usage={report.total} />
       <dl className="illustration-phases">
-        {progress.phases.map(({ task }) => (
+        {(['plan', 'render', 'placement'] as const).map((task) => (
           <div key={task}>
             <dt>{illustrationTaskNames[task]}</dt>
             <dd>

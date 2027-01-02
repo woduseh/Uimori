@@ -441,6 +441,9 @@ button.chat-user-notes {
   .chat-settings-panel .chat-runtime-fields {
     gap: 16px;
   }
+  .chat-runtime-fields [data-setting="advanced"] {
+    flex-shrink: 0;
+  }
   .chat-settings-panel .settings-inherited > dl > div {
     flex-direction: column;
     align-items: stretch;

@@ -802,20 +802,6 @@ export function ModelWorkspaceEditor({
                 </div>
               </div>
             )}
-            <div className="settings-row settings-row-toggle">
-              <div className="settings-row-copy">
-                <label htmlFor={`${id}-judgment-images`}>{'후보 이미지 전송'}</label>
-              </div>
-              <div className="settings-row-control">
-                <Switch
-                  id={`${id}-judgment-images`}
-                  checked={displayJudgment.images}
-                  onChange={(event) =>
-                    changeJudgment({ ...displayJudgment, images: event.target.checked })
-                  }
-                />
-              </div>
-            </div>
             {priceTarget ? (
               <JudgmentPricingEditor
                 target={priceTarget}

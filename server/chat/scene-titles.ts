@@ -69,6 +69,7 @@ export type SuggestSceneTitleOptions = Pick<
 const SCENE_TITLE_SUGGEST_MAX_TIMEOUT_MS = 45_000;
 const activeSceneTitleSuggestions = new Set<string>();
 
+/** @deprecated Paid scene title suggestions are retained for 1.x HTTP clients until v2.0. */
 export async function suggestSceneTitle(
   store: Store,
   sourceId: string,

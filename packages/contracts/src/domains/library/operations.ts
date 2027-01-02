@@ -289,6 +289,7 @@ export const libraryOperations = {
   ),
   readLibrary: defineOperation(
     'library.readLibrary',
+    // @deprecated Omitting ?view=summary requests all bodies in 1.x. v2.0 will default to summaries.
     z.strictObject({ view: z.literal('summary').optional() }),
     z.looseObject({ contents: z.array(z.looseObject({ id: z.string() })) })
   ),

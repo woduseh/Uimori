@@ -1367,6 +1367,29 @@ test('F03 F05 an older real HTTP response cannot hide a newly committed source',
   }
 });
 
+test('scene names stay editable and searchable without a title suggestion request', async ({
+  page,
+}) => {
+  await newChat(page, '장면 이름 변경');
+  await send(page, 'SYNTHETIC_FIRST: The lantern.');
+  await expect(page.getByTestId('source')).toHaveCount(1);
+  const suggestions: string[] = [];
+  page.on('request', (req) => {
+    if (req.url().endsWith('/title-suggestion')) suggestions.push(req.url());
+  });
+  await page.getByRole('button', { name: '장면 목록 열기' }).click();
+  const list = page.getByRole('dialog', { name: '장면 목록', exact: true });
+  await list.getByRole('button', { name: '1번째 장면 이름 편집' }).click();
+  const editor = page.getByRole('dialog', { name: '장면 이름', exact: true });
+  await expect(editor.getByRole('button', { name: '제목 추천' })).toHaveCount(0);
+  await editor.getByRole('textbox', { name: '장면 이름' }).fill('등대의 편지');
+  await editor.getByRole('button', { name: '이름 저장' }).click();
+  await expect(editor).toBeHidden();
+  await list.getByLabel('장면 검색어').fill('등대의 편지');
+  await expect(list.getByRole('button', { name: /1번째 장면,.*등대의 편지/ })).toBeVisible();
+  expect(suggestions).toEqual([]);
+});
+
 test('reader direct partial edit saves selected phrase without running a model', async ({
   page,
   request,
@@ -2133,12 +2156,71 @@ test('settings item search opens a specific row, preserves drafts and respects K
   await chatSearch.fill('자동 번역');
   await chatSearch.press('Enter');
   await expect(chat.locator('.settings-row:focus [data-setting="autoTranslate"]')).toBeInViewport();
-  await chatSearch.fill('중간 거절');
-  await chat.getByRole('option', { name: /중간 거절 시 받은 본문/ }).click();
+  await chatSearch.fill('거절 재시도');
+  await chat.getByRole('option', { name: /거절 시 자동 재생성/ }).click();
   await expect(
-    chat.locator('details[open] .settings-row:focus [data-setting="partial"]')
+    chat.locator('details[open] .settings-row:focus [data-setting="chatRetry"]')
   ).toBeInViewport();
+  await expect(chat.getByText('중간 거절 시 받은 본문')).toHaveCount(0);
   await expect(webSearchOff).toHaveAttribute('aria-checked', 'true');
+});
+
+test('chat refusal retries save one choice and an existing partial policy can only be cleared', async ({
+  page,
+  request,
+}) => {
+  const chat = await newChat(page, '거절 처리 설정');
+  const url = `/api/chats/${chat.id}/settings`;
+  const legacy = await request.patch(url, {
+    data: {
+      ...chat.settings,
+      autoRefusalRetryEnabled: true,
+      autoRefusalMaxRetries: 0,
+      partialRefusalPolicy: 'hold',
+    },
+  });
+  expect(legacy.ok()).toBeTruthy();
+  await page.reload();
+  await openChatSettings(page);
+  await selectChatSettingsSection(page, '생성 설정');
+  const dialog = page.getByRole('dialog', { name: '채팅 설정', exact: true });
+  await dialog.getByText('고급 실행 설정', { exact: true }).click();
+  const retry = dialog.getByRole('combobox', { name: '거절 시 자동 재생성', exact: true });
+  await expect(retry.locator('option')).toHaveText([
+    '기본값',
+    '끄기',
+    '1회',
+    '2회',
+    '3회',
+    '4회',
+    '5회',
+  ]);
+  await expect(retry).toHaveValue('0');
+  await expect(dialog.getByRole('combobox', { name: '중간 거절 시 받은 본문' })).toHaveCount(0);
+  await expect(dialog.getByText(/이 채팅: 멈춰서 선택/)).toBeVisible();
+  const save = async (choice: string) => {
+    await retry.selectOption({ label: choice });
+    const saved = page.waitForResponse(
+      (r) => r.url().endsWith(url) && r.request().method() === 'PATCH'
+    );
+    await dialog.getByRole('button', { name: '채팅 설정 저장', exact: true }).click();
+    expect((await saved).ok()).toBeTruthy();
+    return (await detail(request, chat.id)).chat.settings;
+  };
+  expect(await save('3회')).toMatchObject({
+    autoRefusalRetryEnabled: true,
+    autoRefusalMaxRetries: 3,
+    partialRefusalPolicy: 'hold',
+  });
+  await dialog.getByRole('button', { name: '기본값으로 되돌리기', exact: true }).click();
+  const off = await save('끄기');
+  expect(off.autoRefusalRetryEnabled).toBe(false);
+  expect(off.autoRefusalMaxRetries).toBeUndefined();
+  expect(off.partialRefusalPolicy).toBeUndefined();
+  await expect(dialog.getByText('중간 거절 시 받은 본문')).toHaveCount(0);
+  const inherited = await save('기본값');
+  expect(inherited.autoRefusalRetryEnabled).toBeUndefined();
+  expect(inherited.autoRefusalMaxRetries).toBeUndefined();
 });
 
 test('settings item search via the palette keeps the target in view while defaults load', async ({

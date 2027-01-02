@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { readerEndpoints } from '#contracts';
 import type { ReaderNavigationItem } from '../../../core/types.js';
 import { callEndpoint } from '../../lib/api.js';
@@ -6,7 +6,7 @@ import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { useReaderEditing } from './ReaderEditingContext.js';
 import { SaveButton } from '../../ui/SaveButton.js';
-import { CheckIcon, HelperIcon } from '../../ui/ui-icons.js';
+import { CheckIcon } from '../../ui/ui-icons.js';
 import { useAction } from '../../lib/useAction.js';
 
 export function SceneTitleEditor({
@@ -19,26 +19,10 @@ export function SceneTitleEditor({
   const [title, setTitle] = useState(item.title ?? '');
   const [discard, setDiscard] = useState(false);
   const saveAction = useAction();
-  const suggestAction = useAction();
-  const suggestAbortRef = useRef<AbortController | null>(null);
-  const busy = saveAction.busy || suggestAction.busy;
-  const error = saveAction.error ?? suggestAction.error;
+  const { busy, error } = saveAction;
   const dirty = title !== (item.title ?? '');
-  useEffect(
-    () => () => {
-      suggestAbortRef.current?.abort();
-      suggestAbortRef.current = null;
-    },
-    []
-  );
   useReaderEditing(`scene-title:${item.id}`, dirty || busy);
-  function cancelSuggest() {
-    suggestAbortRef.current?.abort();
-    suggestAbortRef.current = null;
-    suggestAction.reset();
-  }
   async function save() {
-    cancelSuggest();
     const ok = await saveAction.run(
       async () => {
         await callEndpoint(readerEndpoints.updateSceneTitle, {
@@ -52,27 +36,6 @@ export function SceneTitleEditor({
     );
     return ok === true;
   }
-  async function suggest() {
-    saveAction.reset();
-    suggestAbortRef.current?.abort();
-    const controller = new AbortController();
-    suggestAbortRef.current = controller;
-    await suggestAction.run(async () => {
-      try {
-        const result = await callEndpoint(
-          readerEndpoints.suggestSceneTitle,
-          { sourceId: item.id },
-          controller.signal
-        );
-        if (!controller.signal.aborted) setTitle(result.title);
-      } catch (caught) {
-        if (controller.signal.aborted) return;
-        throw caught;
-      } finally {
-        if (suggestAbortRef.current === controller) suggestAbortRef.current = null;
-      }
-    });
-  }
   return (
     <>
       <Dialog
@@ -81,7 +44,7 @@ export function SceneTitleEditor({
         variant="confirmation"
         role="alertdialog"
         onClose={() => {
-          if (!saveAction.isRunning() && !suggestAction.isRunning()) setDiscard(false);
+          if (!saveAction.isRunning()) setDiscard(false);
         }}
       >
         <p>{'저장하지 않은 장면 이름을 버릴까요?'}</p>
@@ -100,7 +63,6 @@ export function SceneTitleEditor({
         title={'장면 이름'}
         onClose={() => {
           if (saveAction.isRunning()) return;
-          if (suggestAction.isRunning()) cancelSuggest();
           if (dirty) setDiscard(true);
           else onClose();
         }}
@@ -113,36 +75,22 @@ export function SceneTitleEditor({
             } catch {}
           }}
         >
-          <fieldset disabled={saveAction.busy}>
+          <fieldset disabled={busy}>
             <label>
               <span className="sr-only">{'장면 이름'}</span>
               <input
                 value={title}
                 maxLength={200}
                 placeholder={item.label}
-                disabled={busy}
                 onChange={(event) => setTitle(event.target.value)}
               />
             </label>
             <div className="form-actions">
-              <button
-                type="button"
-                className="secondary"
-                disabled={saveAction.busy}
-                aria-busy={suggestAction.busy}
-                onClick={() => {
-                  if (suggestAction.busy) cancelSuggest();
-                  else void suggest();
-                }}
-              >
-                <HelperIcon size={16} aria-hidden="true" />
-                {suggestAction.busy ? '추천 취소' : '제목 추천'}
-              </button>
               <SaveButton
                 icon={CheckIcon}
                 label={'이름 저장'}
                 disabled={!dirty || busy}
-                aria-busy={saveAction.busy}
+                aria-busy={busy}
               />
             </div>
           </fieldset>

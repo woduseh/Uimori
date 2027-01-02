@@ -77,6 +77,31 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 const PNG = Buffer.from(PNG_BASE64, 'base64');
+test.each(['fixed', 'auto'] as const)(
+  'automatic %s reservations keep their 1.x prompt bounds',
+  (mode) => {
+    const store = createTestStore();
+    const { source } = chatWithSource(store);
+    const { revision, ...settings } = fixtureSettings({
+      automatic: true,
+      automaticCountMode: mode,
+      automaticMinTargets: 3,
+      automaticMaxTargets: 4,
+      maxPerSource: 2,
+    });
+    updateIllustrationSettings(store, { ...settings, expectedRevision: revision }, true);
+    expect(illustrationSettingsView(store).automaticCountMode).toBe(mode);
+    const job = reserveIllustrationPlan(store, source, 'automatic', {
+      testMode: true,
+      maxTargets: settings.automaticMaxTargets,
+    });
+    const { plan } = illustrationJob(store, job.id).input;
+    expect(plan?.maxTargets).toBe(2);
+    if (mode === 'fixed') expect(plan).not.toHaveProperty('minTargets');
+    else expect(plan?.minTargets).toBe(2);
+  }
+);
+
 test.each(['TIMEOUT', 'throw'] as const)(
   'Codex %s after dispatch finishes its attempt without automatic replay',
   async (fault) => {

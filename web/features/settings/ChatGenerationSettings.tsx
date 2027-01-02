@@ -12,8 +12,8 @@ import { formatNumber } from '../../lib/format.js';
 import type { Chat, Settings } from '../../../core/types.js';
 import type { BotAssetGuidanceTarget } from '../../../core/bot-assets.js';
 import {
-  isAutoRefusalRetryCount,
-  isPartialRefusalPolicy,
+  autoRefusalRetryLimit,
+  DEFAULT_CHAT_GENERATION_DEFAULTS,
   MAX_AUTO_REFUSAL_RETRIES,
   MAX_MAIN_MODEL_CALLS,
   type PartialRefusalPolicy,
@@ -65,6 +65,10 @@ export function ChatGenerationSettings({
   });
   const globalAutoTranslate = generationPolicyQuery.data?.translation.autoTranslate ?? null;
   const generationDefaults = generationPolicyQuery.data?.chat ?? null;
+  const retryLimit =
+    value.autoRefusalRetryEnabled === undefined && value.autoRefusalMaxRetries === undefined
+      ? undefined
+      : autoRefusalRetryLimit(value, generationDefaults ?? DEFAULT_CHAT_GENERATION_DEFAULTS);
   const botAssetsOff =
     value.botAssets === false ||
     (value.botAssets === undefined && generationDefaults?.botAssets === false);
@@ -120,15 +124,6 @@ export function ChatGenerationSettings({
       value.maxCalls > MAX_MAIN_MODEL_CALLS
     ) {
       setLocalError('본문 모델 호출 한도는 1~128 사이의 정수로 입력해 주세요.');
-      return false;
-    }
-    if (
-      value.autoRefusalMaxRetries !== undefined &&
-      !isAutoRefusalRetryCount(value.autoRefusalMaxRetries)
-    ) {
-      setLocalError(
-        `자동 재생성 횟수는 0~${MAX_AUTO_REFUSAL_RETRIES} 사이의 정수로 입력해 주세요.`
-      );
       return false;
     }
     setSaving(true);
@@ -394,10 +389,10 @@ export function ChatGenerationSettings({
               <span className="settings-disclosure-summary-meta">
                 <span>{`본문 최대 ${Number.isFinite(value.maxCalls) ? value.maxCalls : '-'}회`}</span>
                 <span>
-                  {value.autoRefusalRetryEnabled === undefined
+                  {retryLimit === undefined
                     ? '거절 재생성 기본값'
-                    : value.autoRefusalRetryEnabled
-                      ? `거절 재생성 최대 ${value.autoRefusalMaxRetries ?? 0}회`
+                    : retryLimit
+                      ? `거절 재생성 최대 ${retryLimit}회`
                       : '거절 재생성 꺼짐'}
                 </span>
                 {value.partialRefusalPolicy !== undefined && (
@@ -410,107 +405,68 @@ export function ChatGenerationSettings({
                 value={Number.isFinite(value.maxCalls) ? value.maxCalls : ''}
                 onChange={(event) => update('maxCalls', event.target.valueAsNumber)}
               />
-              <div className="settings-row">
+              <label className="settings-row">
                 <span className="settings-row-copy">
-                  <SettingLabel name="retry" />
-                  {generationDefaults !== null && (
+                  <SettingLabel name="chatRetry" />
+                  {generationDefaults && (
                     <small>
-                      {`전체 기본값: ${
-                        generationDefaults.autoRefusalRetryEnabled
-                          ? `켜짐 (최대 ${generationDefaults.autoRefusalMaxRetries}회)`
-                          : '꺼짐'
-                      }`}
+                      {generationDefaults.autoRefusalRetryEnabled &&
+                      generationDefaults.autoRefusalMaxRetries
+                        ? `전체 기본값: 최대 ${generationDefaults.autoRefusalMaxRetries}회`
+                        : '전체 기본값: 꺼짐'}
                     </small>
                   )}
                 </span>
                 <span className="settings-row-control">
-                  <SegmentedControl<'inherit' | 'on' | 'off'>
-                    label={'거절되면 자동으로 다시 생성'}
-                    value={
-                      value.autoRefusalRetryEnabled === undefined
-                        ? 'inherit'
-                        : value.autoRefusalRetryEnabled
-                          ? 'on'
-                          : 'off'
-                    }
-                    options={[
-                      { value: 'inherit', label: '기본값' },
-                      { value: 'on', label: '켜기' },
-                      { value: 'off', label: '끄기' },
-                    ]}
-                    onChange={(choice) => {
-                      update(
-                        'autoRefusalRetryEnabled',
-                        choice === 'inherit' ? undefined : choice === 'on'
-                      );
-                      update(
-                        'autoRefusalMaxRetries',
-                        choice === 'on'
-                          ? (generationDefaults?.autoRefusalMaxRetries ?? 2)
-                          : undefined
-                      );
-                    }}
-                  />
-                </span>
-              </div>
-              {value.autoRefusalRetryEnabled === true && (
-                <label className="settings-row">
-                  <span className="settings-row-copy">
-                    <SettingLabel name="retries" />
-                    <small>{`0~${MAX_AUTO_REFUSAL_RETRIES}회`}</small>
-                  </span>
-                  <span className="settings-row-control">
-                    <input
-                      type="number"
-                      aria-label={'자동 재생성 최대 횟수'}
-                      min={0}
-                      max={MAX_AUTO_REFUSAL_RETRIES}
-                      step={1}
-                      required
-                      value={
-                        Number.isFinite(value.autoRefusalMaxRetries)
-                          ? value.autoRefusalMaxRetries
-                          : ''
-                      }
-                      onChange={(event) =>
-                        update('autoRefusalMaxRetries', event.target.valueAsNumber)
-                      }
-                    />
-                  </span>
-                </label>
-              )}
-              <label className="settings-row">
-                <span className="settings-row-copy">
-                  <SettingLabel name="partial" />
-                  <small>
-                    {generationDefaults !== null
-                      ? `전체 기본값: ${PARTIAL_REFUSAL_POLICY_LABELS[generationDefaults.partialRefusalPolicy]} (받아온 본문이 있는 중간 거절에만 적용돼요)`
-                      : '받아온 본문이 있는 프로바이더 중간 거절에만 적용돼요.'}
-                  </small>
-                </span>
-                <span className="settings-row-control">
                   <select
-                    aria-label={'중간 거절 시 받은 본문'}
-                    value={value.partialRefusalPolicy ?? ''}
+                    aria-label={'거절 시 자동 재생성'}
+                    value={retryLimit ?? ''}
                     onChange={(event) => {
-                      const next = event.target.value;
-                      update(
-                        'partialRefusalPolicy',
-                        next === '' ? undefined : isPartialRefusalPolicy(next) ? next : undefined
-                      );
+                      const choice = event.target.value;
+                      const limit = choice === '' ? undefined : Number(choice);
+                      setChanges((old) => ({
+                        ...old,
+                        autoRefusalRetryEnabled: limit === undefined ? undefined : limit > 0,
+                        autoRefusalMaxRetries: limit || undefined,
+                      }));
                     }}
                   >
-                    <option value="">
-                      {generationDefaults !== null
-                        ? `기본값 (${PARTIAL_REFUSAL_POLICY_LABELS[generationDefaults.partialRefusalPolicy]})`
-                        : '기본값'}
-                    </option>
-                    <option value="retry">{'자동 재시도 유지'}</option>
-                    <option value="hold">{'멈춰서 선택'}</option>
-                    <option value="accept">{'즉시 본문으로 반영'}</option>
+                    <option value="">{'기본값'}</option>
+                    <option value="0">{'끄기'}</option>
+                    {Array.from({ length: MAX_AUTO_REFUSAL_RETRIES }, (_, index) => (
+                      <option key={index} value={index + 1}>{`${index + 1}회`}</option>
+                    ))}
                   </select>
                 </span>
               </label>
+              {current.settings.partialRefusalPolicy !== undefined && (
+                <div className="settings-row">
+                  <span className="settings-row-copy">
+                    <span className="ui-meta-row">
+                      <strong>{'중간 거절 시 받은 본문'}</strong>
+                      <Badge tone="warning">{'v2.0 제거 예정'}</Badge>
+                    </span>
+                    <small>
+                      {value.partialRefusalPolicy === undefined
+                        ? '저장하면 전체 기본값을 따라요.'
+                        : `이 채팅: ${PARTIAL_REFUSAL_POLICY_LABELS[value.partialRefusalPolicy]}`}
+                    </small>
+                    {generationDefaults && (
+                      <small>{`전체 기본값: ${PARTIAL_REFUSAL_POLICY_LABELS[generationDefaults.partialRefusalPolicy]}`}</small>
+                    )}
+                  </span>
+                  <span className="settings-row-control">
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={value.partialRefusalPolicy === undefined}
+                      onClick={() => update('partialRefusalPolicy', undefined)}
+                    >
+                      {'기본값으로 되돌리기'}
+                    </button>
+                  </span>
+                </div>
+              )}
             </div>
           </details>
         </fieldset>

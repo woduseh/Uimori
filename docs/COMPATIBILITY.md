@@ -45,13 +45,26 @@ Uimori는 개인 창작자가 한 번 만든 원고, 서사 그래프, 네이티
   - `1.x`에서는 기존 DB와 백업에 저장된 메모를 계속 보존·전달하며, 메모가 1개 이상 있는 채팅에서만 디렉팅 보드와 채팅 설정에서 열람·수정·사용 중단할 수 있어요(새 메모 작성 UI는 종료했어요).
   - 새 집필 지침은 **작가 노트**(`ChatProfile.authorNote`), 분기별 사실·비밀·떡밥은 **서사 상태**(서사 원장), 번역 말투·용어는 **번역 지침**을 사용해 주세요.
 - **구형 `<a2ui>` / `LegacyStoryUi` 읽기 폴백 (`packages/story-ui`, `web/features/reader/LazyStoryUi.tsx`)**:
-  - `1.x`에서는 과거 원고와 대화 기록에 남아 있는 구형 `<a2ui>` 블록을 읽기 전용 폴백으로 계속 표시해요. 신규 생성과 편집은 `<story-ui>` 형식을 사용해 주세요.
+  - `1.x`에서는 과거 원고와 대화 기록에 남아 있는 구형 `<a2ui>` 블록을 읽기 전용 폴백으로 계속 표시해요. 신규 생성과 편집은 `<story-ui>` 형식을 사용해 주세요. `v2.0`에서는 저장 원고를 별도로 일괄 마이그레이션하지 않고 구형 블록의 표시 지원을 종료할 예정이에요.
 - **창작 옵션 1회 예약 (`chat_option_pending`, `POST /api/chats/:chatId/options/oneoff`, MCP `settings_manage(options_update)`)**:
   - 창작 옵션 패널의 `다음 1회만` 신규 예약 UI를 종료했어요. `1.x`에서는 기존에 예약된 항목 확인·취소 UI와 HTTP·MCP 호환만 유지하며, 지속 옵션은 **채팅 고정 옵션**(`options_fix`)을 사용해 주세요.
 - **채팅 단위 수동 이미지 업로드 UI (`AssetEditor`, `POST/PATCH/DELETE /api/chats/:chatId/assets`, `Asset.actor`/`outfit`/`location`)**:
   - 새 수동 이미지 업로드 폼을 종료하고, 수동 등록 이미지가 1개 이상 있는 채팅에서만 기존 항목 확인·수정·삭제를 제공해요. 삽화 컷의 참고 이미지 승격(`reuseIllustration`)은 내부 저장소로 계속 동작해요.
 - **선택 문장 AI 수정 (`selectionRevisionModel`, `POST /api/sources/:sourceId/selection-revision`, MCP `global.selectionRevisionModel`)**:
   - 읽기 화면의 AI 다듬기 UI와 신규 역할 선택 UI를 종료했어요(기존에 지정된 작업실에서는 역할별 모델 화면에서 해제 가능). 부분 편집은 읽기 화면의 **직접 고치기**나 인앱 도우미를 사용해 주세요.
+  - `v2.0`에서 `selectionRevisionModel`을 제거할 때 `core/web-search.ts`의 `resolveMainWebSearchTarget` 폴백 순서도 `models.main → auxiliaryModel`로 단순화할 예정이에요.
+- **판단 모델의 후보 이미지 전송 (`prompt_workspace.judgment.images`)**
+  - 판단 요청은 텍스트만 보내므로 스위치를 제거했어요. `1.x`에서는 기존 저장값과 API의 `images` 입력을 보존해요. 일반 요청의 이미지 첨부와 삽화 참고 이미지는 그대로 사용할 수 있어요.
+- **유료 AI 장면 제목 추천 (`suggestSceneTitle`, `POST /api/sources/:sourceId/title-suggestion`)**
+  - 장면 목록의 추천 버튼을 제거하고 `1.x` HTTP 호출만 유지해요. 직접 지정한 장면 이름(`scene_titles`), 도우미의 이름 수정, 원고 검색, 백업·복원과 채팅 제목 자동 생성은 계속 지원해요.
+- **자동 삽화의 고정 상한 모드 (`automaticCountMode: 'fixed'`)**
+  - 자동 삽화에서 최소·최대 컷 수를 바로 정해요. `1.x`에서 저장본과 API의 `fixed`는 기존처럼 최소 컷 수 없이 예약하고 같은 프롬프트를 사용해요. 범위를 편집하면 `auto`로 전환하고 장면 전체 상한(`maxPerSource`)은 별도로 적용해요.
+- **채팅별 중간 거절 정책 (`Settings.partialRefusalPolicy`)과 거절 재생성 세부 입력**
+  - 중간 거절 정책은 전역에서 지정해요. `1.x`에서는 기존 채팅별 값과 API 입력을 계속 적용하고 해당 채팅에서만 확인·해제할 수 있어요. 거절 시 자동 재생성은 기본값·끄기·1~5회 중 하나를 고르며 기존 `autoRefusalRetryEnabled`와 `autoRefusalMaxRetries`에 저장해요. 전역 설정은 그대로예요.
+- **장면 인스펙터의 원본 기록 탭 (`SceneInspector`)**
+  - 중복 탭을 없애고 **작업 현황에서 보기**로 해당 실행을 바로 열어요. 작업 상세에서 본문 원본 JSON, 완료된 번역 기록과 삽화 단계별 누적 사용량을 확인·복사할 수 있어요. 인스펙터 요약과 저장된 기록·조회 API는 유지해요.
+- **서재 전체 본문 일괄 조회 (`GET /api/library`에서 `?view=summary` 생략)**
+  - `1.x`에서는 쿼리를 생략하면 기존처럼 본문을 포함해요. `v2.0`에서는 일괄 본문 응답을 제거하고 요약을 기본으로 제공할 예정이에요. 목록은 `GET /api/library?view=summary`, 개별 본문은 `GET /api/content/:id`로 조회해 주세요.
 - **전송 전 입력 번역 (`POST /api/chats/:chatId/input-translation`, `useInputTranslation`)**:
   - 입력창의 입력 번역 UI를 종료했어요(`1.x` HTTP API 호환만 유지). 저장된 사용자 요청 복사는 계속 유지해요.
 - **레거시 Risu 빈 자료 직접 생성 UI 및 에셋 지침 세부 제외 (`새 Risu 봇`, `excludedAssetGuidanceIds`, `GET /api/chats/:chatId/asset-guidance-targets`)**:

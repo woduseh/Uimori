@@ -5,6 +5,7 @@ export type Settings = {
   storyUiStyle?: import('#story-ui/scan').StoryUiStyleSetting;
   autoRefusalRetryEnabled?: boolean;
   autoRefusalMaxRetries?: number;
+  /** @deprecated Per-chat overrides are retained for 1.x. Configure the global policy instead. */
   partialRefusalPolicy?: import('./chat-settings.js').PartialRefusalPolicy;
   botAssets?: boolean;
   webSearch?: boolean;

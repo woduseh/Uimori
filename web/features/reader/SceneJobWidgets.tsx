@@ -11,6 +11,7 @@ import { runStatusLabels } from '../../lib/run-status-labels.js';
 import { formatNumber } from '../../lib/format.js';
 import { useAction } from '../../lib/useAction.js';
 import { jobErrorDiagnostic } from '../story/job-error-diagnostics.js';
+import { CopyTextButton } from '../story/TaskHistory.js';
 import { ProviderRejectionNotice } from '../providers/provider-rejection.js';
 
 export const retryable = (status: string) =>
@@ -162,7 +163,7 @@ export function JobActions({
   );
 }
 
-export const jobPayloadRecord = (value: Job & { input?: unknown }) =>
+const jobPayloadRecord = (value: Job & { input?: unknown }) =>
   JSON.stringify(
     {
       jobId: value.id,
@@ -174,6 +175,27 @@ export const jobPayloadRecord = (value: Job & { input?: unknown }) =>
     null,
     2
   );
+
+export function TranslationRecord({
+  job,
+  onError,
+}: {
+  job: Job;
+  onError: (error: string) => void;
+}) {
+  const json = jobPayloadRecord(job);
+  return (
+    <>
+      <CopyTextButton
+        text={() => json}
+        label={'번역 JSON 복사'}
+        copiedLabel={'복사됨'}
+        onFailure={() => onError('번역 기록을 복사하지 못했어요.')}
+      />
+      <pre className="task-history-raw">{json}</pre>
+    </>
+  );
+}
 
 export function JobCard({
   job,
@@ -211,7 +233,7 @@ export function JobCard({
       <JobActions job={job} refresh={refresh} onError={onError} />
       <details className="inspector" onToggle={(event) => setShowPayload(event.currentTarget.open)}>
         <summary>{'보조 작업의 실제 입력과 도구'}</summary>
-        {showPayload && <pre>{jobPayloadRecord(job)}</pre>}
+        {showPayload && <TranslationRecord job={job} onError={onError} />}
       </details>
     </section>
   );

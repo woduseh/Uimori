@@ -149,7 +149,7 @@ export type TranslationJobBridge = {
 export type TranslationJobHooks = {
   judgment?: Pick<
     JudgmentHooks,
-    'credential' | 'fetch' | 'pricingSnapshot' | 'settings' | 'readImage' | 'target' | 'timeoutMs'
+    'credential' | 'fetch' | 'pricingSnapshot' | 'settings' | 'target' | 'timeoutMs'
   >;
   executeBatch?: import('../../core/transport.js').ProviderExecutionOptions['executeBatch'];
   peekRecordedBatch?: import('../../core/transport.js').ProviderExecutionOptions['peekRecordedBatch'];

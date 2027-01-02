@@ -459,6 +459,7 @@ export const readerOperations = {
     }),
     z.strictObject({ chatId: z.string(), title: z.string() })
   ),
+  /** @deprecated Paid scene title suggestions are scheduled for removal in v2.0. */
   suggestSceneTitle: defineOperation(
     'reader.suggestSceneTitle',
     z.strictObject({ sourceId: id }),

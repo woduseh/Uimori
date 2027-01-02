@@ -45,6 +45,8 @@ export const libraryEndpoints = {
     path: '/package-media-blobs',
     bodyLimit: 72 * 1024 * 1024,
   }),
+  // @deprecated Only GET /api/library without ?view=summary returns all bodies in 1.x.
+  // v2.0 will default to summaries. Use readContent for individual bodies.
   readLibrary: defineEndpoint<typeof operations.readLibrary>()({
     operation: 'library.readLibrary',
     method: 'GET',

@@ -1,4 +1,4 @@
-import { SettingLabel } from '../settings/setting-fields.js';
+import { settingFields, SettingLabel, type SettingName } from '../settings/setting-fields.js';
 import { illustrationEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -55,11 +55,12 @@ const numberGridField = (
   max: number,
   onChange: (value: number) => void,
   step = 1,
-  hint?: string
+  hint?: string,
+  setting?: SettingName
 ) => (
   <label className="settings-field-cell">
     <span className="settings-field-label">
-      <span>{label}</span>
+      <span data-setting={setting}>{label}</span>
       {hint && <small>{hint}</small>}
     </span>
     <input
@@ -229,9 +230,13 @@ function IllustrationEnvironmentEditor({
       </select>
     </label>
   );
+  // Fixed plans omit minTargets. Preserve that contract until the user edits the range.
+  const minimum = draft.automaticCountMode === 'fixed' ? 0 : draft.automaticMinTargets;
   const valid =
     validCutLimit(draft.maxPerSource) &&
     validCutLimit(draft.automaticMaxTargets) &&
+    (draft.automaticMaxTargets <= draft.maxPerSource ||
+      draft.automaticMaxTargets === saved?.automaticMaxTargets) &&
     Number.isInteger(draft.automaticMinTargets) &&
     draft.automaticMinTargets >= 0 &&
     draft.automaticMinTargets <= draft.automaticMaxTargets &&
@@ -532,6 +537,13 @@ function IllustrationEnvironmentEditor({
           <label className="settings-row settings-row-toggle">
             <span className="settings-row-copy">
               <SettingLabel name="autoImage" />
+              {draft.automatic && draft.automaticCountMode === 'fixed' && (
+                <small>
+                  {
+                    '기존 설정에서는 최대 컷 수만 적용해요. 최소 또는 최대 컷 수를 바꾸면 새 범위를 적용해요.'
+                  }
+                </small>
+              )}
             </span>
             <span className="settings-row-control">
               <Switch
@@ -541,6 +553,37 @@ function IllustrationEnvironmentEditor({
               />
             </span>
           </label>
+          {draft.automatic && (
+            <div className="settings-field-grid">
+              {numberGridField(
+                settingFields.minCuts[0],
+                minimum,
+                0,
+                draft.automaticMaxTargets,
+                (value) =>
+                  change({ ...draft, automaticCountMode: 'auto', automaticMinTargets: value }),
+                1,
+                `0~${draft.automaticMaxTargets}컷`,
+                'minCuts'
+              )}
+              {numberGridField(
+                settingFields.maxCuts[0],
+                draft.automaticMaxTargets,
+                1,
+                draft.maxPerSource,
+                (value) =>
+                  change({
+                    ...draft,
+                    automaticCountMode: 'auto',
+                    automaticMaxTargets: value,
+                    automaticMinTargets: clampToCutLimit(minimum, value),
+                  }),
+                1,
+                `1~${draft.maxPerSource}컷`,
+                'maxCuts'
+              )}
+            </div>
+          )}
           <div className="settings-field-grid">
             {numberGridField(
               '장면당 최대 삽화 수',
@@ -567,50 +610,6 @@ function IllustrationEnvironmentEditor({
               '0~5회'
             )}
           </div>
-          {draft.automatic && (
-            <div className="settings-field-grid cols-3 illustration-auto-targets-grid">
-              <label className="settings-field-cell">
-                <span className="settings-field-label">{'자동 생성 컷 수'}</span>
-                <select
-                  aria-label={'자동 생성 컷 수'}
-                  value={draft.automaticCountMode}
-                  onChange={(event) =>
-                    change({
-                      ...draft,
-                      automaticCountMode: event.target.value as 'fixed' | 'auto',
-                    })
-                  }
-                >
-                  <option value="fixed">{'고정 상한'}</option>
-                  <option value="auto">{'내용에 맞게 선택'}</option>
-                </select>
-              </label>
-              {draft.automaticCountMode === 'auto' &&
-                numberGridField(
-                  '최소 컷 수',
-                  draft.automaticMinTargets,
-                  0,
-                  draft.automaticMaxTargets,
-                  (value) => change({ ...draft, automaticMinTargets: value }),
-                  1,
-                  `0~${draft.automaticMaxTargets}컷`
-                )}
-              {numberGridField(
-                '자동으로 고를 최대 컷 수',
-                draft.automaticMaxTargets,
-                1,
-                draft.maxPerSource,
-                (value) =>
-                  change({
-                    ...draft,
-                    automaticMaxTargets: value,
-                    automaticMinTargets: clampToCutLimit(draft.automaticMinTargets, value),
-                  }),
-                1,
-                `1~${draft.maxPerSource}컷`
-              )}
-            </div>
-          )}
         </div>
         <div className="illustration-engine-panels">
           <details

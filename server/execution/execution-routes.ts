@@ -471,6 +471,7 @@ export function executionRoutes(
       return result;
     }
   );
+  /** @deprecated POST /api/sources/:sourceId/title-suggestion is retained for 1.x only. */
   registerEndpoint(
     app,
     readerEndpoints.suggestSceneTitle,

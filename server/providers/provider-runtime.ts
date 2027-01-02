@@ -27,7 +27,6 @@ import { recordToolDiagnostic, startToolDiagnostic } from '../execution/executio
 import { runIllustrationJob } from '../illustration/illustration-runner.js';
 import { illustrationJob } from '../illustration/illustrations.js';
 import { NOVELAI_CREDENTIAL_ID } from '../illustration/illustration-settings.js';
-import { readImage } from '../illustration/image-storage.js';
 import { validateTranslationJudgmentWire } from '../execution/translation-judgment.js';
 import { assertJudgmentRuntimeWire, judgmentRuntime } from '../execution/judgment-runtime.js';
 import { runTranslationJob } from '../execution/translation-executor.js';
@@ -237,7 +236,7 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
           }
         );
         return await runTranslationJob(bridge, id, owner, {
-          judgment: { ...judgment, readImage: (hash) => readImage(store.db, hash).bytes },
+          judgment,
           signal,
           resolveCredential,
           executeBatch: providerBatch

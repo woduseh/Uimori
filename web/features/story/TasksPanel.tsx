@@ -379,6 +379,13 @@ export function TasksPanel({
       .filter((item) => item.kind === 'main')
       .map((item) => [item.id, item])
   );
+  // Focused runs skip the paginated activity feed. Include the reader's current scene jobs.
+  const illustratedSources = new Set<string>();
+  for (const item of [...(detail.illustrations ?? []), ...illustrationActivities]) {
+    if (!item.sourceRevision) continue;
+    const hash = sceneById.get(item.sourceRevision)?.sourceHash;
+    if (!hash || hash === item.sourceHash) illustratedSources.add(item.sourceRevision);
+  }
   const refresh = async () => {
     await Promise.all([
       state.refresh(detail.chat.id),
@@ -714,6 +721,9 @@ export function TasksPanel({
                 <RunTaskDetails
                   run={run}
                   translation={translation}
+                  hasIllustrations={
+                    !!run.sourceRevision && illustratedSources.has(run.sourceRevision)
+                  }
                   revision={detail.reader.cursor}
                   refresh={refresh}
                   onError={state.setError}
@@ -852,6 +862,7 @@ export function TasksPanel({
                 >
                   <TranslationTaskDetails
                     job={job}
+                    focused={isFocused}
                     revision={detail.reader.cursor}
                     refresh={refresh}
                     onError={state.setError}
