@@ -130,10 +130,11 @@ function assetDistance(a: string, b: string, limit: number): number {
 
 export function createAssetResolver(
   input: Pick<NativeRisuRenderInput, 'native'> & {
-    context: Pick<NativeRisuRenderInput['context'], 'assetUrls'>;
+    context: Pick<NativeRisuRenderInput['context'], 'assetUrls' | 'nativeWorkAssetUrls'>;
   }
 ): (name: string) => string | undefined {
   const urls = input.context.assetUrls ?? {};
+  const nativeWorkUrls = input.context.nativeWorkAssetUrls ?? {};
   const exact = new Map<string, string>();
   const candidates: { name: string; url: string }[] = [];
   const aliasesOf = nativeRisuAssetNameResolver(input.native);
@@ -145,8 +146,13 @@ export function createAssetResolver(
     candidates.push({ name: normalizedAssetName(asset.name), url });
   }
   const storedUrls = new Set(candidates.map((asset) => asset.url));
-  for (const [name, url] of Object.entries(urls))
+  for (const [name, url] of Object.entries(urls)) {
     if (storedUrls.has(url)) exact.set(name.toLocaleLowerCase(), url);
+  }
+  for (const [name, url] of Object.entries(nativeWorkUrls)) {
+    const key = name.toLocaleLowerCase();
+    if (localAssetUrl.test(url) && !exact.has(key)) exact.set(key, url);
+  }
   const resolved = new Map<string, string | undefined>();
   return (rawName) => {
     const name = rawName.trim().toLocaleLowerCase();

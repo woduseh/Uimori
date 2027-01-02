@@ -75,6 +75,10 @@ export function useStudioSectionId(panel?: string) {
   return useContext(PanelSection) ?? panel ?? null;
 }
 
+export function useStudioCurrentSection() {
+  return useContext(Studio)?.current ?? null;
+}
+
 export function useStudioItem(index: number | null, label: string, panel?: string) {
   const setItem = useContext(StudioItems);
   const section = useStudioSectionId(panel);

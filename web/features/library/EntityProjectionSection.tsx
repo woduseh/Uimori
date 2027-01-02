@@ -543,6 +543,7 @@ export function EntityProjectionSection({
           onChoose={(chosenId) => {
             if (!pickingImageTarget) return;
             if (pickingImageTarget.kind === 'base') {
+              if (chosenId === projection.illustration?.referenceImageId) return;
               onChange((current) => {
                 const nextIll = { ...(current.illustration ?? {}), referenceImageId: chosenId };
                 delete nextIll.referenceCrop;
@@ -550,6 +551,10 @@ export function EntityProjectionSection({
               });
             } else {
               const targetOutfitId = pickingImageTarget.outfitId;
+              const currentOutfit = (projection.illustration?.outfits ?? []).find(
+                (item) => item.id === targetOutfitId
+              );
+              if (chosenId === currentOutfit?.referenceImageId) return;
               onChange((current) => ({
                 ...current,
                 illustration: {

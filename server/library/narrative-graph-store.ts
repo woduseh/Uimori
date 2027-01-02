@@ -121,6 +121,15 @@ function mergePartialProjectionInput(existing: EntityProjectionConfig, incoming:
         if (subVal === null || subVal === undefined) delete subMerged[subKey];
         else subMerged[subKey] = subVal;
       }
+      if (
+        section === 'illustration' &&
+        Object.hasOwn(nextSection, 'referenceImageId') &&
+        !Object.hasOwn(nextSection, 'referenceCrop') &&
+        isPlainRecord(prevSection) &&
+        prevSection.referenceImageId !== subMerged.referenceImageId
+      ) {
+        delete subMerged.referenceCrop;
+      }
       if (Object.keys(subMerged).length) merged[section] = subMerged;
       else delete merged[section];
     } else {

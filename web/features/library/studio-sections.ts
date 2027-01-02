@@ -411,7 +411,7 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
     hasData: (work) =>
       Boolean(
         work.views?.length ||
-          work.scripts?.modules.length ||
+          work.scripts?.modules?.length ||
           work.fonts?.length ||
           work.audio?.tracks?.length ||
           filled(work.audio?.guideMd) ||
@@ -420,7 +420,7 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
       ),
     count: (work) =>
       (work.views?.length ?? 0) +
-      (work.scripts?.modules.length ?? 0) +
+      (work.scripts?.modules?.length ?? 0) +
       (work.fonts?.length ?? 0) +
       (work.audio?.tracks?.length ?? 0),
     owns: matches(/^\/work\/(views|scripts|fonts|audio|presentation\/css)(\/|$)/u),

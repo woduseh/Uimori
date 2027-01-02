@@ -51,6 +51,7 @@ import {
   ACTIVE,
   assertIllustrationSlot,
   completeIllustrationTextJob,
+  flashbackReadThroughSourceId,
   illustrationJob,
   illustrationSlots,
   illustrationTargets,
@@ -97,6 +98,7 @@ export {
   illustrationTargets,
   illustrationUsage,
   projectIllustration,
+  flashbackReadThroughSourceId,
   scheduleIllustrationPlacement,
   sourceIllustrationUsage,
 } from './illustration-queries.js';
@@ -141,6 +143,8 @@ function frozenInput(
   if (!preset) throw new AppError(409, 'ILLUSTRATION_GENERATOR_UNCONFIGURED');
   const generator = fixtureMode ? 'fixture' : preset.generator;
   const directingMode = options.directingMode ?? preset.directingMode;
+  const flashbackCutoff = flashbackReadThroughSourceId(store, source);
+  const throughSourceId = flashbackCutoff !== undefined ? flashbackCutoff : source.id;
   const researchContext = loadIllustrationResearchContext(store, source, generator);
   let refusalFallbackModel: ModelSnapshot | undefined;
   if (generator !== 'fixture' && settings.refusalFallbackModel) {
@@ -179,7 +183,7 @@ function frozenInput(
         promptModel,
         refinePrompt: settings.codex.refinePrompt,
         references: settings.codex.useReferences
-          ? frozenIllustrationReferences(store, source.chatId)
+          ? frozenIllustrationReferences(store, source.chatId, { throughSourceId })
           : [],
       } satisfies IllustrationCodexInput,
     };
@@ -203,7 +207,9 @@ function frozenInput(
       placeholders.has(COMFY_PLACEHOLDERS.refStyle) ||
       placeholders.has(COMFY_PLACEHOLDERS.refOutfit) ||
       [...placeholders].some((marker) => /^\{\{ref_character_[1-8]\}\}$/u.test(marker));
-    const references = needsRefs ? frozenIllustrationReferences(store, source.chatId) : [];
+    const references = needsRefs
+      ? frozenIllustrationReferences(store, source.chatId, { throughSourceId })
+      : [];
     return {
       ...base,
       generator: 'comfyui',
@@ -247,7 +253,7 @@ function frozenInput(
     const isV5 = novelAIIsV5CharacterReferenceModel(effectiveModel);
     const references =
       characterReference && novelAISupportsCharacterReference(effectiveModel)
-        ? frozenIllustrationReferences(store, source.chatId).filter(
+        ? frozenIllustrationReferences(store, source.chatId, { throughSourceId }).filter(
             (reference) =>
               reference.role === 'character' ||
               reference.role === 'style' ||

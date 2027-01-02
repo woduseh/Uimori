@@ -770,6 +770,7 @@ export function EntityDetailPanel({
             />
 
             <EntityProjectionSection
+              key={draft.id ?? '__new__'}
               slug={draft.slug}
               projection={draft.projection}
               images={images}

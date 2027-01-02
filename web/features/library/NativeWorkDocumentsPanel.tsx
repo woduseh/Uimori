@@ -30,6 +30,7 @@ import {
   UpIcon,
 } from '../../ui/ui-icons.js';
 import { VISIBILITY_KIND_LABELS } from '../story/narrative-labels.js';
+import { useStudioItem } from './EditorStudio.js';
 import { VisibilityRuleEditor } from './VisibilityRuleEditor.js';
 import { nextDocumentId } from './native-editor-helpers.js';
 
@@ -91,6 +92,11 @@ export function NativeWorkDocumentsPanel({
   const selectedIndex = selectedDoc
     ? documents.findIndex((item) => item.id === selectedDoc.id)
     : -1;
+  const isFiltered = Boolean(search.trim());
+  useStudioItem(
+    selectedIndex >= 0 ? selectedIndex : null,
+    selectedDoc?.title || selectedDoc?.id || ''
+  );
 
   const filteredDocuments = useMemo(() => {
     const q = search.trim().toLocaleLowerCase();
@@ -261,7 +267,7 @@ export function NativeWorkDocumentsPanel({
           </button>
         </div>
 
-        {documents.length > 4 && (
+        {(documents.length > 4 || isFiltered) && (
           <div className="entity-list-filters">
             <div className="studio-search-box">
               <SearchIcon size={14} aria-hidden="true" />
@@ -320,7 +326,7 @@ export function NativeWorkDocumentsPanel({
                 icon={UpIcon}
                 size={16}
                 label="참고 문서 위로 이동"
-                disabled={disabled || selectedIndex <= 0}
+                disabled={disabled || isFiltered || selectedIndex <= 0}
                 onClick={() => moveDocument(selectedDoc.id, -1)}
               />
               <IconButton
@@ -328,7 +334,12 @@ export function NativeWorkDocumentsPanel({
                 icon={DownIcon}
                 size={16}
                 label="참고 문서 아래로 이동"
-                disabled={disabled || selectedIndex < 0 || selectedIndex >= documents.length - 1}
+                disabled={
+                  disabled ||
+                  isFiltered ||
+                  selectedIndex < 0 ||
+                  selectedIndex >= documents.length - 1
+                }
                 onClick={() => moveDocument(selectedDoc.id, 1)}
               />
               <button

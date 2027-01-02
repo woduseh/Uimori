@@ -20,11 +20,11 @@ const MAX_INTERSECTION_SEEDS = 32;
 const MAX_CANDIDATE_SUFS = 96;
 const MIN_FACTOR_CHAR_SAVINGS = 80;
 const TRAILING_IMAGE_EXT_RE = /^(.*?)(\.(?:webp|png|jpg|jpeg|gif|avif))$/iu;
-const DELIMITER_RUN_RE = /^[_\-. ]+$/u;
-const PART_SPLIT_RE = /[_\-. ]+|[^_\-. ]+/gu;
+const DELIMITER_RUN_RE = /^[_\-. /]+$/u;
+const PART_SPLIT_RE = /[_\-. /]+|[^_\-. /]+/gu;
 const CAMEL_CASE_RE = /[A-Z]?[a-z0-9]+|[A-Z]+(?=[A-Z][a-z]|$)/gu;
 
-const nameWords = (name: string) => name.toLowerCase().match(/[^_\-. ]+/gu) ?? [];
+const nameWords = (name: string) => name.toLowerCase().match(/[^_\-. /]+/gu) ?? [];
 
 export function cardDefinesImageNames(names: readonly string[], cardText: string): boolean {
   const words = new Set(names.flatMap(nameWords));
@@ -57,7 +57,7 @@ export function imageNameTree(names: readonly string[]): ImageNameTree {
   const root: Node = { children: new Map(), end: false };
   for (const name of names) {
     let node = root;
-    for (const part of name.match(/[^_\-. ]+[_\-. ]*|[_\-. ]+/gu) ?? []) {
+    for (const part of name.match(/[^_\-. /]+[_\-. /]*|[_\-. /]+/gu) ?? []) {
       let child = node.children.get(part);
       if (!child) {
         child = { children: new Map(), end: false };

@@ -23,6 +23,7 @@ import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { AddIcon, DeleteIcon } from '../../ui/ui-icons.js';
+import { useStudioItem } from './EditorStudio.js';
 import { DraftCommitInput } from './NativeWorkMediaSubpanels.js';
 
 const STARTER_SCRIPT_SOURCE = `// Uimori Native Work Script (QuickJS-NG ES2023 + Erasable TypeScript)
@@ -79,11 +80,13 @@ export function NativeWorkScriptsSubpanel({
   work,
   disabled,
   focus = null,
+  onConsumeFocus,
   onChangeWork,
 }: {
   work: NativeWork;
   disabled: boolean;
   focus?: { index: number; epoch: number } | null;
+  onConsumeFocus?: () => void;
   onChangeWork: (updater: (current: NativeWork) => NativeWork) => void;
 }) {
   const scripts = work.scripts;
@@ -107,7 +110,8 @@ export function NativeWorkScriptsSubpanel({
     if (focusIndex >= 0 && focusIndex < modules.length) {
       setSelectedIdx(focusIndex);
     }
-  }, [focusEpoch, focusIndex, modules.length]);
+    onConsumeFocus?.();
+  }, [focusEpoch, focusIndex, modules.length, onConsumeFocus]);
   const [validationResult, setValidationResult] = useState<{
     ok: boolean;
     hooks: string[];
@@ -121,6 +125,7 @@ export function NativeWorkScriptsSubpanel({
 
   const activeModule = modules[selectedIdx] ?? modules[0];
   const activeIndex = activeModule ? modules.indexOf(activeModule) : -1;
+  useStudioItem(activeIndex >= 0 ? activeIndex : null, activeModule?.id ?? '');
 
   const updateScripts = (
     updater: (current: NativeWorkScripts | undefined) => NativeWorkScripts | undefined
@@ -532,10 +537,13 @@ export function NativeWorkScriptsSubpanel({
             type="button"
             className="secondary"
             onClick={() => {
-              void navigator.clipboard?.writeText(UIMORI_WORK_SCRIPT_DTS).then(() => {
-                setCopiedDts(true);
-                setTimeout(() => setCopiedDts(false), 1800);
-              });
+              void navigator.clipboard
+                ?.writeText(UIMORI_WORK_SCRIPT_DTS)
+                .then(() => {
+                  setCopiedDts(true);
+                  setTimeout(() => setCopiedDts(false), 1800);
+                })
+                .catch(() => {});
             }}
           >
             {copiedDts ? '복사됨' : '.d.ts 전체 복사'}

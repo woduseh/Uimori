@@ -3,6 +3,7 @@ import {
   translationProviderRequest,
   fitTranslationToolEvent,
 } from './translation-job-helpers.js';
+import type { NativeCustomViewDefinition } from '../../core/custom-views.js';
 import type { SourceTextRecord } from '../../core/source-blocks.js';
 import { hasSubstantivePartialStoryText } from '../../core/partial-run-recovery.js';
 import { requestLore } from './request-lore.js';
@@ -95,6 +96,8 @@ export type TranslationJobBundle = {
   replayToolEvents?: ToolEvent[];
   replayToolEventsByRound?: Record<number, ToolEvent[]>;
   translationCbsContext?: NativeRisuCbsContext;
+  nativeCustomViews?: readonly NativeCustomViewDefinition[];
+  protectMedia?: boolean;
 };
 export type TranslationJobResult = {
   mock: boolean;
@@ -289,11 +292,12 @@ async function prepareTranslationInput(
     }
   }
   const protectTranslationMedia =
-    isNativeWorkOnlySnapshot(bundle.snapshot) || nativeRisuPackages(bundle.snapshot).length === 0;
+    bundle.protectMedia ??
+    (isNativeWorkOnlySnapshot(bundle.snapshot) || nativeRisuPackages(bundle.snapshot).length === 0);
   const protectedTranslation = !bundle.judgmentRecovery
     ? prepareStoryUiTranslation(translationSourceText, {
         protectMedia: protectTranslationMedia,
-        customViews: bundle.snapshot.profile?.nativeWork?.work.views,
+        customViews: bundle.nativeCustomViews ?? bundle.snapshot.profile?.nativeWork?.work.views,
       })
     : undefined;
   const input = bundle.replayInitialInput

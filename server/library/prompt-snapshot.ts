@@ -413,10 +413,14 @@ function contextFromPackages(
   }));
   for (const entry of selected) entry.hash = createHash('sha256').update(entry.text).digest('hex');
   const excludedGuidance = excludedAssetGuidanceSet(snapshot.settings);
+  const loadedDocIds = new Set(
+    (snapshot.narrative?.loadedResourceIds ?? []).filter((id) => id.startsWith('doc:'))
+  );
   const entries = [
     ...(snapshot.loreContext?.entries ?? []).filter(
       (entry) =>
         !fixedIds.has(entry.id) &&
+        !loadedDocIds.has(entry.id) &&
         !selected.some((item) => item.id === entry.id) &&
         !isExcludedAssetGuidanceResource(entry.id, excludedGuidance)
     ),

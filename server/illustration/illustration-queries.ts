@@ -447,7 +447,10 @@ export function assertIllustrationSlot(store: Store, sourceId: string, job: Illu
     throw new AppError(409, 'ILLUSTRATION_LIMIT_REACHED');
 }
 
-function flashbackReadThroughSourceId(store: Store, source: Source): string | null | undefined {
+export function flashbackReadThroughSourceId(
+  store: Store,
+  source: Source
+): string | null | undefined {
   if (source.runId) {
     const row = store.db.prepare('SELECT snapshot FROM runs WHERE id=?').get(source.runId) as
       | { snapshot?: string }
@@ -516,7 +519,7 @@ export function loadIllustrationResearchContext(
   let packagesHash: string | undefined;
   const researchPackages = [...(attached?.packages ?? [])];
   if (attached?.nativeWork) {
-    const visibleCtx = resolveVisibleContextForChat(store, source.chatId, 'illustrator', {
+    const visibleCtx = resolveVisibleContextForChat(store, source.chatId, 'reader', {
       throughSourceId: flashbackCutoff !== undefined ? flashbackCutoff : source.id,
     });
     if (!researchPackages.some((item) => item.id === attached.nativeWork!.id)) {

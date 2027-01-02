@@ -649,10 +649,14 @@ export function assembleSemanticPromptZones(
       lastUsed: '',
     });
   }
+  const loadedDocIds = new Set(
+    (snapshot.narrative?.loadedResourceIds ?? []).filter((id) => id.startsWith('doc:'))
+  );
   for (const entry of snapshot.loreContext?.entries ?? []) {
     if (
       fixedIds.has(entry.id) ||
       selectedIds.has(entry.id) ||
+      loadedDocIds.has(entry.id) ||
       isExcludedAssetGuidanceResource(entry.id, excludedGuidance) ||
       !entry.text.trim()
     )

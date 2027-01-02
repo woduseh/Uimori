@@ -6,6 +6,7 @@ import {
   readLoreRetention,
 } from './lore-retention-state.js';
 import { countTextTokens } from '../../core/text-tokens.js';
+import { nativeWorkSelectedLoreResources } from '../../core/lore-selection.js';
 import { compiledPackages } from '../../core/package-context.js';
 import { isNativeCreativeProgram } from '../../core/native-creative-program.js';
 import { PROMPT_COMPILER_VERSION } from '../../core/risu-prompt.js';
@@ -121,6 +122,26 @@ export function verifiedRunLoreReads(store: Store, run: Run): RetainedLore[] {
           lastUsed: source.id,
         });
       }
+    }
+    for (const resource of nativeWorkSelectedLoreResources(run.snapshot)) {
+      if (!resource.text) continue;
+      result.push({
+        id: resource.id,
+        revision: resource.revision,
+        hash: sha256Hex(resource.text),
+        title: resource.title,
+        start: 0,
+        end: resource.text.length,
+        text: resource.text,
+        retention: 'selection',
+        origin: {
+          sourceRevision: source.id,
+          sourceHash: source.hash,
+          runId: run.id,
+          callId: 'lore-selection',
+        },
+        lastUsed: source.id,
+      });
     }
   }
   for (const event of run.toolEvents) {

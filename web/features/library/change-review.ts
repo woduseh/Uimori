@@ -55,6 +55,7 @@ export type ChangeTarget<K extends string> = {
   section: K;
   item: number | null;
   field: string | null;
+  path?: string;
   offset: number | null;
 };
 
@@ -119,6 +120,8 @@ const topFields: Record<string, string> = {
   '/work/presentation': '표현과 UI',
   '/work/presentation/reader': '리더 기본 표현',
   '/work/presentation/css': '작품 전용 CSS',
+  '/work/presentation/css/readerCss': '작품 리더 스테이지 CSS',
+  '/work/presentation/css/viewCss': '커스텀 뷰 공통 CSS',
   '/work/portraitImageId': '대표 이미지',
   '/work/modules': '연결 모듈',
   '/work/defaultCastIds': '기본 등장 인물',
@@ -407,7 +410,7 @@ function effectOffset(change: EditorFieldChange, field: string) {
 export function changeTarget<K extends string>(card: ReviewCard<K>): ChangeTarget<K> {
   const { change, section, view } = card;
   if (change.kind === 'removed' && change.item && !change.field.length)
-    return { section, item: null, field: null, offset: null };
+    return { section, item: null, field: null, path: change.path, offset: null };
   const { item, field } = targetField(change);
   const code = isCodeField(section, field);
   const effect = change.item?.kind === 'triggers' && change.field.join('/') === 'effect';
@@ -415,6 +418,7 @@ export function changeTarget<K extends string>(card: ReviewCard<K>): ChangeTarge
     section,
     item,
     field: code ? field : null,
+    path: change.path,
     offset: !code
       ? null
       : effect

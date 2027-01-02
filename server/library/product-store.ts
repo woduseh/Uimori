@@ -810,8 +810,15 @@ export class ProductStore {
         effectiveMode === model.executionMode ? model : { ...model, executionMode: effectiveMode },
         connection
       );
+      const snapshotExecutionMode =
+        options?.executionMode !== undefined
+          ? options.executionMode
+          : role !== undefined && model.executionMode === 'batch' && effectiveMode !== 'batch'
+            ? effectiveMode
+            : model.executionMode;
       return structuredClone({
         ...model,
+        ...(snapshotExecutionMode !== undefined ? { executionMode: snapshotExecutionMode } : {}),
         tokenizer: resolveTokenizerProfile({ ...model, connection }),
         connection,
         ...(pricingSnapshot ? { pricingSnapshot } : {}),
