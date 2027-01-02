@@ -85,12 +85,12 @@ const contextNotesSchema = z.strictObject({
   sourceId: nullableId
     .optional()
     .describe(
-      'Single-scene filter for ledger_read, anchor scene for ledger_write/writeback_undo, or branch revision for work_controls_read/work_state_read/work_state_apply.'
+      'Single-scene filter for ledger_read, anchor scene for ledger_write/writeback_undo, or branch scene for work_controls_read/work_state_read/work_state_apply/narrative_eyes (null for root, omit for head).'
     ),
   atSourceId: nullableId
     .optional()
     .describe(
-      'Branch/flashback scene ID for cumulative ledger_read replay, context_notes read, or narrative_eyes inspection (null for root).'
+      'Branch scene for cumulative ledger_read replay or legacy read (null for root). For work_controls_read/work_state_read/work_state_apply/narrative_eyes this is an alias of sourceId and must match it if both are supplied.'
     ),
   atRevision: nullableId
     .optional()
@@ -144,6 +144,17 @@ const contextNotesSchema = z.strictObject({
       'Head-bound next generation only. Set timeAnchor for a flashback or revealAuthorizations for temporary secret access. Null clears both.'
     ),
 });
+
+function branchSourceId({ sourceId, atSourceId }: z.output<typeof contextNotesSchema>) {
+  if (sourceId !== undefined && atSourceId !== undefined && sourceId !== atSourceId) {
+    throw new HelperToolError(
+      400,
+      'INVALID_ARGUMENTS',
+      'sourceId and atSourceId must refer to the same scene. Use sourceId alone (null for root).'
+    );
+  }
+  return sourceId !== undefined ? sourceId : atSourceId;
+}
 
 export const contextNotesTool: MultiActionToolDef<
   typeof contextNotesSchema,
@@ -414,8 +425,8 @@ export const contextNotesTool: MultiActionToolDef<
       effects: { readOnly: true, mcp: 'read', chatScoped: true },
       handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
+        const branchRevision = branchSourceId(args);
         const base = readChatWorkControls(ctx.store, targetChat);
-        const branchRevision = args.atSourceId !== undefined ? args.atSourceId : args.sourceId;
         if (branchRevision === undefined) return base;
         if (branchRevision !== null) {
           let owned = false;
@@ -479,13 +490,7 @@ export const contextNotesTool: MultiActionToolDef<
       effects: { readOnly: true, mcp: 'read', chatScoped: true },
       handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
-        const hasExplicitRev = args.atSourceId !== undefined || args.sourceId !== undefined;
-        const targetRev = args.atSourceId !== undefined ? args.atSourceId : args.sourceId;
-        return readChatWorkState(
-          ctx.store,
-          targetChat,
-          hasExplicitRev ? (targetRev ?? null) : undefined
-        );
+        return readChatWorkState(ctx.store, targetChat, branchSourceId(args));
       },
     },
     work_state_apply: {
@@ -499,8 +504,7 @@ export const contextNotesTool: MultiActionToolDef<
             `operations array (1..${WORK_STATE_MAX_MUTATIONS_PER_BATCH}) is required for work_state_apply.`
           );
         }
-        const hasExplicitRev = args.sourceId !== undefined || args.atSourceId !== undefined;
-        const targetRev = args.sourceId !== undefined ? args.sourceId : args.atSourceId;
+        const sourceId = branchSourceId(args);
         const normalizedOps = args.operations.map((entry) => {
           if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
           const rec = entry as Record<string, unknown>;
@@ -529,7 +533,7 @@ export const contextNotesTool: MultiActionToolDef<
         const result = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
           applyChatWorkStateAction(ctx.store, {
             chatId: targetChat,
-            ...(hasExplicitRev ? { sourceId: targetRev ?? null } : {}),
+            ...(sourceId !== undefined ? { sourceId } : {}),
             operations: normalizedOps,
           })
         );
@@ -551,12 +555,11 @@ export const contextNotesTool: MultiActionToolDef<
             'entityId (entity ID, slug, name, or alias) is required for narrative_eyes.'
           );
         }
-        const hasAnchor = args.atSourceId !== undefined || args.sourceId !== undefined;
-        const anchorSourceId = args.atSourceId !== undefined ? args.atSourceId : args.sourceId;
+        const anchorSourceId = branchSourceId(args);
         return inspectNarrativeEyes(ctx.store, {
           chatId: targetChat,
           entityId: entityRef,
-          ...(hasAnchor ? { anchorSourceId: anchorSourceId ?? null } : {}),
+          ...(anchorSourceId !== undefined ? { anchorSourceId } : {}),
         });
       },
     },

@@ -118,6 +118,7 @@ export type RunSnapshot = {
   requestImages?: import('./request-images.js').RequestImage[];
   replacement?: { sourceRevision: string; sourceHash: string };
   messageChanges?: import('./message-changes.js').MessageChanges;
+  webSearches?: import('#contracts').WebSearchSummary[];
   settled?: boolean;
   capturedSources?: string[];
   invalidatedBySceneDeletion?: true;
@@ -295,7 +296,7 @@ export type ReaderRun = Omit<Run, 'snapshot' | 'inputs' | 'toolEvents'> & {
   sceneCost?: import('./task-trace.js').TraceCostTotal;
   snapshot: Pick<
     RunSnapshot,
-    'loreContextReset' | 'requestImages' | 'replacement' | 'readScope'
+    'loreContextReset' | 'requestImages' | 'replacement' | 'readScope' | 'webSearches'
   > & {
     narrativeReceipt?: {
       consumedDirection?: {

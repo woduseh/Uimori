@@ -1,3 +1,7 @@
+import { readerOperations } from '#contracts/operations';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   DEFAULT_CHAT_GENERATION_DEFAULTS,
@@ -8,14 +12,22 @@ import { webSearchCapability, resolveMainWebSearchTarget } from '../core/web-sea
 import { defaultProfile, type ModelSnapshot, type ProviderProtocol } from '../core/product.js';
 import { WEB_SEARCH_TOOL_NAME } from '../core/read-tools.js';
 import type { Json, ProviderResult, WireRecord } from '../core/transport.js';
-import type { RunSnapshot, ToolEvent } from '../core/types.js';
+import {
+  emptyUsage,
+  type ReaderRun,
+  type Run,
+  type RunSnapshot,
+  type ToolEvent,
+} from '../core/types.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
 import {
   chatGenerationDefaults,
   resolveRunSettings,
   saveChatGenerationDefaults,
 } from '../server/chat/chat-generation-defaults.js';
-import { readerDetail } from '../server/chat/reader.js';
+import { readerDetail, readerRuns } from '../server/chat/reader.js';
+import { releaseCompletedRunInputs } from '../server/execution/execution-retention.js';
+import { settleSnapshot } from '../server/execution/execution-snapshot.js';
 import { buildMainProviderRequest } from '../server/execution/main-request.js';
 import { buildMainWebSearchSubRequest } from '../server/execution/main-web-search.js';
 import { runMain, type MainHooks } from '../server/execution/model-runner.js';
@@ -27,10 +39,12 @@ import {
 import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { Store } from '../server/store.js';
+import { SceneInspector } from '../web/features/reader/SceneInspector.js';
+import { queryKeys } from '../web/lib/query-client.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { loopbackProvider, sse, writeSse } from './fixtures/loopback-provider.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
-import { createTestStore } from './fixtures/story.js';
+import { createTestStore, queued } from './fixtures/story.js';
 
 const closes: (() => Promise<void>)[] = [];
 const stores: Store[] = [];
@@ -283,6 +297,88 @@ describe('main web.search capability, settings, and prefix cache invariance', ()
       false
     );
   });
+});
+
+function renderInspector(run: ReaderRun, record?: Run) {
+  const client = new QueryClient();
+  if (record) {
+    const revision = `${run.status}:${run.phase ?? ''}:0`;
+    client.setQueryData(queryKeys.record(`/runs/${run.id}`, revision), record);
+  }
+  return renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(SceneInspector, {
+        run,
+        jobs: [],
+        illustrations: [],
+        connected: true,
+        revision: 0,
+        refresh: async () => {},
+        onError: () => {},
+      })
+    )
+  );
+}
+
+test('the scene inspector keeps only search queries and safe links after replay events are released', () => {
+  const store = createTempStore();
+  const chat = createFixtureChat(store, 'Search history');
+  const { id } = queued(store, chat.id);
+  store.startRun(id);
+  const event: ToolEvent = {
+    name: WEB_SEARCH_TOOL_NAME,
+    callId: 'search',
+    denied: false,
+    args: { query: '경성역', context: 'private context' },
+    result: {
+      queries: [' 경성역 1925 ', '경성역 1925', ''],
+      summary: 'private result',
+      sources: [
+        { url: 'https://heritage.example', title: '건축 사료', text: 'private snippet' },
+        { url: 'https://heritage.example/', title: 'duplicate' },
+        { url: 'https://name:secret@heritage.example/' },
+        { url: 'javascript:alert(1)' },
+      ],
+    },
+  };
+  store.tool(id, event);
+  store.tool(id, { ...event, callId: 'denied', denied: true });
+  store.tool(id, { ...event, callId: 'other', name: 'knowledge.search' });
+  const live = readerRuns(store, chat.id)[0] as ReaderRun;
+  const before = renderInspector(live, store.run(id));
+
+  store.completeRun(id, '역 앞에 섰다.', emptyUsage());
+  const completed = store.run(id);
+  expect(completed.toolEvents).toEqual([]);
+  const expected = [
+    {
+      queries: ['경성역', '경성역 1925'],
+      sources: [{ url: 'https://heritage.example/', title: '건축 사료' }],
+    },
+  ];
+  expect(readerOperations.readRun.output.parse(completed).snapshot?.webSearches).toEqual(expected);
+  expect(settleSnapshot(completed.snapshot).webSearches).toEqual(expected);
+  releaseCompletedRunInputs(store.db, id);
+  const detail = readerDetail(store, chat.id, {});
+  expect(readerOperations.readReader.output.parse(detail).runs[0]?.snapshot?.webSearches).toEqual(
+    expected
+  );
+  expect(
+    readerOperations.listReaderRuns.output.parse(readerRuns(store, chat.id))[0]?.snapshot
+      ?.webSearches
+  ).toEqual(expected);
+  const projected = detail.runs[0] as ReaderRun;
+  const legacy = { ...projected, snapshot: {} };
+  expect(renderInspector(legacy)).not.toContain('scene-web-search');
+  for (const html of [before, renderInspector(projected), renderInspector(legacy, completed)]) {
+    expect(html).toContain('웹 검색 1회');
+    expect(html).toContain('경성역 1925');
+    expect(html).toContain('href="https://heritage.example/"');
+    expect(html).toContain('건축 사료');
+    expect(html).not.toMatch(/private|duplicate|secret@|javascript:/);
+  }
 });
 
 describe('main web.search runtime subcall execution, parallel dedup, accounting, and failure/abort handling', () => {

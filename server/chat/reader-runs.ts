@@ -158,7 +158,13 @@ export function readerRuns(
     CASE WHEN source_revision IS NULL AND json_extract(snapshot,'$.narrative.isNativeWork')=1 THEN json_extract(snapshot,'$.narrative.storyUiAssetUrls') END AS streamingImageAliases,
     json_extract(snapshot,'$.narrativeReceipt.consumedDirection.revealAuthorizations') AS revealAuthorizations,
     CASE WHEN json_array_length(snapshot,'$.narrativeReceipt.consumedDirection.revealAuthorizations')>0 THEN json_extract(snapshot,'$.narrativeReceipt.cast') END AS revealCast,
-    json_object('loreContextReset',json_extract(snapshot,'$.loreContextReset'),'requestImages',json_extract(snapshot,'$.requestImages'),'replacement',json_extract(snapshot,'$.replacement'),'readScope',json_extract(snapshot,'$.readScope')) AS snapshot
+    json_object(
+      'loreContextReset',json_extract(snapshot,'$.loreContextReset'),
+      'requestImages',json_extract(snapshot,'$.requestImages'),
+      'replacement',json_extract(snapshot,'$.replacement'),
+      'readScope',json_extract(snapshot,'$.readScope'),
+      'webSearches',json_extract(snapshot,'$.webSearches')
+    ) AS snapshot
     FROM runs
     WHERE runs.chat_id=? ${scope ? 'AND runs.id IN (SELECT value FROM json_each(?))' : ''} ORDER BY runs.created_at,runs.id`)
     .all(head, id, ...(scope ? [JSON.stringify(scope)] : [])) as (Record<string, any> & {
@@ -186,7 +192,7 @@ export function readerRuns(
       snapshotHasPackages,
       ...row
     }) => {
-      const { readScope: rawReadScope, ...parsedSnapshot } = JSON.parse(row.snapshot);
+      const { readScope: rawReadScope, webSearches, ...parsedSnapshot } = JSON.parse(row.snapshot);
       let parsedRevealAuthorizations:
         | import('../../core/narrative-ledger.js').RevealAuthorization[]
         | undefined;
@@ -273,6 +279,7 @@ export function readerRuns(
           ...parsedSnapshot,
           loreContextReset: !!parsedSnapshot.loreContextReset,
           ...(rawReadScope ? { readScope: rawReadScope } : {}),
+          ...(webSearches?.length ? { webSearches } : {}),
           ...(parsedRevealAuthorizations
             ? {
                 narrativeReceipt: {

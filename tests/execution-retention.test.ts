@@ -126,6 +126,13 @@ test('pruneExpiredExecutionInputs strips superseded and expired ended runs while
   const oldChat = createFixtureChat(store, 'old-failed');
   const oldFailed = createRunFor(store, oldChat, 'Old failure', 'req-old-fail');
   store.startRun(oldFailed.id);
+  store.tool(oldFailed.id, {
+    callId: 'old-search',
+    name: 'web.search',
+    args: {},
+    denied: false,
+    result: { query: 'old query', sources: [{ url: 'https://example.org' }], summary: 'discard' },
+  });
   store.input(oldFailed.id, { step: 1, prompt: 'OLD_FAIL_INPUT' } as never);
   const oldFailAttempt = store.attempts.start(
     oldChat.id,
@@ -197,6 +204,11 @@ test('pruneExpiredExecutionInputs strips superseded and expired ended runs while
     .prepare('SELECT request FROM attempts WHERE id=?')
     .get(oldFailAttempt) as { request: string };
   expect(JSON.parse(oldAttRow.request).detailsOmitted).toBe(true);
+  expect(store.run(oldFailed.id).toolEvents).toEqual([]);
+  expect(store.run(oldFailed.id).snapshot.webSearches).toEqual([
+    { queries: ['old query'], sources: [{ url: 'https://example.org/', title: 'example.org' }] },
+  ]);
+  expect(store.run(doneSource.runId).snapshot.webSearches).toBeUndefined();
 
   for (const id of [lateTitleAttempt, unlinkedAttempt]) {
     const row = store.db.prepare('SELECT request,response FROM attempts WHERE id=?').get(id) as {
