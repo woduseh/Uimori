@@ -7,7 +7,11 @@ import {
   providerEditorReducer,
 } from '../web/features/providers/provider-editor-state.js';
 import { initialModel } from '../web/features/providers/provider-model-draft.js';
-import { optionDraftValues, reviewOptionDraft } from '../web/features/story/chat-option-draft.js';
+import {
+  editOptionDraft,
+  optionDraftValues,
+  reviewOptionDraft,
+} from '../web/features/story/chat-option-draft.js';
 import {
   createInitialWorkspaceNavState,
   workspaceNavReducer,
@@ -90,7 +94,7 @@ describe('editor navigation and drafts', () => {
     }
   });
 
-  it('keeps only compatible options in fixed and one-off payloads', () => {
+  it('tracks fixed overrides and retains only compatible edits after a preset change', () => {
     const base: ChatOptionState = {
       chatId: 'chat',
       revision: 1,
@@ -107,11 +111,15 @@ describe('editor navigation and drafts', () => {
       pending: [],
       conflicts: [],
     };
-    const draft = {
+    const values = { note: '첫 줄\n둘째 줄', tone: '존댓말' };
+    const draft = editOptionDraft(base, values);
+    expect(draft).toEqual({
       note: { value: '첫 줄\n둘째 줄' },
       tone: { value: '존댓말' },
-      mode: { inherit: true as const },
-    };
+      mode: { inherit: true },
+    });
+    expect(optionDraftValues(base, draft)).toEqual(values);
+    expect(editOptionDraft(base, base.fixedValues)).toEqual({});
     const saved = {
       ...base,
       revision: 2,
@@ -120,10 +128,7 @@ describe('editor navigation and drafts', () => {
       fixedValues: {},
     };
     const review = reviewOptionDraft(base, draft, saved);
-    expect(optionDraftValues(saved, review)).toEqual({
-      fixed: { tone: '존댓말' },
-      oneoff: { tone: '존댓말' },
-    });
+    expect(optionDraftValues(saved, review)).toEqual({ tone: '존댓말' });
     const switched = reviewOptionDraft(base, draft, {
       ...base,
       binding: { ...base.binding, owner: 'preset:other' },

@@ -100,8 +100,6 @@ export type CodexAgentExecutionOptions = CodexExecutionOptions & {
     call: { name: string; arguments: Json; callId: string },
     signal: AbortSignal
   ): Promise<CodexToolOutcome>;
-  onCommentary?: (text: string) => void | Promise<void>;
-  onSteerReady?: (steer: (text: string) => Promise<void>) => (() => void) | undefined;
 };
 
 export type CodexImageRequest = {
@@ -208,8 +206,6 @@ export type TurnPlan = {
   dynamicTools?: CodexDynamicTool[];
   onToolCall?: CodexAgentExecutionOptions['onToolCall'];
   toolNames?: Map<string, string>;
-  onCommentary?: CodexAgentExecutionOptions['onCommentary'];
-  onSteerReady?: CodexAgentExecutionOptions['onSteerReady'];
   onItem?: (item: Record<string, unknown>, method: 'item/started' | 'item/completed') => void;
 };
 

@@ -256,7 +256,6 @@ function createTurnNotificationHandler({
   plan,
   session,
   threadId,
-  toolSignal,
   emitProgress,
   resolveTurn,
   rejectTurn,
@@ -265,7 +264,6 @@ function createTurnNotificationHandler({
   plan: TurnPlan;
   session: SessionState | undefined;
   threadId: string;
-  toolSignal: AbortSignal;
   emitProgress: (text: string) => void;
   resolveTurn: () => void;
   rejectTurn: (reason: unknown) => void;
@@ -315,24 +313,13 @@ function createTurnNotificationHandler({
       state.itemCounts[itemType] = (state.itemCounts[itemType] ?? 0) + 1;
       attachImageDiagnostics(state, plan);
     }
-    if (plan.dynamicTools && item.type === 'agentMessage' && boundedString(item.id)) {
-      if (method === 'item/started') state.messagePhases.set(item.id, item.phase);
-      if (
-        method === 'item/completed' &&
-        item.phase === 'commentary' &&
-        typeof item.text === 'string'
-      ) {
-        const text = item.text;
-        state.progress = state.progress
-          .then(async () => {
-            if (!toolSignal.aborted) await plan.onCommentary?.(text);
-          })
-          .catch((caught) => {
-            state.progressError = caught;
-            rejectTurn(caught);
-          });
-      }
-    }
+    if (
+      plan.dynamicTools &&
+      method === 'item/started' &&
+      item.type === 'agentMessage' &&
+      boundedString(item.id)
+    )
+      state.messagePhases.set(item.id, item.phase);
     if (!['userMessage', 'reasoning', 'agentMessage'].includes(itemType)) state.legacyOutput = '';
     if (method === 'item/completed' && item.type === 'agentMessage' && item.phase === 'commentary')
       state.legacyOutput = '';
@@ -516,41 +503,6 @@ function registerDynamicToolHandler({
   return unregister;
 }
 
-function registerSteeringHandler({
-  process,
-  state,
-  plan,
-  threadId,
-  turnId,
-  signal,
-}: {
-  process: CodexProcess;
-  state: TurnRuntimeState;
-  plan: TurnPlan;
-  threadId: string;
-  turnId: string;
-  signal: AbortSignal;
-}): () => void {
-  if (state.ended || state.submitted !== undefined || signal.aborted || !plan.onSteerReady)
-    return () => {};
-  return (
-    plan.onSteerReady(async (text) => {
-      if (state.ended || state.submitted !== undefined || signal.aborted)
-        contractError('CODEX_STEER_UNAVAILABLE');
-      const accepted = await process.request<unknown>(
-        'turn/steer',
-        {
-          threadId,
-          expectedTurnId: turnId,
-          input: [{ type: 'text', text, text_elements: [] }],
-        },
-        { signal }
-      );
-      if (!isRecord(accepted) || accepted.turnId !== turnId) contractError('CODEX_EVENT_MISMATCH');
-    }) ?? (() => {})
-  );
-}
-
 async function startOrReuseThread(
   process: CodexProcess,
   host: CodexTurnHost,
@@ -620,7 +572,6 @@ export async function executeCodexTurn(
   let offNotification = () => {};
   let offExit = () => {};
   let offTools = () => {};
-  let offSteering = () => {};
   let rejectTurn: (reason: unknown) => void = () => {};
   let processStop: Promise<void> | undefined;
 
@@ -757,7 +708,6 @@ export async function executeCodexTurn(
         plan,
         session,
         threadId,
-        toolSignal,
         emitProgress,
         resolveTurn,
         rejectTurn,
@@ -789,15 +739,6 @@ export async function executeCodexTurn(
     )
       contractError('CODEX_EVENT_MISMATCH');
     state.turnId = (turn as { turn: { id: string } }).turn.id;
-
-    offSteering = registerSteeringHandler({
-      process,
-      state,
-      plan,
-      threadId,
-      turnId: state.turnId,
-      signal,
-    });
 
     await completed;
     await Promise.race([state.progress, stopped]);
@@ -835,7 +776,6 @@ export async function executeCodexTurn(
     offNotification();
     offExit();
     offTools();
-    offSteering();
     if (session) session.busy = false;
     if (session && !reusable) await host.closeSession(session);
     if (process && !session) {

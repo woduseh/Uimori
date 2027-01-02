@@ -27,7 +27,7 @@ describe('PBT: story-submission-machine round-trip & draft preservation invarian
       composerText: fc.constantFrom('', '   ', 'Continue the story', '장문 원고 초안'),
       draftRevision: fc.integer({ min: 0, max: 50 }),
       draftImageCount: fc.integer({ min: 0, max: 3 }),
-      loreResetDraft: fc.boolean(),
+      retryLoreContextReset: fc.boolean(),
       hasRetryRun: fc.boolean(),
       retryMode: fc.constantFrom(undefined, 'replace' as const, 'copy' as const),
       judgmentRecovery: fc.boolean(),
@@ -54,7 +54,6 @@ describe('PBT: story-submission-machine round-trip & draft preservation invarian
           composerText: cfg.composerText,
           draftRevision: cfg.draftRevision,
           draftImageCount: cfg.draftImageCount,
-          loreResetDraft: cfg.loreResetDraft,
           previous: null,
           ...(cfg.hasRetryRun
             ? {
@@ -63,7 +62,7 @@ describe('PBT: story-submission-machine round-trip & draft preservation invarian
                   id: 'run-prev',
                   status: cfg.judgmentRecovery ? 'refused' : 'completed',
                   request: 'Original prompt',
-                  snapshot: { requestImages: [], loreContextReset: false },
+                  snapshot: { requestImages: [], loreContextReset: cfg.retryLoreContextReset },
                 },
                 retryMode: cfg.retryMode,
                 judgmentRecovery: cfg.judgmentRecovery,
@@ -75,7 +74,6 @@ describe('PBT: story-submission-machine round-trip & draft preservation invarian
               ? {
                   queued: {
                     text: 'Queued prompt',
-                    loreContextReset: cfg.loreResetDraft,
                     predecessorSource: cfg.headRevision,
                     revisions: {
                       settingsRevision: cfg.settingsRevision,

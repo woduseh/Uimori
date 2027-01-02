@@ -90,7 +90,7 @@ export function ChatOptionSettings(props: Props) {
   const [latest, setLatest] = useState<ChatOptionState | null>(null);
   const [draft, setDraft] = useState<OptionDraft>({});
   const [clearingFixed, setClearingFixed] = useState(false);
-  const { fixed } = base ? optionDraftValues(base, draft) : { fixed: {} };
+  const fixed = base ? optionDraftValues(base, draft) : {};
   const action = useAction();
   const { busy, error, isRunning } = action;
   const [message, setMessage] = useState<string | null>(null);
@@ -300,7 +300,7 @@ export function ChatOptionSettings(props: Props) {
                     if (chosen === 'custom') return;
                     if (chosen === 'default') {
                       const nextFixed = mergePromptCombinationFixedValues(base.program, fixed, {});
-                      setDraft((previous) => editOptionDraft(base, previous, 'fixed', nextFixed));
+                      setDraft(editOptionDraft(base, nextFixed));
                       return;
                     }
                     const item = combinations.find((entry) => refValue(entry) === chosen);
@@ -310,7 +310,7 @@ export function ChatOptionSettings(props: Props) {
                       fixed,
                       item.values
                     );
-                    setDraft((previous) => editOptionDraft(base, previous, 'fixed', nextFixed));
+                    setDraft(editOptionDraft(base, nextFixed));
                   }}
                 >
                   <option value="default">{'기본 설정 따르기'}</option>
@@ -332,11 +332,7 @@ export function ChatOptionSettings(props: Props) {
               definitions={base.controls}
               inherited={base.globalValues}
               values={fixed}
-              fixedValues={base.fixedValues}
-              onChange={(values) =>
-                setDraft((previous) => editOptionDraft(base, previous, 'fixed', values))
-              }
-              mode="fixed"
+              onChange={(values) => setDraft(editOptionDraft(base, values))}
             />
           </section>
           {(Object.keys(base.fixedValues).length > 0 || displayState.conflicts.length > 0) && (
@@ -401,21 +397,6 @@ export function ChatOptionSettings(props: Props) {
   );
 }
 
-function getScopeWords() {
-  return {
-    fixed: {
-      set: '개별 지정',
-      unset: '프롬프트 기본값 따르기',
-      scoped: '이 채팅 지정',
-    },
-    oneoff: {
-      set: '다음 생성에만 적용',
-      unset: '지정 해제',
-      scoped: '다음 생성에만 적용',
-    },
-  } as const;
-}
-
 function optionText(control: PromptControl, value: PromptValue | undefined) {
   const effective = value ?? control.default ?? (control.type === 'text' ? '' : '0');
   if (typeof effective === 'boolean') return effective ? '켬' : '끔';
@@ -442,17 +423,13 @@ function SelectiveValues({
   definitions = promptControls(program),
   inherited,
   values,
-  fixedValues,
   onChange,
-  mode,
 }: {
   program: MainWritingProgram;
   definitions?: PromptControl[];
   inherited: Values;
   values: Values;
-  fixedValues: Values;
   onChange: (values: Values) => void;
-  mode: 'fixed' | 'oneoff';
 }) {
   const effective = { ...inherited, ...values };
   let reconciledValues: Values;
@@ -462,7 +439,6 @@ function SelectiveValues({
     return <NoticeBanner tone="error">{'옵션 표시 조건을 확인하지 못했어요.'}</NoticeBanner>;
   }
   if (!definitions.length) return <p className="muted">이 프롬프트에 조정할 옵션이 없어요.</p>;
-  const words = getScopeWords()[mode];
   let rawItems: NativeRisuToggleItem[];
   if (isNativePromptProgram(program)) {
     rawItems = definitions.map((control): NativeRisuToggleItem => ({ type: 'control', control }));
@@ -515,15 +491,13 @@ function SelectiveValues({
           </div>
         )}
         <div className="chat-option-scope">
-          {(selected || (mode === 'oneoff' && Object.hasOwn(fixedValues, control.id))) && (
-            <span className="chat-option-origin">{selected ? words.scoped : '고정 옵션'}</span>
-          )}
+          {selected && <span className="chat-option-origin">{'이 채팅 지정'}</span>}
           {(selected || !live) && (
             <IconButton
               type="button"
               className="ghost"
               icon={selected ? ResetIcon : EditIcon}
-              label={`${control.label} ${selected ? words.unset : words.set}`}
+              label={`${control.label} ${selected ? '프롬프트 기본값 따르기' : '개별 지정'}`}
               onClick={() => {
                 if (selected) {
                   const next = { ...values };
@@ -551,7 +525,7 @@ function SelectiveValues({
         return (
           <PromptOptionGroup
             key={group}
-            identity={`chat:${mode}:${group}`}
+            identity={`chat:fixed:${group}`}
             className="chat-option-group"
             summary={
               <>

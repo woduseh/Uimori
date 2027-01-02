@@ -47,7 +47,6 @@ afterEach(() => {
 function tab(initial = '예약한 문장') {
   const composerDraft = createTextStore();
   composerDraft.write(initial);
-  const translation = { original: undefined as string | undefined };
   const pending = { current: false };
   const requestDraft = { current: { revision: 0, images: [] } };
   const acceptedSuggestion: { current: { key: string; text: string } | null } = { current: null };
@@ -72,58 +71,46 @@ function tab(initial = '예약한 문장') {
       draftKey,
       editDraft,
       decoding: { current: null },
-      loreResetDraft: false,
-      loreResetDraftRef: { current: false },
       submitLocks: { current: new Set() },
       hasPendingCommand: () => pending.current,
       activeRun: { id: 'first' },
       acceptedSuggestion,
-      editLoreContextReset: vi.fn(),
-      inputTranslation: {
-        originalText: () => translation.original,
-        restoreQueuedOriginal: (text) => {
-          translation.original = text;
-        },
-        beginSend: () => undefined,
-        accepted: () => {
-          translation.original = undefined;
-        },
-      },
       setNotice: vi.fn(),
     });
     return null;
   }
   renderToStaticMarkup(createElement(Composer));
-  return { queue, composerDraft, editDraft, acceptedSuggestion, translation, pending };
+  return { queue, composerDraft, editDraft, acceptedSuggestion, pending };
 }
 
-test('a returned queue merges both original texts independently of their translations', async () => {
-  const { queue, composerDraft, editDraft, translation } = tab('First');
-  translation.original = '첫 원문';
-  expect(await queue.queueRequest()).toBe(true);
-  expect(translation.original).toBeUndefined();
-  editDraft('Second');
-  translation.original = '둘째 원문';
-  queue.cancelQueuedRequest();
-  expect(composerDraft.read()).toBe('First\n\nSecond');
-  expect(translation.original).toBe('첫 원문\n\n둘째 원문');
-});
-
-test('uncertain admission keeps the parked translation separate until explicit recovery', async () => {
-  const owner = tab('First');
-  owner.translation.original = '첫 원문';
-  expect(await owner.queue.queueRequest()).toBe(true);
+test('a pending command delays recovery of legacy original text without resending it', async () => {
+  sessionStorage.setItem(
+    parkedKey,
+    JSON.stringify({ text: 'First', translationOriginal: '첫 원문', loreContextReset: true })
+  );
   const next = tab('둘째 원문');
   next.pending.current = true;
   next.queue.restoreParked(chatId);
   expect(next.composerDraft.read()).toBe('둘째 원문');
-  expect(next.translation.original).toBeUndefined();
   expect(sessionStorage.getItem(parkedKey)).toContain('첫 원문');
   next.pending.current = false;
   next.queue.restoreParked(chatId);
-  expect(next.composerDraft.read()).toBe('First\n\n둘째 원문');
-  expect(next.translation.original).toBe('첫 원문\n\n둘째 원문');
+  expect(next.composerDraft.read()).toBe('첫 원문\n\n둘째 원문');
+  expect(readPersistentDraft(draftKey)).toBe(next.composerDraft.read());
   expect(sessionStorage.getItem(parkedKey)).toBeNull();
+  const send = vi.fn();
+  await next.queue.sendQueuedRequest(false, send);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test.each(['  ', 42])('a legacy original of %j falls back to the parked text', (original) => {
+  sessionStorage.setItem(
+    parkedKey,
+    JSON.stringify({ text: '예약', translationOriginal: original })
+  );
+  const { queue, composerDraft } = tab('');
+  queue.restoreParked(chatId);
+  expect(composerDraft.read()).toBe('예약');
 });
 
 test.each(['sent', 'edited'] as const)(
@@ -135,10 +122,7 @@ test.each(['sent', 'edited'] as const)(
     acceptedSuggestion.current = original;
     expect(await queue.queueRequest()).toBe(true);
     expect(acceptedSuggestion.current).toBeNull();
-    expect(JSON.parse(sessionStorage.getItem(parkedKey)!)).toEqual({
-      text: '예약한 문장',
-      loreContextReset: false,
-    });
+    expect(JSON.parse(sessionStorage.getItem(parkedKey)!)).toEqual({ text: '예약한 문장' });
     queue.cancelQueuedRequest();
     expect(acceptedSuggestion.current).toEqual(original);
     expect(await queue.queueRequest()).toBe(true);

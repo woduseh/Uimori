@@ -137,15 +137,11 @@ export function useStoryRequests(
     requestDraft: draft.requestDraft,
     draftKey: draft.draftKey,
     decoding: draft.decoding,
-    loreResetDraft: draft.loreResetDraft,
-    loreResetDraftRef: draft.loreResetDraftRef,
     submitLocks: submissions.locks,
     hasPendingCommand,
     activeRun: active,
     acceptedSuggestion: draft.acceptedSuggestion,
     editDraft: draft.editDraft,
-    editLoreContextReset: draft.editLoreContextReset,
-    inputTranslation: draft.inputTranslation,
     setNotice,
   });
 
@@ -195,7 +191,6 @@ export function useStoryRequests(
       composerText: draft.composerDraft.read(),
       draftRevision: revision,
       draftImageCount: images.length,
-      loreResetDraft: draft.loreResetDraft,
       previous,
       ...(retryRunId ? { retryRunId } : {}),
       ...(retryRun ? { retryRun } : {}),
@@ -216,8 +211,6 @@ export function useStoryRequests(
     );
     try {
       const payload = { ...plan.payload };
-      const sentTranslationId =
-        queued || plan.preserveDraft ? undefined : draft.inputTranslation.beginSend();
       const idempotencyKey = plan.replayKey ?? queued?.id ?? crypto.randomUUID();
       const startedAt = plan.replayStartedAt ?? new Date().toISOString();
       const track = (
@@ -304,17 +297,11 @@ export function useStoryRequests(
         track('accepted', resolved.phase.runId);
         accepted = true;
         void appQueryClient.invalidateQueries({ queryKey: queryKeys.narrativeFrame(chat.id) });
-        // Keep the local queue (including the untranslated draft) through uncertain admission.
+        // Keep the parked request until admission is confirmed.
         if (payload.expectedQueueOptions) clearParkedQueue(chat.id);
         if (resolved.clearSavedCommand) clearCommand(commandKey, idempotencyKey);
-        if (resolved.clearInputTranslation)
-          draft.inputTranslation.accepted(sentKey, sentTranslationId);
         if (resolved.clearRequestEditRunId)
           removeOptionalStorage('session', storageKeys.requestEdit(resolved.clearRequestEditRunId));
-        if (resolved.clearLoreReset) {
-          removeOptionalStorage('session', storageKeys.loreReset(sentKey));
-          if (draft.currentDraftKey.current === sentKey) draft.setLoreResetDraft(false);
-        }
         if (resolved.clearComposerDraft) {
           const matchedRevision =
             plan.sentDraftRevision ?? pendingDraftRevisions.current.get(idempotencyKey) ?? null;
@@ -479,9 +466,6 @@ export function useStoryRequests(
   const pendingEditedRunId = pendingCommand?.payload.editedRequest
     ? pendingCommand.payload.retryOf
     : undefined;
-  const loreContextReset = pendingCommand
-    ? pendingCommand.payload.loreContextReset === true
-    : draft.loreResetDraft;
 
   const trackedRequest = requestActivities[selected];
   const settledOutsideActivity =
@@ -525,7 +509,6 @@ export function useStoryRequests(
     dismissQueueNotice: queue.dismissQueueNotice,
     pendingEditedRunId,
     forgetPendingRequest: useStableHandler(forgetPendingRequest),
-    loreContextReset,
     generate: useStableHandler(generate),
     canReuseRun: useStableHandler(canReuseRun),
     acceptPartialRun: useStableHandler(acceptPartialRun),

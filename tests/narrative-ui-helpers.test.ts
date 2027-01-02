@@ -61,7 +61,6 @@ describe('narrative UI helpers', () => {
       composerText: '다음 장면으로 진행한다.',
       draftRevision: 3,
       draftImageCount: 0,
-      loreResetDraft: false,
       previous: null,
     };
 

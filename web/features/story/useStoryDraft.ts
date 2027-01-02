@@ -1,7 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { IMAGE_INPUT_MAX_BYTES } from '#contracts';
 import { REQUEST_IMAGE_MAX_COUNT } from '../../../core/request-images.js';
-import type { ReaderDetail } from '../../../core/types.js';
 import { createTextStore } from './text-store.js';
 import type { ReaderNavigation } from '../reader/reader-navigation.js';
 import {
@@ -14,18 +13,15 @@ import {
   scheduleRequestTextWrite,
   writeDraftImages,
 } from './request-image-draft.js';
-import { removeOptionalStorage, writeOptionalStorage } from '../../lib/optional-storage.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { revealTextareaCaret } from '../../ui/textarea-position.js';
 import { readDraftCursor, writeViewCache } from './story-storage.js';
-import { useInputTranslation } from './useInputTranslation.js';
 import { recordSuggestionEvent } from './input-suggestion-settings.js';
 
 export function useStoryDraft({
   selected,
   destination,
   viewEpoch,
-  detail,
   navigation,
   input,
   submitLocks,
@@ -35,7 +31,6 @@ export function useStoryDraft({
   selected: string;
   destination: 'story' | 'library';
   viewEpoch: number;
-  detail: ReaderDetail | null;
   navigation: { current: ReaderNavigation };
   input: RefObject<HTMLTextAreaElement | null>;
   submitLocks: { current: Set<string> };
@@ -57,9 +52,6 @@ export function useStoryDraft({
   const [draftImages, setDraftImages] = useState<DraftImage[]>([]);
   const [imagesDecoding, setImagesDecoding] = useState(false);
   const decoding = useRef<symbol | null>(null);
-  const [loreResetDraft, setLoreResetDraft] = useState(false);
-  const loreResetDraftRef = useRef(loreResetDraft);
-  loreResetDraftRef.current = loreResetDraft;
 
   useLayoutEffect(() => {
     acceptedSuggestion.current = null;
@@ -72,8 +64,6 @@ export function useStoryDraft({
     setDraftImages(images);
     decoding.current = null;
     setImagesDecoding(false);
-    removeOptionalStorage('session', storageKeys.loreReset(draftKey));
-    setLoreResetDraft(false);
     return () => {
       flushPendingRequestTextWrites(draftKey);
     };
@@ -211,36 +201,6 @@ export function useStoryDraft({
     editImages(requestDraft.current.images.filter((image) => image.id !== id));
   }
 
-  const editLoreContextReset = useCallback(
-    (value: boolean) => {
-      if (hasPendingCommand(selected)) return;
-      requestDraft.current.revision = nextEditRevision(draftKey);
-      setLoreResetDraft(value);
-      if (value) writeOptionalStorage('session', storageKeys.loreReset(draftKey), 'true');
-      else removeOptionalStorage('session', storageKeys.loreReset(draftKey));
-    },
-    [draftKey, hasPendingCommand, nextEditRevision, selected]
-  );
-
-  const inputTranslation = useInputTranslation({
-    draftKey,
-    epoch: viewEpoch,
-    chatId: selected,
-    readDraft: () => ({
-      text: composerDraft.read(),
-      revision: requestDraft.current.revision,
-      key: currentDraftKey.current,
-      epoch: navigation.current.epoch,
-    }),
-    writeDraft: editDraft,
-    available: () =>
-      !!detail &&
-      navigation.current.destination === 'story' &&
-      navigation.current.chat === selected &&
-      !submitLocks.current.has(selected) &&
-      !hasPendingCommand(selected),
-  });
-
   const clearAcceptedDraft = useCallback(
     (sentKey: string, sentText: string, sentRevision: number | null) => {
       const accepted = acceptedSuggestion.current;
@@ -276,15 +236,10 @@ export function useStoryDraft({
     draftImages,
     imagesDecoding,
     decoding,
-    loreResetDraft,
-    loreResetDraftRef,
-    setLoreResetDraft,
     rememberCursor,
     addDraftImages,
     removeDraftImage,
     editDraft,
-    editLoreContextReset,
-    inputTranslation,
     acceptedSuggestion,
     acceptInputSuggestion,
     clearAcceptedDraft,

@@ -156,9 +156,9 @@ export function ReaderSelectionTools({
   const [copied, setCopied] = useState(0);
   const [copyFailed, setCopyFailed] = useState(false);
   const identity = target
-    ? `${target.representation}:${target.parts.source}:${target.parts.translation}`
+    ? `${sourceId}:${target.representation}:${target.parts.source}:${target.parts.translation}`
     : null;
-  const revision = useSelectionRevision({ sourceId, identity });
+  const revision = useSelectionRevision(identity);
   const focusBar = useRef(false);
   const current = useRef<SceneSelection | null>(null);
   const [touch, setTouch] = useState(false);
