@@ -2134,9 +2134,9 @@ test.describe('PMUI22 unified TypeSafe AI / JEV provider registration and judgme
     );
     await expect(pricingEditor.locator('input[type="number"]')).toHaveCount(0);
 
-    // Toggling 긴 컨텍스트 (262K) and 후보 이미지 전송 before choosing a connection keeps guidance visible and save disabled.
+    // Toggling long context before choosing a connection keeps guidance visible and save disabled.
     await roleEditor.getByLabel('긴 컨텍스트 (262K)', { exact: true }).check();
-    await roleEditor.getByLabel('후보 이미지 전송', { exact: true }).check();
+    await expect(roleEditor.getByLabel('후보 이미지 전송', { exact: true })).toHaveCount(0);
     await expect(roleEditor).toContainText('사용할 TypeSafe AI 또는 호환 연결을 선택해 주세요.');
     await expect(
       roleEditor.getByRole('button', { name: '역할별 모델 설정 저장', exact: true })

@@ -60,13 +60,7 @@
   color: var(--faint);
 }
 .scene-inspector
-  :is(
-    .scene-inspector-head,
-    .scene-job-actions,
-    .scene-job-detail,
-    .scene-raw-head,
-    .scene-inspector-partial-head
-  )
+  :is(.scene-inspector-head, .scene-job-actions, .scene-job-detail, .scene-inspector-partial-head)
   > button {
   min-height: var(--control-h-dense);
   padding: 4px 10px;
@@ -177,14 +171,8 @@
 .scene-job-actions:empty {
   display: none;
 }
-.scene-inspector-tools {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 6px;
-  margin-inline-start: auto;
-}
 .scene-inspector-tool {
+  margin-inline-start: auto;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -257,29 +245,6 @@
 .scene-web-search-source:focus-visible {
   border-color: var(--accent-text);
   text-decoration: underline;
-}
-button.scene-inspector-raw-toggle[aria-pressed="true"],
-button.scene-inspector-raw-toggle[aria-pressed="true"]:hover:not(:disabled) {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-.scene-inspector > .scene-raw {
-  padding-top: 0;
-  border-top: 0;
-}
-.scene-raw {
-  display: grid;
-  gap: 8px;
-}
-.scene-raw-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.scene-raw-usage .illustration-phases {
-  margin: 6px 0;
 }
 .scene-narrative-head {
   display: flex;

@@ -123,7 +123,6 @@ export type JudgmentResult = {
 export type JudgmentHooks = {
   target?: JudgmentTarget;
   settings?: JudgmentRuntimeSettings;
-  readImage?: (hash: string) => Uint8Array | undefined;
   kind?: NonNullable<WireRecord['judgment']>['kind'];
   signal: AbortSignal;
   onAttemptStart: (wire: WireRecord) => string | Promise<string>;

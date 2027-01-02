@@ -64,6 +64,7 @@ export const updateChatSettingsInput = z.strictObject({
   storyUiStyle: z.unknown().optional(),
   autoRefusalRetryEnabled: z.unknown().optional(),
   autoRefusalMaxRetries: z.unknown().optional(),
+  /** @deprecated Per-chat overrides are scheduled for removal in v2.0. */
   partialRefusalPolicy: z.unknown().optional(),
   botAssets: z.unknown().optional(),
   webSearch: z.unknown().optional(),

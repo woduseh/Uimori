@@ -65,6 +65,17 @@ describe('settings search', () => {
     ])
       expect(searchSettings(app, query)[0]?.label, query).toBe(expected);
     expect(searchSettings(app, '선택 문장 수정 모델')).toEqual([]);
+    expect(searchSettings(app, '후보 이미지 전송')).toEqual([]);
+    expect(searchSettings(app, '고정 상한')).toEqual([]);
+    expect(searchSettings(app, '최소 컷 수')[0]?.target).toBe('minCuts');
+    expect(searchSettings(app, '최대 컷 수')[0]?.target).toBe('maxCuts');
+    expect(searchSettings(chat, '중간 거절')).toEqual([]);
+    expect(searchSettings(chat, '거절 재시도').map((item) => item.target)).toEqual(['chatRetry']);
+    expect(searchSettings(chat, '거절 시 자동 재생성')[0]).toMatchObject({
+      target: 'chatRetry',
+      path: '생성 설정 › 고급 실행 설정',
+    });
+    expect(searchSettings(app, '자동 재생성 최대 횟수')[0]?.target).toBe('retries');
     expect(searchSettings(chat, '이미지 관리')).toEqual([]);
     expect(searchSettings(chat, '에셋 지침 로어')).toEqual([]);
     for (const query of ['JEV', 'TypeSafe', 'TypeSafe AI']) {

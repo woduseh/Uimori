@@ -15,6 +15,7 @@ export type JudgmentProvider = 'typesafe' | ExternalJudgmentProvider;
 export type JudgmentPricing = Extract<ModelPricing, { mode: 'manual' }>;
 
 export type JudgmentRuntimeSettings = {
+  /** @deprecated 1.x compatibility only. Current judgment requests are text-only. */
   images: boolean;
   longContext: boolean;
 };
@@ -26,6 +27,7 @@ export type JudgmentSelection =
       provider: ExternalJudgmentProvider;
       connectionId: string;
       modelId: string;
+      /** @deprecated Preserve prompt_workspace.judgment.images for 1.x clients until v2.0. */
       images: boolean;
       longContext?: boolean;
     };

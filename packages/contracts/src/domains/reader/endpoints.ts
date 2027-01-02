@@ -81,6 +81,7 @@ export const readerEndpoints = {
     method: 'PATCH',
     path: '/sources/:sourceId/title',
   }),
+  /** @deprecated Paid scene title suggestions are scheduled for removal in v2.0. */
   suggestSceneTitle: defineEndpoint<typeof operations.suggestSceneTitle>()({
     operation: 'reader.suggestSceneTitle',
     method: 'POST',

@@ -605,6 +605,65 @@ async function openTranslatedPassage(page: Page, request: APIRequestContext) {
   return { chat, source, paragraph };
 }
 
+test('scene task details load completed translation and cumulative illustration records on demand', async ({
+  page,
+  request,
+}) => {
+  await settings(request, { generator: 'fixture', automatic: false, maxPerSource: 3 });
+  const { chat, source } = await seed(request);
+  await page.goto(`/?chat=${chat.id}`);
+  await page.getByRole('button', { name: '번역 생성', exact: true }).click();
+  const activity = page.getByTestId('turn-activity');
+  const trigger = activity.locator('.turn-activity-trigger');
+  if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click();
+  const translation = activity.getByTestId('job-translation');
+  await expect(translation).toContainText('완료');
+  const jobId = await translation.getAttribute('data-job-id');
+  await planIllustrations(request, chat.id, source.id, 1);
+  await expect(activity.getByTestId('job-illustration')).toContainText('완료');
+  await expect(activity.getByRole('button', { name: '원본 기록' })).toHaveCount(0);
+  const usagePath = `/api/sources/${source.id}/illustration-usage`;
+  const jobPath = `/api/jobs/${jobId}`;
+  const reads: string[] = [];
+  page.on('request', (req) => {
+    const path = new URL(req.url()).pathname;
+    if (path === usagePath || path === jobPath) reads.push(path);
+  });
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text: string) => sessionStorage.setItem('copied-record', text) },
+    });
+  });
+  const copied = () =>
+    page.evaluate(() => JSON.parse(sessionStorage.getItem('copied-record') ?? 'null'));
+  await activity.getByRole('button', { name: '작업 현황에서 보기' }).click();
+  const row = page.getByRole('dialog', { name: '작업 현황' }).getByTestId('run');
+  await expect(row).toHaveAttribute('data-run-id', source.runId!);
+  await expect(row.getByText('번역 기록', { exact: true })).toBeVisible();
+  await expect(row.getByText('삽화 누적 사용량', { exact: true })).toBeVisible();
+  expect(reads).toEqual([]);
+  await row.getByText('번역 기록', { exact: true }).click();
+  await expect(row.locator('pre')).toContainText(jobId!);
+  await row.getByRole('button', { name: '번역 JSON 복사' }).click();
+  expect(await copied()).toMatchObject({
+    jobId,
+    sourceRevision: source.id,
+    sourceHash: source.hash,
+  });
+  expect(reads).toEqual([jobPath]);
+  await row.getByText('삽화 누적 사용량', { exact: true }).click();
+  await expect(row.locator('.illustration-phases dt')).toHaveText([
+    '장면 선택',
+    '그림 생성',
+    '번역 위치 연결',
+  ]);
+  await row.getByRole('button', { name: '삽화 사용량 JSON 복사' }).click();
+  expect(await copied()).toEqual(await (await request.get(usagePath)).json());
+  expect(reads).toEqual([jobPath, usagePath]);
+  await row.getByRole('button', { name: '원본 JSON 보기' }).click();
+  await expect(row.locator('.trace-footer pre')).toContainText('"snapshot"');
+});
+
 test('in-progress cuts and the expanded job status keep the same paragraph on screen', async ({
   page,
   request,
@@ -908,7 +967,14 @@ test('ILUI02 mobile illustration settings save once and manual reload protects t
   request,
 }, info) => {
   await seed(request);
-  const before = await settings(request, { generator: undefined, maxPerSource: 2 });
+  const before = await settings(request, {
+    generator: undefined,
+    automatic: false,
+    maxPerSource: 2,
+    automaticCountMode: 'fixed',
+    automaticMinTargets: 2,
+    automaticMaxTargets: 2,
+  });
   try {
     await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
     await page.goto('/');
@@ -923,13 +989,31 @@ test('ILUI02 mobile illustration settings save once and manual reload protects t
     const limit = section.getByLabel('장면당 최대 삽화 수', { exact: true });
     await limit.fill('3');
     await section.getByLabel('응답 완료 후 자동 삽화 생성', { exact: true }).check();
-    await section
-      .getByRole('combobox', { name: '자동 생성 컷 수', exact: true })
-      .selectOption('auto');
-    await section.getByLabel('최소 컷 수', { exact: true }).fill('0');
-    await section.getByLabel('자동으로 고를 최대 컷 수', { exact: true }).fill('3');
+    await expect(section.getByRole('combobox', { name: '자동 생성 컷 수' })).toHaveCount(0);
+    const minimum = section.getByLabel('최소 컷 수', { exact: true });
+    const maximum = section.getByLabel('최대 컷 수', { exact: true });
+    await expect(minimum).toHaveValue('0');
+    await expect(minimum).toHaveAttribute('max', '2');
+    // Enabling automation and changing the scene limit must not rewrite the saved fixed plan.
+    const save = section.getByRole('button', { name: '삽화 설정 저장', exact: true });
+    await save.click();
+    await expect
+      .poll(async () => (await request.get('/api/illustration-settings')).json())
+      .toMatchObject({
+        automatic: true,
+        automaticCountMode: 'fixed',
+        automaticMinTargets: 2,
+        revision: before.revision + 1,
+      });
+    await maximum.fill('3');
+    await expect(minimum).toHaveAttribute('max', '3');
+    await minimum.fill('2');
+    await maximum.fill('1');
+    await expect(minimum).toHaveValue('1');
+    await maximum.fill('3');
+    await minimum.fill('0');
     await section.getByLabel('자동 재시도 횟수', { exact: true }).fill('2');
-    await section.getByRole('button', { name: '삽화 설정 저장', exact: true }).click();
+    await save.click();
     await expect(
       page.locator('.transient-notice[role="status"]').filter({ hasText: '삽화 설정을 저장했어요' })
     ).toBeVisible();
@@ -941,7 +1025,7 @@ test('ILUI02 mobile illustration settings save once and manual reload protects t
       automaticMinTargets: 0,
       automaticMaxTargets: 3,
       maxAutoRetries: 2,
-      revision: before.revision + 1,
+      revision: before.revision + 2,
     });
     await limit.fill('4');
     const remote = await settings(request, { maxPerSource: 6 });

@@ -1,5 +1,6 @@
-import { type ChatJob, readerEndpoints } from '#contracts';
+import { type ChatJob, illustrationEndpoints, readerEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
+import type { IllustrationUsageReport } from '../../../core/illustration.js';
 import { isJudgeRefusalRun } from '../../../core/partial-run-recovery.js';
 import type { Job, ReaderRun, Run } from '../../../core/types.js';
 import { callEndpoint } from '../../lib/api.js';
@@ -27,7 +28,8 @@ import {
   rawRunRecord,
 } from './run-task-widgets.js';
 import { SceneReceipt } from '../reader/SceneUsage.js';
-import { JobCard } from '../reader/SceneJobWidgets.js';
+import { IllustrationUsageReportView } from '../illustration/IllustrationActivity.js';
+import { JobCard, TranslationRecord } from '../reader/SceneJobWidgets.js';
 import { PartialResponse, StreamingResponse } from '../reader/StreamingResponse.js';
 import { CopyTextButton, TaskHistorySection } from './TaskHistory.js';
 import {
@@ -41,7 +43,7 @@ import {
 } from './TaskTrace.js';
 import './run-task-details.css';
 
-export { LoreSelectionStatus, RunCancelButton, RunNotices, rawRunRecord };
+export { RunCancelButton, RunNotices };
 
 export function TranslationTaskDetails({
   job,
@@ -50,6 +52,7 @@ export function TranslationTaskDetails({
   onError,
   sceneLabel,
   onOpenSettings,
+  focused = false,
 }: {
   job: ChatJob;
   revision: number;
@@ -57,8 +60,10 @@ export function TranslationTaskDetails({
   onError: (error: string | null) => void;
   sceneLabel?: string | null;
   onOpenSettings?: (target: ActivitySettingsTarget) => void;
+  focused?: boolean;
 }) {
-  return (
+  const completed = job.status === 'completed' && !job.error;
+  const details = (
     <LazyDiagnostics<Job>
       source={endpointRecord(readerEndpoints.readJob, { jobId: job.id }) as RecordSource<Job>}
       revision={revision}
@@ -66,6 +71,8 @@ export function TranslationTaskDetails({
       title={`번역, ${runStatusLabels[job.status]}, 작업 관리`}
     >
       {(full) => {
+        if (full.status === 'completed' && !full.error && !full.rejection)
+          return <TranslationRecord job={full} onError={onError} />;
         const diagnostic = !['queued', 'running', 'completed'].includes(full.status)
           ? resolveActivityDiagnostic({
               kind: 'translation',
@@ -123,6 +130,50 @@ export function TranslationTaskDetails({
       }}
     </LazyDiagnostics>
   );
+  return completed ? (
+    <TraceFold title={'번역 기록'} defaultOpen={focused}>
+      {details}
+    </TraceFold>
+  ) : (
+    <div className="run-task-recovery">{details}</div>
+  );
+}
+
+function IllustrationUsageDetails({
+  sourceId,
+  revision,
+  onError,
+}: {
+  sourceId: string;
+  revision: number;
+  onError: (error: string) => void;
+}) {
+  return (
+    <TraceFold title={'삽화 누적 사용량'}>
+      <LazyDiagnostics<IllustrationUsageReport>
+        source={
+          endpointRecord(illustrationEndpoints.readSourceUsage, {
+            id: sourceId,
+          }) as RecordSource<IllustrationUsageReport>
+        }
+        revision={revision}
+        disclosure={false}
+        title={'삽화 누적 사용량'}
+      >
+        {(report) => (
+          <>
+            <CopyTextButton
+              text={() => JSON.stringify(report, null, 2)}
+              label={'삽화 사용량 JSON 복사'}
+              copiedLabel={'복사됨'}
+              onFailure={() => onError('삽화 사용량을 복사하지 못했어요.')}
+            />
+            <IllustrationUsageReportView report={report} />
+          </>
+        )}
+      </LazyDiagnostics>
+    </TraceFold>
+  );
 }
 
 function receiptFoldDigest(run: ReaderRun): string | null {
@@ -143,6 +194,7 @@ function receiptFoldDigest(run: ReaderRun): string | null {
 export function RunTaskDetails({
   run,
   translation,
+  hasIllustrations,
   revision,
   refresh,
   onError,
@@ -159,6 +211,7 @@ export function RunTaskDetails({
 }: {
   run: ReaderRun;
   translation?: ChatJob;
+  hasIllustrations: boolean;
   revision: number;
   refresh: () => Promise<void>;
   onError: (error: string | null) => void;
@@ -194,9 +247,6 @@ export function RunTaskDetails({
   const partial = !authored && settled && run.partialText;
   const cancelledStream =
     !authored && run.status === 'cancelled' && !run.partialText && !run.sourceRevision;
-  const showTranslation =
-    translation &&
-    (forceShowTranslation || translation.status !== 'completed' || !!translation.error);
   const snapshot = record.value?.snapshot;
   const hasRequestComposition =
     !authored &&
@@ -281,18 +331,25 @@ export function RunTaskDetails({
           )}
         </TaskHistorySection>
       )}
-      {showTranslation && (
-        <div className="run-task-recovery">
-          <TranslationTaskDetails
-            job={translation}
-            revision={revision}
-            refresh={refresh}
-            onError={onError}
-            sceneLabel={sceneLabel}
-            onOpenSettings={onOpenSettings}
-          />
-        </div>
+      {translation && (
+        <TranslationTaskDetails
+          job={translation}
+          revision={revision}
+          refresh={refresh}
+          onError={onError}
+          sceneLabel={sceneLabel}
+          onOpenSettings={onOpenSettings}
+          focused={forceShowTranslation}
+        />
       )}
+      {run.sourceRevision &&
+        (hasIllustrations || calls.some((call) => call.owner === 'illustration')) && (
+          <IllustrationUsageDetails
+            sourceId={run.sourceRevision}
+            revision={revision}
+            onError={onError}
+          />
+        )}
       {(!authored || !trace.value || trace.error || calls.length > 0) && (
         <div className="run-task-overview">
           {trace.value && <TraceSummary calls={calls} groups />}

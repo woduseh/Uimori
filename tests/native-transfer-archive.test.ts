@@ -250,6 +250,9 @@ test('chat archive restores authored resources without execution and recovers re
     maxCalls: 128,
     storyUi: true,
     storyUiStyle: 'theme:archive-theme',
+    autoRefusalRetryEnabled: false,
+    autoRefusalMaxRetries: 3,
+    partialRefusalPolicy: 'hold',
   } as const;
   source.settings(chat.id, chat.settingsRevision, originalSettings);
   const image = readImage(source.db, original.package.images![0].blobHash);

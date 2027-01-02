@@ -163,6 +163,7 @@ export type IllustrationSettings = {
   generator?: 'fixture';
   automatic: boolean;
   maxPerSource: number;
+  /** @deprecated Keep 'fixed' plans without minTargets for 1.x. New ranges use 'auto'. */
   automaticCountMode: 'fixed' | 'auto';
   automaticMinTargets: number;
   automaticMaxTargets: number;

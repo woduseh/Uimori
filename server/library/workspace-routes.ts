@@ -59,6 +59,8 @@ export function workspaceRoutes(
   libraryOrganizationRoutes(app, store);
   packagePresentationRoutes(app, store, options.presentationRuntime);
   transferRoutes(app, store, options.publish);
+  // @deprecated GET /api/library without ?view=summary returns full bodies in 1.x.
+  // v2.0 will default to summaries and drop the bulk body response.
   registerEndpoint(app, libraryEndpoints.readLibrary, libraryOperations.readLibrary, ({ view }) =>
     product.library(view === 'summary')
   );

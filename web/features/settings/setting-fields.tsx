@@ -42,6 +42,14 @@ export const settingFields = {
     '차단 재시도',
   ],
   retries: ['자동 재생성 최대 횟수', '재시도 횟수'],
+  chatRetry: [
+    '거절 시 자동 재생성',
+    '거절 재생성',
+    '거절 재시도',
+    '자동 재시도',
+    '차단 재시도',
+    '재시도 횟수',
+  ],
   fallback: ['거절 시 대체 모델', '폴백 모델'],
   partial: ['중간 거절 시 받은 본문', '부분 거절', '중간 차단'],
   palette: ['색상 팔레트', '색상표'],
@@ -104,7 +112,15 @@ export const settingFields = {
   ],
   mcpAllowDelete: ['MCP에서 삭제도 확인 없이 허용', 'MCP 삭제 권한'],
   mcpHistory: ['MCP 최근 기록'],
-  autoImage: ['자동 생성', '자동 삽화 생성', '응답 완료 후 자동 삽화 생성', '자동 생성 컷 수'],
+  autoImage: [
+    '자동 삽화',
+    '자동 생성',
+    '자동 삽화 생성',
+    '응답 완료 후 자동 삽화 생성',
+    '자동 생성 컷 수',
+  ],
+  minCuts: ['최소 컷 수', '자동 삽화 최소 컷 수'],
+  maxCuts: ['최대 컷 수', '자동 삽화 최대 컷 수'],
   codexImage: ['Codex 생성 환경'],
   refine: ['그림 프롬프트 다듬기'],
   references: ['채팅의 참고 이미지 사용'],
@@ -140,6 +156,8 @@ export const settingParents: Partial<Record<SettingName, SettingName>> = {
   backupTime: 'scheduled',
   previousTokens: 'translationContext',
   translationRetries: 'providerRetry',
+  minCuts: 'autoImage',
+  maxCuts: 'autoImage',
 };
 
 export function SettingLabel({
