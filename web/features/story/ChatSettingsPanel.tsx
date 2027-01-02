@@ -604,37 +604,42 @@ export function ChatSettingsPanel({
                         {'프리셋 변경'}
                       </button>
                     </div>
-                    {(detail.assets ?? []).length > 0 && (
-                      <details className="settings-disclosure-panel chat-settings-image-management">
-                        <summary>
-                          <ChevronRight
-                            size={16}
-                            className="settings-disclosure-chevron"
-                            aria-hidden="true"
-                          />
-                          <span className="ui-meta-row">
-                            <span>{'이미지 관리'}</span>
-                            <Badge tone="warning">{'v2.0 제거 예정'}</Badge>
-                          </span>
-                          <span className="settings-disclosure-summary-meta">
-                            <span>
-                              {`채팅 등록 ${formatNumber(Number((detail.assets ?? []).length))}개`}
-                            </span>
-                          </span>
-                        </summary>
-                        <div className="settings-disclosure-body">
-                          <AssetEditor
-                            chatId={state.selected}
-                            assets={detail.assets ?? []}
-                            expanded
-                            refresh={() => state.refresh(state.selected)}
-                            onError={state.setError}
-                            onDirtyChange={setImageDirty}
-                            onSaveHandlerChange={saveGroup.registrations.image}
-                          />
-                        </div>
-                      </details>
-                    )}
+                    {(() => {
+                      const visibleAssets = (detail.assets ?? []).filter((asset) => !asset.hidden);
+                      return (
+                        visibleAssets.length > 0 && (
+                          <details className="settings-disclosure-panel chat-settings-image-management">
+                            <summary>
+                              <ChevronRight
+                                size={16}
+                                className="settings-disclosure-chevron"
+                                aria-hidden="true"
+                              />
+                              <span className="ui-meta-row">
+                                <span>{'이미지 관리'}</span>
+                                <Badge tone="warning">{'v2.0 제거 예정'}</Badge>
+                              </span>
+                              <span className="settings-disclosure-summary-meta">
+                                <span>
+                                  {`채팅 등록 ${formatNumber(Number(visibleAssets.length))}개`}
+                                </span>
+                              </span>
+                            </summary>
+                            <div className="settings-disclosure-body">
+                              <AssetEditor
+                                chatId={state.selected}
+                                assets={visibleAssets}
+                                expanded
+                                refresh={() => state.refresh(state.selected)}
+                                onError={state.setError}
+                                onDirtyChange={setImageDirty}
+                                onSaveHandlerChange={saveGroup.registrations.image}
+                              />
+                            </div>
+                          </details>
+                        )
+                      );
+                    })()}
                     <IllustrationReferencesEditor
                       chatId={state.selected}
                       refreshKey={`${detail.profile?.revision ?? 0}:${(detail.assets ?? []).length}`}

@@ -101,7 +101,7 @@ RisuAI 카드·모듈·프리셋을 평문 폴더로 편집할 때는 [우이후
 | [서재와 프롬프트](docs/LIBRARY.md) · [항목 삭제](docs/DELETION.md) | 자료 분류·폴더·대표 이미지, 삭제 위치와 참조 보호 |
 | [이야기 UI](docs/STORY-UI.md) · [테마 제작](docs/THEME-AUTHORING.md) | `<story-ui>`·`<Canvas>` 상호작용 화면, 디렉팅 보드 현황판, 사용자 레이아웃·팔레트·글꼴·이야기 UI 테마 |
 | [로어 컨텍스트](docs/LORE-CONTEXT.md) · [봇 창작 가이드](docs/BOT-CRAFT.md) | 고정·판단 모델·키워드 로어 활성, Uimori와 Risu의 제작 규격 |
-| [번역 지침](docs/TRANSLATION-GUIDES.md) · [입력 번역](docs/INPUT-TRANSLATION.md) | 자료별 말투와 표기, 보내기 전에 요청문 번역 |
+| [번역 지침](docs/TRANSLATION-GUIDES.md) · [요청 복사](docs/INPUT-TRANSLATION.md) | 자료별 말투와 표기, 저장된 사용자 요청 복사 |
 | [Risu 원본 가져오기](docs/RISU-IMPORT.md) · [Risu 자료 내보내기](docs/RISU-EXPORT.md) | `.charx`·CCv2 카드·모듈·`.risup` 프롬프트, CBS·Lua·정규식·CSS 지원, CHARX·RISUM·RISUP 내보내기 |
 | [Risu Lua API](docs/RISU-LUA-API.md) · [Risu 실행 순서](docs/RISU-RUNTIME-INTEROP.md) · [Risu 프리셋 필드](docs/RISU-PRESET-FIELDS.md) | Uimori가 제공하는 Lua 트리거 함수, CBS·Lua·트리거·정규식이 실행되는 순서, Uimori가 보관하는 프리셋 필드 |
 | [읽기 위치·책갈피](docs/READING-STATE.md) · [원고 검색](docs/MANUSCRIPT-SEARCH.md) | 기기별 이어 읽기, 패널 전환 시 위치 보존, 책갈피, 본문 검색과 일괄 찾아 바꾸기 |

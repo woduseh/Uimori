@@ -480,7 +480,18 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
     })),
     illustrations: illustrationsForSources(store, illustrationSourceIds),
     profile,
-    ...(assetsChanged ? { assets: store.assets.list(id, true) } : {}),
+    ...(assetsChanged
+      ? {
+          assets: (() => {
+            const visibleIds = new Set(store.assets.list(id).map((asset) => asset.id));
+            return store.assets
+              .list(id, true)
+              .map((asset) =>
+                visibleIds.has(asset.id) ? asset : { ...asset, hidden: true as const }
+              );
+          })(),
+        }
+      : {}),
     reader: {
       canChangePackageStart: canChangePackageStart(store, id, { chat, profile, chain }),
       ...(risuOnboarding ? { risuOnboarding } : {}),

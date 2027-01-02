@@ -28,12 +28,12 @@ export function nativeScriptModel(
 ) {
   if (method !== 'axLLM') return snapshot.profile?.models.main;
   if (mode === 'memory')
-    return profileAuxiliaryModelUnavailable(snapshot.profile)
+    return profileAuxiliaryModelUnavailable(snapshot.profile, 'context')
       ? undefined
-      : profileAuxiliaryModel(snapshot.profile);
+      : profileAuxiliaryModel(snapshot.profile, 'context');
   if (mode === 'translate') return snapshot.profile?.models.translation;
-  if (profileAuxiliaryModelUnavailable(snapshot.profile)) return undefined;
-  return profileAuxiliaryModel(snapshot.profile) ?? snapshot.profile?.models.main;
+  if (profileAuxiliaryModelUnavailable(snapshot.profile, 'script')) return undefined;
+  return profileAuxiliaryModel(snapshot.profile, 'script') ?? snapshot.profile?.models.main;
 }
 export function validateNativeScriptAttempt(snapshot: RunSnapshot, wire: WireRecord): void {
   const attribution = wire.nativeScript;

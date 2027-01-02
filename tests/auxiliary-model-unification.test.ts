@@ -10,12 +10,15 @@ import {
   saveChatGenerationDefaults,
 } from '../server/chat/chat-generation-defaults.js';
 import { ChatTitleService } from '../server/chat/chat-title.js';
+import { applyHelperSettingsUpdate } from '../server/helper/helper-settings-tools.js';
 import {
   migrateLegacyAuxiliaryModelsOnce,
   modelWorkspace,
   promptWorkspace,
   updateModelWorkspace,
 } from '../server/library/prompt-workspace.js';
+import { nativeScriptModel } from '../server/risu/risu-native-host.js';
+import type { RunSnapshot } from '../core/types.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { createTestStore } from './fixtures/story.js';
 
@@ -243,5 +246,106 @@ describe('auxiliary model unification and autoTitle', () => {
         contextModel: auxSnap,
       })
     ).toBe(auxSnap);
+  });
+
+  test('legacy snapshots keep contextModel and scriptModel roles and unavailability flags isolated', () => {
+    const makeModelSnap = (id: string) => ({
+      id,
+      revision: 1,
+      title: id,
+      connectionId: `c-${id}`,
+      modelId: id,
+      maxOutputTokens: 1024,
+      temperature: null,
+      connection: {
+        id: `c-${id}`,
+        revision: 1,
+        title: id,
+        protocol: 'openai-chat-v1' as const,
+        endpoint: 'https://example.invalid',
+        enabled: true,
+        catalog: [],
+        catalogError: null,
+      },
+    });
+    const mainSnap = makeModelSnap('main');
+    const scriptSnap = makeModelSnap('script');
+    const contextSnap = makeModelSnap('context');
+
+    // Both legacy models set: context callers get contextModel, script callers get scriptModel
+    const bothProfile = {
+      models: { main: mainSnap },
+      scriptModel: scriptSnap,
+      contextModel: contextSnap,
+    };
+    expect(profileAuxiliaryModel(bothProfile, 'context')).toBe(contextSnap);
+    expect(profileAuxiliaryModel(bothProfile, 'script')).toBe(scriptSnap);
+    expect(
+      nativeScriptModel({ profile: bothProfile } as unknown as RunSnapshot, 'axLLM', 'memory')
+    ).toBe(contextSnap);
+    expect(
+      nativeScriptModel({ profile: bothProfile } as unknown as RunSnapshot, 'axLLM', 'otherAx')
+    ).toBe(scriptSnap);
+
+    // scriptModel set + contextModelUnavailable: otherAx still works, memory is blocked
+    const contextMissingProfile = {
+      models: { main: mainSnap },
+      scriptModel: scriptSnap,
+      contextModelUnavailable: true as const,
+    };
+    expect(profileAuxiliaryModelUnavailable(contextMissingProfile, 'script')).toBe(false);
+    expect(profileAuxiliaryModelUnavailable(contextMissingProfile, 'context')).toBe(true);
+    expect(
+      nativeScriptModel(
+        { profile: contextMissingProfile } as unknown as RunSnapshot,
+        'axLLM',
+        'otherAx'
+      )
+    ).toBe(scriptSnap);
+    expect(
+      nativeScriptModel(
+        { profile: contextMissingProfile } as unknown as RunSnapshot,
+        'axLLM',
+        'memory'
+      )
+    ).toBeUndefined();
+
+    // contextModel set + scriptModelUnavailable: memory still works, otherAx is blocked
+    const scriptMissingProfile = {
+      models: { main: mainSnap },
+      contextModel: contextSnap,
+      scriptModelUnavailable: true as const,
+    };
+    expect(profileAuxiliaryModelUnavailable(scriptMissingProfile, 'context')).toBe(false);
+    expect(profileAuxiliaryModelUnavailable(scriptMissingProfile, 'script')).toBe(true);
+    expect(
+      nativeScriptModel(
+        { profile: scriptMissingProfile } as unknown as RunSnapshot,
+        'axLLM',
+        'memory'
+      )
+    ).toBe(contextSnap);
+    expect(
+      nativeScriptModel(
+        { profile: scriptMissingProfile } as unknown as RunSnapshot,
+        'axLLM',
+        'otherAx'
+      )
+    ).toBeUndefined();
+  });
+
+  test('MCP batch settings update coalesces conflicting legacy auxiliary aliases by priority', () => {
+    const store = createTestStore();
+    const ctxModel = createModel(store, 'Context', 'ctx-1');
+    const rev = promptWorkspace(store).revision;
+
+    applyHelperSettingsUpdate(store, {
+      updates: [
+        { setting: 'global.contextModel', expectedRevision: rev, value: ctxModel.id },
+        { setting: 'global.titleModel', expectedRevision: rev, value: null },
+      ],
+    });
+
+    expect(modelWorkspace(store).auxiliaryModel).toEqual({ id: ctxModel.id });
   });
 });

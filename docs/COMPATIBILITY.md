@@ -46,7 +46,7 @@ Uimori는 개인 창작자가 한 번 만든 원고, 서사 그래프, 네이티
   - 새 수동 이미지 업로드 폼을 종료하고, 수동 등록 이미지가 1개 이상 있는 채팅에서만 기존 항목 확인·수정·삭제를 제공해요. 삽화 컷의 참고 이미지 승격(`reuseIllustration`)은 내부 저장소로 계속 동작해요.
 - **선택 문장 AI 수정 (`selectionRevisionModel`, `POST /api/sources/:sourceId/selection-revision`, MCP `global.selectionRevisionModel`)**:
   - 읽기 화면의 AI 다듬기 UI와 신규 역할 선택 UI를 종료했어요(기존에 지정된 작업실에서는 역할별 모델 화면에서 해제 가능). 부분 편집은 읽기 화면의 **직접 고치기**나 인앱 도우미를 사용해 주세요.
-- **전송 전 입력 번역 (`InputTranslation`, `POST /api/chats/:chatId/input-translation`)**:
+- **전송 전 입력 번역 (`POST /api/chats/:chatId/input-translation`, `useInputTranslation`)**:
   - 입력창의 입력 번역 UI를 종료했어요(`1.x` HTTP API 호환만 유지). 저장된 사용자 요청 복사는 계속 유지해요.
 - **레거시 Risu 빈 자료 직접 생성 UI 및 에셋 지침 세부 제외 (`새 Risu 봇`, `excludedAssetGuidanceIds`, `GET /api/chats/:chatId/asset-guidance-targets`)**:
   - 서재의 빈 `새 Risu 봇` 생성 메뉴와 `excludedAssetGuidanceIds` 신규 선택 UI를 종료했어요(기존 제외 설정이 있는 채팅에서는 확인·해제 가능). Risu `.charx`/PNG/JSON/프리셋 가져오기·실행·편집·내보내기와 온보딩 가이드는 그대로 유지해요.
@@ -57,7 +57,7 @@ Uimori는 개인 창작자가 한 번 만든 원고, 서사 그래프, 네이티
 
 - **분리된 경량 보조 모델 슬롯 별칭 (`titleModel` · `contextModel` · `scriptModel`, MCP `global.titleModel` · `global.contextModel` · `global.scriptModel`, 스냅샷 `profile.contextModel` · `profile.scriptModel`)**:
   - 기존 세 역할은 단일 **보조 모델**(`auxiliaryModel`, `global.auxiliaryModel`)으로 통합되었고, 채팅 제목 자동 생성 여부는 `newChat.autoTitle` 토글로 분리됐어요.
-  - `1.x`에서는 시작 시 자동 이관(`scriptModel ?? contextModel ?? titleModel → auxiliaryModel`; 기존에 `titleModel`만 비어 있던 작업실은 `autoTitle: false`로 보존)과 구 API·MCP·스냅샷 필드 읽기 호환을 유지하며, `v2.0`에서 구 별칭을 제거할 예정이에요.
+  - `1.x`에서는 시작 시 자동 이관(`scriptModel ?? contextModel ?? titleModel → auxiliaryModel`; 기존에 `titleModel`만 비어 있던 작업실은 `autoTitle: false`로 보존)과 구 API·MCP 쓰기 별칭 및 기존 실행 스냅샷 읽기 호환을 유지하며, `v2.0`에서 구 별칭을 제거할 예정이에요.
 - **`jobs.kind = 'status' | 'image'` 과거 작업 행 읽기 분기 및 은퇴 사용량 종류 (`server/db/schema-ddl.ts`, `packages/contracts/src/domains/personal-workspace/usage-kinds.ts`)**:
   - `1.x`에서는 이전 버전 DB에 남아 있는 `status`·`image` 작업 행의 스키마 제약과 1세대 은퇴 사용량 종류(`'story-guide'`, `'advisor'`, `'helper'`, `'helper-artifact'`, `'status'` / `'legacy-status'`)를 무손실로 유지·집계해요.
 - **`provider_batches` 과거 배치 프로토콜 제약 (`google-gemini-v1`, `openai-chat-v1`)**:
