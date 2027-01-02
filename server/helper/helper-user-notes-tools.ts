@@ -6,7 +6,6 @@ export function readHelperUserNotes(store: Store, chatId: string, value: unknown
   const args = record(value);
   fields(args, ['atSourceId']);
   const chat = store.chat(chatId);
-  const notesRevision = store.userNotes.revision(chatId);
   let notesHeadRevision: string | null = chat.headRevision;
   if (args.atSourceId !== undefined) {
     if (args.atSourceId === null) {
@@ -29,10 +28,13 @@ export function readHelperUserNotes(store: Store, chatId: string, value: unknown
       notesHeadRevision = sid;
     }
   }
+  const target = args.atSourceId !== undefined ? { atSourceId: notesHeadRevision } : {};
+  if (notesHeadRevision === chat.headRevision)
+    return { headRevision: chat.headRevision, ...target, ...store.userNotes.detail(chatId) };
   return {
     headRevision: chat.headRevision,
-    notesRevision,
-    ...(args.atSourceId !== undefined ? { atSourceId: notesHeadRevision } : {}),
+    notesRevision: store.userNotes.revision(chatId),
+    ...target,
     notes: store.userNotes.branchEntries(
       {
         chatId,

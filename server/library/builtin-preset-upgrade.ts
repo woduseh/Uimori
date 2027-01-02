@@ -154,7 +154,7 @@ export function upgradeUnmodifiedBuiltinHermeneiaPresets(store: Store): void {
       );
       for (const row of chatOptionRows) {
         try {
-          const parsed = JSON.parse(row.body) as {
+          const { definitions: _definitions, ...parsed } = JSON.parse(row.body) as {
             binding?: { owner?: string; definitionHash?: string } | null;
             values?: Record<string, PromptValue>;
             definitions?: PromptControl[];
@@ -169,7 +169,6 @@ export function upgradeUnmodifiedBuiltinHermeneiaPresets(store: Store): void {
                 owner: `preset:${presetId}`,
                 definitionHash: newDefinitionHash,
               },
-              definitions: newControls,
             }),
             row.chatId
           );

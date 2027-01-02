@@ -172,7 +172,10 @@ test('RISUKINDUI02 failed kind changes preserve review and uncertain saves keep 
 }) => {
   const title = `RISUKINDUI02 ${Date.now()}`;
   let rejectKind = false;
+  const kindChanges: object[] = [];
   await page.route('**/api/risu-imports/prepare', async (route) => {
+    const payload = route.request().postDataJSON();
+    if (payload.kind) kindChanges.push(payload);
     if (rejectKind)
       await route.fulfill({ status: 400, json: { error: 'Synthetic conversion failure' } });
     else await route.continue();
@@ -238,6 +241,14 @@ test('RISUKINDUI02 failed kind changes preserve review and uncertain saves keep 
   expect(submissions).toHaveLength(2);
   expect(submissions[1]).toEqual(submissions[0]);
   expect(submissions[0]).toMatchObject({ kind: 'bot' });
+  expect(submissions[0].preparedId).toBeTruthy();
+  expect(submissions[0]).not.toHaveProperty('source');
+  expect(kindChanges).toEqual(
+    ['module', 'module', 'bot'].map((kind) => ({
+      kind,
+      preparedId: submissions[0].preparedId,
+    }))
+  );
   expect(submissions[0]).not.toHaveProperty('memoryIds');
   expect(saved?.chat).toBeTruthy();
   const chats = (await (await request.get('/api/chats')).json()) as { id: string }[];
@@ -523,8 +534,18 @@ test('RISUBUNDLEUI01 imports a multi-file Risu bot+module+preset set into a wire
   await expect(batchList).not.toContainText('새 채팅에 연결');
   await createChat.check();
 
+  const registrations: RisuImportApply[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/risu-imports/apply'))
+      registrations.push(request.postDataJSON());
+  });
   await dialog.getByRole('button', { name: '세트 가져오고 새 채팅 열기', exact: true }).click();
   await expect(dialog).not.toBeVisible();
+  expect(registrations).toHaveLength(5);
+  for (const payload of registrations) {
+    expect(payload.preparedId).toBeTruthy();
+    expect(payload).not.toHaveProperty('source');
+  }
   await expect(page.getByText('A synthetic opening.')).toBeVisible();
 
   const lib = (await (await request.get('/api/library')).json()) as {

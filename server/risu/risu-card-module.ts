@@ -2,7 +2,7 @@ import {
   RISU_IMPORT_MAX_ASSETS,
   RISU_IMPORT_MAX_ENTRY_BYTES,
   RISU_IMPORT_MAX_JSON_BYTES,
-  risuImportExpandedLimit,
+  RISU_IMPORT_MAX_EXPANDED_BYTES,
 } from '../../core/risu-import.js';
 import { decodeRPack } from './compat/rpack.js';
 import { record } from '../request-validation.js';
@@ -20,7 +20,7 @@ export function readCardModule(size: number, read: CardRangeReader) {
     const length = read(cursor, 4).readUInt32LE(0);
     cursor += 4;
     expanded += length;
-    if (length > limit || cursor + length > size || expanded > risuImportExpandedLimit(size))
+    if (length > limit || cursor + length > size || expanded > RISU_IMPORT_MAX_EXPANDED_BYTES)
       return invalidCard();
     const offset = cursor;
     cursor += length;

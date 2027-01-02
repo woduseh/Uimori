@@ -12,11 +12,7 @@ import {
   stripDeprecatedRisuModuleFields,
   stripDeprecatedRisuPresetFields,
 } from '../../core/risu-deprecated-fields.js';
-import {
-  RISU_IMPORT_MAX_ASSETS,
-  RISU_IMPORT_MAX_UPLOAD_BYTES,
-  risuImportExpandedLimit,
-} from '../../core/risu-import.js';
+import { RISU_IMPORT_MAX_ASSETS, RISU_IMPORT_MAX_EXPANDED_BYTES } from '../../core/risu-import.js';
 import type { ProductStore } from '../library/product-store.js';
 import type { Store } from '../store.js';
 import { readImage } from '../illustration/image-storage.js';
@@ -95,7 +91,7 @@ export function exportRisuContent(product: ProductStore, content: Content): Risu
       )
         return failAsset();
       const bytes = blob.bytes;
-      exportLimit((total += bytes.length), risuImportExpandedLimit(RISU_IMPORT_MAX_UPLOAD_BYTES));
+      exportLimit((total += bytes.length), RISU_IMPORT_MAX_EXPANDED_BYTES);
       blobs.set(image.blobHash, bytes);
     }
     return { image, bytes: blobs.get(image.blobHash)! };

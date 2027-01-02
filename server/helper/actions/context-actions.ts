@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { z } from 'zod/v4';
 import { WORK_STATE_MAX_MUTATIONS_PER_BATCH } from '../../../core/work-state-actions.js';
 import {
@@ -179,10 +178,10 @@ export const contextNotesTool: MultiActionToolDef<
         mcp: 'full',
         chatScoped: true,
       },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
         const noteBody = args.body !== undefined ? record(args.body) : omitChatAndAction(args);
-        const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
+        const saved = ctx.runMutation(() =>
           ctx.store.userNotes.write(targetChat, {
             author: ctx.mode === 'acp' ? '도우미' : 'MCP 에이전트',
             ...noteBody,
@@ -204,12 +203,11 @@ export const contextNotesTool: MultiActionToolDef<
     },
     variables_update: {
       effects: { readOnly: false, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
-        const receiptId = `${ctx.mode}:${randomUUID()}`;
         const raw = omitChatAndAction(args);
         const { set, unset, expectedRevision, expectedSourceHash, ...rest } = raw;
-        const result = ctx.runMutation('context_notes', rawArgs, targetChat, () => {
+        const result = ctx.runMutation(() => {
           const currentView = chatVariableView(ctx.store, targetChat);
           const normalized: Record<string, unknown> = {
             ...rest,
@@ -220,7 +218,7 @@ export const contextNotesTool: MultiActionToolDef<
             ...(set !== undefined ? { set } : {}),
             ...(unset !== undefined ? { unset } : {}),
           };
-          return updateHelperChatVariables(ctx.store, receiptId, targetChat, normalized);
+          return updateHelperChatVariables(ctx.store, targetChat, normalized);
         });
         if (result.changed) ctx.effects.chatChanged(targetChat);
         return result;
@@ -291,7 +289,7 @@ export const contextNotesTool: MultiActionToolDef<
         deletes: (args) => args.ledgerOp === 'delete',
         confirm: (args) => (args.ledgerOp === 'delete' ? 'delete' : false),
       },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
         const ledgerOp = args.ledgerOp ?? 'append';
         if (ledgerOp === 'delete') {
@@ -302,7 +300,7 @@ export const contextNotesTool: MultiActionToolDef<
               'eventId is required for ledger_write delete.'
             );
           }
-          const result = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
+          const result = ctx.runMutation(() =>
             ctx.store.narrativeLedger.deleteEvent(targetChat, args.eventId!)
           );
           ctx.effects.chatChanged(targetChat);
@@ -323,7 +321,7 @@ export const contextNotesTool: MultiActionToolDef<
               'At least one of op, status, or payload is required for ledger_write update.'
             );
           }
-          const result = ctx.runMutation('context_notes', rawArgs, targetChat, () => ({
+          const result = ctx.runMutation(() => ({
             event: ctx.store.narrativeLedger.updateEvent(targetChat, args.eventId!, {
               ...(args.op !== undefined ? { op: args.op } : {}),
               ...(args.status !== undefined ? { status: args.status } : {}),
@@ -353,7 +351,7 @@ export const contextNotesTool: MultiActionToolDef<
           );
         }
         const kind = args.kind as NarrativeLedgerKind;
-        const result = ctx.runMutation('context_notes', rawArgs, targetChat, () => ({
+        const result = ctx.runMutation(() => ({
           event: ctx.store.narrativeLedger.appendEvent(targetChat, {
             ...(args.sourceId !== undefined ? { sourceId: args.sourceId } : {}),
             kind,
@@ -373,7 +371,7 @@ export const contextNotesTool: MultiActionToolDef<
     },
     writeback_undo: {
       effects: { readOnly: false, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
         if (args.sourceId === null) {
           throw new HelperToolError(
@@ -382,7 +380,7 @@ export const contextNotesTool: MultiActionToolDef<
             'sourceId for writeback_undo must be a scene ID or omitted (defaults to headRevision).'
           );
         }
-        const result = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
+        const result = ctx.runMutation(() =>
           undoWriterWriteback(ctx.store, targetChat, {
             ...(typeof args.sourceId === 'string' ? { sourceId: args.sourceId } : {}),
           })
@@ -393,7 +391,7 @@ export const contextNotesTool: MultiActionToolDef<
     },
     frame_update: {
       effects: { readOnly: false, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
         if (args.defaults === undefined && args.direction === undefined) {
           throw new HelperToolError(
@@ -402,7 +400,7 @@ export const contextNotesTool: MultiActionToolDef<
             'At least one of defaults or direction is required for frame_update.'
           );
         }
-        const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
+        const saved = ctx.runMutation(() =>
           enrichTurnFrameWithPerspective(
             ctx.store,
             ctx.store.narrativeLedger.updateFrame(targetChat, {
@@ -457,7 +455,7 @@ export const contextNotesTool: MultiActionToolDef<
     },
     work_controls_update: {
       effects: { readOnly: false, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
         if (!args.values || typeof args.values !== 'object' || Array.isArray(args.values)) {
           throw new HelperToolError(
@@ -466,7 +464,7 @@ export const contextNotesTool: MultiActionToolDef<
             'values object is required for work_controls_update.'
           );
         }
-        const updated = ctx.runMutation('context_notes', rawArgs, targetChat, () => {
+        const updated = ctx.runMutation(() => {
           const current = readChatWorkControls(ctx.store, targetChat);
           const mergedValues = {
             ...current.values,
@@ -495,7 +493,7 @@ export const contextNotesTool: MultiActionToolDef<
     },
     work_state_apply: {
       effects: { readOnly: false, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
         if (!Array.isArray(args.operations) || args.operations.length === 0) {
           throw new HelperToolError(
@@ -530,7 +528,7 @@ export const contextNotesTool: MultiActionToolDef<
           const { op: _ignoredOp, ...rest } = rec;
           return { ...rest, type: mappedType };
         });
-        const result = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
+        const result = ctx.runMutation(() =>
           applyChatWorkStateAction(ctx.store, {
             chatId: targetChat,
             ...(sourceId !== undefined ? { sourceId } : {}),

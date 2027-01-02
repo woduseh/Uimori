@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { z } from 'zod/v4';
 import { HelperToolError } from '../../app-errors.js';
 import { invokeChatOptions, readHelperOptions } from '../../chat/chat-options.js';
@@ -265,9 +264,9 @@ export const settingsManageTool: MultiActionToolDef<
     },
     update: {
       effects: { readOnly: false, mcp: 'full' },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const scopedChat = ctx.optionalChatId(args);
-        const result = ctx.runMutation('settings_manage', rawArgs, scopedChat, () =>
+        const result = ctx.runMutation(() =>
           applyHelperSettingsUpdate(ctx.store, omitChatAndAction(args), scopedChat)
         );
         emitSettingsUpdated(ctx, result);
@@ -282,17 +281,10 @@ export const settingsManageTool: MultiActionToolDef<
     /** @deprecated One-off option staging (`options_update`) is scheduled for removal in v2.0; use `options_fix`. */
     options_update: {
       effects: { readOnly: false, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const chatId = ctx.requireChatId(args);
-        const operationId = randomUUID();
-        const result = ctx.runMutation('settings_manage', rawArgs, chatId, () =>
-          invokeChatOptions(
-            ctx.store,
-            chatId,
-            'options.oneoff',
-            omitChatAndAction(args),
-            operationId
-          )
+        const result = ctx.runMutation(() =>
+          invokeChatOptions(ctx.store, chatId, 'options.oneoff', omitChatAndAction(args))
         );
         ctx.effects.chatChanged(chatId);
         return result;
@@ -300,11 +292,10 @@ export const settingsManageTool: MultiActionToolDef<
     },
     options_fix: {
       effects: { readOnly: false, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const chatId = ctx.requireChatId(args);
-        const operationId = randomUUID();
-        const result = ctx.runMutation('settings_manage', rawArgs, chatId, () =>
-          invokeChatOptions(ctx.store, chatId, 'options.fix', omitChatAndAction(args), operationId)
+        const result = ctx.runMutation(() =>
+          invokeChatOptions(ctx.store, chatId, 'options.fix', omitChatAndAction(args))
         );
         ctx.effects.chatChanged(chatId);
         return result;
@@ -316,42 +307,27 @@ export const settingsManageTool: MultiActionToolDef<
     },
     combination_save: {
       effects: { readOnly: false, mcp: 'full' },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const rest = omitAction(args);
-        const result = ctx.runMutation(
-          'settings_manage',
-          rawArgs,
-          undefined,
-          () => savePromptCombinationDirect(ctx.store, rest).result
-        );
+        const result = ctx.runMutation(() => savePromptCombinationDirect(ctx.store, rest).result);
         emitSettingsUpdated(ctx, result);
         return result;
       },
     },
     combination_update: {
       effects: { readOnly: false, mcp: 'full' },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const rest = omitAction(args);
-        const result = ctx.runMutation(
-          'settings_manage',
-          rawArgs,
-          undefined,
-          () => updatePromptCombinationDirect(ctx.store, rest).result
-        );
+        const result = ctx.runMutation(() => updatePromptCombinationDirect(ctx.store, rest).result);
         emitSettingsUpdated(ctx, result);
         return result;
       },
     },
     combination_apply: {
       effects: { readOnly: false, mcp: 'full' },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const rest = omitAction(args);
-        const result = ctx.runMutation(
-          'settings_manage',
-          rawArgs,
-          undefined,
-          () => applyPromptCombinationDirect(ctx.store, rest).result
-        );
+        const result = ctx.runMutation(() => applyPromptCombinationDirect(ctx.store, rest).result);
         emitSettingsUpdated(ctx, result);
         return result;
       },
@@ -363,14 +339,9 @@ export const settingsManageTool: MultiActionToolDef<
         deletes: true,
         mcp: 'full',
       },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const rest = omitAction(args);
-        const result = ctx.runMutation(
-          'settings_manage',
-          rawArgs,
-          undefined,
-          () => deletePromptCombination(ctx.store, rest).result
-        );
+        const result = ctx.runMutation(() => deletePromptCombination(ctx.store, rest).result);
         emitSettingsUpdated(ctx, result);
         return result;
       },
@@ -384,9 +355,9 @@ export const settingsManageTool: MultiActionToolDef<
     },
     model_register: {
       effects: { readOnly: false, mcp: 'full' },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         forbidModelChatId(args);
-        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
+        const result = ctx.runMutation(() =>
           applyWorkspaceModelLifecycle(ctx.store, 'register', omitChatAndAction(args))
         );
         emitSettingsUpdated(ctx, result);
@@ -402,9 +373,9 @@ export const settingsManageTool: MultiActionToolDef<
     },
     model_parameters_update: {
       effects: { readOnly: false, mcp: 'full' },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         forbidModelChatId(args);
-        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
+        const result = ctx.runMutation(() =>
           applyWorkspaceModelParametersUpdate(ctx.store, omitChatAndAction(args))
         );
         emitSettingsUpdated(ctx, result);
@@ -420,9 +391,9 @@ export const settingsManageTool: MultiActionToolDef<
     },
     model_pricing_update: {
       effects: { readOnly: false, mcp: 'full' },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         forbidModelChatId(args);
-        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
+        const result = ctx.runMutation(() =>
           applyWorkspaceModelPricingMutation(ctx.store, 'update', omitChatAndAction(args))
         );
         emitSettingsUpdated(ctx, result);
@@ -434,13 +405,13 @@ export const settingsManageTool: MultiActionToolDef<
         readOnly: (args) => args.dryRun === true,
         mcp: 'full',
       },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         forbidModelChatId(args);
         const body = omitChatAndAction(args);
         if (args.dryRun === true) {
           return applyWorkspaceModelPricingMutation(ctx.store, 'backfill', body);
         }
-        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
+        const result = ctx.runMutation(() =>
           applyWorkspaceModelPricingMutation(ctx.store, 'backfill', body)
         );
         emitSettingsUpdated(ctx, result);
@@ -454,12 +425,10 @@ export const settingsManageTool: MultiActionToolDef<
         deletes: true,
         mcp: 'full',
       },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         forbidModelChatId(args);
         const body = omitChatAndAction(args);
-        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
-          deleteWorkspaceModel(ctx.store, body)
-        );
+        const result = ctx.runMutation(() => deleteWorkspaceModel(ctx.store, body));
         emitSettingsUpdated(ctx, result);
         return result;
       },
@@ -473,7 +442,7 @@ export const settingsManageTool: MultiActionToolDef<
     },
     presentation_save: {
       effects: { readOnly: false, mcp: 'full' },
-      handler: async (args, ctx, rawArgs) => {
+      handler: async (args, ctx) => {
         const { action: _action, kind, ...presRest } = args;
         const isPalette = kind === 'palette';
         const isRemoteFontUrl = !isPalette && presRest.url !== undefined;
@@ -493,7 +462,7 @@ export const settingsManageTool: MultiActionToolDef<
           ? await prepareRegisterFont(ctx.store, presRest, ctx.signal)
           : undefined;
         ctx.signal.throwIfAborted();
-        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
+        const result = ctx.runMutation(() =>
           isPalette
             ? saveHelperPalette(ctx.store, presRest)
             : isRegisterFont
@@ -513,10 +482,10 @@ export const settingsManageTool: MultiActionToolDef<
         deletes: true,
         mcp: 'full',
       },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const { action: _action, kind, ...target } = args;
         const isPalette = kind === 'palette';
-        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
+        const result = ctx.runMutation(() =>
           isPalette ? deleteHelperPalette(ctx.store, target) : deleteHelperFont(ctx.store, target)
         );
         ctx.effects.emitEvent?.(isPalette ? 'theme.updated' : 'font.updated', {
@@ -527,20 +496,17 @@ export const settingsManageTool: MultiActionToolDef<
     },
     theme_select: {
       effects: { readOnly: false, mcp: 'full' },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const { action: _action, kind: _kind, ...presRest } = args;
-        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
-          selectHelperTheme(ctx.store, presRest)
-        );
+        const result = ctx.runMutation(() => selectHelperTheme(ctx.store, presRest));
         ctx.effects.emitEvent?.('theme.updated', { presentation: true });
         return result;
       },
     },
     illustration_preset_select: {
       effects: { readOnly: false, mcp: 'full' },
-      handler: (args, ctx, rawArgs) => {
-        const scopedChat = ctx.optionalChatId(args);
-        const result = ctx.runMutation('settings_manage', rawArgs, scopedChat, () =>
+      handler: (args, ctx) => {
+        const result = ctx.runMutation(() =>
           applyHelperIllustrationPresetSelect(ctx.store, omitChatAndAction(args))
         );
         ctx.effects.emitEvent?.('illustration-preset.updated');
@@ -550,13 +516,13 @@ export const settingsManageTool: MultiActionToolDef<
     },
     illustration_preset_preview: {
       effects: { readOnly: false, mcp: 'full' },
-      handler: async (args, ctx, rawArgs) => {
+      handler: async (args, ctx) => {
         const prepared = await prepareHelperIllustrationPresetPreview(ctx.store, omitAction(args), {
           activeChatId: ctx.mode === 'acp' ? ctx.activeChatId : undefined,
           signal: ctx.signal,
         });
         ctx.signal.throwIfAborted();
-        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
+        const result = ctx.runMutation(() =>
           commitHelperIllustrationPresetPreview(ctx.store, prepared)
         );
         ctx.effects.emitEvent?.('illustration-preset.updated');

@@ -217,7 +217,7 @@ export function LibraryContentEditor({
   onDuplicate: (content: Content) => void;
   onMove: (content: Content) => void;
   moving: boolean;
-  onCreated?: (content: Content, creationOrganizationRevision: number | null) => Promise<void>;
+  onCreated?: (content: Content) => Promise<void>;
   headerLeading?: ReactNode;
   headerTrailing?: ReactNode;
 }) {
@@ -440,7 +440,7 @@ export function LibraryContentEditor({
         if (result.created) {
           setPlacing(true);
           try {
-            await onCreated?.(item, result.creationOrganizationRevision ?? null);
+            await onCreated?.(item);
           } catch {
             setSaveWarnings((warnings) => [
               ...warnings,

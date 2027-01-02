@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Job, ReaderActivity, ReaderRun, Source } from '../../../core/types.js';
 import { SceneInspector } from '../reader/SceneInspector.js';
 import { runStatusLabels } from '../../lib/run-status-labels.js';
@@ -7,7 +7,6 @@ import type { Illustration } from '../../../core/illustration.js';
 import { illustrationProgress } from '../illustration/illustration-progress.js';
 import { TurnStatus } from './TurnStatus.js';
 import { asyncExecutionLabel } from '../providers/pricing-display.js';
-import { readOptionalStorage } from '../../lib/optional-storage.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 
 const active = (status: string) => ['queued', 'running'].includes(status);
@@ -30,7 +29,6 @@ type Props = {
   illustrations?: Illustration[];
   activities: ReaderActivity[];
   connected: boolean;
-  revision: number | string;
   refresh: () => Promise<void>;
   onError: (error: string | null) => void;
   onInspect?: (runId: string) => void;
@@ -50,7 +48,6 @@ function TurnActivityContent({
   illustrations: allIllustrations = [],
   activities,
   connected,
-  revision,
   refresh,
   onError,
   onInspect,
@@ -59,9 +56,6 @@ function TurnActivityContent({
   renderHeader,
 }: Props) {
   const storageKey = storageKeys.turnActivity(run.chatId, run.id);
-  const [open, setOpen] = useState(() => readOptionalStorage('session', storageKey) === 'open');
-  const visibleRevision = useRef(revision);
-  if (open) visibleRevision.current = revision;
   const [now, setNow] = useState(Date.now);
   const currentJobs = [
     ...new Map(
@@ -169,7 +163,6 @@ function TurnActivityContent({
       quiet={quiet}
       issue={hasIssue}
       storageKey={storageKey}
-      onOpenChange={setOpen}
       dataProps={{ 'data-testid': 'turn-activity', 'data-run-id': run.id }}
     >
       <SceneInspector
@@ -178,7 +171,6 @@ function TurnActivityContent({
         jobs={currentJobs}
         illustrations={illustrations}
         connected={connected}
-        revision={visibleRevision.current}
         refresh={refresh}
         onError={onError}
         onInspect={onInspect}

@@ -97,33 +97,25 @@ export class ChatOptionsStore {
     revision: number;
     binding: OptionBinding | null;
     values: OptionValues;
-    definitions: PromptControl[];
   } {
     const row = this.store
       .stmt('SELECT revision, body FROM chat_prompt_options WHERE chat_id=?')
       .get(chatId) as Row | undefined;
-    return row
-      ? { revision: Number(row.revision), ...JSON.parse(String(row.body)) }
-      : { revision: 0, binding: null, values: {}, definitions: [] };
+    if (!row) return { revision: 0, binding: null, values: {} };
+    const { binding, values } = JSON.parse(String(row.body));
+    return { revision: Number(row.revision), binding, values };
   }
   private bump(
     chatId: string,
-    replacement?: { binding: OptionBinding; values: OptionValues; definitions: PromptControl[] }
-  ): number {
-    const old = this.saved(chatId),
-      revision = old.revision + 1;
-    const body = replacement ?? {
-      binding: old.binding,
-      values: old.values,
-      definitions: old.definitions,
-    };
-    this.store.db
-      .prepare(
-        'INSERT INTO chat_prompt_options VALUES(?,?,?) ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,body=excluded.body'
+    replacement?: { binding: OptionBinding; values: OptionValues }
+  ): void {
+    const { binding, values } = replacement ?? this.saved(chatId);
+    this.store
+      .stmt(
+        'INSERT INTO chat_prompt_options VALUES(?,1,?) ON CONFLICT(chat_id) DO UPDATE SET revision=revision+1,body=excluded.body'
       )
-      .run(chatId, revision, json(body));
+      .run(chatId, json({ binding, values }));
     this.store.event(chatId, 'options.updated', chatId);
-    return revision;
   }
   private pending(chatId: string): PendingChatOptions[] {
     return (
@@ -169,30 +161,26 @@ export class ChatOptionsStore {
       conflicts,
     };
   }
-  private write<B extends ChatOptionsCancel>(
+  private write(
     chatId: string,
-    body: B,
-    _action: 'fixed' | 'oneoff' | 'cancel',
-    _requestId: string,
-    apply: (body: B, state: ChatOptionState) => void
+    { expectedRevision }: ChatOptionsCancel,
+    apply: (state: ChatOptionState) => void
   ): ChatOptionState {
-    const { expectedRevision: revision } = body;
     this.store.writableChat(chatId);
     return this.store.transaction(() => {
       const state = this.get(chatId);
-      if (revision !== undefined && state.revision !== revision)
+      if (expectedRevision !== undefined && state.revision !== expectedRevision)
         throw new AppError(409, 'CHAT_OPTIONS_CHANGED');
-      apply(body, state);
+      apply(state);
       return this.get(chatId);
     });
   }
-  fixed(chatId: string, command: ChatOptionsCommand, requestId: string): ChatOptionState {
-    return this.write(chatId, command, 'fixed', requestId, (body, state) => {
-      this.assertBinding(body.binding, state);
+  fixed(chatId: string, command: ChatOptionsCommand): ChatOptionState {
+    return this.write(chatId, command, (state) => {
+      this.assertBinding(command.binding, state);
       this.bump(chatId, {
         binding: state.binding,
-        values: valuesFor(state.controls ?? state.program, body.values),
-        definitions: state.controls ?? promptControls(state.program),
+        values: valuesFor(state.controls ?? state.program, command.values),
       });
     });
   }
@@ -200,10 +188,10 @@ export class ChatOptionsStore {
     if (!isDeepStrictEqual(binding, state.binding)) throw new AppError(409, 'REVISION_CONFLICT');
   }
   /** @deprecated One-off option staging (`chat_option_pending`) is scheduled for removal in v2.0. */
-  stage(chatId: string, command: ChatOptionsCommand, requestId: string): ChatOptionState {
-    return this.write(chatId, command, 'oneoff', requestId, (body, state) => {
-      this.assertBinding(body.binding, state);
-      const values = valuesFor(state.controls ?? state.program, body.values);
+  stage(chatId: string, command: ChatOptionsCommand): ChatOptionState {
+    return this.write(chatId, command, (state) => {
+      this.assertBinding(command.binding, state);
+      const values = valuesFor(state.controls ?? state.program, command.values);
       if (!Object.keys(values).length) throw new AppError(400, 'CHAT_OPTIONS_EMPTY');
       this.store.db.prepare('DELETE FROM chat_option_pending WHERE chat_id=?').run(chatId);
       const pending: PendingChatOptions = {
@@ -221,13 +209,8 @@ export class ChatOptionsStore {
   }
 
   /** @deprecated One-off option staging (`chat_option_pending`) is scheduled for removal in v2.0. */
-  cancel(
-    chatId: string,
-    pendingId: string,
-    command: ChatOptionsCancel,
-    requestId: string
-  ): ChatOptionState {
-    return this.write(chatId, { ...command, pendingId }, 'cancel', requestId, (_body, state) => {
+  cancel(chatId: string, pendingId: string, command: ChatOptionsCancel): ChatOptionState {
+    return this.write(chatId, command, (state) => {
       const pending = state.pending.find((item) => item.id === pendingId);
       if (!pending) throw new AppError(409, 'REVISION_CONFLICT');
       this.store.db.prepare('DELETE FROM chat_option_pending WHERE id=?').run(pendingId);
@@ -298,7 +281,7 @@ const helperOptionInputs = {
     set: optionValues.optional(),
     unset: z.array(z.string()).optional(),
   }),
-  command: saveFixedOptionsInput.omit({ chatId: true }),
+  command: saveFixedOptionsInput.omit({ chatId: true, operationId: true }),
 };
 
 export function readHelperOptions(store: Store, chatId: string, args: unknown) {
@@ -310,12 +293,10 @@ export function invokeChatOptions(
   store: Store,
   chatId: string,
   name: string,
-  value: unknown,
-  operationId: string
+  value: unknown
 ): unknown {
   const service = new ChatOptionsStore(store);
   const args = value === undefined ? {} : value;
-  const requestId = `mcp:${operationId}`;
   if (name === 'options.read') return readHelperOptions(store, chatId, args);
   const rawRecord =
     args && typeof args === 'object' && !Array.isArray(args)
@@ -333,8 +314,7 @@ export function invokeChatOptions(
   };
   if (name === 'options.oneoff') {
     const input = parseInput(helperOptionInputs.stage, withDefaults(args));
-    const command = parseInput(helperOptionInputs.command, { ...input, operationId });
-    return helperOptionState(service.stage(chatId, command, requestId));
+    return helperOptionState(service.stage(chatId, input));
   }
   if (name !== 'options.fix') throw new HttpError(400, 'Unknown option tool');
   const { set, unset, ...saved } = parseInput(helperOptionInputs.fix, withDefaults(args));
@@ -363,8 +343,8 @@ export function invokeChatOptions(
     values = { ...current.fixedValues, ...set };
     for (const id of unset ?? []) delete values[id];
   }
-  const command = parseInput(helperOptionInputs.command, { ...saved, values, operationId });
-  const state = service.fixed(chatId, command, requestId);
+  const command = parseInput(helperOptionInputs.command, { ...saved, values });
+  const state = service.fixed(chatId, command);
   return helperOptionState(state);
 }
 
@@ -372,7 +352,6 @@ export function chatOptionRoutes(app: FastifyInstance, store: Store): void {
   const service = new ChatOptionsStore(store);
   const endpoints = chatSettingsEndpoints,
     operations = chatSettingsOperations;
-  const requestId = (operationId: string) => `ui:${operationId}`;
   registerEndpoint(app, endpoints.readOptions, operations.readOptions, ({ chatId }) =>
     service.get(chatId)
   );
@@ -380,16 +359,19 @@ export function chatOptionRoutes(app: FastifyInstance, store: Store): void {
     app,
     endpoints.saveFixedOptions,
     operations.saveFixedOptions,
-    ({ chatId, ...command }) => service.fixed(chatId, command, requestId(command.operationId))
+    ({ chatId, operationId: _, ...command }) => service.fixed(chatId, command)
   );
-  registerEndpoint(app, endpoints.stageOptions, operations.stageOptions, ({ chatId, ...command }) =>
-    service.stage(chatId, command, requestId(command.operationId))
+  registerEndpoint(
+    app,
+    endpoints.stageOptions,
+    operations.stageOptions,
+    ({ chatId, operationId: _, ...command }) => service.stage(chatId, command)
   );
   registerEndpoint(
     app,
     endpoints.cancelStagedOptions,
     operations.cancelStagedOptions,
-    ({ chatId, pendingId, ...command }) =>
-      service.cancel(chatId, pendingId, command, requestId(command.operationId))
+    ({ chatId, pendingId, operationId: _, ...command }) =>
+      service.cancel(chatId, pendingId, command)
   );
 }

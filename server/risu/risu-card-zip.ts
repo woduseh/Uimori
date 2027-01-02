@@ -2,7 +2,7 @@ import { crc32, inflateRawSync } from 'node:zlib';
 import {
   RISU_IMPORT_MAX_ENTRY_BYTES,
   RISU_IMPORT_MAX_ZIP_MEMBERS,
-  risuImportExpandedLimit,
+  RISU_IMPORT_MAX_EXPANDED_BYTES,
 } from '../../core/risu-import.js';
 
 import { AppError } from '../app-errors.js';
@@ -55,7 +55,7 @@ export function readCardZip(fileSize: number, read: CardRangeReader): Map<string
       next > tailStart + end ||
       length > RISU_IMPORT_MAX_ENTRY_BYTES ||
       size > RISU_IMPORT_MAX_ENTRY_BYTES ||
-      expanded > risuImportExpandedLimit(fileSize) ||
+      expanded > RISU_IMPORT_MAX_EXPANDED_BYTES ||
       flags & 0x41 ||
       ![0, 8].includes(method) ||
       header.readUInt16LE(34) !== 0 ||

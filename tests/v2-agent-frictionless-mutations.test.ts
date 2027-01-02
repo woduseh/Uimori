@@ -41,13 +41,7 @@ function makeCtx(store: Store, activeChatId?: string): AgentActionContext {
       return id;
     },
     optionalChatId: (args: { chatId?: string }) => args.chatId ?? activeChatId,
-    replayResult: () => undefined,
-    runMutation: (
-      _tool: string,
-      _raw: Record<string, unknown>,
-      _chatId: string | undefined,
-      fn: () => unknown
-    ) => fn(),
+    runMutation: (apply: () => unknown) => apply(),
     effects: {
       chatChanged: () => {},
       chatDeleted: () => {},
@@ -65,11 +59,7 @@ async function invokeMulti(
     actions: Record<
       string,
       {
-        handler: (
-          args: never,
-          ctx: AgentActionContext,
-          raw: Record<string, unknown>
-        ) => unknown | Promise<unknown>;
+        handler: (args: never, ctx: AgentActionContext) => unknown | Promise<unknown>;
       }
     >;
   },
@@ -78,7 +68,7 @@ async function invokeMulti(
 ) {
   const parsed = tool.schema.parse(rawArgs);
   const action = String(parsed.action);
-  return await tool.actions[action]!.handler(parsed as never, ctx, rawArgs);
+  return await tool.actions[action]!.handler(parsed as never, ctx);
 }
 
 afterEach(async () => {

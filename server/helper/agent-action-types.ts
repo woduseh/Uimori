@@ -73,12 +73,7 @@ type BaseActionContext = {
   requireChatId: (args: { chatId?: string }) => string;
   optionalChatId: (args: { chatId?: string }) => string | undefined;
   deliverImage: (read: HelperImageRead) => unknown;
-  runMutation: <T>(
-    toolName: string,
-    rawArgs: Record<string, unknown>,
-    chatId: string | undefined,
-    apply: () => SynchronousResult<T>
-  ) => SynchronousResult<T>;
+  runMutation: <T>(apply: () => SynchronousResult<T>) => SynchronousResult<T>;
 };
 
 export type McpActionContext = BaseActionContext & {
@@ -98,8 +93,7 @@ export type AgentActionContext = McpActionContext | AcpActionContext;
 
 export type ActionHandler<Args = Record<string, unknown>> = (
   args: Args,
-  ctx: AgentActionContext,
-  rawArgs: Record<string, unknown>
+  ctx: AgentActionContext
 ) => unknown | Promise<unknown>;
 
 export type AgentActionDef<Args = Record<string, unknown>> = {

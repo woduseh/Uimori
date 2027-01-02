@@ -1192,7 +1192,6 @@ describe('client response stream store connection states and recovery', () => {
           },
         ],
         connected: false,
-        revision: 1,
         refresh: async () => {},
         onError: () => {},
       })

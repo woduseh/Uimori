@@ -316,19 +316,14 @@ describe('v0.61 PR 3 — Declarative Native Preset Controls, Option Bridge & Zon
     const chat = store.createChat('옵션 연동 채팅', { botId: work.id });
     const initialState = chatOptions.get(chat.id);
     expect(initialState.controls?.length).toBe(expectedControlCount);
-    chatOptions.fixed(
-      chat.id,
-      {
-        operationId: 'op-fix-1',
-        expectedRevision: initialState.revision,
-        binding: initialState.binding,
-        values: {
-          language: 'en',
-          genres: JSON.stringify(['noir_crime', 'cyberpunk']),
-        },
+    chatOptions.fixed(chat.id, {
+      expectedRevision: initialState.revision,
+      binding: initialState.binding,
+      values: {
+        language: 'en',
+        genres: JSON.stringify(['noir_crime', 'cyberpunk']),
       },
-      'req-fix-1'
-    );
+    });
     const afterFix = chatOptions.get(chat.id);
     expect(afterFix.fixedValues.language).toBe('en');
     // Canonical order matches PHEME_GENRE_SPECS order (cyberpunk precedes noir_crime)
@@ -381,19 +376,13 @@ describe('v0.61 PR 3 — Declarative Native Preset Controls, Option Bridge & Zon
     const chat = store.createChat('캐시 불변 채팅', { botId: work.id });
 
     const chatOptions = new ChatOptionsStore(store);
-    let fixSeq = 0;
     const compileWith = (overrides: Record<string, string | boolean>) => {
       const state = chatOptions.get(chat.id);
-      chatOptions.fixed(
-        chat.id,
-        {
-          operationId: `op-cache-${++fixSeq}`,
-          expectedRevision: state.revision,
-          binding: state.binding,
-          values: overrides,
-        },
-        `req-cache-${fixSeq}`
-      );
+      chatOptions.fixed(chat.id, {
+        expectedRevision: state.revision,
+        binding: state.binding,
+        values: overrides,
+      });
       const profile = store.profiles.snapshot(chat.id, 'main', null);
       const snapshot = store.transaction(() =>
         freezeReservationSnapshot(

@@ -116,15 +116,6 @@ const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
 
   const onCheckRequest = isPendingEdited ? onCheckPendingRequest : undefined;
 
-  const sceneRevision = useMemo(() => {
-    const jobStamp = jobs.map((job) => `${job.id}:${job.status}:${job.revision ?? 0}`).join(',');
-    const illusStamp = illustrations
-      .map((item) => `${item.id}:${item.status}:${item.updatedAt}`)
-      .join(',');
-    const activityStamp = activities.map((item) => `${item.id}:${item.status}`).join(',');
-    return `${run?.status ?? ''}:${run?.phase ?? ''}:${source.editRevision ?? 0}:${jobStamp}:${illusStamp}:${activityStamp}`;
-  }, [run?.status, run?.phase, source.editRevision, jobs, illustrations, activities]);
-
   const activity = useMemo(
     () =>
       run
@@ -139,25 +130,13 @@ const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
               illustrations={illustrations}
               activities={activities}
               connected={connected}
-              revision={sceneRevision}
               refresh={onRefresh}
               onError={onError}
               onInspect={onInspect}
             />
           )
         : undefined,
-    [
-      run,
-      source,
-      jobs,
-      illustrations,
-      activities,
-      connected,
-      sceneRevision,
-      onRefresh,
-      onError,
-      onInspect,
-    ]
+    [run, source, jobs, illustrations, activities, connected, onRefresh, onError, onInspect]
   );
 
   return (
@@ -253,7 +232,6 @@ function PendingReaderTurn({
           jobs={[]}
           activities={detail.reader.activity ?? []}
           connected={story.connected}
-          revision={detail.reader.cursor}
           refresh={() => story.refresh(story.selected)}
           onError={story.setError}
           onInspect={actions.inspectRun}

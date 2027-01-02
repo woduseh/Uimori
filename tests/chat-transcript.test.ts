@@ -137,16 +137,11 @@ function pinFixedPrompt(store: Store, chatId: string) {
   });
   const options = new ChatOptionsStore(store);
   const state = options.get(chatId);
-  options.fixed(
-    chatId,
-    {
-      expectedRevision: state.revision,
-      binding: state.binding,
-      values: { tone: 'bold' },
-      operationId: 'fix-tone',
-    },
-    'pin-fixed-prompt'
-  );
+  options.fixed(chatId, {
+    expectedRevision: state.revision,
+    binding: state.binding,
+    values: { tone: 'bold' },
+  });
   return prompt;
 }
 const requests = (store: Store, chatId: string) =>
@@ -619,6 +614,14 @@ describe('chat transcript export and import', () => {
     expect(new ChatOptionsStore(store).get(fork.id, 'preserve').fixedValues).toEqual({
       tone: 'bold',
     });
+    expect(
+      JSON.parse(
+        String(
+          store.db.prepare('SELECT body FROM chat_prompt_options WHERE chat_id=?').get(fork.id)!
+            .body
+        )
+      )
+    ).not.toHaveProperty('definitions');
     expect(() => store.profiles.snapshot(fork.id)).toThrow('PINNED_PROMPT_UNAVAILABLE');
   });
 

@@ -21,7 +21,7 @@ export function chatVariableRoutes(
     app,
     chatSettingsEndpoints.writeVariables,
     chatSettingsOperations.writeVariables,
-    (input) => {
+    ({ idempotencyKey: _, ...input }) => {
       const { view, changed } = updateChatVariables(store, input, (id, saved) =>
         chatVariableView(store, id, saved)
       );

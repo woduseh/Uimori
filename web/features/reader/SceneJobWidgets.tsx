@@ -11,9 +11,7 @@ import { runStatusLabels } from '../../lib/run-status-labels.js';
 import { formatNumber } from '../../lib/format.js';
 import { useAction } from '../../lib/useAction.js';
 import { jobErrorDiagnostic } from '../story/job-error-diagnostics.js';
-import { LazyDiagnostics } from '../story/LazyDiagnostics.js';
 import { ProviderRejectionNotice } from '../providers/provider-rejection.js';
-import { endpointRecord, type RecordSource } from '../../lib/query-client.js';
 
 export const retryable = (status: string) =>
   ['failed', 'refused', 'cancelled', 'partial', 'interrupted', 'stale'].includes(status);
@@ -189,6 +187,7 @@ export function JobCard({
   hideText?: boolean;
 }) {
   const title = jobTitle(job);
+  const [showPayload, setShowPayload] = useState(false);
   return (
     <section
       className="job"
@@ -210,17 +209,10 @@ export function JobCard({
       )}
       {job.rejection && <ProviderRejectionNotice rejection={job.rejection} />}
       <JobActions job={job} refresh={refresh} onError={onError} />
-      <LazyDiagnostics<Job & { input?: unknown }>
-        source={
-          endpointRecord(readerEndpoints.readJob, { jobId: job.id }) as RecordSource<
-            Job & { input?: unknown }
-          >
-        }
-        revision={`${job.status}:${job.attempt}:${job.revision}`}
-        title={'보조 작업의 실제 입력과 도구'}
-      >
-        {(value) => <pre>{jobPayloadRecord(value)}</pre>}
-      </LazyDiagnostics>
+      <details className="inspector" onToggle={(event) => setShowPayload(event.currentTarget.open)}>
+        <summary>{'보조 작업의 실제 입력과 도구'}</summary>
+        {showPayload && <pre>{jobPayloadRecord(job)}</pre>}
+      </details>
     </section>
   );
 }

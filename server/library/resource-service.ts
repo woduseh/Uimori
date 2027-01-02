@@ -213,23 +213,7 @@ export function saveResource(
         ]);
       }
     }
-    const organizationRevision =
-      !previous && (edit.kind === 'content' || edit.kind === 'prompt-preset')
-        ? (
-            store.db
-              .prepare('SELECT revision FROM library_organization_state WHERE id=1')
-              .get() as {
-              revision: number;
-            }
-          ).revision
-        : undefined;
-    return {
-      saved,
-      created: previous === null,
-      ...(organizationRevision === undefined
-        ? {}
-        : { creationOrganizationRevision: organizationRevision }),
-    };
+    return { saved, created: previous === null };
   });
 }
 

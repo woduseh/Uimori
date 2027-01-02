@@ -35,6 +35,7 @@ import {
   type ImportKindSelection,
   prepareBatchFiles,
   prepareUnifiedSingleFile,
+  risuImportReference,
   UNIFIED_IMPORT_ACCEPT,
 } from './risu-batch-import.js';
 import { importFindingMessage } from './risu-finding-messages.js';
@@ -263,8 +264,7 @@ export function RisuImport({
       setNotice(null);
       try {
         const nextPreview = (await callEndpoint(risuEndpoints.prepare, {
-          source,
-          ...(preview?.preparedId ? { preparedId: preview.preparedId } : {}),
+          ...risuImportReference(source, preview?.preparedId),
           ...(nextKind ? { kind: nextKind } : {}),
         })) as RisuImportPreview;
         setKind(nextKind);
@@ -285,8 +285,7 @@ export function RisuImport({
       setNotice(null);
       try {
         const nextPreview = (await callEndpoint(risuEndpoints.prepare, {
-          source: target.source,
-          ...(target.preview.preparedId ? { preparedId: target.preview.preparedId } : {}),
+          ...risuImportReference(target.source, target.preview.preparedId),
           kind: nextKind,
         })) as RisuImportPreview;
         setBatchItems((current) =>
@@ -351,8 +350,7 @@ export function RisuImport({
     if (!source || !preview || !ready || result) return;
     await action.run(async () => {
       const payload = submission.current ?? {
-        source,
-        ...(preview.preparedId ? { preparedId: preview.preparedId } : {}),
+        ...risuImportReference(source, preview.preparedId),
         ...(kind && kind !== 'preset' ? { kind } : {}),
         digest: preview.digest,
         allowPartial,

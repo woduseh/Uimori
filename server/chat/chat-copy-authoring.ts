@@ -25,5 +25,5 @@ export function restoreChatAuthoring(
   if (Object.keys(values).length)
     store.db
       .prepare('INSERT INTO chat_prompt_options VALUES(?,?,?)')
-      .run(chatId, 1, JSON.stringify({ binding: options.binding, definitions: controls, values }));
+      .run(chatId, 1, JSON.stringify({ binding: options.binding, values }));
 }

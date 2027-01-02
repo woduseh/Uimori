@@ -11,11 +11,15 @@ export const discardRisuInput = z.strictObject({
   uploadId: z.string().optional(),
 });
 
-export const prepareRisuInput = z.strictObject({
+const risuImportDraft = {
   source: z.unknown().optional(),
   kind: risuImportKind.optional(),
   preparedId: z.string().optional(),
-});
+};
+const hasRisuDraft = (input: { source?: unknown; preparedId?: string }) =>
+  input.source !== undefined || Boolean(input.preparedId);
+
+export const prepareRisuInput = z.strictObject(risuImportDraft).refine(hasRisuDraft);
 
 const risuImportPreviewOutput = z.looseObject({
   preparedId: z.string().optional(),
@@ -55,15 +59,15 @@ const risuImportPreviewOutput = z.looseObject({
   ),
 });
 
-export const applyRisuInput = z.strictObject({
-  idempotencyKey: nonBlank(100),
-  digest: nonBlank(100),
-  preparedId: z.string().optional(),
-  kind: risuImportKind.optional(),
-  source: z.unknown(),
-  createChat: z.boolean().optional(),
-  allowPartial: z.boolean(),
-});
+export const applyRisuInput = z
+  .strictObject({
+    ...risuImportDraft,
+    idempotencyKey: nonBlank(100),
+    digest: nonBlank(100),
+    createChat: z.boolean().optional(),
+    allowPartial: z.boolean(),
+  })
+  .refine(hasRisuDraft);
 
 export type ApplyRisuInput = z.output<typeof applyRisuInput>;
 

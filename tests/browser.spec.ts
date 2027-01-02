@@ -830,10 +830,18 @@ test('translation task history includes scenes without a writing run', async ({
   await expect(panel.getByTestId('run')).toHaveCount(0);
   const translations = panel.getByRole('region', { name: '번역 작업 기록' });
   await expect(translations).toContainText('번역 실패');
+  const jobReads: string[] = [];
+  page.on('request', (request) => {
+    if (/\/api\/jobs\/[^/]+$/.test(request.url())) jobReads.push(request.url());
+  });
   await translations.getByRole('button', { name: '자세히 보기' }).click();
   await expect(
     translations.getByRole('button', { name: '현재 설정으로 번역 다시 시도' })
   ).toBeVisible();
+  const job = translations.getByTestId('job-translation');
+  await job.getByText('보조 작업의 실제 입력과 도구').click();
+  await expect(job.locator('pre')).toContainText((await job.getAttribute('data-job-id')) as string);
+  expect(jobReads).toHaveLength(1);
   await translations.getByRole('button', { name: '원고 읽기' }).click();
   await expect(panel).toBeHidden();
 });

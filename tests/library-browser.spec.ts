@@ -378,6 +378,17 @@ test('LIBUI03 prompts have independent folders and unsaved edits survive a cance
   await expect(move).toBeHidden();
   await panel.getByLabel('프롬프트 검색', { exact: true }).fill('');
   await chooseFolder(panel, folder.title);
+  await panel.getByLabel(`${prefix} 메뉴`, { exact: true }).click();
+  const cloned = page.waitForResponse('**/api/resources/clone');
+  await panel.getByRole('button', { name: '복제', exact: true }).click();
+  const copy = await (await cloned).json();
+  expect(copy).not.toHaveProperty('creationOrganizationRevision');
+  await expect
+    .poll(
+      async () =>
+        (await organization(request)).items.find((item) => item.id === copy.saved.id)?.folderId
+    )
+    .toBe(folder.id);
   await panel.getByRole('button', { name: `${prefix} 프롬프트 편집`, exact: true }).click();
   await selectEditorSection(panel, '기본 옵션');
   await panel.getByLabel('프롬프트 이름', { exact: true }).fill(`${prefix} Unsaved`);

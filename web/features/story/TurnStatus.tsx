@@ -50,7 +50,6 @@ type Props = {
   quiet?: boolean;
   issue?: boolean;
   storageKey?: string;
-  onOpenChange?: (open: boolean) => void;
   children: ReactNode;
   dataProps?: Record<string, string>;
 };
@@ -65,7 +64,6 @@ export function TurnStatus({
   quiet = false,
   issue = tone === 'issue',
   storageKey,
-  onOpenChange,
   children,
   dataProps,
 }: Props) {
@@ -79,7 +77,6 @@ export function TurnStatus({
   const persist = (next: boolean) => {
     setOpen(next);
     if (next) setVisited(true);
-    onOpenChange?.(next);
     if (storageKey) writeOptionalStorage('session', storageKey, next ? 'open' : 'closed');
   };
   const head = (

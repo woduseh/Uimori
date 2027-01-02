@@ -20,6 +20,9 @@ import type { Store } from '../store.js';
 import { AppError } from '../app-errors.js';
 
 type Row = Record<string, any>;
+const notesHash = (notes: UserNote[]) =>
+  sourceHash(JSON.stringify(notes.toSorted((a, b) => a.id.localeCompare(b.id))));
+
 /**
  * @deprecated Scheduled for removal in v2.0. Retained in 1.x for existing chats, checkpoints, and `.chat.uimori` backups only.
  * Do not add new features on top of `chat_author_notes`; use `ChatProfile.authorNote` or `NarrativeLedgerStore` instead.
@@ -38,7 +41,7 @@ export class UserNotesStore {
       notes = this.entries(scope);
     return notes.length
       ? {
-          canonHash: this.canonHash(scope),
+          canonHash: notesHash(notes),
           notes,
         }
       : undefined;
@@ -48,10 +51,12 @@ export class UserNotesStore {
     return story ? { ...snapshot, story } : snapshot;
   }
   detail(chatId: string): UserNotesDetail {
-    const scope = this.scope(chatId, this.store.chat(chatId).headRevision);
+    const { headRevision } = this.store.chat(chatId);
+    const saved = this.storedNotes(chatId);
+    if (!saved.notes.length) return saved;
     return {
-      notes: this.entries(scope),
-      notesRevision: this.revision(chatId),
+      notes: this.entries(this.scope(chatId, headRevision), saved.notes),
+      notesRevision: saved.notesRevision,
     };
   }
   scope(chatId: string, headRevision: string | null): SourceScope {
@@ -77,16 +82,19 @@ export class UserNotesStore {
       )?.revision ?? 0
     );
   }
-  private storedNotes(chatId: string): UserNote[] {
-    const row = this.db
-      .prepare('SELECT notes FROM chat_author_notes WHERE chat_id=?')
+  private storedNotes(chatId: string): UserNotesDetail {
+    const row = this.store
+      .stmt('SELECT revision, notes FROM chat_author_notes WHERE chat_id=?')
       .get(chatId) as Row | undefined;
-    if (!row) return [];
+    if (!row) return { notes: [], notesRevision: 0 };
     const parsed = JSON.parse(String(row.notes));
-    return Array.isArray(parsed) ? (parsed as UserNote[]) : [];
+    return {
+      notes: Array.isArray(parsed) ? (parsed as UserNote[]) : [],
+      notesRevision: Number(row.revision),
+    };
   }
-  entries(scope: SourceScope): UserNote[] {
-    return visibleUserNotes(scope, this.storedNotes(scope.chatId)).filter((note) => !note.retired);
+  entries(scope: SourceScope, notes = this.storedNotes(scope.chatId).notes): UserNote[] {
+    return notes.length ? visibleUserNotes(scope, notes).filter((note) => !note.retired) : [];
   }
   branchEntries(scope: SourceScope, currentHead: string | null): UserNote[] {
     const target = scope.history.at(-1)?.revision ?? null;
@@ -102,7 +110,7 @@ export class UserNotesStore {
     }
     if (saved === undefined) return this.entries(scope);
     const notes: UserNote[] = saved ? JSON.parse(saved.notes) : [];
-    return visibleUserNotes(scope, notes).filter((note) => !note.retired);
+    return this.entries(scope, notes);
   }
 
   private inactiveAnchor(scope: SourceScope, noteId: string): string | undefined {
@@ -165,7 +173,7 @@ export class UserNotesStore {
     }
   }
   canonHash(scope: SourceScope): string {
-    return sourceHash(JSON.stringify(this.entries(scope).sort((a, b) => a.id.localeCompare(b.id))));
+    return notesHash(this.entries(scope));
   }
   write(chatId: string, value: unknown): { note: UserNote; revision: number } {
     const body = record(value);
@@ -212,7 +220,7 @@ export class UserNotesStore {
         throw new AppError(409, 'REVISION_CONFLICT');
       const scope = this.scope(chatId, chat.headRevision);
       const anchor = scope.history.at(-1);
-      const existing = this.storedNotes(chatId);
+      const existing = this.storedNotes(chatId).notes;
       const explicitAtRevision =
         requestedAnchor === undefined && replacesId && !existing.some((n) => n.id === replacesId)
           ? this.inactiveAnchor(scope, replacesId)

@@ -1,5 +1,5 @@
 import { nativePrompt } from './fixtures/native-prompt.js';
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test } from 'vitest';
 import Fastify from 'fastify';
 import { join } from 'node:path';
 import { zip } from './fixtures/zip.js';
@@ -17,6 +17,7 @@ import { writeEmbeddedRisuModule } from '../server/risu/risu-export-codec.js';
 import { convertCharbook } from '../server/risu/compat/lorebook.js';
 import { createHash } from 'node:crypto';
 import { cardZip } from '../server/risu/character-card-file.js';
+import { canonicalPayloadHash } from '../server/json-hash.js';
 import { uploadDirectory, uploadRoutes } from '../server/library/uploads.js';
 import { RISU_IMPORT_MAX_BYTES } from '../core/risu-import.js';
 import { existsSync, statSync } from 'node:fs';
@@ -47,6 +48,70 @@ const card = () => ({
 const sourceOf = (value: unknown) => ({
   name: 'synthetic-card.json',
   base64: Buffer.from(JSON.stringify(value)).toString('base64'),
+});
+
+test('a prepared card changes kind, imports and retries without resending the source', async () => {
+  const store = createTestStore();
+  const app = Fastify();
+  onTestFinished(() => app.close());
+  risuImportRoutes(app, store);
+  const post = (action: 'prepare' | 'apply', payload: object) =>
+    app.inject({ method: 'POST', url: `/api/risu-imports/${action}`, payload });
+  const first = await post('prepare', { source: sourceOf(card()) });
+  expect(first.statusCode).toBe(200);
+  const { preparedId, digest } = first.json();
+  expect(first.json().kind).toBe('bot');
+  const updated = await post('prepare', { preparedId, kind: 'persona' });
+  expect(updated.statusCode).toBe(200);
+  expect(updated.json()).toMatchObject({ preparedId, kind: 'persona' });
+  expect(updated.json().digest).not.toBe(digest);
+  const command = {
+    kind: 'persona',
+    digest: updated.json().digest,
+    allowPartial: false,
+    idempotencyKey: 'prepared',
+  };
+  expect((await post('apply', command)).statusCode).toBe(400);
+  expect((await post('apply', { ...command, preparedId, digest })).statusCode).toBe(409);
+  const saved = await post('apply', { ...command, preparedId });
+  expect(saved.statusCode).toBe(201);
+  expect(saved.json().receipt.items[0].category).toBe('persona');
+  const retry = await post('apply', { ...command, preparedId });
+  expect(retry.statusCode).toBe(200);
+  expect(retry.json().receipt).toMatchObject({ id: saved.json().receipt.id, created: false });
+  expect(store.product.all('content')).toHaveLength(1);
+  expect(store.chats()).toHaveLength(0);
+});
+
+test('1.x retries with both source and preparedId retain their original receipt digest', async () => {
+  const store = createTestStore();
+  const app = Fastify();
+  onTestFinished(() => app.close());
+  risuImportRoutes(app, store);
+  const source = sourceOf(card());
+  const preview = await app.inject({
+    method: 'POST',
+    url: '/api/risu-imports/prepare',
+    payload: { source },
+  });
+  const { preparedId, digest } = preview.json();
+  const command = { source, preparedId, digest, allowPartial: false, idempotencyKey: 'legacy' };
+  const first = await applyRisuImport(store, command);
+  expect(
+    store.db.prepare('SELECT digest FROM import_operations WHERE key=?').get('risu-result:legacy')
+      ?.digest
+  ).toBe(canonicalPayloadHash(command));
+  const retry = await app.inject({
+    method: 'POST',
+    url: '/api/risu-imports/apply',
+    payload: command,
+  });
+  expect(retry.statusCode).toBe(200);
+  expect(retry.json()).toMatchObject({
+    receipt: { id: first.receipt.id, created: false },
+    chat: { id: first.chat!.id },
+  });
+  expect(store.chats()).toHaveLength(1);
 });
 
 test('a different card with the saved key and preview digest returns 409', async () => {

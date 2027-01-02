@@ -101,7 +101,6 @@ export function useStorySettings(session: StorySession, promptWorkspace: PromptW
           })) as ChatOptionState;
           await callEndpoint(chatSettingsEndpoints.saveFixedOptions, {
             chatId,
-            operationId: crypto.randomUUID(),
             binding: state.binding,
             values: mergePromptCombinationFixedValues(state.program, state.fixedValues, {}),
           });
@@ -137,7 +136,6 @@ export function useStorySettings(session: StorySession, promptWorkspace: PromptW
             );
           await callEndpoint(chatSettingsEndpoints.saveFixedOptions, {
             chatId,
-            operationId: crypto.randomUUID(),
             binding: state.binding,
             values: mergePromptCombinationFixedValues(
               state.program,

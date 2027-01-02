@@ -347,28 +347,20 @@ export function readChatBookmarks(store: Store, chatId: string, value: unknown =
 
 export function updateHelperChatVariables(
   store: Store,
-  receiptId: string,
   chatId: string,
   args: Record<string, unknown>
 ) {
   const parsed = parseInput(helperWriteVariablesInput, args);
-  const idempotencyKey = `helper:${createHash('sha256').update(receiptId).digest('hex')}`;
-  return store.transaction(() => {
-    const { view, changed, replayed } = updateChatVariables(
-      store,
-      { chatId, idempotencyKey, ...parsed },
-      (id, saved) => chatVariableView(store, id, saved)
-    );
-    const set = !replayed && parsed.set ? Object.keys(parsed.set) : [];
-    const unset = !replayed && parsed.unset ? parsed.unset : [];
-    return {
-      changed,
-      revision: view.revision,
-      sourceHash: view.sourceHash,
-      set,
-      unset,
-    };
-  });
+  const { view, changed } = updateChatVariables(store, { chatId, ...parsed }, (id, saved) =>
+    chatVariableView(store, id, saved)
+  );
+  return {
+    changed,
+    revision: view.revision,
+    sourceHash: view.sourceHash,
+    set: Object.keys(parsed.set ?? {}),
+    unset: parsed.unset ?? [],
+  };
 }
 
 export function nameScene(store: Store, chatId: string, args: Record<string, unknown>) {

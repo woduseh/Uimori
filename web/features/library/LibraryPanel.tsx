@@ -422,14 +422,9 @@ export function LibraryPanel({
     externalTab.current = tab;
     onTabChange?.(tab);
   }
-  async function placeCreated(
-    item: Content,
-    cloned = false,
-    creationOrganizationRevision?: number | null
-  ) {
+  async function placeCreated(item: Content, cloned = false) {
     const folderId = folder === 'all' ? null : folder;
     if ((!cloned && item.kind !== tab) || (folderId === null && item.kind === tab)) return;
-    if (creationOrganizationRevision === null) throw new UiError('폴더 배치를 완료하지 못했어요.');
     const placed = await organizer.mutate(libraryEndpoints.moveItems, {
       items: [{ kind: 'content', id: item.id }],
       category: tab,
@@ -490,7 +485,7 @@ export function LibraryPanel({
         const copy = result.saved as Content;
         const warnings: string[] = [];
         try {
-          await placeCreated(copy, true, result.creationOrganizationRevision ?? null);
+          await placeCreated(copy, true);
         } catch (error) {
           warnings.push(`자료는 복제됐지만 폴더에 배치하지 못했어요. ${toUiMessage(error)}`);
         }
@@ -732,7 +727,7 @@ ${warnings[1]}`
           onDuplicate={(item) => void openContent(item, 'clone')}
           onMove={(item) => setMoving([{ kind: 'content', id: item.id }])}
           moving={organizer.busy || loading}
-          onCreated={(item, revision) => placeCreated(item, false, revision)}
+          onCreated={placeCreated}
           headerLeading={headerLeading}
           headerTrailing={headerTrailing}
         />
