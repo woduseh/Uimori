@@ -4,13 +4,13 @@ import type { VisibleDisclosure, VisibleNarrativeContext } from './narrative-vis
 import { countTextTokens } from './text-tokens.js';
 import type { Resource } from './types.js';
 
-export const MAX_TURN_FRAME_DISCLOSURES = 32;
-export const MAX_TURN_FRAME_DISCLOSURE_TOKENS = 4_000;
-export const MAX_TURN_FRAME_FACTS = 32;
-export const MAX_TURN_FRAME_FACT_TOKENS = 2_400;
-export const MAX_TURN_FRAME_THREADS = 24;
-export const MAX_TURN_FRAME_THREAD_TOKENS = 1_600;
-const MAX_BACKGROUND_FACTS = 3;
+export const MAX_TURN_FRAME_DISCLOSURES = 64;
+export const MAX_TURN_FRAME_DISCLOSURE_TOKENS = 8_000;
+export const MAX_TURN_FRAME_FACTS = 64;
+export const MAX_TURN_FRAME_FACT_TOKENS = 5_000;
+export const MAX_TURN_FRAME_THREADS = 48;
+export const MAX_TURN_FRAME_THREAD_TOKENS = 3_200;
+const MAX_BACKGROUND_FACTS = 12;
 
 const EPISTEMIC_TITLE = '## 인식과 단서\n\n';
 const LEDGER_TITLE = '## 현재 분기 사실과 열린 흐름\n\n';
@@ -247,7 +247,7 @@ export function renderTurnLedger(visible: VisibleNarrativeContext, options: Ledg
     let background = 0;
     for (const { row, rank } of ranked) {
       if (!row.required && (selected.size >= limit || left <= 0)) break;
-      const unrelated = row.kind === 'fact' && rank === 3 && rows.length > limit;
+      const unrelated = row.kind === 'fact' && rank === 3;
       if (unrelated && background >= MAX_BACKGROUND_FACTS) continue;
       const label = headings.has(row.kind) ? '' : `\n### ${HEADINGS[row.kind]}\n`;
       const cost = countTextTokens(label + row.text + '\n');

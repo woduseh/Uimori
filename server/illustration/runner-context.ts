@@ -29,7 +29,7 @@ import {
   generationWithDefaultAutomaticCache,
   lowEffortGenerationFromModel,
 } from '../../core/model-capabilities.js';
-import { nativeWorkSelectedLoreResources } from '../../core/lore-selection.js';
+import { loreSelectionKey, projectLoreSelectionReceipt } from '../../core/lore-selection.js';
 import { visibleStoryHistory } from '../../core/narrative-visibility.js';
 import { novelAIEffectiveModel, novelAIIsMediumEffort } from '../../core/novelai-settings.js';
 import { modelTimeoutMs, type Connection, type ModelSnapshot } from '../../core/product.js';
@@ -141,21 +141,34 @@ export function buildIllustrationScene(
     return null;
   };
   const sceneText = input.target ? illustrationTargetText(source, input.target) : source.text;
+  const selection = snapshot.loreSelection;
+  const nativeWork = snapshot.profile?.nativeWork;
+  const nativeKey =
+    nativeWork &&
+    loreSelectionKey({ id: nativeWork.id, revision: nativeWork.revision, role: 'bot' });
   const selectedLoreIds = new Set(
-    (snapshot.loreSelection?.entries ?? []).flatMap((entry) =>
-      entry.error === undefined ? entry.selected : []
+    (selection?.entries ?? []).flatMap((entry) =>
+      entry.error === undefined && entry.key !== nativeKey ? entry.selected : []
     )
   );
+  // A writer's reference to a character is not evidence they appear in the
+  // illustration. Even document hints must come from the reader projection.
   const activeLoreTitles = selectedLoreIds.size
-    ? [
-        ...(snapshot.profile?.packages ?? []).flatMap((pkg) =>
-          pkg.lore
-            .filter((item) => item.loading === 'discoverable' && selectedLoreIds.has(item.id))
-            .map((item) => item.title)
-        ),
-        ...nativeWorkSelectedLoreResources(snapshot).map((item) => item.title),
-      ]
-    : undefined;
+    ? (snapshot.profile?.packages ?? []).flatMap((pkg) =>
+        pkg.lore
+          .filter((item) => item.loading === 'discoverable' && selectedLoreIds.has(item.id))
+          .map((item) => item.title)
+      )
+    : [];
+  if (selection && nativeKey && nativeWork) {
+    const chosen = projectLoreSelectionReceipt(selection, nativeKey);
+    if (chosen?.size) {
+      for (const item of snapshot.narrative?.readerVisibleResources ?? []) {
+        if (item.id.startsWith(`doc:${nativeWork.id}:`) && chosen.has(item.id))
+          activeLoreTitles.push(item.title);
+      }
+    }
+  }
   const largeCast = (input.characterProfiles?.length ?? 0) > ILLUSTRATION_PROMPT_PROFILE_THRESHOLD;
   const selectedProfiles = input.characterProfiles?.length
     ? largeCast

@@ -8,6 +8,8 @@ import {
   MAX_TURN_FRAME_DISCLOSURES,
   MAX_TURN_FRAME_FACT_TOKENS,
   MAX_TURN_FRAME_FACTS,
+  MAX_TURN_FRAME_THREAD_TOKENS,
+  MAX_TURN_FRAME_THREADS,
   projectLedgerResource,
   renderTurnLedger,
 } from '../core/turn-frame-ledger.js';
@@ -51,9 +53,99 @@ const known = {
   title: '확인한 기록',
   truthMd: '비어 있는 봉투',
 } satisfies VisibleDisclosure;
+const long = '흙빛 눈길. '.repeat(1_800);
+
+test('each ledger section fills its own count budget before falling back to search', () => {
+  const fact: ReplayedFact = { ...base, factType: 'event', textMd: '도착' };
+  const thread: ReplayedThread = {
+    ...base,
+    entityIds: ['offstage'],
+    status: 'open',
+    title: '편지',
+    summaryMd: '답장',
+  };
+  const disclosure = { ...known, subjectEntityId: 'offstage' };
+  const visible = {
+    ...empty,
+    facts: Array.from({ length: MAX_TURN_FRAME_FACTS }, () => fact),
+    openThreads: Array.from({ length: MAX_TURN_FRAME_THREADS }, () => thread),
+    disclosures: Array.from({ length: MAX_TURN_FRAME_DISCLOSURES }, () => disclosure),
+  };
+  const counts = {
+    renderedFacts: MAX_TURN_FRAME_FACTS,
+    renderedOpenThreads: MAX_TURN_FRAME_THREADS,
+    renderedDisclosures: MAX_TURN_FRAME_DISCLOSURES,
+  };
+  const full = renderTurnLedger(visible, options);
+  expect(full.counts).toMatchObject(counts);
+  expect(full.hasOmittedLedgerItems).toBe(false);
+  expect(projectLedgerResource(visible, 'w', 'c', 1)).toBeUndefined();
+
+  visible.facts.push(fact);
+  visible.openThreads.push(thread);
+  visible.disclosures.push(disclosure);
+  const overflow = renderTurnLedger(visible, options);
+  expect(overflow.counts).toMatchObject(counts);
+  expect(overflow.ledgerMd).toContain('외 1건의 분기 기록');
+  expect(overflow.ledgerMd).toContain('외 1건의 열린 흐름');
+  expect(overflow.epistemicsMd).toContain('외 1건의 공개된 인식 기록');
+  expect(projectLedgerResource(visible, 'w', 'c', 1)).toBeDefined();
+});
+
+test.each([
+  {
+    section: 'fact',
+    tokens: MAX_TURN_FRAME_FACT_TOKENS,
+    rows: (textMd: string) => ({ facts: [{ ...base, factType: 'event' as const, textMd }] }),
+  },
+  {
+    section: 'thread',
+    tokens: MAX_TURN_FRAME_THREAD_TOKENS,
+    rows: (summaryMd: string) => ({
+      openThreads: [{ ...base, status: 'open' as const, title: '답장', summaryMd }],
+    }),
+  },
+  {
+    section: 'disclosure',
+    tokens: MAX_TURN_FRAME_DISCLOSURE_TOKENS,
+    rows: (truthMd: string) => ({ disclosures: [{ ...known, truthMd }] }),
+  },
+])('$section counts headings and omits a row one token over budget', ({ tokens, rows }) => {
+  const render = (text: string) => {
+    const frame = renderTurnLedger({ ...empty, ...rows(text) }, options);
+    return frame.ledgerMd || frame.epistemicsMd;
+  };
+  // Leave room for headings, then fill the remaining tokens with one-token words.
+  const sample = ' x'.repeat(tokens - 100);
+  const exact = sample + ' x'.repeat(tokens - countTextTokens(render(sample)));
+  expect(countTextTokens(render(exact))).toBe(tokens);
+  expect(render(exact + ' x')).toContain('knowledge.search');
+});
+
+test('background facts are capped only when the complete block exceeds its count or token budget', () => {
+  const fact: ReplayedFact = { ...base, factType: 'event', textMd: '장면의 사실' };
+  const globalFact = { ...fact, entityIds: [], textMd: '전역 사실' };
+  const background = Array.from({ length: MAX_TURN_FRAME_FACTS - 2 }, (_, i) => ({
+    ...fact,
+    entityIds: ['offstage'],
+    textMd: `배경 #${i + 1}`,
+  }));
+  const facts = [fact, globalFact, ...background];
+  const full = renderTurnLedger({ ...empty, facts }, options);
+  expect(full.counts.renderedFacts).toBe(MAX_TURN_FRAME_FACTS);
+  expect(full.hasOmittedLedgerItems).toBe(false);
+  const countOverflow = [{ ...fact, entityIds: ['offstage'], textMd: '오래된 배경' }, ...facts];
+  const tokenOverflow = [fact, globalFact, { ...fact, textMd: long }, ...background.slice(1)];
+  const expected = [fact, globalFact, ...background.slice(-12)];
+  for (const overflow of [countOverflow, tokenOverflow]) {
+    const frame = renderTurnLedger({ ...empty, facts: overflow }, options);
+    expect(frame.counts.renderedFacts).toBe(expected.length);
+    expect(frame.ledgerMd).toContain(expected.map((row) => '- ' + row.textMd).join('\n'));
+    expect(frame.ledgerMd).toContain('knowledge.search');
+  }
+});
 
 test('a single oversized fact, thread or disclosure remains searchable, with no partial text or missing overflow notice', () => {
-  const long = '흙빛 눈길. '.repeat(900);
   expect(countTextTokens(long)).toBeGreaterThan(MAX_TURN_FRAME_DISCLOSURE_TOKENS);
   const fact: ReplayedFact = {
     ...base,
@@ -153,7 +245,7 @@ test('new and already-known one-shot grants survive saturation and preserve the 
     expect(frame.epistemicsMd).toContain(key);
   const authorized = {
     ...known,
-    truthMd: '흙빛 눈길. '.repeat(900) + '허용한 마지막 문장',
+    truthMd: long + '허용한 마지막 문장',
     authorizedForTurn: true,
   };
   expect(renderTurnLedger({ ...empty, disclosures: [authorized] }, options).epistemicsMd).toContain(
@@ -168,8 +260,8 @@ test('a referenced bystander cannot affect surface clues, budgets, omission coun
   };
   const visible: VisibleNarrativeContext = {
     ...empty,
-    disclosures: Array.from({ length: 36 }, () => offstage),
-    withheldSecretCount: 36,
+    disclosures: Array.from({ length: MAX_TURN_FRAME_DISCLOSURES + 1 }, () => offstage),
+    withheldSecretCount: MAX_TURN_FRAME_DISCLOSURES + 1,
   };
   expect(renderTurnLedger(visible, options)).toEqual(renderTurnLedger(empty, options));
   expect(projectLedgerResource(visible, 'w', 'c', 1)).toBeUndefined();

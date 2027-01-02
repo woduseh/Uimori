@@ -890,9 +890,9 @@ describe('Scene references and visibility-scoped voice', () => {
     expect(frameTokens).toBeLessThan(1_200);
     // Crucial active-cast/focal ring fact SURVIVES among 100 unrelated Minjae routine facts!
     expect(snap.narrative!.turnFrameMd).toContain('은반지를 주머니에 보관하고 있다');
-    // Unrelated Minjae routine facts are sharply budgeted (at most 3 background items, NOT 100!)
+    // Only the latest background facts survive the count overflow.
     const routineShown = snap.narrative!.turnFrameMd.split('민재는 서고에서').length - 1;
-    expect(routineShown).toBeLessThanOrEqual(3);
+    expect(routineShown).toBe(12);
     // Overflow facts AND entities remain 100% discoverable via knowledge.search!
     const searchOverflowFact = executeTool(snap, {
       callId: 'search-fact',
@@ -937,14 +937,13 @@ describe('Scene references and visibility-scoped voice', () => {
     expect(directIndex).toContain('knowledge.search');
   });
 
-  test('Verifier #3 [P1]: <=32 long facts exceeding 2,400-token Turn Frame budget still emit discoverable ledger resource for knowledge.search', () => {
+  test('Verifier #3 [P1]: token overflow below the fact count cap still emits a discoverable ledger resource for knowledge.search', () => {
     const store = makeStore();
     const fx = seedCastSandbox(store);
     const chat = store.createChat('토큰 예산 초과 원장 리소스', { botId: fx.work.id });
     const s1 = completedSource(store, chat.id, '장면 1');
 
-    // 14 facts (<= MAX_TURN_FRAME_FACTS=32), each ~250 tokens -> exceeds 2,400-token budget!
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 24; i++) {
       store.narrativeLedger.appendEvent(chat.id, {
         sourceId: s1.id,
         kind: 'fact',
