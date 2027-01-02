@@ -2,6 +2,20 @@ import http from 'node:http';
 import { existsSync } from 'node:fs';
 import { browserPath } from './browser-path.mjs';
 
+/**
+ * @param {{
+ *   executablePath?: string | null;
+ *   url?: string;
+ *   screenshot?: string;
+ *   viewport?: { width: number; height: number };
+ *   launch?: (options: {
+ *     executablePath: string;
+ *     headless: boolean;
+ *     args: string[];
+ *     timeout: number;
+ *   }) => Promise<unknown>;
+ * }} [options]
+ */
 export async function assertBrowserRuntime({
   executablePath = browserPath(),
   url,
@@ -31,7 +45,8 @@ export async function assertBrowserRuntime({
       executablePath,
       headless: true,
       args: ['--no-proxy-server'],
-      timeout: 10_000,
+      // Match Playwright's 30s default; cold Linux CI runners can exceed 10s on initial Chrome start.
+      timeout: 30_000,
     });
     const page = await browser.newPage({ viewport });
     await page.goto(url, { timeout: 10_000 });
