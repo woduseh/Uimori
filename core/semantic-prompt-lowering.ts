@@ -469,6 +469,23 @@ export function lowerSemanticPrompt(
         item
       );
     }
+    if (
+      workingMemory.length === 0 &&
+      immutableTranscript.length > 0 &&
+      immutableTranscript[0].message.role === 'assistant'
+    ) {
+      // Vertex Interactions API drops the trailing `model_output` turn from its implicit
+      // prefix cache when `input` starts directly with `model_output`. Prepending the same
+      // tiny `<story_opening/>` user anchor already used on Anthropic keeps turn boundaries
+      // user-aligned so cross-turn implicit caching covers the full transcript prefix.
+      pushGeminiStep(
+        'user_input',
+        [{ type: 'text', text: SEMANTIC_STORY_OPENING_TEXT }],
+        [SEMANTIC_STORY_OPENING_ID],
+        'immutableTranscript',
+        'synthetic'
+      );
+    }
     for (const item of immutableTranscript) {
       const stepType = item.message.role === 'assistant' ? 'model_output' : 'user_input';
       pushGeminiStep(
