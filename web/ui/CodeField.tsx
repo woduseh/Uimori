@@ -11,6 +11,7 @@ import {
   editorFocusSelection,
   type EditorFocusDiagnostic,
   type EditorFocusFieldReport,
+  type EditorFocusLanguage,
   type EditorFocusSelection,
 } from '../../core/editor-focus.js';
 import { CODE_FIELD_REVEAL, codeFieldParts } from './code-field-reveal.js';
@@ -19,7 +20,7 @@ import { HelperIcon } from './ui-icons.js';
 
 import './code-field.css';
 
-export type CodeLanguage = 'cbs' | 'html' | 'lua';
+export type CodeLanguage = EditorFocusLanguage;
 export type CodeFieldEditorBridge = {
   ask:
     | ((target: {
@@ -36,11 +37,13 @@ export type CodeFieldEditorBridge = {
 export const CodeFieldEditorContext = createContext<CodeFieldEditorBridge | null>(null);
 
 export type CodeFieldProps = {
+  id?: string;
   value: string;
   onChange: (value: string) => void;
   language?: CodeLanguage;
   className?: string;
   rows?: number;
+  maxLength?: number;
   disabled?: boolean;
   readOnly?: boolean;
   placeholder?: string;
@@ -49,6 +52,7 @@ export type CodeFieldProps = {
   name: string;
   'aria-label'?: string;
   'aria-describedby'?: string;
+  'data-testid'?: string;
 };
 
 type PlainFieldSnapshot = {
@@ -68,10 +72,12 @@ function plainSnapshot(element: HTMLTextAreaElement): PlainFieldSnapshot {
 }
 
 export function CodeField({
+  id,
   value,
   onChange,
   className,
   rows,
+  maxLength,
   disabled,
   readOnly,
   placeholder,
@@ -133,10 +139,12 @@ export function CodeField({
   const textarea = (
     <textarea
       {...aria}
+      id={id}
       ref={field}
       data-code-field={helperActive ? undefined : name}
       className={helperActive ? undefined : className}
       rows={rows}
+      maxLength={maxLength}
       disabled={disabled}
       readOnly={readOnly}
       placeholder={placeholder}

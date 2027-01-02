@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type {
   NarrativeEntity,
   NarrativeEpistemic,
@@ -13,10 +13,22 @@ import {
 } from '../../../core/native-work.js';
 import { formatNumber } from '../../lib/format.js';
 import { Chip } from '../../ui/Chip.js';
+import { CodeField } from '../../ui/CodeField.js';
+import { codeFieldName } from '../../ui/code-field-reveal.js';
+import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { DelimitedListInput } from '../../ui/DelimitedListInput.js';
 import { EmptyState } from '../../ui/EmptyState.js';
+import { IconButton } from '../../ui/IconButton.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
-import { AddIcon, DeleteIcon, PromptIcon, SearchIcon } from '../../ui/ui-icons.js';
+import {
+  AddIcon,
+  CopyIcon,
+  DeleteIcon,
+  DownIcon,
+  PromptIcon,
+  SearchIcon,
+  UpIcon,
+} from '../../ui/ui-icons.js';
 import { VISIBILITY_KIND_LABELS } from '../story/narrative-labels.js';
 import { VisibilityRuleEditor } from './VisibilityRuleEditor.js';
 import { nextDocumentId } from './native-editor-helpers.js';
@@ -35,12 +47,14 @@ export function NativeWorkDocumentsPanel({
   entities,
   epistemics,
   disabled,
+  focus = null,
   onChangeWork,
 }: {
   work: NativeWork;
   entities: readonly NarrativeEntity[];
   epistemics: readonly NarrativeEpistemic[];
   disabled: boolean;
+  focus?: { index: number; epoch: number } | null;
   onChangeWork: (updater: (current: NativeWork) => NativeWork) => void;
 }) {
   const titleInputId = useId();
@@ -56,8 +70,27 @@ export function NativeWorkDocumentsPanel({
   const [selectedDocId, setSelectedDocId] = useState<string>(() => documents[0]?.id ?? '');
   const [search, setSearch] = useState('');
   const [idDraft, setIdDraft] = useState<{ targetId: string; text: string } | null>(null);
+  const [pendingDeleteDoc, setPendingDeleteDoc] = useState<NativeWorkDocument | null>(null);
+
+  const focusEpoch = focus?.epoch;
+  const focusIndex = focus?.index;
+  const lastFocusEpoch = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (
+      focusEpoch === undefined ||
+      focusIndex === undefined ||
+      lastFocusEpoch.current === focusEpoch
+    )
+      return;
+    lastFocusEpoch.current = focusEpoch;
+    const target = documents[focusIndex];
+    if (target) setSelectedDocId(target.id);
+  }, [focusEpoch, focusIndex, documents]);
 
   const selectedDoc = documents.find((item) => item.id === selectedDocId) ?? documents[0] ?? null;
+  const selectedIndex = selectedDoc
+    ? documents.findIndex((item) => item.id === selectedDoc.id)
+    : -1;
 
   const filteredDocuments = useMemo(() => {
     const q = search.trim().toLocaleLowerCase();
@@ -106,6 +139,36 @@ export function NativeWorkDocumentsPanel({
       return next;
     });
     setSelectedDocId(remaining[0]?.id ?? '');
+  }
+
+  function moveDocument(targetId: string, delta: -1 | 1) {
+    const from = documents.findIndex((doc) => doc.id === targetId);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= documents.length) return;
+    onChangeWork((current) => {
+      const list = [...(current.documents ?? [])];
+      const [moved] = list.splice(from, 1);
+      if (!moved) return current;
+      list.splice(to, 0, moved);
+      return { ...current, documents: list };
+    });
+  }
+
+  function duplicateDocument(target: NativeWorkDocument) {
+    if (disabled || documents.length >= NATIVE_WORK_MAX_DOCUMENTS) return;
+    const id = nextDocumentId(documents);
+    const copy: NativeWorkDocument = {
+      ...structuredClone(target),
+      id,
+      title: `${target.title || target.id} 사본`.slice(0, 160),
+    };
+    const at = documents.findIndex((doc) => doc.id === target.id);
+    onChangeWork((current) => {
+      const list = [...(current.documents ?? [])];
+      list.splice(at >= 0 ? at + 1 : list.length, 0, copy);
+      return { ...current, documents: list };
+    });
+    setSelectedDocId(id);
   }
 
   if (documents.length === 0) {
@@ -251,15 +314,48 @@ export function NativeWorkDocumentsPanel({
         <div className="native-item-detail studio-detail-sheet">
           <div className="native-detail-heading studio-detail-bar">
             <h3>{selectedDoc.title || '참고 문서'}</h3>
-            <button
-              type="button"
-              className="ghost"
-              disabled={disabled}
-              onClick={() => removeDocument(selectedDoc.id)}
-            >
-              <DeleteIcon size={16} aria-hidden="true" />
-              {'삭제'}
-            </button>
+            <div className="form-actions">
+              <IconButton
+                className="ghost"
+                icon={UpIcon}
+                size={16}
+                label="참고 문서 위로 이동"
+                disabled={disabled || selectedIndex <= 0}
+                onClick={() => moveDocument(selectedDoc.id, -1)}
+              />
+              <IconButton
+                className="ghost"
+                icon={DownIcon}
+                size={16}
+                label="참고 문서 아래로 이동"
+                disabled={disabled || selectedIndex < 0 || selectedIndex >= documents.length - 1}
+                onClick={() => moveDocument(selectedDoc.id, 1)}
+              />
+              <button
+                type="button"
+                className="ghost"
+                disabled={disabled || documents.length >= NATIVE_WORK_MAX_DOCUMENTS}
+                onClick={() => duplicateDocument(selectedDoc)}
+              >
+                <CopyIcon size={16} aria-hidden="true" />
+                {'복제'}
+              </button>
+              <button
+                type="button"
+                className="ghost"
+                disabled={disabled}
+                onClick={() => {
+                  if (selectedDoc.textMd.trim() || selectedDoc.summary?.trim()) {
+                    setPendingDeleteDoc(selectedDoc);
+                  } else {
+                    removeDocument(selectedDoc.id);
+                  }
+                }}
+              >
+                <DeleteIcon size={16} aria-hidden="true" />
+                {'삭제'}
+              </button>
+            </div>
           </div>
 
           <div className="native-field-row">
@@ -361,7 +457,7 @@ export function NativeWorkDocumentsPanel({
             <small className="entity-helper-text">
               {effectiveMode === 'canon'
                 ? '공개 범위가 충족되면 집필 요청 본문에 항상 포함돼요. 전체 공개 문서는 고정 프리픽스 캐시에 배치돼요.'
-                : '색인에 제목과 요약만 알려 주고, 집필 모델이나 이야기 가이드가 필요할 때 도구로 전문을 조회해요.'}
+                : '연결한 인물이 장면에 등장하거나 태그가 맞으면 자동으로 불러오고, 보조 선별 모델(JEV)이나 도구 조회로도 필요한 순간에 전문을 읽어요.'}
             </small>
           </div>
 
@@ -440,22 +536,39 @@ export function NativeWorkDocumentsPanel({
                 {`${formatNumber(selectedDoc.textMd.length)}자`}
               </span>
             </div>
-            <textarea
+            <CodeField
               id={bodyInputId}
+              language="markdown"
+              font="body"
+              name={codeFieldName('documents', selectedIndex >= 0 ? selectedIndex : null, 'textMd')}
+              aria-label="본문 (Markdown)"
               className="studio-prose-area studio-prose-area-tall"
               rows={12}
+              disabled={disabled}
               placeholder="자유로운 마크다운 형식으로 참고 설정이나 고유 규칙을 작성해 보세요."
               value={selectedDoc.textMd}
-              onChange={(event) =>
+              onChange={(textMd) =>
                 updateDocument(selectedDoc.id, (current) => ({
                   ...current,
-                  textMd: event.target.value,
+                  textMd,
                 }))
               }
             />
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={pendingDeleteDoc !== null}
+        title="참고 문서 삭제"
+        body={`'${pendingDeleteDoc?.title || pendingDeleteDoc?.id || '참고 문서'}' 문서를 삭제할까요? 저장 전에는 편집 취소로 되돌릴 수 있어요.`}
+        action="삭제"
+        onCancel={() => setPendingDeleteDoc(null)}
+        onConfirm={() => {
+          if (pendingDeleteDoc) removeDocument(pendingDeleteDoc.id);
+          setPendingDeleteDoc(null);
+        }}
+      />
     </div>
   );
 }

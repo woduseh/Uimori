@@ -856,6 +856,10 @@ export function LibraryContentEditor({
                   narrativeCount={narrativeCount}
                   folder={folder}
                   disabled={editorUnavailable}
+                  anchor={anchor}
+                  reveal={reveal}
+                  idPrefix={sectionId}
+                  onSelect={(next) => selectSection(next)}
                   onChange={(updater) =>
                     setValue((current) =>
                       isNativeWorkContent(current) ? updater(current) : current

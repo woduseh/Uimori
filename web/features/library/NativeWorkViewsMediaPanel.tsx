@@ -22,6 +22,9 @@ import {
 import { inferScriptLanguage } from '../../../core/work-script-types.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { Switch } from '../../ui/BooleanControls.js';
+import { CodeField } from '../../ui/CodeField.js';
+import { codeFieldName } from '../../ui/code-field-reveal.js';
+import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
@@ -158,20 +161,36 @@ function defaultSampleForView(view: NativeCustomViewDefinition): string {
 export function NativeWorkViewsMediaPanel({
   work,
   disabled,
+  focus = null,
   onChangeWork,
 }: {
   work: NativeWork;
   disabled: boolean;
+  focus?: { subTab?: SubTab; index?: number | null; epoch: number } | null;
   onChangeWork: (updater: (current: NativeWork) => NativeWork) => void;
 }) {
   const [subTab, setSubTab] = useState<SubTab>('views');
   const [selectedViewIdx, setSelectedViewIdx] = useState(0);
+  const [pendingDeleteViewIdx, setPendingDeleteViewIdx] = useState<number | null>(null);
   const [previewSampleByTag, setPreviewSampleByTag] = useState<Record<string, string>>({});
   const [previewState, setPreviewState] = useState<Record<string, unknown>>({ tension: 1 });
   const [uploadBusy, setUploadBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
+
+  const focusEpoch = focus?.epoch;
+  const focusSubTab = focus?.subTab;
+  const focusIndex = focus?.index;
+  const lastFocusEpoch = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (focusEpoch === undefined || lastFocusEpoch.current === focusEpoch) return;
+    lastFocusEpoch.current = focusEpoch;
+    if (focusSubTab) setSubTab(focusSubTab);
+    if (focusSubTab === 'views' && typeof focusIndex === 'number' && focusIndex >= 0) {
+      setSelectedViewIdx(focusIndex);
+    }
+  }, [focusEpoch, focusSubTab, focusIndex]);
 
   useEffect(() => {
     return () => {
@@ -496,7 +515,14 @@ export function NativeWorkViewsMediaPanel({
                         type="button"
                         className="secondary"
                         disabled={disabled}
-                        onClick={() => removeCustomView(views.indexOf(activeView))}
+                        onClick={() => {
+                          const idx = views.indexOf(activeView);
+                          if (activeView.css?.trim() || activeView.description?.trim()) {
+                            setPendingDeleteViewIdx(idx);
+                          } else {
+                            removeCustomView(idx);
+                          }
+                        }}
                       >
                         <DeleteIcon size={16} aria-hidden="true" />
                         {'이 뷰 삭제'}
@@ -685,15 +711,20 @@ export function NativeWorkViewsMediaPanel({
                             '뷰 전용 CSS (Shadow DOM 내부 격리, var(--_cv-paper|surface|ink|muted|border|accent) 테마 변수 연동)'
                           }
                         </span>
-                        <textarea
+                        <CodeField
+                          language="css"
+                          font="mono"
+                          name={codeFieldName('views', views.indexOf(activeView), 'css')}
+                          aria-label={`${activeView.title || activeView.tag} 전용 CSS`}
                           className="studio-prose-area"
                           rows={7}
+                          spellCheck={false}
                           disabled={disabled}
                           value={activeView.css ?? ''}
-                          onChange={(e) =>
+                          onChange={(css) =>
                             updateViewAt(views.indexOf(activeView), (prev) => ({
                               ...prev,
-                              css: e.target.value || undefined,
+                              css: css || undefined,
                             }))
                           }
                         />
@@ -770,7 +801,16 @@ export function NativeWorkViewsMediaPanel({
         )}
 
         {subTab === 'scripts' && (
-          <NativeWorkScriptsSubpanel work={work} disabled={disabled} onChangeWork={onChangeWork} />
+          <NativeWorkScriptsSubpanel
+            work={work}
+            disabled={disabled}
+            focus={
+              focus?.subTab === 'scripts' && typeof focus.index === 'number'
+                ? { index: focus.index, epoch: focus.epoch }
+                : null
+            }
+            onChangeWork={onChangeWork}
+          />
         )}
 
         {subTab === 'css' && (
@@ -798,6 +838,17 @@ export function NativeWorkViewsMediaPanel({
             onChangeWork={onChangeWork}
           />
         )}
+        <ConfirmDialog
+          open={pendingDeleteViewIdx !== null}
+          title="커스텀 뷰 삭제"
+          body={`'<ui:${pendingDeleteViewIdx !== null ? (views[pendingDeleteViewIdx]?.tag ?? 'view') : 'view'}>' 커스텀 뷰를 삭제할까요?`}
+          action="뷰 삭제"
+          onCancel={() => setPendingDeleteViewIdx(null)}
+          onConfirm={() => {
+            if (pendingDeleteViewIdx !== null) removeCustomView(pendingDeleteViewIdx);
+            setPendingDeleteViewIdx(null);
+          }}
+        />
       </div>
     </div>
   );

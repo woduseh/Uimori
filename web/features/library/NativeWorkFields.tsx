@@ -1,11 +1,20 @@
-import { useId, useMemo } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { NarrativeEntity, NarrativeEpistemic } from '../../../core/narrative-entities.js';
 import type { NativeWork } from '../../../core/native-work.js';
 import { NATIVE_WORK_FORMAT } from '../../../core/product.js';
 import type { NativeWorkContentEditModel } from '../../../core/resource-editing.js';
 import { formatNumber } from '../../lib/format.js';
 import { Chip } from '../../ui/Chip.js';
-import { FolderIcon } from '../../ui/ui-icons.js';
+import { CodeField } from '../../ui/CodeField.js';
+import {
+  codeFieldName,
+  revealEditorTarget,
+  type EditorJumpTarget,
+  type EditorReveal,
+} from '../../ui/code-field-reveal.js';
+import { SegmentedControl } from '../../ui/SegmentedControl.js';
+import { useStableHandler } from '../../ui/useStableHandler.js';
+import { CheckIcon, CopyIcon, FolderIcon } from '../../ui/ui-icons.js';
 import { TranslationGuideEditor } from '../story/TranslationGuideEditor.js';
 import { StudioPanel } from './EditorStudio.js';
 import { LinkedModulesEditor } from './LinkedModulesEditor.js';
@@ -18,12 +27,26 @@ import { NativeWorkPresentationEditor } from './NativeWorkPresentationEditor.js'
 import { NativeWorkViewsMediaPanel } from './NativeWorkViewsMediaPanel.js';
 import { GenericPortraitEditor } from './PackagePortraitEditor.js';
 import { buildNativeDocumentsExcerpt } from './native-content-subeditors.js';
+import {
+  useAnchorArrival,
+  type ResourceAnchor,
+  type ResourceAnchorRequest,
+} from './resource-anchor.js';
+import { nativeWorkSectionRegistry, type NativeWorkSection } from './studio-sections.js';
 import './native-editor.css';
 import './narrative-studio.css';
 import './studio-redesign.css';
 
 function toggleId(list: readonly string[], id: string): string[] {
   return list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
+}
+
+let nativeJumpEpoch = 0;
+
+function nativeAnchorSection(anchor: ResourceAnchor): NativeWorkSection {
+  if (anchor.section === 'lore') return 'documents';
+  const path = anchor.path ?? '';
+  return nativeWorkSectionRegistry.find((entry) => entry.owns(path))?.id ?? 'basic';
 }
 
 export function NativeWorkFields({
@@ -34,6 +57,10 @@ export function NativeWorkFields({
   narrativeCount,
   folder,
   disabled,
+  anchor = null,
+  reveal = null,
+  idPrefix,
+  onSelect,
   onChange,
   onPortraitBusy,
 }: {
@@ -44,12 +71,78 @@ export function NativeWorkFields({
   narrativeCount?: number;
   folder?: string;
   disabled: boolean;
+  anchor?: ResourceAnchorRequest | null;
+  reveal?: EditorReveal | null;
+  idPrefix?: string;
+  onSelect?: (section: NativeWorkSection) => void;
   onChange: (updater: (current: NativeWorkContentEditModel) => NativeWorkContentEditModel) => void;
   onPortraitBusy: (busy: boolean) => void;
 }) {
   const descId = useId();
   const premiseId = useId();
   const worldId = useId();
+  const [jump, setJump] = useState<{
+    section: NativeWorkSection;
+    index: number | null;
+    field: string | null;
+    epoch: number;
+  } | null>(null);
+  const [sourceScope, setSourceScope] = useState<'work' | 'full'>('work');
+  const [copiedJson, setCopiedJson] = useState(false);
+  const arrival = useRef<AbortController | null>(null);
+  const revealed = useRef(0);
+  useEffect(() => () => arrival.current?.abort(), []);
+
+  function jumpTo(use: EditorJumpTarget) {
+    const target = use.section as NativeWorkSection;
+    onSelect?.(target);
+    if (target === 'documents' || target === 'openings' || target === 'views') {
+      setJump({
+        section: target,
+        index: use.item,
+        field: use.field,
+        epoch: --nativeJumpEpoch,
+      });
+    }
+    arrival.current?.abort();
+    arrival.current = new AbortController();
+    revealEditorTarget(
+      () => (idPrefix ? document.getElementById(`${idPrefix}-${target}-panel`) : null),
+      use,
+      '.native-item-detail, .studio-writing-sheet',
+      arrival.current.signal
+    );
+  }
+  const revealTarget = useStableHandler(jumpTo);
+  useEffect(() => {
+    if (!reveal || revealed.current === reveal.epoch) return;
+    revealed.current = reveal.epoch;
+    revealTarget(reveal);
+  }, [reveal, revealTarget]);
+
+  useAnchorArrival(
+    anchor,
+    (target) => {
+      const targetSection = nativeAnchorSection(target);
+      const panel = idPrefix ? document.getElementById(`${idPrefix}-${targetSection}-panel`) : null;
+      return target.index !== null ? (panel?.querySelector('.native-item-detail') ?? panel) : panel;
+    },
+    (target) => {
+      const targetSection = nativeAnchorSection(target);
+      onSelect?.(targetSection);
+      if (
+        target.index !== null &&
+        (targetSection === 'documents' || targetSection === 'openings')
+      ) {
+        setJump({
+          section: targetSection,
+          index: target.index,
+          field: null,
+          epoch: --nativeJumpEpoch,
+        });
+      }
+    }
+  );
 
   const work = value.work;
   const activeEntities = useMemo(() => entities.filter((e) => !e.archived), [entities]);
@@ -105,6 +198,49 @@ export function NativeWorkFields({
     return buildNativeDocumentsExcerpt([...entityEntries, ...docEntries]);
   }, [activeEntities, work.documents]);
 
+  const sourceJsonText = useMemo(() => {
+    const payload =
+      sourceScope === 'work'
+        ? {
+            format: NATIVE_WORK_FORMAT,
+            title: value.title,
+            description: value.description,
+            work,
+          }
+        : {
+            format: NATIVE_WORK_FORMAT,
+            ...(saved ? { id: saved.id, revision: saved.revision } : {}),
+            title: value.title,
+            description: value.description,
+            work,
+            entities,
+            epistemics,
+          };
+    return JSON.stringify(payload, null, 2);
+  }, [sourceScope, value.title, value.description, work, saved, entities, epistemics]);
+
+  const documentsFocus =
+    jump?.section === 'documents' && jump.index !== null
+      ? { index: jump.index, epoch: jump.epoch }
+      : null;
+  const openingsFocus =
+    jump?.section === 'openings' && jump.index !== null
+      ? { index: jump.index, epoch: jump.epoch }
+      : null;
+  const viewsFocus =
+    jump?.section === 'views'
+      ? {
+          subTab:
+            jump.field === 'readerCss' || jump.field === 'viewCss'
+              ? ('css' as const)
+              : jump.field === 'source'
+                ? ('scripts' as const)
+                : ('views' as const),
+          index: jump.index,
+          epoch: jump.epoch,
+        }
+      : null;
+
   const updateWork = (updater: (current: NativeWork) => NativeWork) => {
     onChange((current) => ({ ...current, work: updater(current.work) }));
   };
@@ -144,15 +280,18 @@ export function NativeWorkFields({
                   {`${formatNumber(work.premiseMd.length)}자`}
                 </span>
               </div>
-              <textarea
+              <CodeField
                 id={premiseId}
+                language="markdown"
+                font="body"
+                name={codeFieldName('basic', null, 'premiseMd')}
+                aria-label="작품의 출발점"
                 className="studio-prose-area"
                 rows={6}
+                disabled={disabled}
                 placeholder="시작 상황이나 중심 갈등"
                 value={work.premiseMd}
-                onChange={(event) =>
-                  updateWork((current) => ({ ...current, premiseMd: event.target.value }))
-                }
+                onChange={(premiseMd) => updateWork((current) => ({ ...current, premiseMd }))}
               />
             </div>
 
@@ -165,15 +304,18 @@ export function NativeWorkFields({
                   {`${formatNumber(work.worldMd.length)}자`}
                 </span>
               </div>
-              <textarea
+              <CodeField
                 id={worldId}
+                language="markdown"
+                font="body"
+                name={codeFieldName('basic', null, 'worldMd')}
+                aria-label="세계관"
                 className="studio-prose-area studio-prose-area-tall"
                 rows={8}
+                disabled={disabled}
                 placeholder="배경, 시대상, 세계의 규칙"
                 value={work.worldMd}
-                onChange={(event) =>
-                  updateWork((current) => ({ ...current, worldMd: event.target.value }))
-                }
+                onChange={(worldMd) => updateWork((current) => ({ ...current, worldMd }))}
               />
             </div>
           </div>
@@ -420,6 +562,7 @@ export function NativeWorkFields({
           entities={entities}
           epistemics={epistemics}
           disabled={disabled}
+          focus={documentsFocus}
           onChangeWork={updateWork}
         />
       </StudioPanel>
@@ -433,6 +576,7 @@ export function NativeWorkFields({
           activeEntities={activeEntities}
           characters={characters}
           locations={locations}
+          focus={openingsFocus}
           onChangeWork={updateWork}
         />
       </StudioPanel>
@@ -489,7 +633,12 @@ export function NativeWorkFields({
       </StudioPanel>
 
       <StudioPanel section="views">
-        <NativeWorkViewsMediaPanel work={work} disabled={disabled} onChangeWork={updateWork} />
+        <NativeWorkViewsMediaPanel
+          work={work}
+          disabled={disabled}
+          focus={viewsFocus}
+          onChangeWork={updateWork}
+        />
       </StudioPanel>
 
       <StudioPanel section="assets" className="native-assets-panel">
@@ -500,6 +649,68 @@ export function NativeWorkFields({
           disabled={disabled}
           onChangeWork={updateWork}
         />
+      </StudioPanel>
+
+      <StudioPanel section="source">
+        <div
+          className="native-section-body studio-wide-canvas"
+          data-testid="native-work-source-panel"
+        >
+          <div className="studio-writing-sheet">
+            <div className="studio-field-head">
+              <div>
+                <h3 className="studio-field-label">{'네이티브 작품 JSON 소스 (읽기 전용)'}</h3>
+                <p className="entity-helper-text">
+                  {
+                    '현재 편집 중인 작품 구조의 직렬화 결과를 확인하고 복사할 수 있어요. 편집은 각 전용 탭에서 안전하게 진행해 주세요.'
+                  }
+                </p>
+              </div>
+              <div className="form-actions">
+                <SegmentedControl<'work' | 'full'>
+                  label="JSON 소스 범위"
+                  size="compact"
+                  value={sourceScope}
+                  options={[
+                    { value: 'work', label: '작품 정의' },
+                    { value: 'full', label: '인물과 비밀 포함' },
+                  ]}
+                  onChange={setSourceScope}
+                />
+                <button
+                  type="button"
+                  className="secondary"
+                  data-testid="native-work-source-copy"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(sourceJsonText).then(() => {
+                      setCopiedJson(true);
+                      setTimeout(() => setCopiedJson(false), 1800);
+                    });
+                  }}
+                >
+                  {copiedJson ? (
+                    <CheckIcon size={16} aria-hidden="true" />
+                  ) : (
+                    <CopyIcon size={16} aria-hidden="true" />
+                  )}
+                  {copiedJson ? '복사됨' : 'JSON 복사'}
+                </button>
+              </div>
+            </div>
+            <pre
+              className="studio-prose-area"
+              style={{
+                maxHeight: '65vh',
+                overflow: 'auto',
+                fontFamily: 'var(--font-mono)',
+                fontSize: 'var(--font-small)',
+                whiteSpace: 'pre',
+              }}
+            >
+              {sourceJsonText}
+            </pre>
+          </div>
+        </div>
       </StudioPanel>
     </div>
   );

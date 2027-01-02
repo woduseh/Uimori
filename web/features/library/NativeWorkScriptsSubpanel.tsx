@@ -1,5 +1,5 @@
 import { storyEndpoints } from '#contracts';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { NativeWork } from '../../../core/native-work.js';
 import {
   inferScriptLanguage,
@@ -17,6 +17,9 @@ import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { Badge } from '../../ui/Badge.js';
 import { Switch } from '../../ui/BooleanControls.js';
+import { CodeField } from '../../ui/CodeField.js';
+import { codeFieldName } from '../../ui/code-field-reveal.js';
+import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { AddIcon, DeleteIcon } from '../../ui/ui-icons.js';
@@ -75,17 +78,36 @@ function uniqueModuleId(existing: ReadonlySet<string>, base: string): string {
 export function NativeWorkScriptsSubpanel({
   work,
   disabled,
+  focus = null,
   onChangeWork,
 }: {
   work: NativeWork;
   disabled: boolean;
+  focus?: { index: number; epoch: number } | null;
   onChangeWork: (updater: (current: NativeWork) => NativeWork) => void;
 }) {
   const scripts = work.scripts;
   const modules = scripts?.modules ?? [];
   const entryId = scripts ? resolveScriptEntryId(scripts) : 'main.ts';
   const [selectedIdx, setSelectedIdx] = useState(0);
+  const [pendingDeleteIdx, setPendingDeleteIdx] = useState<number | null>(null);
   const [validating, setValidating] = useState(false);
+
+  const focusEpoch = focus?.epoch;
+  const focusIndex = focus?.index;
+  const lastFocusEpoch = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (
+      focusEpoch === undefined ||
+      focusIndex === undefined ||
+      lastFocusEpoch.current === focusEpoch
+    )
+      return;
+    lastFocusEpoch.current = focusEpoch;
+    if (focusIndex >= 0 && focusIndex < modules.length) {
+      setSelectedIdx(focusIndex);
+    }
+  }, [focusEpoch, focusIndex, modules.length]);
   const [validationResult, setValidationResult] = useState<{
     ok: boolean;
     hooks: string[];
@@ -308,7 +330,10 @@ export function NativeWorkScriptsSubpanel({
                     type="button"
                     className="secondary"
                     disabled={disabled}
-                    onClick={() => removeModule(activeIndex)}
+                    onClick={() => {
+                      if (activeModule.source.trim()) setPendingDeleteIdx(activeIndex);
+                      else removeModule(activeIndex);
+                    }}
                   >
                     <DeleteIcon size={16} aria-hidden="true" />
                     {'모듈 삭제'}
@@ -372,18 +397,21 @@ export function NativeWorkScriptsSubpanel({
 
               <label>
                 <span className="studio-field-label">{'모듈 소스 코드'}</span>
-                <textarea
+                <CodeField
+                  language={inferScriptLanguage(activeModule.id, activeModule.language)}
+                  font="mono"
+                  name={codeFieldName('views', activeIndex, 'source')}
+                  aria-label={`${activeModule.id} 소스 코드`}
                   className="studio-prose-area"
-                  style={{ fontFamily: 'var(--font-mono)' }}
                   rows={18}
                   spellCheck={false}
                   disabled={disabled}
                   data-testid="work-script-code-editor"
                   value={activeModule.source}
-                  onChange={(e) =>
+                  onChange={(source) =>
                     updateModuleAt(activeIndex, (prev) => ({
                       ...prev,
-                      source: e.target.value,
+                      source,
                     }))
                   }
                 />
@@ -526,6 +554,18 @@ export function NativeWorkScriptsSubpanel({
           {UIMORI_WORK_SCRIPT_DTS}
         </pre>
       </details>
+
+      <ConfirmDialog
+        open={pendingDeleteIdx !== null}
+        title="스크립트 모듈 삭제"
+        body={`'${pendingDeleteIdx !== null ? (modules[pendingDeleteIdx]?.id ?? '모듈') : '모듈'}' 모듈을 삭제할까요? 저장 전에는 편집 취소로 되돌릴 수 있어요.`}
+        action="모듈 삭제"
+        onCancel={() => setPendingDeleteIdx(null)}
+        onConfirm={() => {
+          if (pendingDeleteIdx !== null) removeModule(pendingDeleteIdx);
+          setPendingDeleteIdx(null);
+        }}
+      />
     </div>
   );
 }
