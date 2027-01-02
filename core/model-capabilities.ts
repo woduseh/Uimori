@@ -1,4 +1,4 @@
-import type { ModelGeneration, ProviderProtocol } from './product.js';
+import type { ModelExecutionMode, ModelGeneration, ProviderProtocol } from './product.js';
 import { GEMINI_SAFETY_CATEGORIES, GEMINI_SAFETY_THRESHOLDS } from './gemini-safety.js';
 import { providerDefinition } from './provider-definitions.js';
 import { ProviderContractError } from './provider-errors.js';
@@ -453,15 +453,27 @@ export function generationFromModel(model: ModelGeneration): ModelGeneration {
   ) as ModelGeneration;
 }
 export function generationWithDefaultAutomaticCache(
-  model: ModelGeneration & { modelId: string },
+  model: ModelGeneration & { modelId: string; executionMode?: ModelExecutionMode },
   protocol: ProviderProtocol
 ): ModelGeneration {
   const generation = generationFromModel(model);
-  return generation.cacheMode === undefined &&
+  const capability = modelCapability(protocol, model.modelId);
+  if (
+    generation.cacheMode === undefined &&
     (protocol === 'anthropic-messages-v1' || protocol === 'openai-responses-v1') &&
-    modelCapability(protocol, model.modelId)?.cacheModes?.includes('automatic')
-    ? { ...generation, cacheMode: 'automatic' }
-    : generation;
+    capability?.cacheModes?.includes('automatic')
+  ) {
+    return {
+      ...generation,
+      cacheMode: 'automatic',
+      ...(protocol === 'anthropic-messages-v1' &&
+      model.executionMode === 'batch' &&
+      capability.cacheTtls?.includes('1h')
+        ? { cacheTtl: '1h' }
+        : {}),
+    };
+  }
+  return generation;
 }
 export function lowEffortGenerationFromModel(
   model: ModelGeneration & { modelId: string },

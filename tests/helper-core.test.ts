@@ -335,19 +335,60 @@ test('generationWithDefaultAutomaticCache enables automatic prompt cache on Open
     generationWithDefaultAutomaticCache(
       { modelId: 'claude-fable-5-2', maxOutputTokens: 4096, temperature: null },
       'anthropic-messages-v1'
-    ).cacheMode
-  ).toBe('automatic');
+    )
+  ).toMatchObject({ cacheMode: 'automatic' });
+  expect(
+    generationWithDefaultAutomaticCache(
+      { modelId: 'claude-fable-5-2', maxOutputTokens: 4096, temperature: null },
+      'anthropic-messages-v1'
+    ).cacheTtl
+  ).toBeUndefined();
   expect(
     generationWithDefaultAutomaticCache(
       {
         modelId: 'claude-fable-5-2',
         maxOutputTokens: 4096,
         temperature: null,
+        executionMode: 'batch',
+      },
+      'anthropic-messages-v1'
+    )
+  ).toMatchObject({ cacheMode: 'automatic', cacheTtl: '1h' });
+  expect(
+    generationWithDefaultAutomaticCache(
+      {
+        modelId: 'claude-opus-5-5',
+        maxOutputTokens: 4096,
+        temperature: null,
+        executionMode: 'batch',
+      },
+      'anthropic-messages-v1'
+    )
+  ).toMatchObject({ cacheMode: 'automatic', cacheTtl: '1h' });
+  expect(
+    generationWithDefaultAutomaticCache(
+      {
+        modelId: 'claude-fable-5-2',
+        maxOutputTokens: 4096,
+        temperature: null,
+        executionMode: 'batch',
+        cacheMode: 'disabled',
+      },
+      'anthropic-messages-v1'
+    )
+  ).toEqual({ maxOutputTokens: 4096, temperature: null, cacheMode: 'disabled' });
+  expect(
+    generationWithDefaultAutomaticCache(
+      {
+        modelId: 'claude-fable-5-2',
+        maxOutputTokens: 4096,
+        temperature: null,
+        executionMode: 'batch',
         cacheMode: 'explicit',
       },
       'anthropic-messages-v1'
-    ).cacheMode
-  ).toBe('explicit');
+    )
+  ).toEqual({ maxOutputTokens: 4096, temperature: null, cacheMode: 'explicit' });
   expect(
     generationWithDefaultAutomaticCache(
       { modelId: 'custom-unverified-claude', maxOutputTokens: 4096, temperature: null },

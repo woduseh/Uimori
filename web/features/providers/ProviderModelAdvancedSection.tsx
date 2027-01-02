@@ -70,6 +70,16 @@ export function ProviderModelAdvancedSection({
   const supportsDefaultAutomaticCache =
     (protocol === 'anthropic-messages-v1' || protocol === 'openai-responses-v1') &&
     capability?.cacheModes?.includes('automatic') === true;
+  const anthropicBatchDefault1h =
+    protocol === 'anthropic-messages-v1' &&
+    value.executionMode === 'batch' &&
+    supportsDefaultAutomaticCache &&
+    capability?.cacheTtls?.includes('1h') === true;
+  const anthropicBatchShortTtl =
+    protocol === 'anthropic-messages-v1' &&
+    value.executionMode === 'batch' &&
+    cacheTtlAvailable &&
+    (value.cacheTtl === '' || value.cacheTtl === '5m');
   const samplingStored = value.temperature !== '' || value.topP !== '';
   const specified: { key: string; label: string; text: string; reset: () => void }[] = (
     [
@@ -443,9 +453,11 @@ export function ProviderModelAdvancedSection({
             vocabulary={sends('cacheMode') ? PROTOCOL_OPTION_VALUES.cacheMode : []}
             onChange={(cacheMode) => update({ cacheMode })}
             defaultLabel={
-              supportsDefaultAutomaticCache
-                ? '자동 캐싱 기본 적용 (기본 유지 시간)'
-                : '프롬프트 기준 / 프로바이더 기본값'
+              anthropicBatchDefault1h
+                ? '자동 캐싱 기본 적용 (Batch: 1시간 유지)'
+                : supportsDefaultAutomaticCache
+                  ? '자동 캐싱 기본 적용 (기본 유지 시간)'
+                  : '프롬프트 기준 / 프로바이더 기본값'
             }
             format={cacheModeLabel}
           />
@@ -468,8 +480,15 @@ export function ProviderModelAdvancedSection({
           />
           {supportsDefaultAutomaticCache && !value.cacheMode && (
             <p className="muted full">
+              {anthropicBatchDefault1h
+                ? '비워 두면 본문과 번역 Batch 실행에서 자동 캐싱 + 1시간 유지가 기본 적용돼요(5분은 배치 대기 중 대부분 만료). 5분 유지나 명시적 기준점만 쓰려면 캐시 방식을 직접 선택해 주세요.'
+                : '비워 두면 메인 작문에서 자동 캐싱 + 기준점이 기본 적용돼요(유지 시간은 프로바이더 기본값). 1시간 유지나 명시적 기준점만 쓰려면 캐시 방식을 직접 선택해 주세요.'}
+            </p>
+          )}
+          {anthropicBatchShortTtl && (
+            <p className="muted full">
               {
-                '비워 두면 메인 작문에서 자동 캐싱 + 기준점이 기본 적용돼요(유지 시간은 프로바이더 기본값). 1시간 유지나 명시적 기준점만 쓰려면 캐시 방식을 직접 선택해 주세요.'
+                'Anthropic Batch는 처리 대기와 읽기 시간을 합치면 보통 5분을 넘어 턴 간 캐시가 거의 만료돼요. 연속 대화에서는 유지 시간을 1시간으로 두는 편이 유리해요.'
               }
             </p>
           )}
