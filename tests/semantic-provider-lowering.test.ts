@@ -7,6 +7,7 @@ import {
 } from '../core/codex-protocol.js';
 import { encodeChat } from '../core/openai-chat-protocol.js';
 import { encodeResponses } from '../core/openai-protocol.js';
+import { buildPrefixFingerprint } from '../core/prefix-fingerprint.js';
 import {
   NATIVE_HOST_CONTEXT_ID,
   NATIVE_STATIC_HOST_CONTEXT_ID,
@@ -495,33 +496,103 @@ describe('Gemini 4 & 3.x semantic lowering (Vertex & Google Gemini)', () => {
     );
   });
 
-  test('authored-start on Gemini 4 (google-gemini-v1) emits native model_output -> system_input -> user_input', () => {
-    const prompt = compileSemanticPromptIR(
+  test('authored-start on Gemini 4 prepends <story_opening/> user_input when workingMemory is empty and omits it when workingMemory exists', () => {
+    const openingTurn = {
+      id: 'open.1',
+      role: 'assistant' as const,
+      authoredStart: true,
+      content: [{ type: 'text' as const, text: '비 내리는 부두에 불이 켜졌다.' }],
+      provenance: { blockId: 'open.1', origin: 'history' as const, sourceKind: 'authored-start' },
+    };
+    const turn1Prompt = compileSemanticPromptIR(
       makeIR({
         workingMemory: [],
-        immutableTranscript: [
-          {
-            id: 'open.1',
-            role: 'assistant',
-            authoredStart: true,
-            content: [{ type: 'text', text: '비 내리는 부두에 불이 켜졌다.' }],
-            provenance: { blockId: 'open.1', origin: 'history', sourceKind: 'authored-start' },
-          },
-        ],
+        immutableTranscript: [openingTurn],
       })
     );
-    const encoded = encodeVertex(baseRequest('gemini-4-neon', prompt), 'google-gemini-v1', {
+    const encoded = encodeVertex(baseRequest('gemini-4-neon', turn1Prompt), 'google-gemini-v1', {
       executionMode: 'realtime',
     });
     const body = rec(encoded.body);
     expect(body.input.map((s: Record<string, unknown>) => s.type)).toEqual([
+      'user_input',
       'model_output',
       'system_input',
       'user_input',
     ]);
+    expect(body.input[0]).toEqual({
+      type: 'user_input',
+      content: [{ type: 'text', text: SEMANTIC_STORY_OPENING_TEXT }],
+    });
     expect(encoded.messageMetadata?.diagnostics).not.toContainEqual(
       expect.objectContaining({ code: 'GEMINI_MID_SYSTEM_PLACEMENT_TO_USER' })
     );
+
+    // Turn 2 on Vertex deferred keeps identical opening user_input + model_output prefix
+    const turn2Prompt = compileSemanticPromptIR(
+      makeIR({
+        workingMemory: [],
+        immutableTranscript: [
+          openingTurn,
+          {
+            id: 't1.user',
+            role: 'user',
+            content: [{ type: 'text', text: '등대 쪽으로 걸어간다.' }],
+            provenance: { blockId: 't1.user', origin: 'history' },
+          },
+          {
+            id: 't1.model',
+            role: 'assistant',
+            content: [{ type: 'text', text: '빗물이 부두 판자를 적셨다.' }],
+            provenance: { blockId: 't1.model', origin: 'history' },
+          },
+        ],
+      })
+    );
+    const req1 = baseRequest('gemini-4-carbon', turn1Prompt);
+    const req2 = baseRequest('gemini-4-carbon', turn2Prompt);
+    const enc1 = encodeVertex(req1, 'vertex-gemini-v1', { executionMode: 'batch' });
+    const enc2 = encodeVertex(req2, 'vertex-gemini-v1', { executionMode: 'batch' });
+    const fp1 = buildPrefixFingerprint(
+      'vertex-gemini-v1',
+      'gemini-4-carbon',
+      enc1.body,
+      req1,
+      enc1.messageMetadata?.wireBlockMap
+    )!;
+    const fp2 = buildPrefixFingerprint(
+      'vertex-gemini-v1',
+      'gemini-4-carbon',
+      enc2.body,
+      req2,
+      enc2.messageMetadata?.wireBlockMap
+    )!;
+    expect(fp1.blocks.find((b) => b.key === 'input[0].content[0]')?.blockId).toBe(
+      'semantic.story-opening'
+    );
+    expect(fp1.blocks[3]?.prefixHash).toBe(fp2.blocks[3]?.prefixHash);
+
+    // When workingMemory is present, workingMemory already supplies leading user_input
+    const withMemory = encodeVertex(
+      baseRequest(
+        'gemini-4-carbon',
+        compileSemanticPromptIR(
+          makeIR({
+            immutableTranscript: [openingTurn],
+          })
+        )
+      ),
+      'vertex-gemini-v1',
+      { executionMode: 'batch' }
+    );
+    const memBody = rec(withMemory.body);
+    expect(memBody.input.map((s: Record<string, unknown>) => s.type)).toEqual([
+      'user_input',
+      'model_output',
+      'system_input',
+      'user_input',
+    ]);
+    expect(memBody.input[0].content[0].text).not.toBe(SEMANTIC_STORY_OPENING_TEXT);
   });
 
   test('handles no-input (with/without context), Gemini 3.x fold, multimodal images, and tool continuation', () => {

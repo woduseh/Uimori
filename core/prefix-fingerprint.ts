@@ -12,8 +12,8 @@ import {
   refineResponsesWireBlockMap,
   resolveGeminiPromptDispositions,
 } from './provider-messages.js';
-import { isSemanticProviderPrompt } from './provider-prompt.js';
-import type { WireBlockMapEntry } from './semantic-prompt-ir.js';
+import { isSemanticOriginPrompt, isSemanticProviderPrompt } from './provider-prompt.js';
+import { SEMANTIC_STORY_OPENING_ID, type WireBlockMapEntry } from './semantic-prompt-ir.js';
 import type { Json, ProviderRequest } from './transport.js';
 
 export type PrefixBlockKind = 'tools' | 'system' | 'message' | 'part' | 'overflow';
@@ -149,6 +149,10 @@ function mapGeminiPromptBlockIds(protocol: ProviderProtocol, request?: ProviderR
           promptPartBlockIds.push(Array.from({ length: count }, () => blockId));
         }
       }
+    }
+    if (stepTypes[0] === 'model_output' && isSemanticOriginPrompt(request.prompt)) {
+      stepTypes.unshift('user_input');
+      promptPartBlockIds.unshift([SEMANTIC_STORY_OPENING_ID]);
     }
     if (leadingExtraBlockIds.length) {
       if (stepTypes[0] === 'user_input') {

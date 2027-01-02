@@ -25,7 +25,7 @@ Uimori는 두 가지 프롬프트 프로그램과 실행 파이프라인을 함�
   3. **장면별 요청**에는 참고 범위에 따라 이전 장면을 넣고, 독자 취향 옵션·이번 요청의 지침·번역할 원문을 담아요. Hermēneía의 **한국어 문체 결**과 **번역 취향 메모**는 이 단계에 들어가므로 두 옵션을 바꿔도 앞부분은 그대로예요.
 - **Risu 훅 안전 호환**:
   - 순수 `triggerlua`(`onStart`, `onInput`, `onOutput`, `onButtonClick`, `editDisplay`, `editInput`, `editOutput`)가 포함된 Risu 카드·모듈은 네이티브 창작 프리셋과 함께 **Semantic Prompt IR (`uimori-semantic-ir-1`)** 경로로 바로 실행돼요.
-  - 요청 메시지를 직접 변형하는 `editRequest`/`request` 훅이 포함된 Risu 카드·모듈이 감지되면 실행 직전(`prepareNativeRisuRequest`)에 Semantic IR을 인메모리 논리 메시지 배열로 안전하게 평탄화해 훅을 통과시켜요. 이때 `turnDirectives`를 `immutableTranscript` 직후(`turnContext`와 `currentInput` 모두 앞)에 정렬하고, 원본 semantic 메타·파트 정보와 프로바이더별 안전 로워링(Anthropic `<story_opening/>` 가드 및 mid-system 폴딩, Gemini 4 `system_input` 유지)을 함께 보존해요(미리보기에서는 실제 실행 시 적용됨을 `NATIVE_EDIT_REQUEST_DEFERRED`로 안내해요).
+  - 요청 메시지를 직접 변형하는 `editRequest`/`request` 훅이 포함된 Risu 카드·모듈이 감지되면 실행 직전(`prepareNativeRisuRequest`)에 Semantic IR을 인메모리 논리 메시지 배열로 안전하게 평탄화해 훅을 통과시켜요. 이때 `turnDirectives`를 `immutableTranscript` 직후(`turnContext`와 `currentInput` 모두 앞)에 정렬하고, 원본 semantic 메타·파트 정보와 프로바이더별 안전 로워링(Anthropic·Gemini `<story_opening/>` 가드, Anthropic mid-system 폴딩, Gemini 4 `system_input` 유지)을 함께 보존해요(미리보기에서는 실제 실행 시 적용됨을 `NATIVE_EDIT_REQUEST_DEFERRED`로 안내해요).
 - **교환 규격**은 [독립 자료 교환](NATIVE-TRANSFER.md)을 따라요. 네이티브 창작·번역 프리셋은 `.uimori` v3 이상으로 옮기며 `.risup` 내보내기를 지원하지 않아요. 함께 묶은 자료가 요구하는 버전 중 가장 높은 버전을 적용해요. 네이티브 페르소나·모듈은 v8, 연결 모듈이 있는 네이티브 작품은 v9, 구분 메모(`persona.note`)가 있는 네이티브 페르소나는 v10이 필요해요. 자세한 서사·연출 동작은 [네이티브 작품과 서사 엔진](NARRATIVE.md)과 [기본 제공 프롬프트](BUILTIN-PROMPTS.md)를 참고해요.
 
 ## 레거시 Risu 프롬프트 저장과 편집

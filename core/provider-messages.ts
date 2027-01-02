@@ -388,6 +388,14 @@ export function planNativeMessages(
       note('LEADING_SYSTEM_TO_DEDICATED_FIELD', message, index);
     } else if (geminiDisposition?.kind === 'step') {
       const stepType = geminiDisposition.stepType;
+      if (messages.length === 0 && stepType === 'model_output' && isSemanticOriginPrompt(prompt)) {
+        // Keep flattened Semantic IR aligned with lowerSemanticPrompt so Gemini authored-start
+        // conversations start with a `user_input` turn for cross-turn implicit cache hits.
+        messages.push({
+          type: 'user_input',
+          content: [{ type: 'text', text: SEMANTIC_STORY_OPENING_TEXT }],
+        });
+      }
       const previous = messages.at(-1) as { type: string; content: Json[] } | undefined;
       if (previous?.type === stepType) {
         previous.content.push(...parts);
