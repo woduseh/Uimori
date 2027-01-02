@@ -168,13 +168,23 @@ function narrativeFrameForTurn(
       full.add(item.id);
   }
   if (!full.size) return frame;
-  // The generated list is the last section. Leave literal examples in
-  // earlier authored documents alone, even if they use the same tags.
+  // The generated list is the final section immediately before </turn_frame>.
+  // Leave literal examples in earlier authored documents untouched.
   const lines = frame.split('\n');
   const start = lines.lastIndexOf('<loaded_references>');
   const end = lines.lastIndexOf('</loaded_references>');
-  if (start < 0 || end <= start) return frame;
-  const remaining = lines.slice(start + 1, end).filter((line) => {
+  if (
+    start < 0 ||
+    end <= start ||
+    end !== lines.length - 2 ||
+    lines[end + 1] !== '</turn_frame>' ||
+    (lines[start - 1] !== '' && lines[start - 1] !== '<turn_frame>')
+  )
+    return frame;
+  const manifestLines = lines.slice(start + 1, end);
+  if (!manifestLines.length || !manifestLines.every((line) => /^- .*`entity:[^`]+`$/u.test(line)))
+    return frame;
+  const remaining = manifestLines.filter((line) => {
     const key = /^- .*`(entity:[^`]+)`$/u.exec(line)?.[1];
     return !key || !full.has(narrative.entityResourceAliases?.[key] ?? key);
   });

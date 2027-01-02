@@ -324,6 +324,10 @@ function normalizeSceneText(value: string): string {
     .trim();
 }
 
+const KOREAN_SINGLE_TAG_RE = /^[가-힣]$/u;
+const KOREAN_PARTICLE_TAIL_RE =
+  /^(?:은|는|이|가|을|를|의|에|에서|도|로|으로|와|과|만|까지|부터|처럼|같이)(?![\p{L}\p{N}])/u;
+
 function containsVisualTerm(text: string, term: string): boolean {
   // Keep Korean particles attached, but don't read "rain" in "train" or "12" in "120".
   for (let i = text.indexOf(term); i >= 0; i = text.indexOf(term, i + 1)) {
@@ -334,9 +338,30 @@ function containsVisualTerm(text: string, term: string): boolean {
   return false;
 }
 
-function visualTextScore(item: NativeVisualCatalogItem, request: string, recent: string): number {
-  if (!request && !recent) return 0;
+function containsSingleKoreanTag(text: string, tag: string): boolean {
+  for (let i = text.indexOf(tag); i >= 0; i = text.indexOf(tag, i + 1)) {
+    const prev = i > 0 ? text.charAt(i - 1) : '';
+    if (prev && /[\p{L}\p{N}]/u.test(prev)) continue;
+    const after = text.slice(i + 1);
+    if (!after || !/[\p{L}\p{N}]/u.test(after.charAt(0)) || KOREAN_PARTICLE_TAIL_RE.test(after)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+type VisualMatchTerms = {
+  terms: string[];
+  shortKoreanTags: string[];
+};
+
+function extractVisualMatchTerms(item: NativeVisualCatalogItem): VisualMatchTerms {
   const terms = new Set<string>();
+  const shortKoreanTags = new Set<string>();
+  for (const tag of item.tags) {
+    const phrase = normalizeSceneText(tag);
+    if (KOREAN_SINGLE_TAG_RE.test(phrase)) shortKoreanTags.add(phrase);
+  }
   for (const field of [item.event, ...item.tags, ...item.aliases, item.alt]) {
     if (!field) continue;
     const phrase = normalizeSceneText(field);
@@ -346,25 +371,84 @@ function visualTextScore(item: NativeVisualCatalogItem, request: string, recent:
       if (token.length >= 2) terms.add(token);
     }
   }
-  const matches = (text: string) =>
-    text && [...terms].some((term) => containsVisualTerm(text, term));
-  return (matches(request) ? 5 : 0) + (matches(recent) ? 2 : 0);
+  return { terms: [...terms], shortKoreanTags: [...shortKoreanTags] };
+}
+
+type VisualTextMatch = {
+  score: number;
+  specificity: number;
+};
+
+function buildVisualTextMatcher(
+  items: readonly NativeVisualCatalogItem[],
+  request: string,
+  recent: string
+): (item: NativeVisualCatalogItem) => VisualTextMatch {
+  if (!request && !recent) return () => ({ score: 0, specificity: 0 });
+  const termMap = new Map<NativeVisualCatalogItem, VisualMatchTerms>();
+  const df = new Map<string, number>();
+  for (const item of items) {
+    const extracted = extractVisualMatchTerms(item);
+    termMap.set(item, extracted);
+    for (const t of extracted.terms) df.set(t, (df.get(t) ?? 0) + 1);
+    for (const t of extracted.shortKoreanTags) df.set(`#1:${t}`, (df.get(`#1:${t}`) ?? 0) + 1);
+  }
+  const weight = (key: string, isPhrase: boolean) =>
+    (isPhrase ? 1.2 : 1) / Math.max(1, df.get(key) ?? 1);
+
+  return (item) => {
+    const { terms, shortKoreanTags } = termMap.get(item) ?? extractVisualMatchTerms(item);
+    let reqMatched = false;
+    let recMatched = false;
+    let specificity = 0;
+    for (const term of terms) {
+      const isPhrase = term.includes(' ');
+      if (request && containsVisualTerm(request, term)) {
+        reqMatched = true;
+        specificity += weight(term, isPhrase) * 2;
+      }
+      if (recent && containsVisualTerm(recent, term)) {
+        recMatched = true;
+        specificity += weight(term, isPhrase);
+      }
+    }
+    for (const tag of shortKoreanTags) {
+      const key = `#1:${tag}`;
+      if (request && containsSingleKoreanTag(request, tag)) {
+        reqMatched = true;
+        specificity += weight(key, false) * 2;
+      }
+      if (recent && containsSingleKoreanTag(recent, tag)) {
+        recMatched = true;
+        specificity += weight(key, false);
+      }
+    }
+    return {
+      score: (reqMatched ? 5 : 0) + (recMatched ? 2 : 0),
+      specificity,
+    };
+  };
 }
 
 function sortBackdropsForLocation(
   items: readonly NativeVisualCatalogItem[],
-  textScore: (item: NativeVisualCatalogItem) => number,
+  matchText: (item: NativeVisualCatalogItem) => VisualTextMatch,
   preferredImageId?: string
 ): NativeVisualCatalogItem[] {
-  const scores = new Map(items.map((item) => [item, textScore(item)]));
+  const scores = new Map(items.map((item) => [item, matchText(item)]));
   return [...items].sort((a, b) => {
     if (preferredImageId) {
       const aPref = a.imageId === preferredImageId ? 0 : 1;
       const bPref = b.imageId === preferredImageId ? 0 : 1;
       if (aPref !== bPref) return aPref - bPref;
     }
-    const byText = scores.get(b)! - scores.get(a)!;
+    const aMatch = scores.get(a)!;
+    const bMatch = scores.get(b)!;
+    const byText = bMatch.score - aMatch.score;
     if (byText !== 0) return byText;
+    if (aMatch.score > 0 && bMatch.score > 0 && bMatch.specificity !== aMatch.specificity) {
+      return bMatch.specificity - aMatch.specificity;
+    }
     const aAmbient = a.use === 'ambient' ? 0 : 1;
     const bAmbient = b.use === 'ambient' ? 0 : 1;
     if (aAmbient !== bAmbient) return aAmbient - bAmbient;
@@ -613,7 +697,6 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
   const locationEntity = activeLocationId ? entitiesById.get(activeLocationId) : undefined;
   const request = normalizeSceneText(input.request ?? '');
   const recent = normalizeSceneText(recentHistoryTexts.at(-1)?.slice(-1_500) ?? '');
-  const textScore = (item: NativeVisualCatalogItem) => visualTextScore(item, request, recent);
 
   const locationBackgroundItems = activeLocationId
     ? catalog.items.filter(
@@ -623,6 +706,7 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
           (item.locationId === activeLocationId || item.entityId === activeLocationId)
       )
     : [];
+  const backdropTextMatcher = buildVisualTextMatcher(locationBackgroundItems, request, recent);
 
   let backdropItem: NativeVisualCatalogItem | undefined;
   if (preset?.backdropImageId) {
@@ -640,7 +724,7 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
 
   const sortedLocationBackdrops = sortBackdropsForLocation(
     locationBackgroundItems,
-    textScore,
+    backdropTextMatcher,
     backdropItem?.imageId ?? preferredPrevBackdropId
   );
 
@@ -798,34 +882,58 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
   const situationTags = new Set<string>(
     (openingStaging?.situationTags ?? []).map(normalizeVisualToken).filter(Boolean)
   );
-  const scoredCgs: { item: NativeVisualCatalogItem; score: number }[] = [];
+  const eligibleCgs: { item: NativeVisualCatalogItem; baseScore: number }[] = [];
   for (const item of catalog.items) {
     if (item.role !== 'cg') continue;
     if (!isAutoStageEligible(item)) continue;
-    if (item.locationId && activeLocationId && item.locationId !== activeLocationId) continue;
-    if (item.entityId && !paletteIds.has(item.entityId)) {
+    const ownerKind = item.entityId ? entitiesById.get(item.entityId)?.kind : undefined;
+    const isLocationOwner =
+      Boolean(item.entityId) &&
+      (ownerKind === 'location' || (Boolean(item.locationId) && item.entityId === item.locationId));
+    const effectiveLocationId = item.locationId ?? (isLocationOwner ? item.entityId : undefined);
+    const characterOwnerId = item.entityId && !isLocationOwner ? item.entityId : undefined;
+    if (effectiveLocationId && activeLocationId && effectiveLocationId !== activeLocationId)
+      continue;
+    if (characterOwnerId && !paletteIds.has(characterOwnerId)) {
       continue;
     }
 
-    let score = 0;
-    if (item.locationId && activeLocationId && item.locationId === activeLocationId) score += 3;
-    if (item.entityId && paletteIds.has(item.entityId)) score += 2;
+    let baseScore = 0;
+    if (effectiveLocationId && activeLocationId && effectiveLocationId === activeLocationId)
+      baseScore += 3;
+    if (characterOwnerId && paletteIds.has(characterOwnerId)) baseScore += 2;
     if (situationTags.size > 0) {
       const matchesTag =
         item.tags.some((tag) => situationTags.has(normalizeVisualToken(tag))) ||
         (item.event !== undefined && situationTags.has(normalizeVisualToken(item.event)));
-      if (matchesTag) score += 4;
+      if (matchesTag) baseScore += 4;
     }
-    if (score === 0 && !item.entityId && !item.locationId && item.tags.length === 0) {
-      score = 1;
+    if (baseScore === 0 && !characterOwnerId && !effectiveLocationId && item.tags.length === 0) {
+      baseScore = 1;
     }
-    scoredCgs.push({ item, score: score + textScore(item) });
+    eligibleCgs.push({ item, baseScore });
   }
-  scoredCgs.sort(
-    (a, b) =>
-      b.score - a.score ||
-      (a.item.imageId < b.item.imageId ? -1 : a.item.imageId > b.item.imageId ? 1 : 0)
+  const cgTextMatcher = buildVisualTextMatcher(
+    eligibleCgs.map((entry) => entry.item),
+    request,
+    recent
   );
+  const scoredCgs = eligibleCgs.map(({ item, baseScore }) => {
+    const match = cgTextMatcher(item);
+    return {
+      item,
+      score: baseScore + match.score,
+      textScore: match.score,
+      specificity: match.specificity,
+    };
+  });
+  scoredCgs.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (a.textScore > 0 && b.textScore > 0 && b.specificity !== a.specificity) {
+      return b.specificity - a.specificity;
+    }
+    return a.item.imageId < b.item.imageId ? -1 : a.item.imageId > b.item.imageId ? 1 : 0;
+  });
   const contextCgs: NativeVisualCatalogItem[] = [];
   const overflowCgs: NativeVisualCatalogItem[] = [];
   for (const { item, score } of scoredCgs) {
@@ -968,20 +1076,47 @@ function buildCgPaletteLine(cgs: readonly NativeVisualCatalogItem[]): string | n
   return `- 장면 CG: ${entries.join(', ')}`;
 }
 
-export function projectWriterVisualPalette(
+export type ProjectedWriterVisualPalette = {
+  markdown: string;
+  renderedCgIds: string[];
+  renderedBackdropIds: string[];
+};
+
+export function withVisualPaletteOverflow(
+  scene: SelectedVisualScene,
+  palette: ProjectedWriterVisualPalette
+): SelectedVisualScene {
+  const renderedCgs = new Set(palette.renderedCgIds);
+  const renderedBgs = new Set(palette.renderedBackdropIds);
+  const droppedCgs = scene.contextCgs.filter((item) => !renderedCgs.has(item.imageId));
+  const droppedBgs = scene.locationBackdrops.filter((item) => !renderedBgs.has(item.imageId));
+  if (!droppedCgs.length && !droppedBgs.length) return scene;
+  return {
+    ...scene,
+    overflowCgs: [...droppedCgs, ...scene.overflowCgs],
+    overflowBackdrops: [...droppedBgs, ...scene.overflowBackdrops],
+  };
+}
+
+export function projectWriterVisualPaletteWithState(
   catalog: NativeVisualCatalog,
   scene: SelectedVisualScene,
   entities: readonly NativeVisualEntityLike[] = [],
   options: { maxChars?: number; effectiveDensity?: NativeVisualDensity } = {}
-): string {
-  if (options.effectiveDensity === 'off') return '';
-  if (catalog.items.length === 0) return '';
+): ProjectedWriterVisualPalette {
+  const empty: ProjectedWriterVisualPalette = {
+    markdown: '',
+    renderedCgIds: [],
+    renderedBackdropIds: [],
+  };
+  if (options.effectiveDensity === 'off') return empty;
+  if (catalog.items.length === 0) return empty;
   if (
     scene.initial.mode === 'none' &&
     scene.contextCgs.length === 0 &&
     !scene.referenceActors?.length
   )
-    return '';
+    return empty;
 
   const maxChars = Math.max(120, options.maxChars ?? NATIVE_VISUAL_PALETTE_MAX_CHARS);
   const entitiesById = new Map(entities.map((entity) => [entity.id, entity]));
@@ -993,9 +1128,12 @@ export function projectWriterVisualPalette(
     maxAltBackdrops: number,
     maxCgs: number,
     maxActors: number
-  ): string => {
+  ): ProjectedWriterVisualPalette => {
     const lines: string[] = [heading];
     const locLine = buildLocationPaletteLine(scene, maxAltBackdrops);
+    const renderedBackdropIds = locLine
+      ? scene.locationBackdrops.slice(0, 1 + maxAltBackdrops).map((item) => item.imageId)
+      : [];
     if (locLine) lines.push(locLine);
 
     const visibleActors = [...scene.initial.actors, ...(scene.referenceActors ?? [])]
@@ -1015,7 +1153,13 @@ export function projectWriterVisualPalette(
     const cgLine = buildCgPaletteLine(visibleCgs);
     if (cgLine) lines.push(cgLine);
 
-    return lines.length > 1 ? lines.join('\n') : '';
+    return lines.length > 1
+      ? {
+          markdown: lines.join('\n'),
+          renderedCgIds: cgLine ? visibleCgs.map((cg) => cg.imageId) : [],
+          renderedBackdropIds,
+        }
+      : empty;
   };
 
   // Progressive deterministic budget shrinking (never truncates mid-{{img::...}} tag!)
@@ -1048,17 +1192,30 @@ export function projectWriterVisualPalette(
 
   for (const [e1, e2, altBg, cgCap, actorCap] of schedules) {
     const rendered = renderAttempt(e1, e2, altBg, cgCap, actorCap);
-    if (!rendered || rendered.length <= maxChars) return rendered;
+    if (!rendered.markdown || rendered.markdown.length <= maxChars) return rendered;
   }
 
   // Final safety fallback: heading + first line that fits
   const minimal = renderAttempt(0, 0, 0, 0, 1);
-  if (minimal.length <= maxChars) return minimal;
+  if (minimal.markdown.length <= maxChars) return minimal;
   const locOnly = buildLocationPaletteLine(scene, 0);
   if (locOnly && `${heading}\n${locOnly}`.length <= maxChars) {
-    return `${heading}\n${locOnly}`;
+    return {
+      markdown: `${heading}\n${locOnly}`,
+      renderedCgIds: [],
+      renderedBackdropIds: scene.locationBackdrops[0] ? [scene.locationBackdrops[0].imageId] : [],
+    };
   }
-  return '';
+  return empty;
+}
+
+export function projectWriterVisualPalette(
+  catalog: NativeVisualCatalog,
+  scene: SelectedVisualScene,
+  entities: readonly NativeVisualEntityLike[] = [],
+  options: { maxChars?: number; effectiveDensity?: NativeVisualDensity } = {}
+): string {
+  return projectWriterVisualPaletteWithState(catalog, scene, entities, options).markdown;
 }
 
 function revalidateInitialState(

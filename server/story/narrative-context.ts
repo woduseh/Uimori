@@ -1,6 +1,7 @@
 import { botAssetsEnabled } from '../../core/chat-settings.js';
 import { selectActiveCast } from '../../core/cast-selection.js';
 import { isNativeWorkContent } from '../../core/content-model.js';
+import { contextBudgetForModel } from '../../core/context-budget.js';
 import { canonicalJson } from '../../core/creative-preset.js';
 import { buildCanonEntityIndex, buildEntityResourceAliases } from '../../core/entity-index.js';
 import { isSemanticIrSnapshot } from '../../core/lore-selection.js';
@@ -24,9 +25,10 @@ import {
   type VisibilityScope,
 } from '../../core/narrative-visibility.js';
 import {
-  projectWriterVisualPalette,
+  projectWriterVisualPaletteWithState,
   resolveWorkVisualPresentation,
   toFrozenVisualScene,
+  withVisualPaletteOverflow,
 } from '../../core/native-visual-scene.js';
 import { sha256Hex } from '../../core/sha256.js';
 import { countTextTokens } from '../../core/text-tokens.js';
@@ -242,16 +244,21 @@ export function resolveNarrativeContext(
         workValues: snapshot.workDirection?.values,
       }).defaultDensity
     : undefined;
-  const visualPaletteMd =
+  const visualPaletteResult =
     isNative &&
     allowBotAssets &&
     audience === 'writer' &&
     selectedVisualScene &&
     effectiveVisualDensity !== 'off'
-      ? projectWriterVisualPalette(catalog, selectedVisualScene, visible.entities, {
+      ? projectWriterVisualPaletteWithState(catalog, selectedVisualScene, visible.entities, {
           ...(effectiveVisualDensity ? { effectiveDensity: effectiveVisualDensity } : {}),
         })
-      : '';
+      : undefined;
+  const visualPaletteMd = visualPaletteResult?.markdown ?? '';
+  const writerJevVisualScene =
+    selectedVisualScene && visualPaletteResult
+      ? withVisualPaletteOverflow(selectedVisualScene, visualPaletteResult)
+      : selectedVisualScene;
 
   const truthSetForWriter = new Set(visible.truthVisibleEpistemicIds);
   const unlockedPrivateCanonDocs = isNative
@@ -351,6 +358,16 @@ export function resolveNarrativeContext(
   const sceneStateMd =
     sceneStateLines.length > 0 ? `## 현재 장면 상태\n\n${sceneStateLines.join('\n')}` : '';
 
+  const mainInputTokenLimit = (() => {
+    const mainModel = snapshot.profile?.models.main;
+    if (!mainModel) return undefined;
+    try {
+      return contextBudgetForModel(mainModel).inputTokenLimit;
+    } catch {
+      return undefined;
+    }
+  })();
+
   const {
     turnFrameMd,
     loadedResourceIds: frameLoadedResourceIds,
@@ -359,6 +376,7 @@ export function resolveNarrativeContext(
   } = renderNarrativeTurnFrame(visible, castResult, voices, effectivePolicy, bot.id, {
     request: snapshot.request,
     canon,
+    ...(mainInputTokenLimit !== undefined ? { maxInputTokens: mainInputTokenLimit } : {}),
     ...(visualPaletteMd ? { visualPaletteMd } : {}),
     ...(canonDocumentsMd ? { canonDocumentsMd } : {}),
     ...(sceneStateMd ? { sceneStateMd } : {}),
@@ -435,10 +453,11 @@ export function resolveNarrativeContext(
       ? visibleResources
       : projected;
 
+  const entitiesById = new Map(visible.entities.map((entity) => [entity.id, entity]));
   const jevOptions = (() => {
     if (!nativeJev) return {};
-    const scene = effectiveVisualDensity !== 'off' ? selectedVisualScene : undefined;
-    const writer = { scene, voice: voiceSelection };
+    const scene = effectiveVisualDensity !== 'off' ? writerJevVisualScene : undefined;
+    const writer = { scene, voice: voiceSelection, entitiesById };
     // Asset and seed visibility share the same rules for readers and writers
     // unless the writer knows additional truths. Rebuild before ranking in that case.
     if (
@@ -447,22 +466,40 @@ export function resolveNarrativeContext(
     )
       return freezeNativeJevOptions(bot.id, writer, writer);
     const references = selectActiveCast(readerVisible, castOptions);
+    const readerEntitiesById = new Map(readerVisible.entities.map((entity) => [entity.id, entity]));
+    const readerScene = (() => {
+      if (!scene) return undefined;
+      const readerCatalog = projectSceneAssets(
+        snapshot,
+        bot,
+        graph,
+        readerVisible,
+        allowBotAssets
+      ).catalog;
+      const baseReaderScene = selectVisibleScene(
+        store,
+        bot.work,
+        readerVisible,
+        readerCatalog,
+        references,
+        opening,
+        stateOutfitByEntity,
+        snapshot.request
+      );
+      const readerPalette = projectWriterVisualPaletteWithState(
+        readerCatalog,
+        baseReaderScene,
+        readerVisible.entities,
+        { ...(effectiveVisualDensity ? { effectiveDensity: effectiveVisualDensity } : {}) }
+      );
+      return withVisualPaletteOverflow(baseReaderScene, readerPalette);
+    })();
     const reader = {
-      scene: scene
-        ? selectVisibleScene(
-            store,
-            bot.work,
-            readerVisible,
-            projectSceneAssets(snapshot, bot, graph, readerVisible, allowBotAssets).catalog,
-            references,
-            opening,
-            stateOutfitByEntity,
-            snapshot.request
-          )
-        : undefined,
+      scene: readerScene,
       voice: voiceSelection
         ? collectUnmatchedVoiceTagCandidates(readerVisible, references.cast, voiceOptions)
         : undefined,
+      entitiesById: readerEntitiesById,
     };
     // A revealed thread can add a reference, and a long private example can
     // push another speaker beyond the 12k limit. Neither changes the questions.
@@ -472,7 +509,11 @@ export function resolveNarrativeContext(
       reader.voice?.voices ?? selectVoicesForCast(readerVisible, references.cast, voiceOptions),
       effectivePolicy,
       bot.id,
-      { canon, request: snapshot.request }
+      {
+        canon,
+        request: snapshot.request,
+        ...(mainInputTokenLimit !== undefined ? { maxInputTokens: mainInputTokenLimit } : {}),
+      }
     );
     const readerDocs = preloadDocs(references, readerVisible);
     return {
@@ -490,7 +531,6 @@ export function resolveNarrativeContext(
     };
   })();
 
-  const entitiesById = new Map(visible.entities.map((entity) => [entity.id, entity]));
   const povLabel = formatPerspectiveLabel(effectivePolicy, entitiesById);
   const activeCastSummary = castResult.cast.map((member) => ({
     entityId: member.entityId,

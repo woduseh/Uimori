@@ -211,7 +211,10 @@ function candidateCatalog(
           description: textTokenExcerpt(card.description, 32, { marker: '…' }).text,
           text: lore.text,
           parts: [lore],
-          judgmentText: entityJudgmentText(card.text),
+          judgmentText: entityJudgmentText(card.text, {
+            title: card.title,
+            description: card.description,
+          }),
           entity: {
             currentlyInTurnFrame: castIds.has(lore.id),
             bodyHash: sha256Hex(lore.text),
@@ -246,17 +249,24 @@ function candidateCatalog(
     })
     .filter((item) => item !== undefined)
     .filter((item) => !target.package.nativeRisu || item.parts.some((part) => part.text.length > 0))
-    .filter(
-      (item) =>
-        !item.parts.every((part) =>
-          retainsLoreBody(target.snapshot.loreContext?.entries ?? [], {
-            id: part.id,
-            revision: target.package.revision,
-            hash: item.entity?.bodyHash ?? sha256Hex(part.text),
-            text: part.text,
-          })
-        )
-    );
+    .filter((item) => {
+      const readerRetained = target.snapshot.loreContext?.readerRetained;
+      if (target.nativeWork && readerRetained) {
+        const fullIds = new Set(readerRetained.retainedFullIds);
+        return !item.parts.every((part) => fullIds.has(part.id));
+      }
+      return !item.parts.every((part) => {
+        const ref = target.nativeWork && reader ? reader.get(part.id) : undefined;
+        const text = ref ? ref.text : part.text;
+        const hash = ref ? sha256Hex(ref.text) : (item.entity?.bodyHash ?? sha256Hex(part.text));
+        return retainsLoreBody(target.snapshot.loreContext?.entries ?? [], {
+          id: part.id,
+          revision: target.package.revision,
+          hash,
+          text,
+        });
+      });
+    });
   if (narrative?.readerJevFrame) {
     const loaded = new Set(narrative.loadedResourceIds);
     for (const item of catalog) if (loaded.has(item.id)) item.writerLoaded = true;
@@ -267,7 +277,12 @@ function candidateCatalog(
     catalog.push({
       id: supplement.id,
       title: 'imageId' in supplement ? supplement.label : supplement.entityName,
-      description: 'imageId' in supplement ? supplement.description : supplement.tags.join(' '),
+      description:
+        'imageId' in supplement
+          ? [supplement.entityName, supplement.locationName, supplement.description]
+              .filter(Boolean)
+              .join(' ')
+          : [supplement.seed.title.trim(), supplement.tags.join(' ')].filter(Boolean).join(' '),
       text: '',
       parts: [],
       supplement,
@@ -276,14 +291,14 @@ function candidateCatalog(
   return { catalog };
 }
 
-function fullVisibleConversation(snapshot: RunSnapshot): { role: string; text: string }[] {
+function fullVisibleConversation(
+  snapshot: RunSnapshot,
+  options: { ignoreCompaction?: boolean } = {}
+): { role: string; text: string }[] {
+  const base = options.ignoreCompaction ? { ...snapshot, contextPlan: undefined } : snapshot;
   return projectVisibleLogicalHistory(
-    snapshot,
-    projectedLogicalHistory(
-      snapshot,
-      selectLogicalHistory(snapshot, visibleStoryHistory(snapshot)),
-      false
-    )
+    base,
+    projectedLogicalHistory(base, selectLogicalHistory(base, visibleStoryHistory(base)), false)
   )
     .filter((message) => !message.current)
     .map(({ role, text }) => ({ role, text }));
@@ -292,7 +307,9 @@ function fullVisibleConversation(snapshot: RunSnapshot): { role: string; text: s
 function recentConversation(
   snapshot: RunSnapshot
 ): { role: string; text: string; truncated: boolean }[] {
-  return fullVisibleConversation(snapshot)
+  return fullVisibleConversation(snapshot, {
+    ignoreCompaction: Boolean(snapshot.narrative?.isNativeWork),
+  })
     .slice(-LORE_SELECTION_LIMITS.historyMessages)
     .map(({ role, text }) => {
       const excerpt = textTokenExcerpt(text, LORE_SELECTION_LIMITS.messageTokens, {
@@ -369,14 +386,20 @@ function selectionInputs(
   const conversation = recentConversation(target.snapshot);
   const request = target.snapshot.nativeRisuExecution?.request ?? target.snapshot.request ?? '';
   const summary =
-    target.snapshot.contextPlan?.status === 'ready' && target.snapshot.contextPlan.summary
+    !target.snapshot.narrative?.isNativeWork &&
+    target.snapshot.contextPlan?.status === 'ready' &&
+    target.snapshot.contextPlan.summary
       ? { kind: 'derived-conversation-summary' as const, text: target.snapshot.contextPlan.summary }
       : undefined;
   const retained = target.snapshot.loreContext?.entries ?? [];
-  const retainedTokens = retained.reduce((sum, entry) => sum + countTextTokens(entry.text), 0);
+  const readerRetained = target.snapshot.loreContext?.readerRetained;
+  const retainedTokens =
+    readerRetained?.retainedTokens ??
+    retained.reduce((sum, entry) => sum + countTextTokens(entry.text), 0);
+  const retainedCount = readerRetained?.retainedEntries ?? retained.length;
   const payload = {
     budget: Math.max(0, policy.maxRetainedTokens - retainedTokens),
-    maxEntries: Math.max(0, policy.maxRetainedEntries - retained.length),
+    maxEntries: Math.max(0, policy.maxRetainedEntries - retainedCount),
     catalog,
     conversation,
     request,
@@ -420,9 +443,34 @@ export function loreSelectionInputHash(target: LoreSelectionTarget): string {
   return selectionInputs(target).inputHash;
 }
 
-function batchJudgmentInputs(targets: LoreSelectionTarget[]) {
-  const packages = compiledPackages(targets[0].snapshot, 'main');
-  const originals = targets.map((target) => selectionInputs(target, packages));
+function isCandidateEligible(
+  entry: Candidate,
+  payload: { budget: number; maxEntries: number },
+  policy: ReturnType<typeof validateLoreContextPolicy>
+): boolean {
+  if (entry.supplement) return true;
+  const entryTokenLimit = Math.min(policy.judgment.maxSelectedTokens, payload.budget);
+  const tokens = selectedLoreTokens(entry);
+  const questionCost = entry.entity?.readerTokens ?? tokens;
+  return (
+    entry.parts.length <= payload.maxEntries &&
+    questionCost <= entryTokenLimit &&
+    (!entry.entity || questionCost <= ENTITY_PREFETCH.maxEntryTokens)
+  );
+}
+
+function targetHasEligibleCandidates(inputs: ReturnType<typeof selectionInputs>): boolean {
+  return inputs.payload.catalog.some((entry) =>
+    isCandidateEligible(entry, inputs.payload, inputs.policy)
+  );
+}
+
+function batchJudgmentInputs(
+  targets: LoreSelectionTarget[],
+  precomputed?: ReturnType<typeof selectionInputs>[]
+) {
+  const packages = precomputed ? undefined : compiledPackages(targets[0].snapshot, 'main');
+  const originals = precomputed ?? targets.map((target) => selectionInputs(target, packages));
   const mapping = new Map<string, { owner: number; entry: Candidate }>();
   const catalog = originals.flatMap((input, owner) =>
     input.payload.catalog.map((entry, index) => {
@@ -454,9 +502,16 @@ export function loreSelectionAttemptInputHashes(snapshot: RunSnapshot): string[]
   const targets = loreSelectionTargets(snapshot).filter(
     (target) => target.package.loreActivation?.mode !== 'risu-keyword'
   );
-  if (targets.length < 2) return targets.map(loreSelectionInputHash);
-  const batch = batchJudgmentInputs(targets);
-  return [...batch.originals.map((input) => input.inputHash), batch.input.inputHash];
+  if (!targets.length) return [];
+  const packages = compiledPackages(snapshot, 'main');
+  const prepared = targets.map((target) => ({ target, inputs: selectionInputs(target, packages) }));
+  const active = prepared.filter(({ inputs }) => targetHasEligibleCandidates(inputs));
+  if (active.length < 2) return prepared.map(({ inputs }) => inputs.inputHash);
+  const batch = batchJudgmentInputs(
+    active.map((item) => item.target),
+    active.map((item) => item.inputs)
+  );
+  return [...prepared.map(({ inputs }) => inputs.inputHash), batch.input.inputHash];
 }
 
 function selectByRisuKeyword(
@@ -769,15 +824,44 @@ async function selectOne(
       const byId = new Map(eligible.map((entry) => [entry.id, entry]));
       catalog = [];
       let available = requestLimit - stateTokens;
-      // Under input pressure existing lore questions have first claim on the batch.
-      ids.sort((a, b) => Number(!!byId.get(a)?.supplement) - Number(!!byId.get(b)?.supplement));
+      // Under input pressure: (1) protect package/doc lore, (2) reserve a small
+      // relevance-ranked slice for visual/voice cues so large entity casts cannot
+      // starve them to zero, (3) fill ranked entities, (4) fill leftover cues.
+      const primaryLoreIds: string[] = [];
+      const supplementIds: string[] = [];
+      const entityIds: string[] = [];
       for (const id of ids) {
-        if (catalog.length >= maxQuestions || available <= 0) break;
+        const entry = byId.get(id)!;
+        if (entry.supplement) supplementIds.push(id);
+        else if (entry.entity) entityIds.push(id);
+        else primaryLoreIds.push(id);
+      }
+      const admit = (id: string): boolean => {
+        if (catalog.length >= maxQuestions || available <= 0) return false;
         const entry = byId.get(id)!;
         const cost = questionTokens.get(id)!;
-        if (!fitsQuestion(entry) || cost > available) continue;
+        if (!fitsQuestion(entry) || cost > available) return false;
         catalog.push(entry);
         available -= cost;
+        return true;
+      };
+      for (const id of primaryLoreIds) admit(id);
+      const supplementReserveTokens = Math.min(4_000, Math.floor(available * 0.2));
+      const supplementReserveCount = 16;
+      const admittedSupplements = new Set<string>();
+      let supplementTokensUsed = 0;
+      for (const id of supplementIds) {
+        if (admittedSupplements.size >= supplementReserveCount) break;
+        const cost = questionTokens.get(id)!;
+        if (supplementTokensUsed + cost > supplementReserveTokens) continue;
+        if (admit(id)) {
+          admittedSupplements.add(id);
+          supplementTokensUsed += cost;
+        }
+      }
+      for (const id of entityIds) admit(id);
+      for (const id of supplementIds) {
+        if (!admittedSupplements.has(id)) admit(id);
       }
     }
     if (
@@ -813,6 +897,19 @@ async function selectOne(
         omitted: LoreSelectionEntry['omitted'] = [...base.omitted];
       const supplements: string[] = [];
       const admitSupplement = createNativeJevBudget(target.snapshot.narrative);
+      const actualRetained = target.snapshot.loreContext?.entries ?? [];
+      const actualRetainedTokens = actualRetained.reduce(
+        (sum, entry) => sum + countTextTokens(entry.text),
+        0
+      );
+      const writerTokenLimit = Math.min(
+        entryTokenLimit,
+        Math.max(0, policy.maxRetainedTokens - actualRetainedTokens)
+      );
+      const writerMaxEntries = Math.min(
+        payload.maxEntries,
+        Math.max(0, policy.maxRetainedEntries - actualRetained.length)
+      );
       let selectedTokens = 0,
         retainedCount = 0,
         entityTokens = 0,
@@ -830,8 +927,8 @@ async function selectOne(
         const tokens = textTokens.get(entry.id)!;
         if (
           entry.writerLoaded ||
-          selectedTokens + tokens > entryTokenLimit ||
-          retainedCount + entry.parts.length > payload.maxEntries ||
+          selectedTokens + tokens > writerTokenLimit ||
+          retainedCount + entry.parts.length > writerMaxEntries ||
           (entry.entity &&
             (tokens > ENTITY_PREFETCH.maxEntryTokens ||
               entityCount >= ENTITY_PREFETCH.maxEntries ||
@@ -924,10 +1021,37 @@ export async function prepareLoreSelection(
       usage,
     };
   }
-  if (modelTargets.length > 1) {
-    const batch = batchJudgmentInputs(modelTargets);
+  const packages = compiledPackages(snapshot, 'main');
+  const prepared = modelTargets.map((target) => ({
+    target,
+    inputs: selectionInputs(target, packages),
+  }));
+  const activeIndices: number[] = [];
+  const modelEntries = new Array<LoreSelectionEntry>(prepared.length);
+  for (let i = 0; i < prepared.length; i++) {
+    const item = prepared[i]!;
+    if (targetHasEligibleCandidates(item.inputs)) {
+      activeIndices.push(i);
+    } else {
+      // Settle empty or all-over-budget targets locally without triggering JEV or inheriting batch errors.
+      modelEntries[i] = await selectOne(
+        item.target,
+        hooks,
+        usage,
+        options.reserveCalls,
+        options.judgment,
+        item.inputs
+      );
+    }
+  }
+  if (activeIndices.length > 1) {
+    const activePrepared = activeIndices.map((idx) => prepared[idx]!);
+    const batch = batchJudgmentInputs(
+      activePrepared.map((item) => item.target),
+      activePrepared.map((item) => item.inputs)
+    );
     const selected = await selectOne(
-      modelTargets[0],
+      activePrepared[0]!.target,
       hooks,
       usage,
       options.reserveCalls,
@@ -939,7 +1063,7 @@ export async function prepareLoreSelection(
         const mapped = batch.mapping.get(id);
         return mapped?.owner === owner ? [mapped.entry.id] : [];
       });
-      entries.push({
+      modelEntries[activeIndices[owner]!] = {
         ...selected,
         key: original.key,
         inputHash: original.inputHash,
@@ -969,17 +1093,26 @@ export async function prepareLoreSelection(
               },
             }
           : {}),
-      });
+      };
     }
-    return { snapshot: { ...snapshot, loreSelection: { version: 1, entries } }, usage };
+  } else if (activeIndices.length === 1) {
+    const idx = activeIndices[0]!;
+    const { target, inputs } = prepared[idx]!;
+    const judgment = target.nativeWork
+      ? {
+          ...options.judgment,
+          timeoutMs: Math.min(options.judgment?.timeoutMs ?? Infinity, NATIVE_PREFETCH_TIMEOUT_MS),
+        }
+      : options.judgment;
+    modelEntries[idx] = await selectOne(
+      target,
+      hooks,
+      usage,
+      options.reserveCalls,
+      judgment,
+      inputs
+    );
   }
-  const target = modelTargets[0]!;
-  const judgment = target.nativeWork
-    ? {
-        ...options.judgment,
-        timeoutMs: Math.min(options.judgment?.timeoutMs ?? Infinity, NATIVE_PREFETCH_TIMEOUT_MS),
-      }
-    : options.judgment;
-  entries.push(await selectOne(target, hooks, usage, options.reserveCalls, judgment));
+  entries.push(...modelEntries);
   return { snapshot: { ...snapshot, loreSelection: { version: 1, entries } }, usage };
 }

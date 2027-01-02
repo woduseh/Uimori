@@ -8,6 +8,7 @@ import {
   nativeWorkSelectedLoreResources,
 } from '../core/lore-selection.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
+import { entityJudgmentText } from '../core/native-jev.js';
 import { PROMPT_COMPILER_VERSION } from '../core/risu-prompt.js';
 import { sha256Hex } from '../core/sha256.js';
 import { countTextTokens } from '../core/text-tokens.js';
@@ -16,9 +17,13 @@ import { executeTool } from '../core/writer-tools.js';
 import { buildMainProviderRequest } from '../server/execution/main-request.js';
 import { requestLore } from '../server/execution/request-lore.js';
 import { buildIllustrationScene } from '../server/illustration/runner-context.js';
-import { createEntity } from '../server/library/narrative-graph-store.js';
+import { createEntity, createEpistemic } from '../server/library/narrative-graph-store.js';
 import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
-import { persistedContextSnapshot } from '../server/story/context-planning.js';
+import {
+  persistedContextSnapshot,
+  planInputContext,
+  seedContextPlan,
+} from '../server/story/context-planning.js';
 import { selectLoreContext } from '../server/story/lore-context.js';
 import {
   loreSelectionAttemptInputHashes,
@@ -524,4 +529,285 @@ test('offstage references cannot promote illustration profiles, and only reader-
   const narrowed = structuredClone(prepared);
   narrowed.narrative!.readerVisibleResources = [minjae];
   expect(draw(narrowed)).toEqual(draw(snapshot));
+});
+
+test('entityJudgmentText deduplicates repeated titles/briefs and preserves sub-headings within 160 tokens', () => {
+  const summary = '트리니티 방과후 디저트부 1학년으로 차분하지만 과거를 숨기고 있다.';
+  const repeatedSheet = [
+    '별칭: 카즈사, 카스팔루그, 카즈사, 쿄야마 카즈사',
+    '',
+    '## 장면 브리프',
+    '# 쿄야마 카즈사 (杏山 カズサ)',
+    summary,
+    '검은 단발에 고양이 귀 모양 헤어핀을 쓰고 있다.',
+    '',
+    '## 상세 설정',
+    '# 쿄야마 카즈사 (杏山 カズサ)',
+    summary,
+    '### 외모와 인상',
+    '검은 단발에 고양이 귀 모양 헤어핀을 쓰고 있다.',
+    '달콤한 디저트를 좋아한다. '.repeat(25),
+    '### 과거 (카스팔루그)',
+    '중학 시절 스케반들에게 공포의 대상이었던 전설의 불량배였다. '.repeat(12),
+    '### 현재 상태와 고민',
+    '평범한 방과후 일상을 지키려 하지만 레이사가 자꾸 도전해 온다. '.repeat(12),
+    '',
+    '## 관계',
+    '- 우자와 레이사 (rival): 자칭 라이벌로 매번 결투를 신청한다.',
+  ].join('\n');
+
+  const card = entityJudgmentText(repeatedSheet, {
+    title: '쿄야마 카즈사',
+    description: summary,
+  });
+  expect(countTextTokens(card)).toBeLessThanOrEqual(160);
+  expect(card).toContain('별칭: 카즈사, 카스팔루그');
+  expect(card).not.toContain('# 쿄야마 카즈사');
+  expect(card).not.toContain(summary);
+  expect(card).toContain('카스팔루그');
+  expect(card).toContain('현재 상태');
+  expect(card).toContain('우자와 레이사');
+  expect(entityJudgmentText(repeatedSheet, { title: '쿄야마 카즈사', description: summary })).toBe(
+    card
+  );
+
+  const compendium = [
+    '## 상세 설정',
+    ...['미마', '유카', '신키', '앨리스', '엘렌', '메이라', '리키', '엘리'].map((name) =>
+      `### ${name}\n${name}의 고전 설정 기록. `.repeat(15)
+    ),
+  ].join('\n');
+  const compendiumCard = entityJudgmentText(compendium, { title: '구작 캐릭터 사전' });
+  expect(countTextTokens(compendiumCard)).toBeLessThanOrEqual(160);
+  expect(compendiumCard).toContain('미마');
+  expect(compendiumCard).toContain('외 항목:');
+  expect(compendiumCard).toContain('엘리');
+});
+
+test('empty retained package alongside native cues keeps 6s timeout and zero lore failures', async () => {
+  const { snapshot } = scene();
+  attachPackage(snapshot);
+  const pkgLore = snapshot.profile!.packages![0]!.lore[0]!;
+  snapshot.loreContext!.entries = [
+    {
+      id: `package:pack:module:lore:${pkgLore.id}`,
+      title: pkgLore.title,
+      revision: 1,
+      hash: sha256Hex(pkgLore.text),
+      text: pkgLore.text,
+      start: 0,
+      end: pkgLore.text.length,
+      lastUsed: 'prev',
+      origin: { sourceRevision: 'prev', sourceHash: '', runId: 'run', callId: 'read' },
+    },
+  ];
+  snapshot.narrative!.loadedResourceIds = snapshot.narrative!.visibleResources.map((r) => r.id);
+  snapshot.narrative!.visualJevCandidates = [
+    {
+      id: `visual:${snapshot.narrative!.workId}:cg-1`,
+      imageId: 'cg-1',
+      role: 'cg',
+      canonicalAlias: 'cg-1',
+      label: '노을',
+      description: '항구 노을',
+    },
+  ];
+  const hashes = loreSelectionAttemptInputHashes(snapshot);
+  expect(hashes).toHaveLength(2);
+
+  const events = loreHooks();
+  const send = vi.fn(
+    (_url: unknown, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init!.signal!.addEventListener('abort', () => reject(new Error('timeout')), { once: true });
+      })
+  );
+  vi.useFakeTimers();
+  try {
+    const pending = prepareLoreSelection(snapshot, events, {
+      reserveCalls: 1,
+      judgment: { credential: () => 'mock', fetch: send },
+    });
+    await vi.advanceTimersByTimeAsync(5999);
+    expect(events.onAttemptFinish).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    const result = await pending;
+    expect(result.snapshot.loreSelection!.entries).toHaveLength(2);
+    const [pkgEntry, nativeEntry] = result.snapshot.loreSelection!.entries;
+    expect(pkgEntry!.error).toBeUndefined();
+    expect(pkgEntry!.coverage).toEqual({ total: 0, evaluated: 0 });
+    expect(nativeEntry!.error).toBe('JEV_TIMEOUT');
+    const built = buildMainProviderRequest(result.snapshot);
+    const diag = requestLore(
+      built.snapshot,
+      built.request,
+      {
+        role: 'main',
+        connectionId: 'local',
+        protocol: 'anthropic-messages-v1',
+        modelId: built.request.modelId,
+        method: 'POST',
+        url: 'https://example.invalid',
+        body: encodeAnthropic(built.request).body,
+        headers: {},
+        bodySha256: '',
+        stablePrefixSha256: '',
+      },
+      { pinned: built.input.pinnedSources ?? [] }
+    );
+    expect(diag.selection?.failed).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('under 64k candidateSearch pressure, docs and relevance-ranked cues are not starved by 220 entities', async () => {
+  const { snapshot, seoha, doc } = scene();
+  const largeCast = Array.from({ length: 220 }, (_, i) => ({
+    ...seoha,
+    id: `entity:${snapshot.narrative!.workId}:cast-${i}`,
+    title: `등장인물 ${i}`,
+    description: `인물 요약 ${i}`,
+    text: `## 상세 설정\n인물 ${i}의 일반적인 배경 설명. `.repeat(15),
+  }));
+  const crowded = withResources(snapshot, [...largeCast, doc]);
+  crowded.request = '붉은 월식이 떠오른 밤, 선주 조합 규약을 확인한다.';
+  crowded.narrative!.visualJevCandidates = [
+    {
+      id: `visual:${snapshot.narrative!.workId}:eclipse`,
+      imageId: 'eclipse',
+      role: 'cg',
+      canonicalAlias: 'eclipse',
+      label: '붉은 월식',
+      description: '월식 · 야경',
+    },
+    ...Array.from({ length: 20 }, (_, i) => ({
+      id: `visual:${snapshot.narrative!.workId}:bg-${i}`,
+      imageId: `bg-${i}`,
+      role: 'cg' as const,
+      canonicalAlias: `bg-${i}`,
+      label: `풍경 ${i}`,
+      description: `일반 배경 ${i}`,
+    })),
+  ];
+  const { questions } = await selectWithMockJev(crowded);
+  const ids = questions.map((q) => q.entry.id);
+  expect(ids).toContain(doc.id);
+  expect(ids).toContain(`visual:${snapshot.narrative!.workId}:eclipse`);
+});
+
+test('literal <loaded_references> examples inside authored docs are not stripped when no generated manifest exists', async () => {
+  const { snapshot, seoha } = scene();
+  snapshot.narrative!.turnFrameMd = [
+    '<turn_frame>',
+    '## 참고 문서',
+    '',
+    '### 작성 가이드',
+    '<loaded_references>',
+    '- 서하 · 상세 설정: `entity:seoha`',
+    '</loaded_references>',
+    '본문 설명이 이어진다.',
+    '</turn_frame>',
+  ].join('\n');
+  const { prepared } = await selectWithMockJev(snapshot);
+  const compiled = compileSnapshotPrompt(prepared).promptCompilation!;
+  const frameText = compiled.messages
+    .find((m) => m.id === 'semantic.turn.narrative-frame')!
+    .content.map((p) => (p.type === 'text' ? p.text : ''))
+    .join('');
+  expect(frameText).toContain(
+    '<loaded_references>\n- 서하 · 상세 설정: `entity:seoha`\n</loaded_references>'
+  );
+  expect(nativeWorkSelectedLoreResources(prepared).some((r) => r.id === seoha.id)).toBe(true);
+});
+
+test('P1-2: 8,192-token model with dense ledger (48 facts + 48 disclosures) passes planInputContext without fixed-input overflow', () => {
+  const store = createTestStore();
+  const work = store.product.content({
+    kind: 'bot',
+    format: NATIVE_WORK_FORMAT,
+    title: '작은 문맥 항구',
+    description: '',
+    work: createEmptyNativeWork(),
+  }) as NativeWorkContent;
+  const hero = createEntity(store, work.id, {
+    kind: 'character',
+    slug: 'hero',
+    name: '유진',
+    summaryMd: '항구 기록관',
+  }).entity;
+  for (let i = 0; i < 48; i++) {
+    createEpistemic(store, work.id, {
+      slug: `known-${i}`,
+      subjectEntityId: hero.id,
+      title: `공개 기록 ${i + 1}`,
+      truthMd: `항구의 오래된 선박과 약속에 관한 상세한 공개 진실 ${i + 1}. `.repeat(3),
+      revealConditionMd: '',
+      disclosurePolicy: 'strict',
+      defaultRevealed: true,
+    });
+  }
+  const chat = store.createChat('소형 문맥', { botId: work.id });
+  for (let i = 0; i < 48; i++) {
+    store.narrativeLedger.appendEvent(chat.id, {
+      sourceId: null,
+      kind: 'fact',
+      op: 'assert',
+      claimId: `fact-${i}`,
+      payload: {
+        kind: 'fact',
+        factType: 'event',
+        entityIds: [hero.id],
+        textMd: `분기 사건 ${i + 1}: 부두 창고에서 확인한 기록과 이동 경로. `.repeat(2),
+      },
+    });
+  }
+  const base: RunSnapshot = {
+    chatId: chat.id,
+    parentRevision: null,
+    settingsRevision: chat.settingsRevision,
+    settings: { maxCalls: 4 },
+    request: '오늘 일정을 정리한다.',
+    history: [],
+    resources: [],
+    profile: {
+      chatId: chat.id,
+      revision: 1,
+      routes: { main: null, translation: null },
+      nativeWork: work,
+      models: {
+        main: {
+          id: 'small-writer',
+          revision: 1,
+          title: 'small-writer',
+          connectionId: 'local',
+          modelId: 'claude-fable-5-2',
+          inputTokenLimit: 8_192,
+          maxOutputTokens: 1024,
+          temperature: null,
+          connection: {
+            id: 'local',
+            title: 'local',
+            revision: 1,
+            protocol: 'anthropic-messages-v1',
+            endpoint: 'https://example.invalid',
+            catalog: [],
+            catalogError: null,
+            enabled: true,
+          },
+        },
+      },
+    },
+  };
+  const { narrative, narrativeReceipt } = resolveNarrativeContext(store, base, {
+    consumeDirection: false,
+  })!;
+  const frozen = selectLoreContext(
+    { ...base, narrative, narrativeReceipt },
+    { canonHash: 'test', parentEligible: false, parentReads: [] }
+  );
+  const planned = planInputContext(seedContextPlan(frozen));
+  expect(planned.contextPlan!.status).toBe('ready');
+  expect(planned.contextPlan!.estimatedInputTokens!).toBeLessThanOrEqual(8_192);
+  expect(narrative.visibleResources.some((r) => r.id === `ledger:${work.id}:facts`)).toBe(true);
 });

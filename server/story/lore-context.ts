@@ -15,12 +15,18 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   appendLoreReads,
   DEFAULT_LORE_CONTEXT,
+  retainsLoreBody,
   validateLoreContextPolicy,
   type LoreContextSnapshot,
   type LoreDependency,
   type RetainedLore,
 } from '../../core/lore-context.js';
-import { buildMainInput, roleResources, knowledgeReadResults } from '../../core/writer-tools.js';
+import {
+  buildMainInput,
+  collectRoleResources,
+  roleResources,
+  knowledgeReadResults,
+} from '../../core/writer-tools.js';
 import type { Resource, Run, RunSnapshot } from '../../core/types.js';
 import { resolveFlashbackReadScope } from '../execution/flashback-scope.js';
 import type { Store } from '../store.js';
@@ -246,12 +252,13 @@ export function selectLoreContext(
     reads = [];
     reasons.push(!policy.enabled ? 'disabled' : 'new-scene');
   }
-  const resources = new Map(roleResources(snapshot).map((r) => [r.id, r]));
+  const packages = compiledPackages(snapshot, 'main');
+  const resources = new Map(
+    collectRoleResources(snapshot, packages, { narrativeAudience: 'writer' }).map((r) => [r.id, r])
+  );
   const pinned = new Set((buildMainInput(snapshot).pinnedSources ?? []).map((r) => r.id));
   const selectedIds = new Set(
-    compiledPackages(snapshot, 'main').flatMap((pkg) =>
-      pkg.selectedLore.map((resource) => resource.id)
-    )
+    packages.flatMap((pkg) => pkg.selectedLore.map((resource) => resource.id))
   );
   const permitted = (entries: RetainedLore[]) =>
     entries.filter((entry) => {
@@ -275,6 +282,64 @@ export function selectLoreContext(
     countTextTokens
   );
   if (selected.droppedEntries) reasons.push('retention-budget');
+  let readerRetained: LoreContextSnapshot['readerRetained'];
+  if (snapshot.narrative?.isNativeWork) {
+    const hasDistinctReader =
+      Boolean(snapshot.narrative.readerVisibleResources) &&
+      snapshot.narrative.readerVisibleResources !== snapshot.narrative.visibleResources;
+    const readerResources = hasDistinctReader
+      ? new Map(
+          collectRoleResources(snapshot, packages, { narrativeAudience: 'reader' }).map((r) => [
+            r.id,
+            r,
+          ])
+        )
+      : resources;
+    const readerSelected = hasDistinctReader
+      ? appendLoreReads(
+          previous.filter(
+            (entry) =>
+              !(semanticIr && entry.retention === 'selection') &&
+              (!pinned.has(entry.id) ||
+                selectedIds.has(entry.id) ||
+                entry.retention === 'selection') &&
+              allowedEntry(entry, readerResources, dependencies)
+          ),
+          reads.filter(
+            (entry) =>
+              !(semanticIr && entry.retention === 'selection') &&
+              (!pinned.has(entry.id) ||
+                selectedIds.has(entry.id) ||
+                entry.retention === 'selection') &&
+              allowedEntry(entry, readerResources, dependencies)
+          ),
+          policy,
+          dependencies.map((d) => d.sourceRevision),
+          countTextTokens
+        )
+      : selected;
+    if (readerSelected.entries.length > 0 || selected.entries.length > 0) {
+      const retainedFullIds = [...new Set(readerSelected.entries.map((entry) => entry.id))].filter(
+        (id) => {
+          const resource = readerResources.get(id);
+          return Boolean(
+            resource &&
+              retainsLoreBody(readerSelected.entries, {
+                id: resource.id,
+                revision: resource.revision,
+                hash: sha256Hex(resource.text),
+                text: resource.text,
+              })
+          );
+        }
+      );
+      readerRetained = {
+        retainedTokens: readerSelected.retainedTokens,
+        retainedEntries: readerSelected.entries.length,
+        retainedFullIds,
+      };
+    }
+  }
   return {
     ...snapshot,
     loreContext: {
@@ -283,6 +348,7 @@ export function selectLoreContext(
       canonHash,
       dependencies,
       entries: selected.entries,
+      ...(readerRetained ? { readerRetained } : {}),
       stats: {
         retainedChars: selected.retainedChars,
         retainedTokens: selected.retainedTokens,

@@ -885,19 +885,21 @@ describe('Scene references and visibility-scoped voice', () => {
 
     const indexTokens = countTextTokens(snap.narrative!.canonEntityIndexMd);
     const frameTokens = countTextTokens(snap.narrative!.turnFrameMd);
-    // All 100 entities fit comfortably inside Zone 2 static <entity_index> (12,000-token cap), while Turn Frame stays compact!
+    // All 100 entities fit comfortably inside Zone 2 static <entity_index> (12,000-token cap), while Turn Frame stays within its ledger budget!
     expect(indexTokens).toBeLessThanOrEqual(12_000);
-    expect(frameTokens).toBeLessThan(1_200);
+    expect(frameTokens).toBeLessThan(6_000);
     // Crucial active-cast/focal ring fact SURVIVES among 100 unrelated Minjae routine facts!
     expect(snap.narrative!.turnFrameMd).toContain('은반지를 주머니에 보관하고 있다');
-    // Only the latest background facts survive the count overflow.
+    // After placing the crucial active-cast fact, remaining slots fill smoothly with the latest background facts (no cliff).
     const routineShown = snap.narrative!.turnFrameMd.split('민재는 서고에서').length - 1;
-    expect(routineShown).toBe(12);
+    expect(routineShown).toBe(63);
+    expect(snap.narrative!.turnFrameMd).not.toContain('일지 1권');
+    expect(snap.narrative!.turnFrameMd).toContain('일지 100권');
     // Overflow facts AND entities remain 100% discoverable via knowledge.search!
     const searchOverflowFact = executeTool(snap, {
       callId: 'search-fact',
       name: 'knowledge.search',
-      args: { mode: 'search', query: '일지 42권' },
+      args: { mode: 'search', query: '일지 12권' },
     });
     expect(JSON.stringify(searchOverflowFact)).toContain('ledger:');
     const searchOverflowEntity = executeTool(snap, {

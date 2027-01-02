@@ -10,7 +10,10 @@ export const MAX_TURN_FRAME_FACTS = 64;
 export const MAX_TURN_FRAME_FACT_TOKENS = 5_000;
 export const MAX_TURN_FRAME_THREADS = 48;
 export const MAX_TURN_FRAME_THREAD_TOKENS = 3_200;
-const MAX_BACKGROUND_FACTS = 12;
+
+const LEDGER_TOTAL_TOKENS =
+  MAX_TURN_FRAME_DISCLOSURE_TOKENS + MAX_TURN_FRAME_FACT_TOKENS + MAX_TURN_FRAME_THREAD_TOKENS;
+const LEDGER_MAX_INPUT_SHARE = 0.45;
 
 const EPISTEMIC_TITLE = '## 인식과 단서\n\n';
 const LEDGER_TITLE = '## 현재 분기 사실과 열린 흐름\n\n';
@@ -74,7 +77,22 @@ type LedgerOptions = {
   referenceIds: ReadonlySet<string>;
   participantIds: ReadonlySet<string>;
   activeLocationId?: string;
+  /** Optional model input token ceiling used to scale ledger budgets safely on small-context models. */
+  maxInputTokens?: number;
 };
+
+function sectionBudget(section: Section, maxInputTokens?: number) {
+  const base = BUDGETS[section];
+  if (!maxInputTokens || maxInputTokens * LEDGER_MAX_INPUT_SHARE >= LEDGER_TOTAL_TOKENS) {
+    return base;
+  }
+  const scale = Math.max(0.15, (maxInputTokens * LEDGER_MAX_INPUT_SHARE) / LEDGER_TOTAL_TOKENS);
+  return {
+    ...base,
+    limit: Math.max(8, Math.floor(base.limit * scale)),
+    tokens: Math.max(256, Math.floor(base.tokens * scale)),
+  };
+}
 
 function disclosureRow(
   disclosure: VisibleDisclosure,
@@ -197,9 +215,9 @@ function blocks(rows: readonly Row[], resource = false): string {
     .join('\n\n');
 }
 
-function completeBlock(rows: readonly Row[], section: Section) {
+function completeBlock(rows: readonly Row[], section: Section, maxInputTokens?: number) {
   if (!rows.length) return '';
-  const { limit, tokens, heading } = BUDGETS[section];
+  const { limit, tokens, heading } = sectionBudget(section, maxInputTokens);
   if (rows.length > limit) return;
   const text = blocks(rows);
   return countTextTokens(heading + text) > tokens ? undefined : text;
@@ -233,8 +251,8 @@ export function renderTurnLedger(visible: VisibleNarrativeContext, options: Ledg
   // Preserve whole entries in source order. Only explicit permission can
   // exceed the budget, never an ordinary item just because it came first.
   function selectRows(rows: Row[], section: Section) {
-    const { limit, tokens, heading, description } = BUDGETS[section];
-    const complete = completeBlock(rows, section);
+    const { limit, tokens, heading, description } = sectionBudget(section, options.maxInputTokens);
+    const complete = completeBlock(rows, section, options.maxInputTokens);
     if (complete !== undefined) return { chosen: rows, md: complete, omitted: 0 };
     const ranked = rows
       .map((row) => ({ row, rank: priority(row) }))
@@ -244,16 +262,12 @@ export function renderTurnLedger(visible: VisibleNarrativeContext, options: Ledg
     const note = (n: number) => `- 외 ${n}건의 ${description}은 knowledge.search로 조회 가능.`;
     let left = tokens - countTextTokens(heading + note(rows.length) + '\n');
     const headings = new Set<Row['kind']>();
-    let background = 0;
-    for (const { row, rank } of ranked) {
+    for (const { row } of ranked) {
       if (!row.required && (selected.size >= limit || left <= 0)) break;
-      const unrelated = row.kind === 'fact' && rank === 3;
-      if (unrelated && background >= MAX_BACKGROUND_FACTS) continue;
       const label = headings.has(row.kind) ? '' : `\n### ${HEADINGS[row.kind]}\n`;
       const cost = countTextTokens(label + row.text + '\n');
       if (!row.required && cost > left) continue;
       left -= cost;
-      if (unrelated) background++;
       headings.add(row.kind);
       selected.add(row);
     }

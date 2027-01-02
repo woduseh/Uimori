@@ -86,6 +86,8 @@ export type NarrativeVisualJevCandidate = {
   canonicalAlias: string;
   label: string;
   description: string;
+  entityName?: string;
+  locationName?: string;
 };
 
 export type NarrativeVoiceJevCandidate = UnmatchedVoiceTagCandidate & { id: string };
@@ -293,6 +295,7 @@ export function renderNarrativeTurnFrame(
     canon?: CanonIndex;
     canonDocumentsMd?: string;
     sceneStateMd?: string;
+    maxInputTokens?: number;
   } = {}
 ): {
   turnFrameMd: string;
@@ -422,6 +425,7 @@ export function renderNarrativeTurnFrame(
     referenceIds,
     participantIds,
     activeLocationId,
+    ...(options.maxInputTokens !== undefined ? { maxInputTokens: options.maxInputTokens } : {}),
   });
   const perspectiveAndLocation = header.length ? ['## 시점과 장면 구도', ...header].join('\n') : '';
   const activeCast = blocks.length ? ['## 관련 인물과 설정', ...blocks].join('\n\n') : '';
