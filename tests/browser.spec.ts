@@ -2214,6 +2214,7 @@ test('app settings separate reading and generation and keep search targets in th
   const general = dialog.getByRole('tabpanel', { name: '일반', exact: true });
   await expect(general.getByRole('heading', { name: '앱과 알림' })).toBeVisible();
   await expect(dialog.getByRole('tab', { name: /앱 정보/ })).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole('tab', { name: '서버 진단' })).toHaveCount(0);
   await expect(
     general.locator('[data-setting="fontSize"], [data-setting="mainLimit"]')
   ).toHaveCount(0);
@@ -3515,8 +3516,8 @@ test('classic-frame built-in theme keeps scene navigator clear at 4K and mobile 
   const bind = await request.post('/api/themes/selection', {
     data: {
       dimension: 'theme',
-      scope: 'chat',
-      targetId: chat.id,
+      scope: 'bot',
+      targetId: chat.botId,
       themeId: 'builtin:classic-frame',
     },
   });

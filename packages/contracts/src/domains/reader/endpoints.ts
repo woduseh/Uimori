@@ -120,6 +120,7 @@ export const readerEndpoints = {
     admission: 'always',
     preferMinimal: true,
   }),
+  /** @deprecated 1.x reader dismissal compatibility. Use the task panel for notifications. */
   dismissReaderRun: defineEndpoint<typeof operations.dismissReaderRun>()({
     operation: 'reader.dismissReaderRun',
     method: 'POST',

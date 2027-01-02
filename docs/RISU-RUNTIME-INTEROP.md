@@ -42,7 +42,7 @@ Uimori는 서버 워커에서 [RapidCBS](https://github.com/panpka/rapidcbs)의 
 
 화면에 보여 줄 때는 별도로 Lua `editDisplay` 콜백 → 에셋 태그 1차 처리 → (번역문인 경우 `edittrans` CBS·정규식) → `editdisplay` CBS·정규식 → 에셋 태그 2차 처리 순서로 적용하고 배경 HTML과 Markdown을 붙여요(`botAssets: false`이면 표시 HTML/CSS의 에셋·`<img>`·`background-image`·`mask-image`·`image-set()`·이스케이프된 `url()`을 함께 정리해요). 저장된 메시지는 바뀌지 않고, 표시 중의 변수 변경도 그 표시에만 쓰여요. 같은 메시지를 다시 그릴 때마다 다시 실행되므로 표시 단계에서는 오래 남는 변경을 하지 않아요.
 
-카드의 `extensions.risuai.onboarding`이 켜져 있으면 온보딩 HTML·커스텀 플로팅 버튼은 마크다운 변환 없이 에셋 태그 1차 처리 → 읽기 전용 CBS → 에셋 태그 2차 처리 순서로 렌더링돼요. Form 모드에서는 완료를 누를 때 선택한 값을 채팅 변수에 한꺼번에 저장하고, HTML 모드에서는 `risu-change-var-*` 조작 시 즉시 채팅 변수에 저장한 뒤 CBS 결과를 다시 그려요.
+카드의 `extensions.risuai.onboarding`은 원문 그대로 보존해요. 리더는 온보딩 HTML이나 플로팅 버튼을 그리지 않으며, 시작 값은 **채팅 설정 → 채팅 변수**에서 직접 바꿀 수 있어요. 이전에 완료한 채팅의 `risuOnboardingDone`도 유지해요.
 
 번역할 때도 저장된 원문은 그대로 두고, 현재 채팅의 변수와 토글 상태로 `<story-ui>` 이야기 UI 블록을 마스킹한 채 CBS만 먼저 평가한 뒤(변수 변경 CBS는 실행하지 않고 제거, `editdisplay` 정규식 미적용) 번역 모델에 보내요. 번역문을 화면에 보여 줄 때 `edittrans`와 `editdisplay` 정규식·CBS가 적용돼요.
 

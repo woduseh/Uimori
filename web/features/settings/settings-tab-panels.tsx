@@ -5,7 +5,6 @@ import type { IllustrationSettingsEditor as IllustrationSettingsEditorPanel } fr
 import type { PromptWorkspaceEditor as PromptWorkspaceEditorPanel } from '../library/PromptWorkspaceEditor.js';
 import type { ModelWorkspaceEditor as ModelWorkspaceEditorPanel } from '../providers/ModelWorkspaceEditor.js';
 import type { ProviderManagement as ProviderManagementPanel } from '../providers/ProviderManagement.js';
-import type { SystemDiagnosticsSection as SystemDiagnosticsPanel } from './SystemDiagnosticsSection.js';
 import type { UsagePanel as UsagePanelComponent } from './UsagePanel.js';
 import type { InputSuggestionSettingsPanel as InputSuggestionSettingsPanelComponent } from '../story/InputSuggestionSettingsPanel.js';
 import type { LoreContextDefaultsEditor as LoreContextDefaultsEditorPanel } from '../story/LoreContextDefaultsEditor.js';
@@ -93,13 +92,6 @@ export const UsageSettingsTab = deferredPanel<ComponentProps<typeof UsagePanelCo
   async () => ({ default: (await import('./UsagePanel.js')).UsagePanel })
 );
 
-export const DiagnosticsSettingsTab = deferredPanel<ComponentProps<typeof SystemDiagnosticsPanel>>(
-  '서버 진단',
-  async () => ({
-    default: (await import('./SystemDiagnosticsSection.js')).SystemDiagnosticsSection,
-  })
-);
-
 export const DataSettingsTab = deferredPanel<ComponentProps<typeof BackupAndRestorePanelComponent>>(
   '백업과 복원',
   async () => ({ default: (await import('./BackupAndRestorePanel.js')).BackupAndRestorePanel })
@@ -123,7 +115,6 @@ const tabPreloaders: Record<string, () => void> = {
   illustrations: () => IllustrationSettingsTab.preload(),
   'input-suggestions': () => InputSuggestionSettingsTab.preload(),
   usage: () => UsageSettingsTab.preload(),
-  diagnostics: () => DiagnosticsSettingsTab.preload(),
   data: () => DataSettingsTab.preload(),
   about: () => AboutSettingsTab.preload(),
 };

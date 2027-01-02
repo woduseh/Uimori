@@ -139,7 +139,6 @@ export function mergeReaderPage(cached: ReaderDetail | null, update: ReaderDetai
         cached.reader.presentationRevisions,
         update.reader.presentationRevisions
       ),
-      risuOnboarding: replaceEqualDeep(cached.reader.risuOnboarding, update.reader.risuOnboarding),
       workPresentation: reuseWorkPresentation(cached.reader, update.reader),
       imageAliases: replaceEqualDeep(cached.reader.imageAliases, update.reader.imageAliases),
     },

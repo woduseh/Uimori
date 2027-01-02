@@ -31,11 +31,13 @@ export const risuEndpoints = {
     method: 'POST',
     path: '/chats/:id/risu-interactions/:interactionId',
   }),
+  /** @deprecated 1.x Risu onboarding API only. Edit starting values in chat variables. */
   renderOnboarding: defineEndpoint<typeof risuOperations.renderOnboarding>()({
     operation: 'risu.onboarding.render',
     method: 'POST',
     path: '/chats/:chatId/risu-onboarding/render',
   }),
+  /** @deprecated 1.x Risu onboarding API only. Edit starting values in chat variables. */
   applyOnboarding: defineEndpoint<typeof risuOperations.applyOnboarding>()({
     operation: 'risu.onboarding.apply',
     method: 'POST',

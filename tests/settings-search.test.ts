@@ -91,6 +91,7 @@ describe('settings search', () => {
     expect(searchSettings(chat, 'ㅁㄷ').some((item) => item.key === 'characters')).toBe(true);
   });
   test('uses the same order and destinations for the sidebar, mobile strip and command palette', () => {
+    expect(searchSettings(app, '서버 진단')).toEqual([]);
     expect(getSettingsCategories(false).map(({ key }) => key)).toEqual([
       'general',
       'reading',
@@ -105,7 +106,6 @@ describe('settings search', () => {
       'input-suggestions',
       'usage',
       'data',
-      'diagnostics',
       'about',
     ]);
     for (const [query, key, path] of [

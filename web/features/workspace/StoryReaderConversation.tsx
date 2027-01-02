@@ -1,7 +1,7 @@
 import { memo, useMemo } from 'react';
 import type { Illustration } from '../../../core/illustration.js';
 import { canAcceptPartialRunAtHead } from '../../../core/partial-run-recovery.js';
-import { canDismissReaderRun } from '../../../core/reader-conversation.js';
+import { isCancelledReaderRequest } from '../../../core/reader-conversation.js';
 import type { ReaderNavigationTarget } from '../reader/reader-navigation.js';
 import type {
   Job,
@@ -174,7 +174,7 @@ function PendingReaderTurn({
   const detail = story.detail;
   if (!detail) return null;
   const canReuse = story.canReuseRun(run.id);
-  const dismissible = canDismissReaderRun(run);
+  const cancelled = isCancelledReaderRequest(run);
   const disabled = story.reuseBlocked || optionsBusy;
   const onRetry = canReuse ? () => void generate(run.id) : undefined;
   const onSubmit = canReuse ? (text: string) => generate(run.id, text) : undefined;
@@ -186,12 +186,12 @@ function PendingReaderTurn({
     canAcceptPartialRunAtHead(run, {
       headRevision: detail.chat.headRevision,
       headSourceHash: detail.reader.headSourceHash,
-      hasActiveRun: dismissible && Boolean(story.active),
+      hasActiveRun: cancelled && Boolean(story.active),
     })
       ? () => void story.acceptPartialRun(run.id)
       : undefined;
 
-  if (dismissible)
+  if (cancelled)
     return (
       <CancelledRun
         run={run}
@@ -200,7 +200,6 @@ function PendingReaderTurn({
         onRetry={onRetry}
         onSubmit={onSubmit}
         onConfirm={onConfirm}
-        onDismiss={() => story.dismissCancelledRun(run.id)}
         onHistory={() => actions.inspectRun(run.id)}
       />
     );

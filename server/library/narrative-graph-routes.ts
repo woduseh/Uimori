@@ -14,8 +14,6 @@ import {
   deleteRelation,
   deleteVoiceSeed,
   readContentNarrativeGraph,
-  readEntity,
-  readEpistemic,
   updateEntity,
   updateEpistemic,
   updateRelation,
@@ -35,9 +33,6 @@ export function narrativeGraphRoutes(
 
   registerEndpoint(app, endpoints.readGraph, operations.readGraph, ({ id }) =>
     readContentNarrativeGraph(store, id)
-  );
-  registerEndpoint(app, endpoints.readEntity, operations.readEntity, ({ id, entityId }) =>
-    readEntity(store, id, entityId)
   );
   registerEndpoint(app, endpoints.createEntity, operations.createEntity, ({ id, ...input }) =>
     published(createEntity(store, id, input))
@@ -78,9 +73,6 @@ export function narrativeGraphRoutes(
     published(deleteVoiceSeed(store, id, seedId))
   );
 
-  registerEndpoint(app, endpoints.readEpistemic, operations.readEpistemic, ({ id, epistemicId }) =>
-    readEpistemic(store, id, epistemicId)
-  );
   registerEndpoint(app, endpoints.createEpistemic, operations.createEpistemic, ({ id, ...input }) =>
     published(createEpistemic(store, id, input))
   );

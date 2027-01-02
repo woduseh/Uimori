@@ -29,6 +29,12 @@ Uimori는 개인 창작자가 한 번 만든 원고, 서사 그래프, 네이티
 - 서사 엔진의 내부 프롬프트 조립·컨텍스트 배치·캐시 최적화 구현
 - 외부 모델 프로바이더별 실험적 파라미터나 신규 프로토콜 어댑터
 
+### 내부 HTTP 경로 변경
+
+설정의 **서버 진단** 탭과 검색 항목은 종료했어요. 에이전트와 개발자는 기존 `GET /api/diagnostics/metrics`로 [서버 지연과 SQL 통계](DIAGNOSTICS.md)를 계속 조회할 수 있어요.
+
+체험 작품 목록 조회(`GET /api/starter-works`), 서사 항목·비밀 개별 조회(`GET /api/content/:id/narrative-entities/:entityId`, `GET /api/content/:id/narrative-epistemics/:epistemicId`), 원장 이벤트 수정·삭제(`PATCH`·`DELETE /api/chats/:chatId/narrative-ledger/events/:eventId`)의 내부 HTTP 경로를 제거했어요. 체험 작품 설치와 서사 그래프 조회, MCP의 `entity_manage` 개별 조회와 `context_notes` 원장 편집은 계속 사용할 수 있어요.
+
 ## v2.0 제거 예정 기능 (Deprecated)
 
 아래 기능과 1.x 호환 어댑터는 `1.x` 동안 기존 데이터·API·백업 호환을 유지하지만 신규 확장을 중단하고 `v2.0`에서 일괄 정리할 예정이에요.
@@ -49,9 +55,12 @@ Uimori는 개인 창작자가 한 번 만든 원고, 서사 그래프, 네이티
 - **전송 전 입력 번역 (`POST /api/chats/:chatId/input-translation`, `useInputTranslation`)**:
   - 입력창의 입력 번역 UI를 종료했어요(`1.x` HTTP API 호환만 유지). 저장된 사용자 요청 복사는 계속 유지해요.
 - **레거시 Risu 빈 자료 직접 생성 UI 및 에셋 지침 세부 제외 (`새 Risu 봇`, `excludedAssetGuidanceIds`, `GET /api/chats/:chatId/asset-guidance-targets`)**:
-  - 서재의 빈 `새 Risu 봇` 생성 메뉴와 `excludedAssetGuidanceIds` 신규 선택 UI를 종료했어요(기존 제외 설정이 있는 채팅에서는 확인·해제 가능). Risu `.charx`/PNG/JSON/프리셋 가져오기·실행·편집·내보내기와 온보딩 가이드는 그대로 유지해요.
+  - 서재의 빈 `새 Risu 봇` 생성 메뉴와 `excludedAssetGuidanceIds` 신규 선택 UI를 종료했어요(기존 제외 설정이 있는 채팅에서는 확인·해제 가능). Risu `.charx`/PNG/JSON/프리셋 가져오기·실행·편집·내보내기와 작업실 시작 안내는 그대로 유지해요.
 - **요청별 조회 로어 비우기 토글 (`loreContextReset`) 및 고급 로어 수치 입력 3종 (`maxRetainedEntries`, `maxPinnedTokens`, `judgment.maxInputTokens`)**:
   - 입력창의 `다음 생성에서 조회 로어 제외` 토글과 로어 정책 편집기의 세부 수치 3종 UI를 정리했어요. `1.x`에서는 기존 저장값·HTTP API·MCP `loreContextReset` 입력·과거 실행 상세 표시 호환을 유지하며, 로어 유지(`enabled`·`maxRetainedTokens`)·관련성 기준(`threshold`)·선택 한도(`maxSelectedTokens`)와 Risu `.risup` 프리픽스 캐시 고정은 그대로 동작해요.
+- **채팅별 레이아웃·팔레트·본문 바깥 배경 지정**을 종료했어요. [전체 기본값과 봇별 설정](THEME-AUTHORING.md#적용-범위와-상속-순서)만 적용해요. `1.x`의 `theme-preferences`에 남은 `chatThemes`·`chatPalettes`·`chatBackgrounds`는 설정을 다시 저장해도 보존하지만 화면에는 적용하지 않아요. 새 선택은 `global` 또는 `bot` 범위로 저장해요. 봇별 이야기 UI 테마, 배경 이미지 업로드와 테마 자산은 그대로 사용할 수 있어요.
+- **리더의 개별 실행 숨기기**를 종료했어요. 실패와 알림은 **작업 현황**에서 확인해요. `1.x`에서는 기존에 숨긴 취소 요청의 표시 상태와 `dismissed_reader_runs` 테이블, `POST /api/runs/:runId/dismiss-reader`를 유지해요.
+- **Risu 카드 온보딩** 배너와 플로팅 버튼, 설정 마법사를 리더에서 제거했어요. 시작 값은 **채팅 설정 → 채팅 변수**에서 편집해요. 카드의 `extensions.risuai.onboarding` 원문과 `chats.settings.risuOnboardingDone` 완료 기록을 보존하고, `1.x` 클라이언트용 파서와 `POST /api/chats/:chatId/risu-onboarding/render`와 `POST /api/chats/:chatId/risu-onboarding/apply`를 유지해요.
 
 ### 2. 1.x 호환 별칭 · 스키마 · 마이그레이션 어댑터
 

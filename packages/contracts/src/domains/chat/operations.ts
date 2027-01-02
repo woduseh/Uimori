@@ -71,6 +71,7 @@ export const updateChatSettingsInput = z.strictObject({
   promptCacheOptimizePrompt: z.unknown().optional(),
   promptCacheIsolateDynamicLore: z.unknown().optional(),
   workScriptAuxEnabled: z.unknown().optional(),
+  /** @deprecated 1.x Risu onboarding compatibility. The reader no longer opens the wizard. */
   risuOnboardingDone: z.unknown().optional(),
 });
 

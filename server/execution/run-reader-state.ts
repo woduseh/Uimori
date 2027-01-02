@@ -1,8 +1,9 @@
 import type { Store } from '../store.js';
 import { HttpError } from '../request-validation.js';
-import { canDismissReaderRun } from '../../core/reader-conversation.js';
+import { isCancelledReaderRequest } from '../../core/reader-conversation.js';
 import type { Run } from '../../core/types.js';
 
+/** @deprecated 1.x reader dismissal compatibility. Use the task panel for notifications. */
 export function dismissReaderRun(store: Store, runId: string) {
   return store.transaction(() => {
     const run = store.db
@@ -18,7 +19,7 @@ export function dismissReaderRun(store: Store, runId: string) {
         }
       | undefined;
     if (!run) throw new HttpError(404, 'Run not found');
-    if (!canDismissReaderRun(run))
+    if (!isCancelledReaderRequest(run))
       throw new HttpError(409, 'Only a cancelled request can be dismissed from the reader');
     const changed = store.db
       .prepare('INSERT OR IGNORE INTO dismissed_reader_runs(run_id) VALUES(?)')

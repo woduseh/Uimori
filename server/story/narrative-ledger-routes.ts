@@ -34,26 +34,6 @@ export function narrativeLedgerRoutes(
       return { event };
     }
   );
-  registerEndpoint(
-    app,
-    endpoints.updateLedgerEvent,
-    operations.updateLedgerEvent,
-    ({ chatId, eventId, ...patch }) => {
-      const event = store.narrativeLedger.updateEvent(chatId, eventId, patch);
-      publish(chatId);
-      return { event };
-    }
-  );
-  registerEndpoint(
-    app,
-    endpoints.deleteLedgerEvent,
-    operations.deleteLedgerEvent,
-    ({ chatId, eventId }) => {
-      const result = store.narrativeLedger.deleteEvent(chatId, eventId);
-      publish(chatId);
-      return result;
-    }
-  );
   registerEndpoint(app, endpoints.readTurnFrame, operations.readTurnFrame, ({ chatId }) =>
     enrichTurnFrameWithPerspective(store, store.narrativeLedger.readFrame(chatId))
   );

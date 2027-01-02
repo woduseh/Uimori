@@ -29,6 +29,7 @@ import {
   createEpistemic,
   createRelation,
   createVoiceSeed,
+  readEntity,
   readNarrativeGraph,
   updateEntity,
   updateEpistemic,
@@ -436,12 +437,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
     expect(patchE2.statusCode).toBe(200);
     expect(patchE2.json().entity.summaryMd).toBe('오래된 선원');
     expect(patchE2.json().contentRevision).toBe(4);
-    const readE2 = await app.inject({
-      method: 'GET',
-      url: `/api/content/${work.id}/narrative-entities/${e2.id}`,
-    });
-    expect(readE2.statusCode).toBe(200);
-    expect(readE2.json().entity.summaryMd).toBe('오래된 선원');
+    expect(readEntity(store, work.id, e2.id).entity.summaryMd).toBe('오래된 선원');
 
     // Attach e1 & e2 into NativeWork refs so we can verify entity deletion prunes them
     const currentWork = store.product.stored('content', work.id);

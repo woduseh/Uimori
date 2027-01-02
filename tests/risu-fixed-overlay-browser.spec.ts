@@ -403,7 +403,7 @@ test('z-index:auto fixed modal covers composer with theme background, top-right 
     firstMes,
   });
 
-  // Enable a real chat theme background so .reader-stage:has(> .theme-background) is active.
+  // Enable a real bot theme background so .reader-stage:has(> .theme-background) is active.
   const bgUpload = await request.post('/api/package-image-blobs', {
     data: { base64: (await samplePngBuffer()).toString('base64') },
   });
@@ -411,8 +411,8 @@ test('z-index:auto fixed modal covers composer with theme background, top-right 
   const { hash } = (await bgUpload.json()) as { hash: string };
   const setBg = await request.post('/api/themes/background', {
     data: {
-      scope: 'chat',
-      targetId: chat.id,
+      scope: 'bot',
+      targetId: chat.botId,
       background: { imageHash: hash, blur: 6, lightOverlay: 45, darkOverlay: 45 },
     },
   });

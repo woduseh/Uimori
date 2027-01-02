@@ -1336,21 +1336,15 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     expect(sourceEventsRes.statusCode, sourceEventsRes.body).toBe(200);
     expect(sourceEventsRes.json().events).toHaveLength(1);
 
-    // HTTP PATCH /api/chats/:chatId/narrative-ledger/events/:eventId (no expectedRevision required!)
-    const patchRes = await app.inject({
-      method: 'PATCH',
-      url: `/api/chats/${chat.id}/narrative-ledger/events/${createdEvent.id}`,
+    const updated = store.narrativeLedger.updateEvent(chat.id, createdEvent.id, {
       payload: {
-        payload: {
-          kind: 'fact',
-          factType: 'status',
-          subjectEntityId: mira.id,
-          textMd: '꺼진 랜턴을 들고 있다.',
-        },
+        kind: 'fact',
+        factType: 'status',
+        subjectEntityId: mira.id,
+        textMd: '꺼진 랜턴을 들고 있다.',
       },
     });
-    expect(patchRes.statusCode, patchRes.body).toBe(200);
-    expect(patchRes.json().event.payload.textMd).toBe('꺼진 랜턴을 들고 있다.');
+    expect(updated.payload).toMatchObject({ textMd: '꺼진 랜턴을 들고 있다.' });
 
     // HTTP PUT & GET /api/chats/:chatId/narrative-frame
     const putFrameRes = await app.inject({
@@ -1471,13 +1465,10 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     expect(badEntityRunRes.statusCode).toBe(404);
     expect(badEntityRunRes.json().code).toBe('NARRATIVE_ENTITY_NOT_FOUND');
 
-    // HTTP DELETE /api/chats/:chatId/narrative-ledger/events/:eventId
-    const delRes = await app.inject({
-      method: 'DELETE',
-      url: `/api/chats/${chat.id}/narrative-ledger/events/${createdEvent.id}`,
+    expect(store.narrativeLedger.deleteEvent(chat.id, createdEvent.id)).toEqual({
+      deleted: true,
+      id: createdEvent.id,
     });
-    expect(delRes.statusCode, delRes.body).toBe(200);
-    expect(delRes.json()).toEqual({ deleted: true, id: createdEvent.id });
 
     // MCP context_notes: ledger_write (append/update/delete), ledger_read, frame_update
     const callMcp = async (args: Record<string, unknown>) => {

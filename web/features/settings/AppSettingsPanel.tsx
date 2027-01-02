@@ -40,7 +40,6 @@ import {
   AgentsAndSubscriptionsSettingsTab,
   ConnectionSettingsTab,
   DataSettingsTab,
-  DiagnosticsSettingsTab,
   GeneralSettingsTab,
   GenerationSettingsTab,
   IllustrationSettingsTab,
@@ -93,13 +92,7 @@ const librarySettingsSubjects: Partial<Record<string, { loading: string; error: 
   },
 };
 
-const wideSettingsSections = new Set([
-  'themes',
-  'connections',
-  'illustrations',
-  'usage',
-  'diagnostics',
-]);
+const wideSettingsSections = new Set(['themes', 'connections', 'illustrations', 'usage']);
 
 function providerDetailForTarget(target?: SettingTarget): ProviderDetailRequest | null {
   if (target === 'providers') return { kind: 'providers' };
@@ -202,11 +195,11 @@ export function AppSettingsPanel({
   });
   const [themeTabRequest, setThemeTabRequest] = useState<{
     tab: ThemeSubTab;
-    scope?: 'global' | 'bot' | 'chat';
+    scope?: 'global' | 'bot';
     seq: number;
   } | null>(() => {
     const tab = themeSubTabForTarget(startTab, initialTarget);
-    return tab ? { tab, scope: initialScope, seq: 0 } : null;
+    return tab ? { tab, scope: initialScope === 'chat' ? undefined : initialScope, seq: 0 } : null;
   });
   const [shortcutDetail, setShortcutDetail] = useState(initialTarget === 'editShortcuts');
   const [search, setSearch] = useState('');
@@ -354,7 +347,7 @@ export function AppSettingsPanel({
     key: string,
     fromSearch = false,
     target?: SettingTarget,
-    themeScope?: 'global' | 'bot' | 'chat'
+    themeScope?: 'global' | 'bot'
   ) {
     const moveFocusToPanel = !detail || fromSearch;
     rememberPosition();
@@ -666,9 +659,6 @@ export function AppSettingsPanel({
                         connections={state.library?.connections}
                         active={active === 'usage' && showingDetail}
                       />
-                    )}
-                    {key === 'diagnostics' && (
-                      <DiagnosticsSettingsTab active={active === 'diagnostics' && showingDetail} />
                     )}
                     {key === 'models' && state.library && (
                       <ModelSettingsTab

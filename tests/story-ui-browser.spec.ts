@@ -527,6 +527,7 @@ test('sidebar bot menu opens bot-scoped ThemeSettings and supports switching bot
   const dialog = page.getByRole('dialog', { name: '설정', exact: true });
   await expect(dialog).toBeVisible();
   const scopeGroup = dialog.getByRole('radiogroup', { name: '테마 적용 범위', exact: true });
+  await expect(scopeGroup.getByRole('radio', { name: '현재 채팅', exact: true })).toHaveCount(0);
   await expect(scopeGroup.getByRole('radio', { name: '봇별', exact: true })).toHaveAttribute(
     'aria-checked',
     'true'
@@ -1195,4 +1196,45 @@ test('mobile settings index and theme favorites find layouts without applying th
   await expect(button('편지지 테마 적용')).toBeVisible();
   expect(await page.locator('html').getAttribute('data-uimori-theme')).toBe(currentTheme);
   expect(requests).toEqual([]);
+});
+
+test('reading settings link a bot palette to its scope and reset it for every chat of that bot', async ({
+  page,
+  request,
+}) => {
+  const { navigationAction, selectSettingsSection } = await import('./ui-navigation.js');
+  const { postFixtureChat } = await import('./fixtures/chat.js');
+  const first = await postFixtureChat(request, { data: { title: '첫 대화' } });
+  expect(first.ok()).toBe(true);
+  const { botId, id } = await first.json();
+  const second = await request.post('/api/chats', { data: { title: '두 번째 대화', botId } });
+  expect(second.ok()).toBe(true);
+  const other = await second.json();
+  const selected = await request.post('/api/themes/selection', {
+    data: { scope: 'bot', targetId: botId, dimension: 'palette', paletteId: 'midnight' },
+  });
+  expect(selected.ok()).toBe(true);
+  await page.goto(`/?chat=${other.id}`);
+  await navigationAction(page, '설정');
+  await selectSettingsSection(page, '읽기 설정');
+  const dialog = page.getByRole('dialog', { name: '설정', exact: true });
+  const change = dialog.getByRole('button', { name: '테마와 색상에서 변경' });
+  await expect(dialog.getByText(/현재 봇에 ‘미드나이트’/)).toBeVisible();
+  await change.click();
+  const scope = dialog.getByRole('radiogroup', { name: '테마 적용 범위' });
+  await expect(scope.getByRole('radio')).toHaveCount(2);
+  await expect(scope.getByRole('radio', { name: '봇별' })).toHaveAttribute('aria-checked', 'true');
+  await expect(dialog.getByLabel('대상 봇', { exact: true })).toHaveValue(botId);
+  await dialog.getByRole('button', { name: '팔레트 상위 설정 따르기' }).click();
+  await expect(dialog.getByRole('button', { name: '미드나이트 팔레트 적용' })).toHaveAttribute(
+    'aria-pressed',
+    'false'
+  );
+  await page.goto(`/?chat=${id}`);
+  await navigationAction(page, '설정');
+  await selectSettingsSection(page, '읽기 설정');
+  await expect(dialog.getByRole('combobox', { name: '색상 팔레트', exact: true })).toHaveValue(
+    'theme'
+  );
+  await expect(change).toHaveCount(0);
 });

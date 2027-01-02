@@ -8,11 +8,6 @@ export const narrativeEndpoints = {
     path: '/content/:id/narrative-graph',
     cache: 'revalidate',
   }),
-  readEntity: defineEndpoint<typeof operations.readEntity>()({
-    operation: 'narrative.readEntity',
-    method: 'GET',
-    path: '/content/:id/narrative-entities/:entityId',
-  }),
   createEntity: defineEndpoint<typeof operations.createEntity>()({
     operation: 'narrative.createEntity',
     method: 'POST',
@@ -67,11 +62,6 @@ export const narrativeEndpoints = {
     path: '/content/:id/narrative-voice-seeds/:seedId',
     invalidates: ['library'],
   }),
-  readEpistemic: defineEndpoint<typeof operations.readEpistemic>()({
-    operation: 'narrative.readEpistemic',
-    method: 'GET',
-    path: '/content/:id/narrative-epistemics/:epistemicId',
-  }),
   createEpistemic: defineEndpoint<typeof operations.createEpistemic>()({
     operation: 'narrative.createEpistemic',
     method: 'POST',
@@ -116,16 +106,6 @@ export const narrativeEndpoints = {
     operation: 'narrative.appendLedgerEvent',
     method: 'POST',
     path: '/chats/:chatId/narrative-ledger/events',
-  }),
-  updateLedgerEvent: defineEndpoint<typeof operations.updateLedgerEvent>()({
-    operation: 'narrative.updateLedgerEvent',
-    method: 'PATCH',
-    path: '/chats/:chatId/narrative-ledger/events/:eventId',
-  }),
-  deleteLedgerEvent: defineEndpoint<typeof operations.deleteLedgerEvent>()({
-    operation: 'narrative.deleteLedgerEvent',
-    method: 'DELETE',
-    path: '/chats/:chatId/narrative-ledger/events/:eventId',
   }),
   readTurnFrame: defineEndpoint<typeof operations.readTurnFrame>()({
     operation: 'narrative.readTurnFrame',

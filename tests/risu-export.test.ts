@@ -104,6 +104,62 @@ function imported(store: Store, data = card(), module?: Record<string, unknown>)
   return store.product.content(body) as import('../core/product.js').LegacyRisuContent;
 }
 
+test.each([
+  ['json', 'bot', true],
+  ['charx', 'bot', true],
+  ['json', 'persona', false],
+  ['charx', 'persona', false],
+] as const)(
+  'preserves raw onboarding through %s import as %s, edits and CHARX export',
+  async (format, role, enabled) => {
+    const store = createTestStore();
+    const onboarding = {
+      enabled,
+      mode: 'html',
+      html: '  <p>{{getvar::route}}</p>\n',
+      floatingButtonHTML: '<b>시작</b>',
+      questions: [{ type: 'text', varName: 'route', custom: { future: [null, false] } }],
+      unknownField: 'keep me',
+    };
+    const json = exportJson({
+      spec: 'chara_card_v3',
+      spec_version: '3.0',
+      data: { name: '시작 설정', description: '설명', extensions: { risuai: { onboarding } } },
+    });
+    const input =
+      format === 'json'
+        ? source(json, 'bot.json')
+        : source(writeRisuZip(new Map([['card.json', json]])));
+    const preview = prepareRisuImport({ source: input, kind: role });
+    const result = await applyRisuImport(store, {
+      source: input,
+      kind: role,
+      digest: preview.digest,
+      allowPartial: false,
+      createChat: false,
+      idempotencyKey: 'onboarding-' + format,
+    });
+    const saved = asLegacyContent(store.product.stored('content', result.receipt.items[0].id));
+    const { id, revision, kind, description, text, loading, relatedIds } = saved;
+    const edited = store.product.content(
+      {
+        kind,
+        title: '수정한 제목',
+        description,
+        text,
+        loading,
+        relatedIds,
+        expectedRevision: revision,
+        package: saved.package,
+      },
+      id
+    );
+    const output = exportRisuContent(store.product, edited);
+    const data = JSON.parse(cardZip(output.bytes).get('card.json')!().toString()).data;
+    expect(data.extensions.risuai.onboarding).toEqual(onboarding);
+  }
+);
+
 // https://github.com/kwaroran/character-card-spec-v3/blob/f3a86af019fbd99f788f7a1155f399655b34ab35/SPEC_V3.md#assets (2026-11-20):
 // assets is an array or undefined; only when it is undefined MUST an app behave as if it were
 // [{ type: 'icon', uri: 'ccdefault:', name: 'main', ext: 'png' }].

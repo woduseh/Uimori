@@ -775,6 +775,7 @@ export function renderNativeRisuMessage(
  * 3) second-pass asset tags (for asset macros produced inside `{{#when}}` etc.),
  * 4) disabled-asset cleanup when `botAssets` is turned off.
  * Unlike chat messages, onboarding HTML is NOT run through markdown-it so creator HTML/CSS stays intact.
+ * @deprecated Only the 1.x Risu onboarding API renders these templates.
  */
 export function renderNativeRisuOnboardingHtmlInWorker(
   input: NativeRisuRenderInput
@@ -804,6 +805,7 @@ export function renderNativeRisuOnboardingHtmlInWorker(
   };
 }
 
+/** @deprecated 1.x Risu onboarding compatibility. The reader no longer opens the wizard. */
 export function renderNativeRisuOnboardingHtml(
   input: NativeRisuRenderInput,
   signal?: AbortSignal

@@ -43,6 +43,12 @@ for (const cancel of ['예약 취소', '원문 생성 취소'] as const) {
     await reserveQueuedRequest(page);
     await field(page).fill('그 뒤에 남긴 메모');
     await button(page, cancel).click();
+    if (cancel === '원문 생성 취소') {
+      const card = page.getByRole('group', { name: '취소한 요청' });
+      await expect(card.getByRole('button', { name: '작업 기록' })).toBeVisible();
+      await expect(card.getByRole('button', { name: '다시 시도' })).toBeVisible();
+      await expect(card.getByRole('button', { name: '화면에서 정리' })).toHaveCount(0);
+    }
     await expect(field(page)).toHaveValue('I raise my lantern.\n\n그 뒤에 남긴 메모');
   });
 }

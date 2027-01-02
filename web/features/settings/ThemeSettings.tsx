@@ -43,7 +43,7 @@ import { FontSettings } from './FontSettings.js';
 import { PaletteEditor, usePaletteLibrary } from './PaletteSettings.js';
 import { StoryUiThemeSection } from './StoryUiThemeSection.js';
 import { ThemeBackgroundSettings } from './ThemeBackgroundSettings.js';
-import { appearanceTarget, useThemes } from './ThemeContext.js';
+import { useThemes } from './ThemeContext.js';
 import { ThemeEditor, type ThemeDraft } from './ThemeEditor.js';
 import { themeTemplate } from './ThemeFrame.js';
 import { ThemeGrid, useFavoriteThemes, type ThemeCardActions } from './ThemeGrid.js';
@@ -78,7 +78,7 @@ export function ThemeSettings({
   onSaveHandlerChange?: SettingsSaveRegistration;
   active?: boolean;
   themeTarget?: BotThemeTarget;
-  tabRequest?: { tab: ThemeSubTab; scope?: 'global' | 'bot' | 'chat'; seq: number } | null;
+  tabRequest?: { tab: ThemeSubTab; scope?: 'global' | 'bot'; seq: number } | null;
   bots?: ThemeBotOption[];
 }) {
   const id = useId();
@@ -106,7 +106,7 @@ export function ThemeSettings({
       ? 'dark'
       : 'light'
   );
-  const [scope, setScope] = useState<'global' | 'bot' | 'chat'>(() =>
+  const [scope, setScope] = useState<'global' | 'bot'>(() =>
     themeTarget ? 'bot' : (tabRequest?.scope ?? 'global')
   );
   const [selectedBotId, setSelectedBotId] = useState(
@@ -203,12 +203,7 @@ export function ThemeSettings({
       : state.scope.botId && availableBots.some((bot) => bot.id === state.scope.botId)
         ? state.scope.botId
         : (availableBots[0]?.id ?? '');
-  const effectiveScope: 'global' | 'bot' | 'chat' =
-    scope === 'chat' && !state.scope.chatId
-      ? 'global'
-      : scope === 'bot' && !effectiveBotId
-        ? 'global'
-        : scope;
+  const effectiveScope = scope === 'bot' && !effectiveBotId ? 'global' : scope;
   useEffect(() => {
     if (scope !== effectiveScope) setScope(effectiveScope);
     if (selectedBotId !== effectiveBotId) setSelectedBotId(effectiveBotId);
@@ -216,33 +211,19 @@ export function ThemeSettings({
 
   const p = state.catalog.preferences;
   const target =
-    effectiveScope === 'bot' && effectiveBotId
+    effectiveScope === 'bot'
       ? ({ scope: 'bot', targetId: effectiveBotId } as const)
-      : appearanceTarget(effectiveScope, state.scope);
+      : ({ scope: 'global' } as const);
   const editingBot =
-    effectiveScope === 'bot' && effectiveBotId
-      ? availableBots.find((bot) => bot.id === effectiveBotId)
-      : undefined;
-  const editingOtherBot =
-    effectiveScope === 'bot' && Boolean(effectiveBotId) && effectiveBotId !== state.scope.botId;
-  const selectedId =
-    effectiveScope === 'global'
-      ? p.defaultThemeId
-      : effectiveScope === 'bot'
-        ? p.botThemes[effectiveBotId]
-        : p.chatThemes[state.scope.chatId ?? ''];
+    effectiveScope === 'bot' ? availableBots.find((bot) => bot.id === effectiveBotId) : undefined;
+  const editingOtherBot = effectiveScope === 'bot' && effectiveBotId !== state.scope.botId;
+  const selectedId = effectiveScope === 'global' ? p.defaultThemeId : p.botThemes[effectiveBotId];
   const selectedPaletteId =
     effectiveScope === 'global'
       ? (p.defaultPaletteId ?? THEME_PALETTE_ID)
-      : effectiveScope === 'bot'
-        ? p.botPalettes?.[effectiveBotId]
-        : p.chatPalettes?.[state.scope.chatId ?? ''];
+      : p.botPalettes?.[effectiveBotId];
   const editingScope =
-    effectiveScope === 'global'
-      ? {}
-      : effectiveScope === 'bot'
-        ? { botId: effectiveBotId }
-        : state.scope;
+    effectiveScope === 'global' ? {} : editingOtherBot ? { botId: effectiveBotId } : state.scope;
   const activePaletteId = resolvePaletteId(state.catalog, state.scope);
   const activePaletteTitle =
     paletteTitle(state.catalog.palettes.find((palette) => palette.id === activePaletteId)) ||
@@ -257,22 +238,12 @@ export function ThemeSettings({
     (resolvedLayout.id === DEFAULT_THEME_ID ? DEFAULT_BUILTIN_THEME : undefined);
   const layoutSource = selectedId
     ? null
-    : effectiveScope === 'chat' && p.botThemes[state.scope.botId ?? '']
-      ? '현재 봇의 기본'
-      : effectiveScope === 'chat' && editingScope.workPresentation?.reader
-        ? '작품 기본값'
-        : '기본값';
-  const paletteSource = selectedPaletteId
-    ? null
-    : effectiveScope === 'chat' && p.botPalettes?.[state.scope.botId ?? '']
-      ? '현재 봇의 기본'
+    : editingScope.workPresentation?.reader
+      ? '작품 기본값'
       : '기본값';
+  const paletteSource = selectedPaletteId ? null : '기본값';
   const originalColors =
-    !selectedId &&
-    effectiveScope === 'chat' &&
-    !p.botThemes[state.scope.botId ?? ''] &&
-    editingScope.workPresentation?.reader?.colors &&
-    activeLayout
+    !selectedId && editingScope.workPresentation?.reader?.colors && activeLayout
       ? {
           light: {
             ...activeLayout.colors.light,
@@ -413,13 +384,9 @@ export function ThemeSettings({
       setNotice(
         target.scope === 'bot' && editingOtherBot && editingBot
           ? `‘${editingBot.title}’ 봇의 레이아웃 선택을 저장했어요.`
-          : target.scope === 'bot' && state.scope.chatId && next.chatThemes[state.scope.chatId]
-            ? '봇 레이아웃을 바꿨어요. 현재 채팅은 별도로 지정한 레이아웃을 사용해요.'
-            : target.scope === 'global' &&
-                ((state.scope.chatId && next.chatThemes[state.scope.chatId]) ||
-                  (state.scope.botId && next.botThemes[state.scope.botId]))
-              ? '기본 레이아웃을 바꿨어요. 현재 채팅은 별도로 지정한 레이아웃을 사용해요.'
-              : '레이아웃 선택을 저장했어요.'
+          : target.scope === 'global' && state.scope.botId && next.botThemes[state.scope.botId]
+            ? '기본 레이아웃을 바꿨어요. 현재 봇에는 별도 레이아웃이 지정돼 있어요.'
+            : '레이아웃 선택을 저장했어요.'
       );
     });
   }
@@ -436,13 +403,9 @@ export function ThemeSettings({
       setNotice(
         target.scope === 'bot' && editingOtherBot && editingBot
           ? `‘${editingBot.title}’ 봇의 팔레트 선택을 저장했어요.`
-          : target.scope === 'bot' && state.scope.chatId && next.chatPalettes?.[state.scope.chatId]
-            ? '봇 팔레트를 바꿨어요. 현재 채팅은 별도로 지정한 팔레트를 사용해요.'
-            : target.scope === 'global' &&
-                ((state.scope.chatId && next.chatPalettes?.[state.scope.chatId]) ||
-                  (state.scope.botId && next.botPalettes?.[state.scope.botId]))
-              ? '기본 팔레트를 바꿨어요. 현재 채팅은 별도로 지정한 팔레트를 사용해요.'
-              : '팔레트 선택을 저장했어요.'
+          : target.scope === 'global' && state.scope.botId && next.botPalettes?.[state.scope.botId]
+            ? '기본 팔레트를 바꿨어요. 현재 봇에는 별도 팔레트가 지정돼 있어요.'
+            : '팔레트 선택을 저장했어요.'
       );
     });
   }
@@ -547,7 +510,6 @@ export function ThemeSettings({
             selectedBotId={effectiveBotId}
             onSelectedBotChange={setSelectedBotId}
             activeBotId={state.scope.botId}
-            hasActiveChat={Boolean(state.scope.chatId)}
             preferences={p}
             activeTheme={state.active}
             resolvedTheme={resolvedLayout}
@@ -966,7 +928,7 @@ export function ThemeSettings({
           if (!busy) setDeleting(null);
         }}
       >
-        <p>{`${deleting?.title ?? ''} 테마를 삭제할까요? 이 테마를 선택한 봇과 채팅은 상위 또는 기본 테마로 돌아가요.`}</p>
+        <p>{`${deleting?.title ?? ''} 테마를 삭제할까요? 이 테마를 선택한 봇은 기본 테마로 돌아가요.`}</p>
         {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
         <div className="form-actions">
           <button

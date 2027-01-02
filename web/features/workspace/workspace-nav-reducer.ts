@@ -45,7 +45,7 @@ export type HelperHandoff =
       focus: EditorFocus;
     };
 
-export type ChatToolKind = 'export' | 'preview' | 'onboarding';
+export type ChatToolKind = 'export' | 'preview';
 export type LibraryTab = 'bot' | 'persona' | 'module' | 'prompts' | 'illustrations';
 
 export type NewStoryModal = {
