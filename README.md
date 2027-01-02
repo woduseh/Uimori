@@ -9,7 +9,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, write flashback scenes, branch within a chat, or fork into an independent copy.
 - Keep story memory, author notes, scene illustrations, and portable/full backups.
 
-> **Current version `v1.14.0` · DB schema 36**
+> **Current version `v1.14.1` · DB schema 36**
 >
 > Pruned retired UI wiring, redundant chat option storage, Risu re-uploads, and unnecessary CRUD guards while **unifying scene raw records into Tasks**, **consolidating manual checkpoints onto `resource_undo_entries`**, **simplifying provider connection tests into a single synchronous request**, and **fixing helper branch-anchor conflicts and web-search citation retention**. **On Windows portable v1.5.6 or v1.6.0, download a full workspace backup before updating.** [Updates and recovery](docs/UPDATES.md) · [Changelog](CHANGELOG.md) · [Compatibility](docs/COMPATIBILITY.md)
 
@@ -30,7 +30,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: 64-bit Windows and Chrome or Edge. The required Node.js 26 runtime and built-in SQLite are bundled inside.
 
-1. Download the latest Windows portable archive (`uimori-v1.14.0-win-x64.zip`) from [GitHub Releases](https://github.com/woduseh/Uimori/releases) and extract all files into a folder.
+1. Download the latest Windows portable archive (`uimori-v1.14.1-win-x64.zip`) from [GitHub Releases](https://github.com/woduseh/Uimori/releases) and extract all files into a folder.
 2. Double-click **`Uimori 실행.cmd`** to start the local server and automatically open [http://127.0.0.1:4310](http://127.0.0.1:4310) in your browser (press `Ctrl+C` in the console window to stop).
 3. Before upgrading, download a workspace backup under **설정 → 백업과 복원 → 백업 다운로드**. Stop the server and double-click **`Uimori 업데이트.cmd`**. The updater replaces `app/`, launch scripts and bundled documentation while preserving `data/` and existing backups. [Portable updates and recovery](docs/UPDATES.md#수동-릴리스-업데이트)
 
@@ -38,11 +38,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v1.14.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v1.14.1` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v1.14.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v1.14.1 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
