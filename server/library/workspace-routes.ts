@@ -32,7 +32,7 @@ import {
   type VertexCredentialStore,
 } from '../providers/vertex-credentials.js';
 import type { CodexRuntimeService } from '../providers/codex-runtime.js';
-import { builtinStarterWorks, installStarterWork } from './builtin-starter-works.js';
+import { installStarterWork } from './builtin-starter-works.js';
 import { libraryDeletionRoutes } from './library-deletion.js';
 
 export function workspaceRoutes(
@@ -98,9 +98,6 @@ export function workspaceRoutes(
   );
   registerEndpoint(app, libraryEndpoints.createContent, libraryOperations.createContent, (body) =>
     product.content(body)
-  );
-  registerEndpoint(app, libraryEndpoints.listStarterWorks, libraryOperations.listStarterWorks, () =>
-    builtinStarterWorks()
   );
   registerEndpoint(
     app,

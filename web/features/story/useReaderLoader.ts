@@ -8,7 +8,7 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import { canDismissReaderRun } from '../../../core/reader-conversation.js';
+import { isCancelledReaderRequest } from '../../../core/reader-conversation.js';
 import { paragraphPosition } from '../../../core/reader-target.js';
 import { displayTranslationJob, latestTranslation } from '../../../core/translation-display.js';
 import type { Chat, ReaderDetail } from '../../../core/types.js';
@@ -381,7 +381,7 @@ export function useReaderLoader({
           if (
             value.runs.some(
               (run) =>
-                canDismissReaderRun(run) &&
+                isCancelledReaderRequest(run) &&
                 run.snapshot.replacement &&
                 cached?.runs.some(
                   (previous) =>

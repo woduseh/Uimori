@@ -34,6 +34,7 @@ import { sharedReaderHistory } from './risu-native-actions.js';
 import { nativeRisuContext } from './risu-native-context.js';
 import { renderNativeRisuOnboardingHtml } from './risu-native-render.js';
 
+/** @deprecated 1.x Risu onboarding compatibility. The reader no longer opens the wizard. */
 export function resolveChatRisuOnboarding(
   store: Store,
   chatId: string,
@@ -107,6 +108,7 @@ async function renderOnboardingTemplate(
   return { html: rendered.html, issues: rendered.issues };
 }
 
+/** @deprecated 1.x Risu onboarding compatibility. The reader no longer opens the wizard. */
 export async function renderChatRisuOnboarding(
   store: Store,
   input: RenderRisuOnboardingInput,
@@ -140,6 +142,7 @@ export async function renderChatRisuOnboarding(
   };
 }
 
+/** @deprecated 1.x Risu onboarding compatibility. The reader no longer opens the wizard. */
 export async function applyChatRisuOnboarding(
   store: Store,
   input: ApplyRisuOnboardingInput,
@@ -223,6 +226,7 @@ export async function applyChatRisuOnboarding(
   };
 }
 
+/** @deprecated 1.x Risu onboarding compatibility. The reader no longer opens the wizard. */
 export function risuOnboardingRoutes(
   app: FastifyInstance,
   store: Store,

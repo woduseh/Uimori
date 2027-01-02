@@ -96,13 +96,16 @@ export const themePreferences = z.strictObject({
   revision,
   defaultThemeId: z.string(),
   botThemes: idMap,
+  /** @deprecated Preserved for 1.x preferences only. Chat overrides are ignored. */
   chatThemes: idMap,
   botStoryUiThemes: idMap.optional(),
   defaultPaletteId: z.string().optional(),
   botPalettes: idMap.optional(),
+  /** @deprecated Preserved for 1.x preferences only. Chat overrides are ignored. */
   chatPalettes: idMap.optional(),
   defaultBackground: themeBackground.optional(),
   botBackgrounds: backgroundMap.optional(),
+  /** @deprecated Preserved for 1.x preferences only. Chat overrides are ignored. */
   chatBackgrounds: backgroundMap.optional(),
 });
 export const themeCatalog = z.strictObject({
@@ -114,7 +117,7 @@ export const themeCatalog = z.strictObject({
 const selectionId = nonBlank(100);
 const globalChoice = { scope: z.literal('global') };
 const targetChoice = {
-  scope: z.enum(['bot', 'chat']),
+  scope: z.literal('bot'),
   targetId: selectionId,
 };
 const themeChoice = { dimension: z.literal('theme'), themeId: selectionId.nullable() };
@@ -142,7 +145,7 @@ export const selectThemeBackgroundInput = z.discriminatedUnion('scope', [
   z.strictObject({ ...targetChoice, ...background }),
 ]);
 export type SelectThemeBackground = z.infer<typeof selectThemeBackgroundInput>;
-export type AppearanceTarget = { scope: 'global' } | { scope: 'bot' | 'chat'; targetId: string };
+export type AppearanceTarget = { scope: 'global' } | { scope: 'bot'; targetId: string };
 
 const resourceId = nonBlank(100);
 export const storedThemeAsset = z.strictObject({

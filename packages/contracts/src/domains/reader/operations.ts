@@ -517,6 +517,7 @@ export const readerOperations = {
     z.strictObject({ runId: id }),
     z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() })
   ),
+  /** @deprecated 1.x reader dismissal compatibility. Use the task panel for notifications. */
   dismissReaderRun: defineOperation(
     'reader.dismissReaderRun',
     z.strictObject({ runId: id }),

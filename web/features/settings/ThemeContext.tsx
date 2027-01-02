@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { appearanceEndpoints, type AppearanceTarget } from '#contracts';
+import { appearanceEndpoints } from '#contracts';
 import { BUILTIN_PALETTES } from '../../../core/theme-palettes.js';
 import {
   DEFAULT_BUILTIN_THEME,
@@ -50,20 +50,13 @@ type ThemeState = {
   setDisabled: (value: boolean) => void;
 };
 export const ThemeContext = createContext<ThemeState | null>(null);
-export function appearanceTarget(
-  scope: AppearanceTarget['scope'],
-  { botId, chatId }: ThemeScope
-): AppearanceTarget {
-  const targetId = scope === 'bot' ? botId : scope === 'chat' ? chatId : undefined;
-  return scope !== 'global' && targetId ? { scope, targetId } : { scope: 'global' };
-}
 export function useThemes(): ThemeState {
   const state = useContext(ThemeContext);
   if (!state) throw new Error('ThemeProvider is missing');
   return state;
 }
 function scopeKey(scope: ThemeScope): string {
-  return JSON.stringify([scope.chatId ?? '', scope.botId ?? '', scope.workPresentation ?? null]);
+  return JSON.stringify([scope.botId ?? '', scope.workPresentation ?? null]);
 }
 
 function themeEffectKey(theme: Theme): string {

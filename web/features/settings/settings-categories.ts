@@ -1,6 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  ActivityIcon,
   AgentIcon,
   BotIcon,
   CodeIcon,
@@ -333,13 +332,6 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
         'retain',
         'importBackup'
       ),
-    },
-    {
-      key: 'diagnostics',
-      label: '서버 진단',
-      icon: ActivityIcon,
-      group: 'system',
-      aliases: ['서버 지연', 'SQLite', '쿼리', '메트릭', '응답 시간', '라우트 성능'],
     },
     {
       key: 'about',

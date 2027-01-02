@@ -15,7 +15,6 @@ import {
   nativeRisuTriggers,
   type RisuContentSource,
 } from '../../core/risu-native.js';
-import { getActiveRisuOnboarding } from '../../core/risu-onboarding.js';
 import {
   hasTranslationGuideContent,
   readNativeTranslationGuide,
@@ -216,7 +215,8 @@ export function tryConvertRisuPersonaToNative(input: {
   if (sources.backgrounds.some((bg) => bg.text.trim().length > 0)) return null;
   if (sources.defaultVariables.text.trim().length > 0) return null;
   if (sources.toggles.text.trim().length > 0) return null;
-  if (getActiveRisuOnboarding(native.card) !== null) return null;
+  // Native personas cannot carry the original extension, including disabled or unknown forms.
+  if (Object.hasOwn(object(object(native.card.extensions).risuai), 'onboarding')) return null;
   if (pkg.variableDefaults && Object.keys(pkg.variableDefaults.values ?? {}).length > 0) {
     return null;
   }

@@ -199,11 +199,10 @@ export function StoryProvider({ children }: { children: ReactNode }) {
   }, [themeWorkPresentation, resolvedWorkVisuals?.resolvedReaderPresentation, workDesignEnabled]);
   useEffect(() => {
     setThemeScope({
-      chatId: themeChatId || undefined,
       botId: themeBotId,
       workPresentation: effectiveThemeWorkPresentation,
     });
-  }, [themeChatId, themeBotId, effectiveThemeWorkPresentation, setThemeScope]);
+  }, [themeBotId, effectiveThemeWorkPresentation, setThemeScope]);
 
   useEffect(
     () =>

@@ -34,13 +34,8 @@ export function ThemeBackgroundSettings({
   const state = useThemes();
   const p = state.catalog.preferences;
   const selected =
-    target.scope === 'global'
-      ? p.defaultBackground
-      : (target.scope === 'bot' ? p.botBackgrounds : p.chatBackgrounds)?.[target.targetId];
-  const inherited = resolveThemeBackground(
-    p,
-    target.scope === 'chat' ? { botId: state.scope.botId } : {}
-  );
+    target.scope === 'global' ? p.defaultBackground : p.botBackgrounds?.[target.targetId];
+  const inherited = resolveThemeBackground(p, {});
   const [draft, setDraft] = useState<ThemeBackground>(selected ?? inherited);
   const [operationKind, setOperationKind] = useState<'save' | 'upload'>('save');
   const bgAction = useAction();

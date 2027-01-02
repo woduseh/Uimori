@@ -1,5 +1,5 @@
 import { chatEndpoints } from '#contracts';
-import { Compass, PinOff } from 'lucide-react';
+import { PinOff } from 'lucide-react';
 import { type MouseEvent, useId, useMemo, useState } from 'react';
 import type { NativeFigureScale } from '../../../core/native-work.js';
 import { resolveChatBranchFamily } from '../../../core/chat-branch-family.js';
@@ -450,20 +450,6 @@ export function StoryWorkspaceHeader() {
                   <button type="button" className="secondary" onClick={actions.startFocusReading}>
                     <FocusEnterIcon size={18} aria-hidden="true" />
                     {'집중 읽기'}
-                  </button>
-                )}
-                {story.detail?.reader.risuOnboarding && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    data-testid="chat-menu-risu-onboarding"
-                    onClick={(event) => {
-                      actions.fromChatMenu(event);
-                      actions.openChatTool('onboarding');
-                    }}
-                  >
-                    <Compass size={18} aria-hidden="true" />
-                    {'캐릭터 온보딩'}
                   </button>
                 )}
                 {story.detail && sceneCount > 0 && (

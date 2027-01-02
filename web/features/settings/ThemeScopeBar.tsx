@@ -23,7 +23,6 @@ export function ThemeScopeBar({
   selectedBotId,
   onSelectedBotChange,
   activeBotId,
-  hasActiveChat,
   preferences,
   activeTheme,
   resolvedTheme,
@@ -34,15 +33,14 @@ export function ThemeScopeBar({
   editingOtherBot,
   disabled,
 }: {
-  scope: 'global' | 'bot' | 'chat';
-  onScopeChange: (next: 'global' | 'bot' | 'chat') => void;
+  scope: 'global' | 'bot';
+  onScopeChange: (next: 'global' | 'bot') => void;
   mode: 'light' | 'dark';
   onModeChange: (next: 'light' | 'dark') => void;
   availableBots: readonly ThemeBotOption[];
   selectedBotId: string;
   onSelectedBotChange: (botId: string) => void;
   activeBotId?: string;
-  hasActiveChat: boolean;
   preferences: ThemePreferences;
   activeTheme: Theme;
   resolvedTheme: Theme;
@@ -73,14 +71,13 @@ export function ThemeScopeBar({
   return (
     <div className="theme-toolbar theme-control-bar">
       <div className="theme-scope-controls">
-        <SegmentedControl<'global' | 'bot' | 'chat'>
+        <SegmentedControl<'global' | 'bot'>
           label={'테마 적용 범위'}
           value={scope}
           disabled={disabled}
           options={[
             { value: 'global', label: '전체 기본값' },
             ...(availableBots.length > 0 ? [{ value: 'bot' as const, label: '봇별' }] : []),
-            ...(hasActiveChat ? [{ value: 'chat' as const, label: '현재 채팅' }] : []),
           ]}
           onChange={onScopeChange}
         />

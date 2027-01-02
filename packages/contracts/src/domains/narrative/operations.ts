@@ -678,11 +678,6 @@ export const narrativeOperations = {
     z.strictObject({ id: contentId }),
     narrativeGraphOutput
   ),
-  readEntity: defineOperation(
-    'narrative.readEntity',
-    z.strictObject({ id: contentId, entityId: safeId }),
-    z.strictObject({ contentRevision: revision, entity: narrativeEntityOutput })
-  ),
   createEntity: defineOperation(
     'narrative.createEntity',
     createEntityInput,
@@ -727,11 +722,6 @@ export const narrativeOperations = {
     'narrative.deleteVoiceSeed',
     z.strictObject({ id: contentId, seedId: safeId }),
     z.strictObject({ contentRevision: revision, deleted: z.literal(true), id: z.string() })
-  ),
-  readEpistemic: defineOperation(
-    'narrative.readEpistemic',
-    z.strictObject({ id: contentId, epistemicId: safeId }),
-    z.strictObject({ contentRevision: revision, epistemic: narrativeEpistemicOutput })
   ),
   createEpistemic: defineOperation(
     'narrative.createEpistemic',
@@ -801,22 +791,6 @@ export const narrativeOperations = {
       payload: narrativeLedgerPayloadSchema,
     }),
     z.strictObject({ event: narrativeLedgerEventOutput })
-  ),
-  updateLedgerEvent: defineOperation(
-    'narrative.updateLedgerEvent',
-    z.strictObject({
-      chatId,
-      eventId: safeId,
-      op: narrativeLedgerOpSchema.optional(),
-      status: narrativeLedgerStatusSchema.optional(),
-      payload: narrativeLedgerPayloadSchema.optional(),
-    }),
-    z.strictObject({ event: narrativeLedgerEventOutput })
-  ),
-  deleteLedgerEvent: defineOperation(
-    'narrative.deleteLedgerEvent',
-    z.strictObject({ chatId, eventId: safeId }),
-    z.strictObject({ deleted: z.literal(true), id: z.string() })
   ),
   readTurnFrame: defineOperation(
     'narrative.readTurnFrame',

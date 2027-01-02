@@ -51,7 +51,6 @@ import { AppUpdateBanner } from './AppUpdateBanner.js';
 import { PreferenceSyncNotice } from './PreferenceSyncNotice.js';
 import { StoryComposerDock } from './StoryComposerDock.js';
 import { StoryReaderStage } from './StoryReaderStage.js';
-import { RisuOnboardingModal } from '../reader/RisuOnboarding.js';
 import { useStoryBoardContext } from './StoryBoardContext.js';
 import { useStoryContext } from './StoryContext.js';
 import { StoryWorkspaceHeader } from './StoryWorkspaceHeader.js';
@@ -473,17 +472,6 @@ export function WorkspaceShell() {
                     document.querySelector<HTMLButtonElement>('button[data-composer-more]')?.focus()
                   );
                 }}
-              />
-            )}
-            {currentChatTool === 'onboarding' && story.detail.reader.risuOnboarding && (
-              <RisuOnboardingModal
-                key={`risu-onboarding:${story.selected}`}
-                open
-                chatId={story.detail.chat.id}
-                onboarding={story.detail.reader.risuOnboarding}
-                disabled={!!story.active || story.hasPendingRequest}
-                onClose={actions.closeChatTool}
-                onRefresh={() => story.refresh(story.detail!.chat.id).then(() => undefined)}
               />
             )}
             {mountedChatTools.export && (

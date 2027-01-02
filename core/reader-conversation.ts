@@ -36,7 +36,7 @@ export function readerRequestOrder(
   return order;
 }
 
-export function canDismissReaderRun(
+export function isCancelledReaderRequest(
   run: Pick<ReaderRun, 'status' | 'sourceRevision' | 'error'>
 ): boolean {
   return (
@@ -51,7 +51,7 @@ export function isReaderPendingRun(
   >
 ): boolean {
   if (run.sourceRevision || run.supersededBy) return false;
-  return !(canDismissReaderRun(run) && (run.snapshot.replacement || run.readerDismissed));
+  return !(isCancelledReaderRequest(run) && (run.snapshot.replacement || run.readerDismissed));
 }
 
 export function readerConversation(sources: Source[], runs: ReaderRun[]): ConversationEntry[] {

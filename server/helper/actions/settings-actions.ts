@@ -185,7 +185,12 @@ const settingsManageSchema = z.strictObject({
     ),
   appFontId: z.string().nullable().optional(),
   readerFontId: z.string().nullable().optional(),
-  scope: z.enum(['global', 'bot', 'chat']).optional(),
+  scope: z
+    .enum(['global', 'bot', 'chat'])
+    .optional()
+    .describe(
+      'theme_select supports global or bot (storyUi only bot). Chat scope is for illustration presets.'
+    ),
   targetId: z.string().optional(),
   dimension: z.enum(['theme', 'palette', 'storyUi']).optional(),
   themeId: z.string().nullable().optional(),

@@ -380,11 +380,6 @@ export const libraryOperations = {
         .optional(),
     })
   ),
-  listStarterWorks: defineOperation(
-    'library.listStarterWorks',
-    z.strictObject({}),
-    z.array(starterWorkSummary)
-  ),
   installStarterWork: defineOperation(
     'library.installStarterWork',
     z.strictObject({

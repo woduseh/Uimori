@@ -14,7 +14,6 @@ export const defaultThemeBackground: ThemeBackground = {
 };
 export function resolveThemeBackground(p: ThemePreferences, scope: ThemeScope): ThemeBackground {
   return (
-    (scope.chatId && p.chatBackgrounds?.[scope.chatId]) ||
     (scope.botId && p.botBackgrounds?.[scope.botId]) ||
     p.defaultBackground ||
     defaultThemeBackground

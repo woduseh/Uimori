@@ -60,10 +60,6 @@ import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import type { TranslationPolicy } from '../core/translation-settings.js';
 import { AttemptDetail } from '../web/features/providers/AttemptInspector.js';
 import { inspectHelperTask } from '../server/helper/helper-task-tools.js';
-import {
-  sortDiagnosticsRoutes,
-  type RouteMetric,
-} from '../web/features/settings/SystemDiagnosticsSection.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { createTestStore, completedSource } from './fixtures/story.js';
 import { createTestDirectory } from './fixtures/test-directory.js';
@@ -2100,80 +2096,5 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
     expect(html).not.toContain('블록 해시');
     expect(html).toContain('캐시 토큰');
     expect(html).toContain('요청과 응답 원문 보기');
-  });
-
-  test('sortDiagnosticsRoutes sorts by count, p95 duration, SQL p95 time, and errors with stable null handling', () => {
-    const routes: RouteMetric[] = [
-      {
-        method: 'GET',
-        route: '/api/fast-frequent',
-        count: 50,
-        notModified: 10,
-        errors: 0,
-        durationMs: { p50: 1, p95: 3, max: 5 },
-        responseBytes: { total: 1000, p50: 20, p95: 30, max: 40 },
-        sqlStatements: { p50: 1, p95: 2, max: 2 },
-        sqlMs: { p50: 0.2, p95: 0.5, max: 1 },
-      },
-      {
-        method: 'POST',
-        route: '/api/slow-p95',
-        count: 5,
-        notModified: 0,
-        errors: 1,
-        durationMs: { p50: 40, p95: 210, max: 300 },
-        responseBytes: { total: 5000, p50: 1000, p95: 1500, max: 2000 },
-        sqlStatements: { p50: 3, p95: 5, max: 6 },
-        sqlMs: { p50: 2, p95: 4, max: 5 },
-      },
-      {
-        method: 'GET',
-        route: '/api/heavy-sql',
-        count: 10,
-        notModified: 0,
-        errors: 0,
-        durationMs: { p50: 20, p95: 80, max: 90 },
-        responseBytes: { total: 8000, p50: 800, p95: 1200, max: 1500 },
-        sqlStatements: { p50: 12, p95: 25, max: 30 },
-        sqlMs: { p50: 15, p95: 48, max: 60 },
-      },
-      {
-        method: 'POST',
-        route: '/api/error-prone',
-        count: 4,
-        notModified: 0,
-        errors: 3,
-        durationMs: { p50: null, p95: null, max: null },
-        responseBytes: { total: 200, p50: 50, p95: 50, max: 50 },
-        sqlStatements: { p50: null, p95: null, max: null },
-        sqlMs: { p50: null, p95: null, max: null },
-      },
-    ];
-
-    expect(sortDiagnosticsRoutes(routes, 'count').map((r) => r.route)).toEqual([
-      '/api/fast-frequent',
-      '/api/heavy-sql',
-      '/api/slow-p95',
-      '/api/error-prone',
-    ]);
-    expect(sortDiagnosticsRoutes(routes, 'p95').map((r) => r.route)).toEqual([
-      '/api/slow-p95',
-      '/api/heavy-sql',
-      '/api/fast-frequent',
-      '/api/error-prone',
-    ]);
-    expect(sortDiagnosticsRoutes(routes, 'sqlMs').map((r) => r.route)).toEqual([
-      '/api/heavy-sql',
-      '/api/slow-p95',
-      '/api/fast-frequent',
-      '/api/error-prone',
-    ]);
-    expect(sortDiagnosticsRoutes(routes, 'errors').map((r) => r.route)).toEqual([
-      '/api/error-prone',
-      '/api/slow-p95',
-      '/api/heavy-sql',
-      '/api/fast-frequent',
-    ]);
-    expect(routes[0]!.route).toBe('/api/fast-frequent');
   });
 });

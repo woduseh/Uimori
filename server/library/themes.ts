@@ -136,16 +136,8 @@ export function removeThemeScope(store: Store, scope: 'bot' | 'chat', id: string
 function assertSelectionTarget(store: Store, input: SelectThemeRequest | SelectThemeBackground) {
   if (input.scope === 'global') return;
   assertAppearanceTargetLive(store, input.scope, input.targetId);
-  if (input.scope === 'bot' && store.product.stored('content', input.targetId).kind !== 'bot')
+  if (store.product.stored('content', input.targetId).kind !== 'bot')
     throw new HttpError(400, 'Invalid target ID: expected a bot');
-}
-function scopedMap(
-  p: ThemePreferences,
-  scope: 'bot' | 'chat',
-  dimension: 'theme' | 'palette'
-): Record<string, string> {
-  if (dimension === 'theme') return scope === 'bot' ? p.botThemes : p.chatThemes;
-  return scope === 'bot' ? (p.botPalettes ??= {}) : (p.chatPalettes ??= {});
 }
 function setChoice<T>(map: Record<string, T>, targetId: string, value: T | null) {
   if (value === null) delete map[targetId];
@@ -159,7 +151,7 @@ export function selectTheme(store: Store, input: SelectThemeRequest): ThemePrefe
       const { paletteId } = input;
       if (paletteId !== null && !isPaletteId(paletteId)) readPalette(store, paletteId);
       if (input.scope === 'global') p.defaultPaletteId = paletteId ?? THEME_PALETTE_ID;
-      else setChoice(scopedMap(p, input.scope, 'palette'), input.targetId, paletteId);
+      else setChoice((p.botPalettes ??= {}), input.targetId, paletteId);
       return writePreferences(store, p);
     }
     const theme = input.themeId === null ? null : readTheme(store, input.themeId);
@@ -167,7 +159,7 @@ export function selectTheme(store: Store, input: SelectThemeRequest): ThemePrefe
       if (theme && !theme.storyUi) throw new AppError(400, 'THEME_STORY_UI_MISSING');
       setChoice((p.botStoryUiThemes ??= {}), input.targetId, input.themeId);
     } else if (input.scope === 'global') p.defaultThemeId = input.themeId ?? DEFAULT_THEME_ID;
-    else setChoice(scopedMap(p, input.scope, 'theme'), input.targetId, input.themeId);
+    else setChoice(p.botThemes, input.targetId, input.themeId);
     return writePreferences(store, p);
   });
 }
@@ -185,12 +177,7 @@ export function selectThemeBackground(
     )
       throw new AppError(400, 'IMAGE_NOT_FOUND');
     if (input.scope === 'global') p.defaultBackground = background ?? { ...defaultThemeBackground };
-    else
-      setChoice(
-        input.scope === 'bot' ? (p.botBackgrounds ??= {}) : (p.chatBackgrounds ??= {}),
-        input.targetId,
-        background
-      );
+    else setChoice((p.botBackgrounds ??= {}), input.targetId, background);
     return writePreferences(store, p);
   });
 }

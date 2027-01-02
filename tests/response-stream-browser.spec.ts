@@ -237,8 +237,8 @@ test('STREAMLIVE hiding the tab pauses main stream reads and resuming continues 
         data: {
           dimension: 'theme',
           themeId: 'builtin:forest',
-          targetId: chat.id,
-          scope: 'chat',
+          targetId: chat.botId,
+          scope: 'bot',
         },
       })
     );

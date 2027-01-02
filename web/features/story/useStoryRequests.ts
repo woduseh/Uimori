@@ -378,25 +378,6 @@ export function useStoryRequests(
     }
   }
 
-  async function dismissCancelledRun(runId: string) {
-    const chatId = selected;
-    const epoch = navigation.current.epoch;
-    const accepted = await callEndpoint(readerEndpoints.dismissReaderRun, { runId });
-    if (navigation.current.chat !== chatId || navigation.current.epoch !== epoch) return;
-    loader.updateCurrentDetail(accepted.chatId, (current) => ({
-      ...current,
-      runs: current.runs.map((run) =>
-        run.id === accepted.runId ? { ...run, readerDismissed: true } : run
-      ),
-      reader: {
-        ...current.reader,
-        pendingRunIds: current.reader.pendingRunIds?.filter((id) => id !== accepted.runId),
-      },
-    }));
-    setNotice('화면에서 정리했어요. 요청과 일부 응답은 작업 기록에서 확인할 수 있어요.');
-    void loader.refresh(chatId).catch(() => undefined);
-  }
-
   async function acceptPartialRun(runId: string): Promise<boolean> {
     if (!partialAccepts.acquire(runId)) return false;
     suggestionTarget.current = null;
@@ -512,7 +493,6 @@ export function useStoryRequests(
     generate: useStableHandler(generate),
     canReuseRun: useStableHandler(canReuseRun),
     acceptPartialRun: useStableHandler(acceptPartialRun),
-    dismissCancelledRun: useStableHandler(dismissCancelledRun),
     reuseBlocked,
   };
 }

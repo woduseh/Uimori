@@ -160,11 +160,13 @@ export const risuOperations = {
     }),
     z.strictObject({ accepted: z.literal(true) })
   ),
+  /** @deprecated 1.x Risu onboarding API only. Edit starting values in chat variables. */
   renderOnboarding: defineOperation(
     'risu.onboarding.render',
     renderRisuOnboardingInput,
     renderRisuOnboardingOutput
   ),
+  /** @deprecated 1.x Risu onboarding API only. Edit starting values in chat variables. */
   applyOnboarding: defineOperation(
     'risu.onboarding.apply',
     applyRisuOnboardingInput,

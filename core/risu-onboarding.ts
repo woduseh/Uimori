@@ -1,8 +1,3 @@
-export const RISU_ONBOARDING_VAR_NAME_ATTR = 'risu-change-var-name';
-export const RISU_ONBOARDING_VAR_VALUE_ATTR = 'risu-change-var-value';
-export const RISU_ONBOARDING_VAR_MODE_ATTR = 'risu-change-var-mode';
-export const RISU_ONBOARDING_ACTION_ATTR = 'risu-onboarding-action';
-
 export const RISU_ONBOARDING_MAX_QUESTIONS = 200;
 export const RISU_ONBOARDING_MAX_OPTIONS = 200;
 export const RISU_ONBOARDING_MAX_HTML_CHARS = 1_000_000;
@@ -24,6 +19,7 @@ export type RisuOnboardingQuestion = {
   placeholder: string;
 };
 
+/** @deprecated 1.x Risu onboarding compatibility. The reader no longer opens the wizard. */
 export type RisuCharacterOnboarding = {
   enabled: boolean;
   mode: 'form' | 'html';
@@ -36,6 +32,7 @@ export type RisuCharacterOnboarding = {
   floatingButtonHTML: string;
 };
 
+/** @deprecated 1.x Risu onboarding compatibility. The reader no longer opens the wizard. */
 export type ReaderRisuOnboarding = {
   enabled: true;
   mode: 'form' | 'html';
@@ -60,6 +57,7 @@ const object = (value: unknown): Record<string, unknown> | undefined =>
 /**
  * Coerces `card.extensions.risuai.onboarding` into a normalized shape matching RisuAI's
  * `CharacterOnboarding`, or returns `undefined` when absent or not an object.
+ * @deprecated 1.x compatibility view only. Preserve the original card extension on save.
  */
 export function normalizeRisuOnboarding(raw: unknown): RisuCharacterOnboarding | undefined {
   const data = object(raw);
@@ -108,6 +106,7 @@ export function normalizeRisuOnboarding(raw: unknown): RisuCharacterOnboarding |
 /**
  * Extracts active character onboarding from a Risu card object, or returns `null` when
  * disabled or empty (matching RisuAI's `getActiveOnboarding`).
+ * @deprecated Retained for the 1.x Risu onboarding API.
  */
 export function getActiveRisuOnboarding(
   card: Record<string, unknown> | undefined
@@ -122,6 +121,7 @@ export function getActiveRisuOnboarding(
   return onboarding.questions.length > 0 ? onboarding : null;
 }
 
+/** @deprecated 1.x Risu onboarding compatibility. The reader no longer opens the wizard. */
 export function toReaderRisuOnboarding(
   onboarding: RisuCharacterOnboarding,
   done: boolean
@@ -162,10 +162,6 @@ export function toggleOnboardingMultipleValue(current: string | undefined, value
   if (index === -1) values.push(value);
   else values.splice(index, 1);
   return stringifyOnboardingMultipleValue(values);
-}
-
-export function getOnboardingOptionValue(option: RisuOnboardingOption): string {
-  return option.value !== '' ? option.value : option.label;
 }
 
 export function isOnboardingQuestionAnswered(

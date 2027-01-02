@@ -15,6 +15,7 @@ export type Settings = {
   /** @deprecated 1.x compat only; dynamic lore tail isolation is always enabled. */
   promptCacheIsolateDynamicLore?: boolean;
   workScriptAuxEnabled?: boolean;
+  /** @deprecated 1.x Risu onboarding compatibility. The reader no longer opens the wizard. */
   risuOnboardingDone?: boolean;
 };
 export type Chat = {
@@ -290,6 +291,7 @@ export type ReaderRun = Omit<Run, 'snapshot' | 'inputs' | 'toolEvents'> & {
   requestOrder?: number;
   retryOf?: string | null;
   supersededBy?: string | null;
+  /** @deprecated 1.x reader dismissal compatibility. Use the task panel for notifications. */
   readerDismissed?: boolean;
   estimatedCost?: import('./task-trace.js').TraceCostTotal;
   sceneTokens?: import('./task-trace.js').SceneTokens;
@@ -395,6 +397,7 @@ export type ReaderDetail = Omit<ChatDetail, 'runs' | 'attempts'> & {
     branchTree?: Record<string, SceneBranchInfo>;
     headSourceHash?: string | null;
     canChangePackageStart?: boolean;
+    /** @deprecated 1.x Risu onboarding compatibility. The reader no longer opens the wizard. */
     risuOnboarding?: import('./risu-onboarding.js').ReaderRisuOnboarding;
     isNativeWork?: boolean;
     hasLoreDocuments?: boolean;

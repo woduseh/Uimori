@@ -18,10 +18,13 @@ import {
   type NativeWork,
   type NativeWorkPresentation,
 } from '../core/native-work.js';
+import { defaultThemeBackground, resolveThemeBackground } from '../core/theme-background.js';
+import { appearanceOperations } from '#contracts/operations';
 import { BUILTIN_PALETTES, THEME_PALETTE_ID } from '../core/theme-palettes.js';
 import {
   DEFAULT_BUILTIN_THEME,
   defaultThemePreferences,
+  resolvePaletteId,
   resolveTheme,
   type Theme,
   type ThemeCatalog,
@@ -45,6 +48,8 @@ import {
 import {
   saveTheme,
   selectTheme,
+  selectThemeBackground,
+  themeCatalog,
   storyUiThemeChoices,
   themePreferences,
 } from '../server/library/themes.js';
@@ -185,7 +190,7 @@ describe('NativeWork.presentation validation, schema & bundle boundary', () => {
 });
 
 describe('Resolution-time theme & Story UI cascade (zero botThemes/botStoryUiThemes pollution)', () => {
-  test('resolveTheme obeys chatTheme > botTheme > presentation.reader > defaultTheme > builtin:forest and preserves explicit palette overrides', () => {
+  test('resolveTheme obeys botTheme > presentation.reader > defaultTheme > builtin:forest and preserves explicit palette overrides', () => {
     const customChatTheme: Theme = {
       ...DEFAULT_BUILTIN_THEME,
       id: 'theme-chat',
@@ -219,7 +224,6 @@ describe('Resolution-time theme & Story UI cascade (zero botThemes/botStoryUiThe
     const beforeLetterBg = BUILTIN_THEMES.find((t) => t.id === 'builtin:letter')!.colors.light.bg;
     const fromWork = resolveTheme(baseCatalog, {
       botId: 'bot-1',
-      chatId: 'chat-1',
       workPresentation: presentation,
     });
     expect(fromWork.id).toBe('builtin:letter');
@@ -235,11 +239,11 @@ describe('Resolution-time theme & Story UI cascade (zero botThemes/botStoryUiThe
         ...baseCatalog,
         preferences: { ...baseCatalog.preferences, botThemes: { 'bot-1': customBotTheme.id } },
       },
-      { botId: 'bot-1', chatId: 'chat-1', workPresentation: presentation }
+      { botId: 'bot-1', workPresentation: presentation }
     );
     expect(withBotTheme.id).toBe(customBotTheme.id);
 
-    // 3. chatTheme beats botTheme and presentation.reader
+    // 3. A legacy chat preference cannot override the selected bot theme.
     const withChatTheme = resolveTheme(
       {
         ...baseCatalog,
@@ -249,9 +253,9 @@ describe('Resolution-time theme & Story UI cascade (zero botThemes/botStoryUiThe
           chatThemes: { 'chat-1': customChatTheme.id },
         },
       },
-      { botId: 'bot-1', chatId: 'chat-1', workPresentation: presentation }
+      { botId: 'bot-1', workPresentation: presentation }
     );
-    expect(withChatTheme.id).toBe(customChatTheme.id);
+    expect(withChatTheme.id).toBe(customBotTheme.id);
 
     // 4. Explicit user palette overrides presentation.reader.colors while preserving builtin:letter layout
     const withExplicitPalette = resolveTheme(
@@ -259,15 +263,61 @@ describe('Resolution-time theme & Story UI cascade (zero botThemes/botStoryUiThe
         ...baseCatalog,
         preferences: { ...baseCatalog.preferences, defaultPaletteId: 'midnight' },
       },
-      { botId: 'bot-1', chatId: 'chat-1', workPresentation: presentation }
+      { botId: 'bot-1', workPresentation: presentation }
     );
     expect(withExplicitPalette.id).toBe('builtin:letter');
     const midnight = BUILTIN_PALETTES.find((p) => p.id === 'midnight')!;
     expect(withExplicitPalette.colors.light.bg).toBe(midnight.colors.light.bg);
 
     // 5. Without presentation.reader, global defaultThemeId still applies
-    const withoutWork = resolveTheme(baseCatalog, { botId: 'bot-1', chatId: 'chat-1' });
+    const withoutWork = resolveTheme(baseCatalog, { botId: 'bot-1' });
     expect(withoutWork.id).toBe(customDefaultTheme.id);
+  });
+
+  test('1.x chat selections survive preference writes without overriding bot and global choices', () => {
+    const store = createTestStore();
+    const bot = createPresentedWork(store);
+    const scope = { botId: bot.id, chatId: 'legacy' };
+    const legacy = {
+      chatThemes: { legacy: 'builtin:letter' },
+      chatPalettes: { legacy: 'midnight' },
+      chatBackgrounds: { legacy: { ...defaultThemeBackground, blur: 23 } },
+    };
+    const background = { ...defaultThemeBackground, blur: 4 };
+    store.db
+      .prepare("INSERT OR REPLACE INTO app_metadata(key,value) VALUES('theme-preferences',?)")
+      .run(
+        JSON.stringify({ ...defaultThemePreferences(), defaultBackground: background, ...legacy })
+      );
+    const original = themeCatalog(store);
+    expect(resolveTheme(original, scope).id).toBe(DEFAULT_BUILTIN_THEME.id);
+    expect(resolvePaletteId(original, scope)).toBe(THEME_PALETTE_ID);
+    expect(resolveThemeBackground(original.preferences, scope)).toEqual(background);
+
+    const target = { scope: 'bot', targetId: bot.id } as const;
+    selectTheme(store, { ...target, dimension: 'theme', themeId: 'builtin:classic-frame' });
+    const paletteId = 'cream';
+    selectTheme(store, { ...target, dimension: 'palette', paletteId });
+    const botBackground = { ...background, blur: 8 };
+    selectThemeBackground(store, { ...target, background: botBackground });
+    const saved = themeCatalog(store);
+    expect(saved.preferences).toMatchObject(legacy);
+    expect(resolveTheme(saved, scope).id).toBe('builtin:classic-frame');
+    expect(resolvePaletteId(saved, scope)).toBe(paletteId);
+    expect(resolveThemeBackground(saved.preferences, scope)).toEqual(botBackground);
+    expect(resolveThemeBackground(saved.preferences, {})).toEqual(background);
+    const chat = { scope: 'chat', targetId: scope.chatId };
+    for (const choice of [
+      { dimension: 'theme', themeId: null },
+      { dimension: 'palette', paletteId: null },
+    ]) {
+      expect(appearanceOperations.selectTheme.input.safeParse({ ...chat, ...choice }).success).toBe(
+        false
+      );
+    }
+    expect(
+      appearanceOperations.selectThemeBackground.input.safeParse({ ...chat, background }).success
+    ).toBe(false);
   });
 
   test('Story UI precedence: chatStyle/Theme > botStoryUiTheme > modelStyle > default, and readerDetail delivers presentation.reader without mutating botThemes', () => {

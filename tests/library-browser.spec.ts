@@ -1986,11 +1986,6 @@ test('installs opt-in Sherlock Holmes starter work without API keys and opens re
   page,
 }) => {
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
-  const catalogResponse = await page.request.get('/api/starter-works');
-  expect(catalogResponse.ok()).toBe(true);
-  const catalog = (await catalogResponse.json()) as { id: string; title: string }[];
-  expect(catalog.some((entry) => entry.id === 'sherlock-holmes')).toBe(true);
-
   await page.goto('/');
   await page.waitForSelector('#root > *', { state: 'visible' });
   const directStarterButton = page.getByTestId('onboarding-install-starter-work');

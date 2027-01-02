@@ -37,13 +37,16 @@ export type ThemePreferences = {
   revision: number;
   defaultThemeId: string;
   botThemes: Record<string, string>;
+  /** @deprecated Preserved for 1.x preferences only. Chat overrides are ignored. */
   chatThemes: Record<string, string>;
   botStoryUiThemes?: Record<string, string>;
   defaultPaletteId?: string;
   botPalettes?: Record<string, string>;
+  /** @deprecated Preserved for 1.x preferences only. Chat overrides are ignored. */
   chatPalettes?: Record<string, string>;
   defaultBackground?: ThemeBackground;
   botBackgrounds?: Record<string, ThemeBackground>;
+  /** @deprecated Preserved for 1.x preferences only. Chat overrides are ignored. */
   chatBackgrounds?: Record<string, ThemeBackground>;
 };
 export type ThemeCatalog = {
@@ -53,7 +56,6 @@ export type ThemeCatalog = {
 };
 export type ThemeScope = {
   botId?: string;
-  chatId?: string;
   workPresentation?: ReaderWorkPresentation;
 };
 export const DEFAULT_THEME_ID = 'builtin:forest';
@@ -206,11 +208,7 @@ export function normalizeThemePreferences(value: ThemePreferences): ThemePrefere
 
 export function resolvePaletteId(catalog: ThemeCatalog, scope: ThemeScope): string {
   const p = normalizeThemePreferences(catalog.preferences);
-  for (const id of [
-    scope.chatId && p.chatPalettes?.[scope.chatId],
-    scope.botId && p.botPalettes?.[scope.botId],
-    p.defaultPaletteId,
-  ]) {
+  for (const id of [scope.botId && p.botPalettes?.[scope.botId], p.defaultPaletteId]) {
     if (
       isPaletteId(id) ||
       (typeof id === 'string' && catalog.palettes.some((palette) => palette.id === id))
@@ -222,16 +220,14 @@ export function resolvePaletteId(catalog: ThemeCatalog, scope: ThemeScope): stri
 
 export function resolveTheme(catalog: ThemeCatalog, scope: ThemeScope): Theme {
   const p = normalizeThemePreferences(catalog.preferences);
-  const findTheme = (id: string | false | undefined): Theme | undefined => {
+  const findTheme = (id: string | undefined): Theme | undefined => {
     if (!id) return undefined;
     return (
       catalog.themes.find((item) => item.id === id) ??
       (id === DEFAULT_THEME_ID ? DEFAULT_BUILTIN_THEME : undefined)
     );
   };
-  let selected: Theme | undefined =
-    findTheme(scope.chatId && p.chatThemes[scope.chatId]) ??
-    findTheme(scope.botId && p.botThemes[scope.botId]);
+  let selected: Theme | undefined = findTheme(scope.botId && p.botThemes[scope.botId]);
   if (!selected && scope.workPresentation?.reader) {
     const reader = scope.workPresentation.reader;
     const base = findTheme(reader.baseThemeId ?? DEFAULT_THEME_ID) ?? DEFAULT_BUILTIN_THEME;
