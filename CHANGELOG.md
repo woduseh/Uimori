@@ -4,6 +4,8 @@
 
 ## 주요 마일스톤
 
+- **`v1.11.0`** ([v1.11.0](docs/releases/v1.11.0.md))
+  - 경량 보조 모델 3개 슬롯(`titleModel`·`contextModel`·`scriptModel`)을 단일 **보조 모델(`auxiliaryModel`)**로 통합하고 **채팅 제목 자동 생성(`newChat.autoTitle`)** 토글을 분리했으며, 미사용 기능 5종(1회 창작 옵션 예약·채팅 수동 이미지 업로드·선택 문장 AI 수정·전송 전 입력 번역·레거시 Risu 빈 봇 생성/에셋 지침 세부 제외)의 신규 UI를 `v2.0` 제거 예정으로 정리하고, Semantic IR 꼬리 캐시 최적화·로어 컨텍스트 UI 단순화·`import_operations` 보관 상한 및 `v2.0` 호환 명단을 완성했어요.
 - **`v1.10.0`** ([v1.10.0](docs/releases/v1.10.0.md))
   - **TypeSafe AI (JEV)** 전용 설정을 일반 프로바이더 연결(`typesafe-systemone-v1`)로 통합해 기존 키·설정을 무손실 자동 이관하고, **작업 알림과 작업 현황**을 단일 모달로 합쳤으며, 삽화 스토리보드·프롬프트 **거절 시 대체 모델(`refusalFallbackModel`)** 추가, 장면 문맥 제외 단일화(`scene_context`), 사용자 메모 `v2.0` 제거 예정 처리, 그리고 중복 다이얼로그·구형 백업/CRUD 라우트·프롬프트 캐시 수동 토글 등 레거시 경로를 대폭 정리했어요.
 - **`v1.9.3`** ([v1.9.3](docs/releases/v1.9.3.md))
