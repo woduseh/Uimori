@@ -314,7 +314,6 @@ function renderInspector(run: ReaderRun, record?: Run) {
         jobs: [],
         illustrations: [],
         connected: true,
-        revision: 0,
         refresh: async () => {},
         onError: () => {},
       })
