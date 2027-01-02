@@ -153,7 +153,8 @@ export function resolveReaderPresentationNarrative(
       catalog,
       castResult,
       opening,
-      stateOutfitByEntity
+      stateOutfitByEntity,
+      snapshot.request
     );
   }
 

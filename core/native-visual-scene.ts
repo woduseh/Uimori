@@ -123,6 +123,8 @@ export type SelectedVisualScene = FrozenVisualScene & {
   referenceActors?: SceneVisualStageActor[];
   contextCgs: NativeVisualCatalogItem[];
   locationBackdrops: NativeVisualCatalogItem[];
+  overflowCgs: NativeVisualCatalogItem[];
+  overflowBackdrops: NativeVisualCatalogItem[];
   presetApplied: boolean;
   presetActorEntityIds: string[];
 };
@@ -138,6 +140,7 @@ export type SelectVisualSceneInput = {
   previousScene?: SceneVisualReceipt | null;
   /** Branch-persisted active outfits by entityId from `workState.outfits` (writer writeback / 0-LLM UI state actions). */
   stateOutfitByEntity?: Readonly<Record<string, string>>;
+  request?: string;
   recentHistoryTexts?: readonly string[];
   /** Optional text of the scene itself (e.g. an authored opening without a visualPresetId) to infer initial outfits before entity defaults. */
   selfTextOutfitHint?: string;
@@ -315,16 +318,53 @@ function resolveEntityOutfitLabel(
   return matched?.name?.trim() || outfitId;
 }
 
+function normalizeSceneText(value: string): string {
+  return normalizeVisualToken(value)
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+function containsVisualTerm(text: string, term: string): boolean {
+  // Keep Korean particles attached, but don't read "rain" in "train" or "12" in "120".
+  for (let i = text.indexOf(term); i >= 0; i = text.indexOf(term, i + 1)) {
+    if (/^[a-z0-9]/u.test(term) && /[a-z0-9]/u.test(text.charAt(i - 1))) continue;
+    if (/[a-z0-9]$/u.test(term) && /[a-z0-9]/u.test(text.charAt(i + term.length))) continue;
+    return true;
+  }
+  return false;
+}
+
+function visualTextScore(item: NativeVisualCatalogItem, request: string, recent: string): number {
+  if (!request && !recent) return 0;
+  const terms = new Set<string>();
+  for (const field of [item.event, ...item.tags, ...item.aliases, item.alt]) {
+    if (!field) continue;
+    const phrase = normalizeSceneText(field);
+    if (phrase.length < 2) continue;
+    terms.add(phrase);
+    for (const token of phrase.split(' ')) {
+      if (token.length >= 2) terms.add(token);
+    }
+  }
+  const matches = (text: string) =>
+    text && [...terms].some((term) => containsVisualTerm(text, term));
+  return (matches(request) ? 5 : 0) + (matches(recent) ? 2 : 0);
+}
+
 function sortBackdropsForLocation(
   items: readonly NativeVisualCatalogItem[],
+  textScore: (item: NativeVisualCatalogItem) => number,
   preferredImageId?: string
 ): NativeVisualCatalogItem[] {
+  const scores = new Map(items.map((item) => [item, textScore(item)]));
   return [...items].sort((a, b) => {
     if (preferredImageId) {
       const aPref = a.imageId === preferredImageId ? 0 : 1;
       const bPref = b.imageId === preferredImageId ? 0 : 1;
       if (aPref !== bPref) return aPref - bPref;
     }
+    const byText = scores.get(b)! - scores.get(a)!;
+    if (byText !== 0) return byText;
     const aAmbient = a.use === 'ambient' ? 0 : 1;
     const bAmbient = b.use === 'ambient' ? 0 : 1;
     if (aAmbient !== bAmbient) return aAmbient - bAmbient;
@@ -557,6 +597,8 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
       physicalCastIds: [],
       contextCgs: [],
       locationBackdrops: [],
+      overflowCgs: [],
+      overflowBackdrops: [],
       presetApplied: true,
       presetActorEntityIds: [],
     };
@@ -569,6 +611,9 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
     previousScene?.initial.locationId ??
     defaultLocationId;
   const locationEntity = activeLocationId ? entitiesById.get(activeLocationId) : undefined;
+  const request = normalizeSceneText(input.request ?? '');
+  const recent = normalizeSceneText(recentHistoryTexts.at(-1)?.slice(-1_500) ?? '');
+  const textScore = (item: NativeVisualCatalogItem) => visualTextScore(item, request, recent);
 
   const locationBackgroundItems = activeLocationId
     ? catalog.items.filter(
@@ -595,6 +640,7 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
 
   const sortedLocationBackdrops = sortBackdropsForLocation(
     locationBackgroundItems,
+    textScore,
     backdropItem?.imageId ?? preferredPrevBackdropId
   );
 
@@ -608,16 +654,17 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
   }
 
   const locationBackdrops: NativeVisualCatalogItem[] = [];
+  const overflowBackdrops: NativeVisualCatalogItem[] = [];
   const seenBgIds = new Set<string>();
   if (backdropItem) {
     locationBackdrops.push(backdropItem);
     seenBgIds.add(backdropItem.imageId);
   }
   for (const bg of sortedLocationBackdrops) {
-    if (locationBackdrops.length >= NATIVE_VISUAL_PALETTE_MAX_BACKDROPS) break;
     if (seenBgIds.has(bg.imageId)) continue;
     seenBgIds.add(bg.imageId);
-    locationBackdrops.push(bg);
+    if (locationBackdrops.length < NATIVE_VISUAL_PALETTE_MAX_BACKDROPS) locationBackdrops.push(bg);
+    else overflowBackdrops.push(bg);
   }
 
   // 6. Resolve stage actors (max 3 visual slots; NEVER limits prose cast!)
@@ -772,14 +819,19 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
     if (score === 0 && !item.entityId && !item.locationId && item.tags.length === 0) {
       score = 1;
     }
-    if (score > 0) scoredCgs.push({ item, score });
+    scoredCgs.push({ item, score: score + textScore(item) });
   }
   scoredCgs.sort(
     (a, b) =>
       b.score - a.score ||
       (a.item.imageId < b.item.imageId ? -1 : a.item.imageId > b.item.imageId ? 1 : 0)
   );
-  const contextCgs = scoredCgs.slice(0, NATIVE_VISUAL_PALETTE_MAX_CGS).map((entry) => entry.item);
+  const contextCgs: NativeVisualCatalogItem[] = [];
+  const overflowCgs: NativeVisualCatalogItem[] = [];
+  for (const { item, score } of scoredCgs) {
+    if (score > 0 && contextCgs.length < NATIVE_VISUAL_PALETTE_MAX_CGS) contextCgs.push(item);
+    else overflowCgs.push(item);
+  }
 
   return {
     initial: {
@@ -798,6 +850,8 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
     ...(referenceActors.length ? { referenceActors } : {}),
     contextCgs,
     locationBackdrops,
+    overflowCgs,
+    overflowBackdrops,
     presetApplied: Boolean(preset),
     presetActorEntityIds,
   };

@@ -3,6 +3,8 @@ import { selectActiveCast } from '../../core/cast-selection.js';
 import { isNativeWorkContent } from '../../core/content-model.js';
 import { canonicalJson } from '../../core/creative-preset.js';
 import { buildCanonEntityIndex, buildEntityResourceAliases } from '../../core/entity-index.js';
+import { isSemanticIrSnapshot } from '../../core/lore-selection.js';
+import { freezeNativeJevOptions } from '../../core/native-jev.js';
 import {
   formatPerspectiveLabel,
   projectVisibleEntityResources,
@@ -29,7 +31,10 @@ import {
 import { sha256Hex } from '../../core/sha256.js';
 import { countTextTokens } from '../../core/text-tokens.js';
 import type { RunSnapshot } from '../../core/types.js';
-import { selectVoicesForCast } from '../../core/voice-selection.js';
+import {
+  collectUnmatchedVoiceTagCandidates,
+  selectVoicesForCast,
+} from '../../core/voice-selection.js';
 import { resolveWorkStateAtRevision } from '../chat/scene-tree.js';
 import {
   hasNarrativeGraph,
@@ -171,22 +176,30 @@ export function resolveNarrativeContext(
     isNative ? bot.work.defaultLocationId : undefined
   );
 
-  const castResult = selectActiveCast(visible, {
+  const castOptions = {
     openingStaging,
     request: snapshot.request,
     ...(isNative ? { work: bot.work } : {}),
     autoInfer: effectivePolicy.context.preloadActiveCast,
-  });
+  };
+  const castResult = selectActiveCast(visible, castOptions);
+  const nativeJev = isNative && audience === 'writer' && isSemanticIrSnapshot(snapshot);
 
   // Keep turn-dependent voices out of the public prefix, and skip examples already there.
   const canon = buildCanonEntityIndex(visible, { voiceMode: effectivePolicy.context.voice });
   const { markdown: canonEntityIndexMd, indexedEntityIds } = canon;
-  const voices = selectVoicesForCast(visible, castResult.cast, {
+  const voiceOptions = {
     policy: effectivePolicy,
     request: snapshot.request,
     openingStaging,
     staticBaselineSeedIds: new Set(canon.staticBaselineSeedIds),
-  });
+  };
+  const voiceSelection =
+    nativeJev && effectivePolicy.context.voice === 'situational'
+      ? collectUnmatchedVoiceTagCandidates(visible, castResult.cast, voiceOptions)
+      : undefined;
+  const voices =
+    voiceSelection?.voices ?? selectVoicesForCast(visible, castResult.cast, voiceOptions);
   const indexedEntityResourceIds = indexedEntityIds.map(
     (entityId) => `entity:${bot.id}:${entityId}`
   );
@@ -218,7 +231,8 @@ export function resolveNarrativeContext(
           catalog,
           castResult,
           opening,
-          stateOutfitByEntity
+          stateOutfitByEntity,
+          snapshot.request
         )
       : undefined;
   const effectiveVisualDensity = isNative
@@ -239,13 +253,6 @@ export function resolveNarrativeContext(
         })
       : '';
 
-  const writerDocScope = {
-    audience,
-    narration,
-    ...(effectivePolicy.perspective.focalEntityId
-      ? { focalEntityId: effectivePolicy.perspective.focalEntityId }
-      : {}),
-  };
   const truthSetForWriter = new Set(visible.truthVisibleEpistemicIds);
   const unlockedPrivateCanonDocs = isNative
     ? (bot.work.documents ?? []).filter(
@@ -253,17 +260,19 @@ export function resolveNarrativeContext(
           doc.mode === 'canon' &&
           Boolean(doc.visibility && doc.visibility.kind !== 'public') &&
           doc.textMd.trim().length > 0 &&
-          isVisibilityRuleAllowed(doc.visibility!, writerDocScope, truthSetForWriter)
+          isVisibilityRuleAllowed(doc.visibility!, visible.scope, truthSetForWriter)
       )
     : [];
-  const autoPreloadedOnDemandDocs = (() => {
+  const preloadDocs = (references: typeof castResult, context: typeof visible) => {
     if (!isNative || audience !== 'writer' || effectivePolicy.context.preloadActiveCast === false) {
       return [];
     }
+    const truths =
+      context === visible ? truthSetForWriter : new Set(context.truthVisibleEpistemicIds);
     const activeCastEntityIds = new Set(
-      castResult.cast.filter((member) => member.role !== 'absent').map((member) => member.entityId)
+      references.cast.filter((member) => member.role !== 'absent').map((member) => member.entityId)
     );
-    if (castResult.activeLocationId) activeCastEntityIds.add(castResult.activeLocationId);
+    if (references.activeLocationId) activeCastEntityIds.add(references.activeLocationId);
     const openingSituationTags = new Set(
       (openingStaging?.situationTags ?? [])
         .map((tag) => tag.trim().toLocaleLowerCase())
@@ -282,10 +291,7 @@ export function resolveNarrativeContext(
     let usedTokens = 0;
     for (const doc of bot.work.documents ?? []) {
       if (doc.mode === 'canon' || !doc.textMd.trim()) continue;
-      if (
-        doc.visibility &&
-        !isVisibilityRuleAllowed(doc.visibility, writerDocScope, truthSetForWriter)
-      ) {
+      if (doc.visibility && !isVisibilityRuleAllowed(doc.visibility, context.scope, truths)) {
         continue;
       }
       const entityMatch = Boolean(doc.entityIds?.some((id) => activeCastEntityIds.has(id)));
@@ -305,7 +311,8 @@ export function resolveNarrativeContext(
       usedTokens += cost;
     }
     return picked;
-  })();
+  };
+  const autoPreloadedOnDemandDocs = preloadDocs(castResult, visible);
   const turnFrameDocs = [...unlockedPrivateCanonDocs, ...autoPreloadedOnDemandDocs];
   const canonDocumentsMd =
     turnFrameDocs.length > 0
@@ -378,7 +385,7 @@ export function resolveNarrativeContext(
         ? { uncachedVoice: effectivePolicy.context.voice }
         : {}),
       ...(isNative && bot.work.documents
-        ? { documents: bot.work.documents, documentScope: writerDocScope }
+        ? { documents: bot.work.documents, documentScope: visible.scope }
         : {}),
     }
   );
@@ -396,47 +403,92 @@ export function resolveNarrativeContext(
   // Evaluate reader/translator resources independently so non-writer consumers never inherit
   // writer-only secret relations (visibility: 'secret', epistemicId: null), 1-shot reveals,
   // or writer-only dramatic_irony disclosures. Share resource reference only when outputs are identical.
-  const readerVisibleResources =
+  const readerVisible =
     audience === 'writer'
-      ? (() => {
-          const readerDocScope = {
-            audience: 'reader' as const,
-            narration,
-            ...(effectivePolicy.perspective.focalEntityId
-              ? { focalEntityId: effectivePolicy.perspective.focalEntityId }
-              : {}),
-          };
-          const readerVisible = evaluateNarrativeVisibility(
-            graph,
-            replayed,
-            {
-              ...(effectivePolicy.perspective.focalEntityId
-                ? { focalEntityId: effectivePolicy.perspective.focalEntityId }
-                : {}),
-              audience: 'reader',
-              narration,
-              epistemicMode: effectivePolicy.context.epistemicMode,
-              authorizedSecretIds: [],
-              branchHead: readThroughRevision,
-              ...(activeTimeAnchor ? { timeAnchor: activeTimeAnchor } : {}),
-            },
-            snapshot.history,
-            isNative ? bot.work.defaultLocationId : undefined
-          );
-          const projected = projectVisibleEntityResources(
-            readerVisible,
-            bot.id,
-            snapshot.chatId,
-            bot.revision,
-            isNative && bot.work.documents
-              ? { documents: bot.work.documents, documentScope: readerDocScope }
-              : {}
-          );
-          return canonicalJson(projected) === canonicalJson(visibleResources)
-            ? visibleResources
-            : projected;
-        })()
+      ? evaluateNarrativeVisibility(
+          graph,
+          replayed,
+          {
+            ...scope,
+            audience: 'reader',
+            authorizedSecretIds: [],
+            authorizedRecipientsBySecret: undefined,
+          },
+          snapshot.history,
+          isNative ? bot.work.defaultLocationId : undefined
+        )
+      : visible;
+  const projected =
+    audience === 'writer'
+      ? projectVisibleEntityResources(
+          readerVisible,
+          bot.id,
+          snapshot.chatId,
+          bot.revision,
+          isNative && bot.work.documents
+            ? { documents: bot.work.documents, documentScope: readerVisible.scope }
+            : {}
+        )
       : visibleResources;
+  const readerVisibleResources =
+    projected === visibleResources || canonicalJson(projected) === canonicalJson(visibleResources)
+      ? visibleResources
+      : projected;
+
+  const jevOptions = (() => {
+    if (!nativeJev) return {};
+    const scene = effectiveVisualDensity !== 'off' ? selectedVisualScene : undefined;
+    const writer = { scene, voice: voiceSelection };
+    // Asset and seed visibility share the same rules for readers and writers
+    // unless the writer knows additional truths. Rebuild before ranking in that case.
+    if (
+      canonicalJson(readerVisible.truthVisibleEpistemicIds) ===
+      canonicalJson(visible.truthVisibleEpistemicIds)
+    )
+      return freezeNativeJevOptions(bot.id, writer, writer);
+    const references = selectActiveCast(readerVisible, castOptions);
+    const reader = {
+      scene: scene
+        ? selectVisibleScene(
+            store,
+            bot.work,
+            readerVisible,
+            projectSceneAssets(snapshot, bot, graph, readerVisible, allowBotAssets).catalog,
+            references,
+            opening,
+            stateOutfitByEntity,
+            snapshot.request
+          )
+        : undefined,
+      voice: voiceSelection
+        ? collectUnmatchedVoiceTagCandidates(readerVisible, references.cast, voiceOptions)
+        : undefined,
+    };
+    // A revealed thread can add a reference, and a long private example can
+    // push another speaker beyond the 12k limit. Neither changes the questions.
+    const readerFrame = renderNarrativeTurnFrame(
+      readerVisible,
+      references,
+      reader.voice?.voices ?? selectVoicesForCast(readerVisible, references.cast, voiceOptions),
+      effectivePolicy,
+      bot.id,
+      { canon, request: snapshot.request }
+    );
+    const readerDocs = preloadDocs(references, readerVisible);
+    return {
+      ...freezeNativeJevOptions(bot.id, reader, writer),
+      readerJevFrame: {
+        loadedResourceIds: [
+          ...readerFrame.loadedResourceIds,
+          ...readerDocs.map((doc) => `doc:${bot.id}:${doc.id}`),
+        ],
+        entityIds: [
+          ...references.cast.map((member) => member.entityId),
+          ...(references.activeLocationId ? [references.activeLocationId] : []),
+        ],
+      },
+    };
+  })();
 
   const entitiesById = new Map(visible.entities.map((entity) => [entity.id, entity]));
   const povLabel = formatPerspectiveLabel(effectivePolicy, entitiesById);
@@ -497,6 +549,7 @@ export function resolveNarrativeContext(
     visibleResources,
     ...(readerVisibleResources ? { readerVisibleResources } : {}),
     visibleHistory: visible.history,
+    ...jevOptions,
     ...assetFields,
     ...(selectedVisualScene ? { visualScene: toFrozenVisualScene(selectedVisualScene) } : {}),
     povLabel,

@@ -15,7 +15,10 @@ import { retainsLoreBody, type RetainedLore } from '../../core/lore-context.js';
 import {
   isNativeWorkEntityResourceId,
   nativeWorkSelectedLoreResources,
+  nativeWorkSelectedVisualCandidates,
+  nativeWorkSelectedVoiceCandidates,
 } from '../../core/lore-selection.js';
+import { renderVisualJevOptions, renderVoiceJevOptions } from '../../core/native-jev.js';
 import { projectVisibleLogicalHistory } from '../../core/narrative-visibility.js';
 import { resolveWorkVisualPresentation } from '../../core/native-visual-scene.js';
 import { renderNativeWorkVisualGuide } from '../../core/native-visuals.js';
@@ -747,7 +750,13 @@ export function assembleSemanticPromptZones(
   }
 
   // Narrative Turn Frame (active cast, visible relations, situational voice, epistemic surfaces, ledger)
-  const narrativeFrame = narrativeFrameForTurn(snapshot, selectedIds, retainedPlainEntries);
+  const narrativeFrame = [
+    narrativeFrameForTurn(snapshot, selectedIds, retainedPlainEntries),
+    renderVisualJevOptions(nativeWorkSelectedVisualCandidates(snapshot)),
+    renderVoiceJevOptions(nativeWorkSelectedVoiceCandidates(snapshot)),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
   if (narrativeFrame.trim()) {
     turnContext.push({
       id: 'semantic.turn.narrative-frame',

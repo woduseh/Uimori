@@ -1,4 +1,8 @@
 import { isNativeCreativeProgram } from './native-creative-program.js';
+import type {
+  NarrativeVisualJevCandidate,
+  NarrativeVoiceJevCandidate,
+} from './entity-projection.js';
 import { PROMPT_COMPILER_VERSION } from './risu-prompt.js';
 import {
   contentAttachmentKey,
@@ -64,7 +68,12 @@ export function nativeWorkJevCandidates(snapshot: RunSnapshot): Resource[] {
   const nativeWork = snapshot.profile?.nativeWork;
   const narrative = snapshot.narrative;
   if (!nativeWork || !narrative) return [];
-  const loaded = new Set(narrative.loadedResourceIds);
+  const loaded = new Set(
+    narrative.readerJevFrame?.loadedResourceIds ?? narrative.loadedResourceIds
+  );
+  const readable = narrative.readerVisibleResources
+    ? new Set(narrative.readerVisibleResources.map((item) => item.id))
+    : undefined;
   const docPrefix = `doc:${nativeWork.id}:`;
   const includeEntities =
     isSemanticIrSnapshot(snapshot) && narrative.effectivePolicy.context.preloadActiveCast !== false;
@@ -74,6 +83,7 @@ export function nativeWorkJevCandidates(snapshot: RunSnapshot): Resource[] {
     if (
       resource.kind !== 'lore' ||
       resource.loading !== 'discoverable' ||
+      (readable && !readable.has(resource.id)) ||
       loaded.has(resource.id) ||
       !resource.text.trim()
     )
@@ -86,12 +96,77 @@ export function nativeWorkJevCandidates(snapshot: RunSnapshot): Resource[] {
   return [...docs, ...entities];
 }
 
-export function nativeWorkSelectedLoreResources(snapshot: RunSnapshot): Resource[] {
+function nativeWorkSelection(snapshot: RunSnapshot) {
   const nativeWork = snapshot.profile?.nativeWork;
   const selection = snapshot.loreSelection;
-  if (!nativeWork || !selection) return [];
+  if (!nativeWork || !selection) return undefined;
   const key = loreSelectionKey({ id: nativeWork.id, revision: nativeWork.revision, role: 'bot' });
-  const chosen = projectLoreSelectionReceipt(selection, key);
+  return projectLoreSelectionReceipt(selection, key);
+}
+
+export function nativeWorkSelectedLoreResources(snapshot: RunSnapshot): Resource[] {
+  const chosen = nativeWorkSelection(snapshot);
   if (!chosen?.size) return [];
-  return nativeWorkJevCandidates(snapshot).filter((resource) => chosen.has(resource.id));
+  const loaded = new Set(snapshot.narrative?.loadedResourceIds);
+  return nativeWorkJevCandidates(snapshot).filter(
+    (item) => chosen.has(item.id) && !loaded.has(item.id)
+  );
+}
+
+export type NativeJevSupplement = NarrativeVisualJevCandidate | NarrativeVoiceJevCandidate;
+
+// These are turn-local options, never Resource or retained-lore entries.
+export function nativeWorkJevSupplements(
+  snapshot: RunSnapshot,
+  loreCount?: number
+): NativeJevSupplement[] {
+  const { narrative } = snapshot;
+  if (
+    !narrative?.isNativeWork ||
+    (!narrative.visualJevCandidates?.length && !narrative.voiceJevCandidates?.length) ||
+    snapshot.profile?.nativeWork?.id !== narrative.workId ||
+    !isSemanticIrSnapshot(snapshot)
+  )
+    return [];
+  const available =
+    LORE_SELECTION_LIMITS.ids - (loreCount ?? nativeWorkJevCandidates(snapshot).length);
+  return [
+    ...(narrative.visualJevCandidates ?? []),
+    ...(narrative.effectivePolicy.context.voice === 'situational'
+      ? (narrative.voiceJevCandidates ?? [])
+      : []),
+  ].slice(0, Math.max(0, available));
+}
+
+function selectedSupplements<T extends NativeJevSupplement>(
+  snapshot: RunSnapshot,
+  candidates: readonly T[] | undefined
+): T[] {
+  if (
+    !candidates?.length ||
+    !snapshot.narrative?.isNativeWork ||
+    snapshot.profile?.nativeWork?.id !== snapshot.narrative.workId ||
+    !isSemanticIrSnapshot(snapshot)
+  )
+    return [];
+  const chosen = nativeWorkSelection(snapshot);
+  if (!chosen?.size) return [];
+  const byId = new Map(
+    candidates.filter((item) => chosen.has(item.id)).map((item) => [item.id, item])
+  );
+  return [...chosen].flatMap((id) => byId.get(id) ?? []);
+}
+
+export function nativeWorkSelectedVisualCandidates(
+  snapshot: RunSnapshot
+): NarrativeVisualJevCandidate[] {
+  return selectedSupplements(snapshot, snapshot.narrative?.visualJevCandidates);
+}
+
+export function nativeWorkSelectedVoiceCandidates(
+  snapshot: RunSnapshot
+): NarrativeVoiceJevCandidate[] {
+  return snapshot.narrative?.effectivePolicy.context.voice === 'situational'
+    ? selectedSupplements(snapshot, snapshot.narrative.voiceJevCandidates)
+    : [];
 }
