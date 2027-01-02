@@ -54,7 +54,10 @@ export function webSearchSummary(event: ToolEvent): WebSearchSummary | null {
     if (typeof value === 'string' && value.trim()) queries.add(value.trim());
   }
   const sources = webSearchSources(Array.isArray(result.sources) ? result.sources : []);
-  return queries.size || sources.length ? { queries: [...queries], sources } : null;
+  const skipped = typeof result.error === 'string' && result.error.trim().length > 0;
+  return queries.size || sources.length || skipped
+    ? { queries: [...queries], sources, ...(skipped && { skipped: true }) }
+    : null;
 }
 
 const GEMINI_SEARCH_MODEL_RE = /^gemini-[234](?:\.[0-9]+)?-[a-z0-9.-]+$/iu;

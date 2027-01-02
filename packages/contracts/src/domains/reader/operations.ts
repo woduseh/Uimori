@@ -317,10 +317,12 @@ const readerSource = z.looseObject({
 const webSearchSummary = z.strictObject({
   queries: z.array(z.string()),
   sources: z.array(z.strictObject({ url: z.string(), title: z.string() })),
+  skipped: z.boolean().optional(),
 });
 export type WebSearchSummary = z.output<typeof webSearchSummary>;
 const readerRun = z.looseObject({
   id: z.string(),
+  hasCurrentIllustrations: z.boolean().optional(),
   snapshot: z.looseObject({ webSearches: z.array(webSearchSummary).optional() }).optional(),
 });
 const readerDetailOutput = z.looseObject({

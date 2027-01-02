@@ -662,6 +662,71 @@ test('scene task details load completed translation and cumulative illustration 
   expect(reads).toEqual([jobPath, usagePath]);
   await row.getByRole('button', { name: '원본 JSON 보기' }).click();
   await expect(row.locator('.trace-footer pre')).toContainText('"snapshot"');
+
+  // Hold the next jobs read so that a transient empty list cannot silently remount the fold.
+  const jobsPath = `/api/chats/${chat.id}/jobs`;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(`**${jobsPath}?**`, async (route) => {
+    await pending;
+    await route.continue();
+  });
+  const changed = page.waitForRequest((req) => new URL(req.url()).pathname === jobsPath);
+  try {
+    const update = await request.put(`/api/chats/${chat.id}/variables`, {
+      data: { set: { weather: '맑음' } },
+    });
+    expect(update.ok()).toBe(true);
+    await changed;
+    await expect(
+      row.locator('details[open] > summary').filter({ hasText: '번역 기록' })
+    ).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(row.getByRole('button', { name: '번역 JSON 복사' })).toBeVisible();
+});
+
+test('historical illustration calls stay in the trace without exposing usage for edited text', async ({
+  page,
+  request,
+}) => {
+  await settings(request, { generator: 'fixture', automatic: false, maxPerSource: 3 });
+  const { chat, source } = await seed(request);
+  await planIllustrations(request, chat.id, source.id, 1);
+  await expect.poll(() => completedRenders(request, chat.id)).toBe(1);
+  const edited = await request.put(`/api/sources/${source.id}/text`, {
+    data: { text: 'A different scene after editing.', expectedRevision: 0 },
+  });
+  expect(edited.ok(), await edited.text()).toBe(true);
+  const usage = await request.get(`/api/sources/${source.id}/illustration-usage`);
+  expect((await usage.json()).total.modelCalls).toBe(0);
+  // The fixture image backend has no provider attempts. Supply a historical call in its trace.
+  await page.route(`**/api/chats/${chat.id}/attempts?**`, async (route) => {
+    const response = await route.fetch();
+    const calls = await response.json();
+    const historical = {
+      ...calls[0],
+      id: 'older-image',
+      modelId: 'historical-image-model',
+      sceneRunId: source.runId,
+      owner: 'illustration',
+      kind: 'illustration',
+    };
+    await route.fulfill({ response, json: [...calls, historical] });
+  });
+  await page.goto(`/?chat=${chat.id}`);
+  const activity = page.getByTestId('turn-activity');
+  const trigger = activity.locator('.turn-activity-trigger');
+  if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click();
+  await activity.getByRole('button', { name: '작업 현황에서 보기' }).click();
+  const row = page.getByRole('dialog', { name: '작업 현황' }).getByTestId('run');
+  const trace = row.getByTestId('run-calls-fold');
+  await trace.locator('summary').first().click();
+  await expect(trace.getByText('historical-image-model')).toBeVisible();
+  await expect(row.getByText('삽화 누적 사용량', { exact: true })).toHaveCount(0);
 });
 
 test('in-progress cuts and the expanded job status keep the same paragraph on screen', async ({
@@ -1060,6 +1125,29 @@ test('ILUI02 mobile illustration settings save once and manual reload protects t
     await reloadDialog.getByRole('button', { name: '초안 버리고 불러오기' }).click();
     await expect(section.getByLabel('자동 재시도 횟수', { exact: true })).toHaveValue('3');
     await expect(limit).toHaveValue('4');
+    await limit.fill('10');
+    await maximum.fill('11');
+    await expect(save).toBeDisabled();
+    const automatic = section.getByLabel('응답 완료 후 자동 삽화 생성', { exact: true });
+    await automatic.uncheck();
+    await expect(maximum).toHaveCount(0);
+    await save.click();
+    await expect
+      .poll(async () => (await request.get('/api/illustration-settings')).json())
+      .toMatchObject({
+        automatic: false,
+        maxPerSource: 10,
+        automaticMinTargets: 0,
+        automaticMaxTargets: 3,
+      });
+    await automatic.check();
+    await expect(maximum).toHaveValue('3');
+    await minimum.fill('');
+    await expect(save).toBeDisabled();
+    await automatic.uncheck();
+    await expect(save).toBeEnabled();
+    await automatic.check();
+    await expect(minimum).toHaveValue('0');
     await expect(page.locator('body')).not.toHaveCSS('overflow-x', 'scroll');
     if (visualReview)
       await page.screenshot({ path: info.outputPath('illustration-settings-mobile.png') });

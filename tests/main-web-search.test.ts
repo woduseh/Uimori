@@ -343,6 +343,12 @@ test('the scene inspector keeps only search queries and safe links after replay 
     },
   };
   store.tool(id, event);
+  store.tool(id, {
+    ...event,
+    callId: 'failed',
+    args: { query: '경성역 시계탑' },
+    result: { searched: false, error: 'HTTP_503' },
+  });
   store.tool(id, { ...event, callId: 'denied', denied: true });
   store.tool(id, { ...event, callId: 'other', name: 'knowledge.search' });
   const live = readerRuns(store, chat.id)[0] as ReaderRun;
@@ -356,6 +362,7 @@ test('the scene inspector keeps only search queries and safe links after replay 
       queries: ['경성역', '경성역 1925'],
       sources: [{ url: 'https://heritage.example/', title: '건축 사료' }],
     },
+    { queries: ['경성역 시계탑'], sources: [], skipped: true },
   ];
   expect(readerOperations.readRun.output.parse(completed).snapshot?.webSearches).toEqual(expected);
   expect(settleSnapshot(completed.snapshot).webSearches).toEqual(expected);
@@ -372,7 +379,10 @@ test('the scene inspector keeps only search queries and safe links after replay 
   const legacy = { ...projected, snapshot: {} };
   expect(renderInspector(legacy)).not.toContain('scene-web-search');
   for (const html of [before, renderInspector(projected), renderInspector(legacy, completed)]) {
-    expect(html).toContain('웹 검색 1회');
+    expect(html).toContain('웹 검색 2회');
+    expect(html.match(/검색 건너뜀/gu)).toHaveLength(1);
+    expect(html).toContain('경성역 시계탑');
+    expect(html).not.toContain('HTTP_503');
     expect(html).toContain('경성역 1925');
     expect(html).toContain('href="https://heritage.example/"');
     expect(html).toContain('건축 사료');

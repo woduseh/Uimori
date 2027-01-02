@@ -89,7 +89,7 @@ export function ChatOptionSettings(props: Props) {
   const [base, setBase] = useState<ChatOptionState | null>(null);
   const [latest, setLatest] = useState<ChatOptionState | null>(null);
   const [draft, setDraft] = useState<OptionDraft>({});
-  const [clearingFixed, setClearingFixed] = useState(false);
+  const [clearingFixed, setClearingFixed] = useState<ChatOptionState | null>(null);
   const fixed = base ? optionDraftValues(base, draft) : {};
   const action = useAction();
   const { busy, error, isRunning } = action;
@@ -121,6 +121,7 @@ export function ChatOptionSettings(props: Props) {
       setDraft({});
       setConflict(false);
     } else if (
+      state.revision !== draftState.base.revision ||
       state.workspaceRevision !== draftState.base.workspaceRevision ||
       state.binding.owner !== draftState.base.binding.owner ||
       state.binding.definitionHash !== draftState.base.binding.definitionHash
@@ -206,16 +207,22 @@ export function ChatOptionSettings(props: Props) {
     );
   }
   function submit(
-    operation: { kind: 'fixed'; values: Values } | { kind: 'cancel'; pendingId: string }
+    operation: { kind: 'fixed'; values: Values } | { kind: 'cancel'; pendingId: string },
+    original = base
   ) {
-    if (!base || loading) return;
+    if (!original || loading) return;
     const chatId = props.chatId;
     void execute(
       operation.kind === 'cancel'
         ? { kind: 'cancel', input: { chatId, pendingId: operation.pendingId } }
         : {
             kind: 'fixed',
-            input: { chatId, binding: base.binding, values: operation.values },
+            input: {
+              chatId,
+              expectedRevision: original.revision,
+              binding: original.binding,
+              values: operation.values,
+            },
           }
     );
   }
@@ -337,21 +344,21 @@ export function ChatOptionSettings(props: Props) {
               type="button"
               className="secondary chat-options-reset"
               disabled={blocked}
-              onClick={() => setClearingFixed(true)}
+              onClick={() => setClearingFixed(base)}
             >
               {'고정 옵션 모두 해제'}
             </button>
           )}
         </fieldset>
         <ConfirmDialog
-          open={clearingFixed}
+          open={clearingFixed !== null}
           title={'고정 옵션을 모두 해제할까요?'}
           body={'이 채팅에 고정한 값이 지워지고 기본값을 따라요.'}
           action={'고정 옵션 모두 해제'}
-          onCancel={() => setClearingFixed(false)}
+          onCancel={() => setClearingFixed(null)}
           onConfirm={() => {
-            setClearingFixed(false);
-            submit({ kind: 'fixed', values: {} });
+            setClearingFixed(null);
+            submit({ kind: 'fixed', values: {} }, clearingFixed);
           }}
         />
         {displayState.conflicts.map((item) => (

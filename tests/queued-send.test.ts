@@ -95,7 +95,9 @@ test('a pending command delays recovery of legacy original text without resendin
   expect(sessionStorage.getItem(parkedKey)).toContain('첫 원문');
   next.pending.current = false;
   next.queue.restoreParked(chatId);
-  expect(next.composerDraft.read()).toBe('첫 원문\n\n둘째 원문');
+  expect(next.composerDraft.read()).toBe(
+    '[번역 전 원문]\n첫 원문\n\n[예약한 문장]\nFirst\n\n둘째 원문'
+  );
   expect(readPersistentDraft(draftKey)).toBe(next.composerDraft.read());
   expect(sessionStorage.getItem(parkedKey)).toBeNull();
   const send = vi.fn();
@@ -103,15 +105,31 @@ test('a pending command delays recovery of legacy original text without resendin
   expect(send).not.toHaveBeenCalled();
 });
 
-test.each(['  ', 42])('a legacy original of %j falls back to the parked text', (original) => {
-  sessionStorage.setItem(
+test('legacy local recovery preserves manual edits alongside the original exactly once', () => {
+  localStorage.setItem(
     parkedKey,
-    JSON.stringify({ text: '예약', translationOriginal: original })
+    JSON.stringify({ translationOriginal: ' 원문 ', text: '수정한\n예약문' })
   );
   const { queue, composerDraft } = tab('');
   queue.restoreParked(chatId);
-  expect(composerDraft.read()).toBe('예약');
+  queue.restoreParked(chatId);
+  expect(composerDraft.read()).toBe('[번역 전 원문]\n 원문 \n\n[예약한 문장]\n수정한\n예약문');
+  expect(readPersistentDraft(draftKey)).toBe(composerDraft.read());
+  expect(localStorage.getItem(parkedKey)).toBeNull();
 });
+
+test.each(['  ', 42, '예약'])(
+  'a legacy original of %j falls back to the parked text',
+  (original) => {
+    sessionStorage.setItem(
+      parkedKey,
+      JSON.stringify({ text: '예약', translationOriginal: original })
+    );
+    const { queue, composerDraft } = tab('');
+    queue.restoreParked(chatId);
+    expect(composerDraft.read()).toBe('예약');
+  }
+);
 
 test.each(['sent', 'edited'] as const)(
   'queued suggestions count as %s only upon admission',

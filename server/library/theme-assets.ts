@@ -18,6 +18,7 @@ import {
   writeExternalBlob,
 } from '../db/blob-store.js';
 import { parseUndoModel } from '../db/undo-codec.js';
+import { legacyCheckpointPayloads } from '../db/unused-data-scan.js';
 import { AppError, HelperToolError } from '../app-errors.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import type { Store } from '../store.js';
@@ -171,6 +172,8 @@ export function pruneThemeAssets(db: DatabaseSync, candidates: Iterable<string> 
       .iterate())
       for (const hash of themeAssetHashes(parseUndoModel(row.model))) referenced.add(hash);
   }
+  for (const payload of legacyCheckpointPayloads(db, 'theme'))
+    for (const hash of themeAssetHashes(parseUndoModel(payload))) referenced.add(hash);
   const remove = db.prepare('DELETE FROM theme_assets WHERE hash=?');
   const removed: string[] = [];
   for (const hash of pending) {

@@ -14,6 +14,7 @@ import { canContinueTranslation } from '../core/translation-recovery.js';
 import type { Chat, ChatDetail, ReaderDetail, Run } from '../core/types.js';
 import { createApp, type App } from '../server/app.js';
 import { runTranslationJob } from '../server/execution/translation-executor.js';
+import { queryKeys } from '../web/lib/query-client.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 import { loopbackProvider } from './fixtures/loopback-provider.js';
 import { nativeContent } from './fixtures/native-content.js';
@@ -255,6 +256,7 @@ test('model test disconnect aborts one live request, releases the model and keep
   );
   expect(app.store.db.prepare('SELECT 1 FROM provider_connection_tests').get()).toBeUndefined();
   expect(app.hasRoute({ method: 'GET', url: '/api/provider-management/tests/:id' })).toBe(false);
+  expect(queryKeys).not.toHaveProperty('providerTest');
 });
 
 describe('sanitizePartialStoryText and canAcceptPartialRun', () => {

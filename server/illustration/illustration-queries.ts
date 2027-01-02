@@ -191,7 +191,7 @@ export function illustrationUsage(store: Store, jobIds: string[]): Usage {
 }
 
 export function sourceIllustrationUsage(store: Store, sourceId: string): IllustrationUsageReport {
-  const source = store.source(sourceId);
+  const source = store.sourceMetadata(sourceId);
   const jobs = store.db
     .prepare(`SELECT id,json_extract(input,'$.task') AS task
     FROM illustration_jobs WHERE source_revision=? AND source_hash=?`)

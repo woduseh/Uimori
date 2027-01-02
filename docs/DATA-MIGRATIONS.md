@@ -11,7 +11,8 @@ Uimori 개인 작업실 데이터베이스의 현재 스키마 버전, 보관 �
   - 스키마 29 이하 또는 미래 버전 스키마, 다른 형식의 파일은 DB를 변경하기 전에 명시적으로 열기를 거절해요.
   - 호환되지 않는 DB 파일을 자동으로 초기화하거나 덮어쓰지 않아요. 스키마 15~29는 [구형 DB 이관 경로](UPDATES.md#구형-db-이관-경로)에 따라 중간 버전을 거쳐요.
 - **채팅 중심의 단일 소유권 모델**: 채팅이 원문 머리(head)와 실행 상태의 유일한 소유자예요. 채팅 내부의 장면 갈림길(`head_revision` 전환·비파괴 되감기)과 자료를 복사한 독립 채팅 분기를 모두 지원해요.
-- **스키마 36의 기동 시 정리**에서는 `app_metadata`의 `resource-checkpoint:*` 키와 구 모델 연결 테스트 작업을 삭제해요. 자료의 자동 편집 이력(`resource_undo_entries`), 분기별 장면 상태(`scene_checkpoints`), 모델 사용량(`attempts`)은 유지해요.
+- **수동 자료 체크포인트**의 신규 생성과 MCP 도구 제공을 종료했어요. `app_metadata`의 기존 `resource-checkpoint:*` 저장본과 참조 자산은 `1.x` 동안 보존하고 `v2.0`에서 일괄 정리해요.
+- **스키마 36의 기동 시 정리**에서는 구 모델 연결 테스트 작업과 중복 방지 인덱스를 한 트랜잭션에서 삭제해요. 자료의 자동 편집 이력(`resource_undo_entries`), 분기별 장면 상태(`scene_checkpoints`), 모델 사용량(`attempts`)은 유지해요.
 - **v35 → v36 OpenAI Batch 지원**
   - `provider_batches`의 프로토콜 제약에 `openai-responses-v1`과 `openai-chat-v1`을 추가해요. 기존 Google AI Studio·Vertex AI·Anthropic의 작업 순서, 원격 식별자, 요청 해시와 결과는 그대로 유지해요.
   - 기존 모델의 실행 방식과 요금은 바뀌지 않아요.

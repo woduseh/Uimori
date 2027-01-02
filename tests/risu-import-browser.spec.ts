@@ -139,9 +139,31 @@ for (const withPresetControl of [false, true]) {
     await options.getByRole('button', { name: '무대 합성 스틸 개별 지정' }).click();
     const stage = options.getByRole('combobox', { name: '무대 합성 스틸' });
     await stage.selectOption({ label: '접기' });
+    if (withPresetControl) {
+      const original = await (await request.get(`${path}/options`)).json();
+      const remote = await request.post(`${path}/options/fixed`, {
+        data: { binding: original.binding, values: { tone: '1' } },
+      });
+      expect(remote.ok(), await remote.text()).toBe(true);
+      const conflict = page.waitForResponse(`**${path}/options/fixed`);
+      await page.getByRole('button', { name: '채팅 고정 옵션 저장' }).click();
+      const rejected = await conflict;
+      expect(rejected.request().postDataJSON().expectedRevision).toBe(original.revision);
+      expect(rejected.status()).toBe(409);
+      await expect(
+        page.getByText('최신 옵션을 불러왔어요. 값을 확인하고 다시 저장해 주세요.')
+      ).toBeVisible();
+      await expect(stage.locator('option:checked')).toHaveText('접기');
+      expect((await (await request.get(`${path}/options`)).json()).fixedValues).toEqual({
+        tone: '1',
+      });
+    }
     const fixed = page.waitForResponse(`**${path}/options/fixed`);
     await page.getByRole('button', { name: '채팅 고정 옵션 저장' }).click();
-    expect((await (await fixed).json()).fixedValues).toEqual({ stage: '1' });
+    expect((await (await fixed).json()).fixedValues).toEqual({
+      stage: '1',
+      ...(withPresetControl && { tone: '1' }),
+    });
 
     await expect(page.getByRole('radio', { name: '다음 1회만' })).toHaveCount(0);
     const currentOptions = await (await request.get(`${path}/options`)).json();
@@ -163,6 +185,24 @@ for (const withPresetControl of [false, true]) {
     await expect(pending.locator('dd')).toHaveText('켜기');
     await pending.getByRole('button', { name: '예약 취소' }).click();
     await expect(pending).toHaveCount(0);
+    if (withPresetControl) {
+      await page.getByRole('button', { name: '고정 옵션 모두 해제' }).click();
+      const confirm = page.getByRole('alertdialog', { name: '고정 옵션을 모두 해제할까요?' });
+      await expect(confirm).toBeVisible();
+      const refreshed = page.waitForResponse(`**${path}/options`);
+      const other = await request.post(`${path}/options/fixed`, {
+        data: { binding: currentOptions.binding, values: { tone: '0' } },
+      });
+      expect(other.ok()).toBe(true);
+      const saved = await other.json();
+      expect((await (await refreshed).json()).revision).toBe(saved.revision);
+      const clear = page.waitForResponse(`**${path}/options/fixed`);
+      await confirm.getByRole('button', { name: '고정 옵션 모두 해제' }).click();
+      expect((await clear).status()).toBe(409);
+      expect((await (await request.get(`${path}/options`)).json()).fixedValues).toEqual({
+        tone: '0',
+      });
+    }
   });
 }
 

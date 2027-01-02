@@ -3,6 +3,8 @@ import Fastify from 'fastify';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, onTestFinished, test } from 'vitest';
+import { DEFAULT_CHAT_GENERATION_DEFAULTS } from '../core/chat-settings.js';
+import type { Chat } from '../core/types.js';
 import {
   chatOptionRoutes,
   ChatOptionsStore,
@@ -10,6 +12,7 @@ import {
 } from '../server/chat/chat-options.js';
 import { chatVariableRoutes } from '../server/chat/chat-variable-routes.js';
 import { ChatGenerationSettings } from '../web/features/settings/ChatGenerationSettings.js';
+import { queryKeys } from '../web/lib/query-client.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
 import { createTestStore } from './fixtures/story.js';
@@ -119,25 +122,61 @@ test('variable replacements and patches accept legacy keys without bypassing rev
   });
 });
 
+function renderGenerationSettings(chat: Chat, hasWorkScripts: boolean, client = new QueryClient()) {
+  return renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(ChatGenerationSettings, {
+        chat,
+        hasWorkScripts,
+        onSaved: async () => {},
+        onError: () => {},
+        onDirtyChange: () => {},
+        onSaveHandlerChange: () => {},
+        onDiscardHandlerChange: () => {},
+        onSaveRequest: () => {},
+        disabled: false,
+      })
+    )
+  );
+}
+
+test.each([true, false, undefined])(
+  'a saved retry count inherits the global switch (%s) without selecting an override',
+  (enabled) => {
+    const chat = createFixtureChat(createTestStore(), 'Partial inheritance');
+    const client = new QueryClient();
+    if (enabled !== undefined)
+      client.setQueryData(queryKeys.generationPolicy, {
+        chat: { ...DEFAULT_CHAT_GENERATION_DEFAULTS, autoRefusalRetryEnabled: enabled },
+        translation: { autoTranslate: false },
+      });
+    const html = renderGenerationSettings(
+      {
+        ...chat,
+        settings: {
+          ...chat.settings,
+          autoRefusalRetryEnabled: undefined,
+          autoRefusalMaxRetries: 5,
+        },
+      },
+      false,
+      client
+    );
+    expect(html).toMatch(/<option[^>]*value="partial"[^>]*selected[^>]*>부분 상속/);
+    expect(html).toContain('이 채팅의 재생성 한도는 5회');
+    expect(html.includes('현재 최대 5회 재생성해요.')).toBe(enabled === true);
+    expect(html.includes('현재 꺼져 있어요.')).toBe(enabled === false);
+  }
+);
+
 test('aux controls appear for work scripts and explicit chat overrides, including false', () => {
   const chat = createFixtureChat(createTestStore(), 'Generation settings');
   const render = (hasWorkScripts: boolean, workScriptAuxEnabled?: boolean) =>
-    renderToStaticMarkup(
-      createElement(
-        QueryClientProvider,
-        { client: new QueryClient() },
-        createElement(ChatGenerationSettings, {
-          chat: { ...chat, settings: { ...chat.settings, workScriptAuxEnabled } },
-          hasWorkScripts,
-          onSaved: async () => {},
-          onError: () => {},
-          onDirtyChange: () => {},
-          onSaveHandlerChange: () => {},
-          onDiscardHandlerChange: () => {},
-          onSaveRequest: () => {},
-          disabled: false,
-        })
-      )
+    renderGenerationSettings(
+      { ...chat, settings: { ...chat.settings, workScriptAuxEnabled } },
+      hasWorkScripts
     );
   const label = '작품 스크립트 보조 모델 호출';
   expect(render(false)).not.toContain(label);

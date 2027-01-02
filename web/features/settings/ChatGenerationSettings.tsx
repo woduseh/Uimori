@@ -65,6 +65,8 @@ export function ChatGenerationSettings({
   });
   const globalAutoTranslate = generationPolicyQuery.data?.translation.autoTranslate ?? null;
   const generationDefaults = generationPolicyQuery.data?.chat ?? null;
+  const inheritsRetrySwitch =
+    value.autoRefusalRetryEnabled === undefined && value.autoRefusalMaxRetries !== undefined;
   const retryLimit =
     value.autoRefusalRetryEnabled === undefined && value.autoRefusalMaxRetries === undefined
       ? undefined
@@ -389,11 +391,13 @@ export function ChatGenerationSettings({
               <span className="settings-disclosure-summary-meta">
                 <span>{`본문 최대 ${Number.isFinite(value.maxCalls) ? value.maxCalls : '-'}회`}</span>
                 <span>
-                  {retryLimit === undefined
-                    ? '거절 재생성 기본값'
-                    : retryLimit
-                      ? `거절 재생성 최대 ${retryLimit}회`
-                      : '거절 재생성 꺼짐'}
+                  {inheritsRetrySwitch
+                    ? '거절 재생성 부분 상속'
+                    : retryLimit === undefined
+                      ? '거절 재생성 기본값'
+                      : retryLimit
+                        ? `거절 재생성 최대 ${retryLimit}회`
+                        : '거절 재생성 꺼짐'}
                 </span>
                 {value.partialRefusalPolicy !== undefined && (
                   <span>{`중간 거절: ${PARTIAL_REFUSAL_POLICY_LABELS[value.partialRefusalPolicy]}`}</span>
@@ -408,6 +412,15 @@ export function ChatGenerationSettings({
               <label className="settings-row">
                 <span className="settings-row-copy">
                   <SettingLabel name="chatRetry" />
+                  {inheritsRetrySwitch && (
+                    <small>
+                      {`사용 여부는 전체 기본값을 따르고, 이 채팅의 재생성 한도는 ${value.autoRefusalMaxRetries}회예요.`}
+                      {generationDefaults &&
+                        (retryLimit
+                          ? ` 현재 최대 ${retryLimit}회 재생성해요.`
+                          : ' 현재 꺼져 있어요.')}
+                    </small>
+                  )}
                   {generationDefaults && (
                     <small>
                       {generationDefaults.autoRefusalRetryEnabled &&
@@ -420,7 +433,7 @@ export function ChatGenerationSettings({
                 <span className="settings-row-control">
                   <select
                     aria-label={'거절 시 자동 재생성'}
-                    value={retryLimit ?? ''}
+                    value={inheritsRetrySwitch ? 'partial' : (retryLimit ?? '')}
                     onChange={(event) => {
                       const choice = event.target.value;
                       const limit = choice === '' ? undefined : Number(choice);
@@ -431,6 +444,11 @@ export function ChatGenerationSettings({
                       }));
                     }}
                   >
+                    {inheritsRetrySwitch && (
+                      <option value="partial" disabled>
+                        {'부분 상속'}
+                      </option>
+                    )}
                     <option value="">{'기본값'}</option>
                     <option value="0">{'끄기'}</option>
                     {Array.from({ length: MAX_AUTO_REFUSAL_RETRIES }, (_, index) => (

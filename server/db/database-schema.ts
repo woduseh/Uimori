@@ -6,7 +6,7 @@ import { NATIVE_WORK_FORMAT } from '../../core/content-model.js';
 import { normalizeLegacyWorkPolicy } from '../../core/native-work-policy-compat.js';
 import { initManuscriptSearch } from '../chat/search-schema.js';
 import { pruneThemeAssets } from '../library/theme-assets.js';
-import { databaseBlobDirs, hydrateDatabaseBlobs } from './blob-store.js';
+import { databaseBlobDirs, deleteExternalBlobs, hydrateDatabaseBlobs } from './blob-store.js';
 import { initDatabaseReadIndexes } from './database-performance.js';
 import { migrateNarrativeFrames } from './narrative-frame-compat.js';
 import {
@@ -271,15 +271,13 @@ export function databaseSchemaVersion(db: DatabaseSync): number {
   return version;
 }
 
-// Retired 1.x snapshots and test jobs. Usage remains in attempts and scene
-// checkpoints are independent of library undo.
-function pruneRetiredData(db: DatabaseSync): void {
+// Legacy connection tests no longer resume. Their usage remains in attempts.
+function pruneRetiredData(db: DatabaseSync): string[] {
   db.exec(`
-    DELETE FROM app_metadata WHERE key GLOB 'resource-checkpoint:*';
     DROP INDEX IF EXISTS one_active_connection_test_per_model;
     DELETE FROM provider_connection_tests;
   `);
-  pruneThemeAssets(db, 'abandoned');
+  return pruneThemeAssets(db, 'abandoned');
 }
 
 export function initializeDatabaseSchema(
@@ -288,14 +286,13 @@ export function initializeDatabaseSchema(
   dbPath?: string
 ): void {
   const previous = databaseSchemaVersion(db);
-  if (previous === DATABASE_SCHEMA_VERSION) {
-    initDatabaseReadIndexes(db);
-    pruneRetiredData(db);
-    return;
-  }
   if (previous !== 0) {
-    createPreMigrationBackup(db, dbPath, previous);
-    db.exec('PRAGMA foreign_keys=OFF');
+    const upgrading = previous !== DATABASE_SCHEMA_VERSION;
+    if (upgrading) {
+      createPreMigrationBackup(db, dbPath, previous);
+      db.exec('PRAGMA foreign_keys=OFF');
+    }
+    let removedAssets: string[];
     try {
       db.exec('BEGIN IMMEDIATE');
       if (previous <= 30) migrateV30ToV31(db);
@@ -305,18 +302,22 @@ export function initializeDatabaseSchema(
       if (previous <= 33) migrateNarrativeFrames(db);
       if (previous <= 35) migrateV35ToV36(db);
       initDatabaseReadIndexes(db);
-      pruneRetiredData(db);
-      const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
-      if (fkViolations.length) {
-        throw new Error(`DATABASE_MIGRATION_FOREIGN_KEY_ERROR:${fkViolations.length}`);
+      removedAssets = pruneRetiredData(db);
+      if (upgrading) {
+        const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
+        if (fkViolations.length) {
+          throw new Error(`DATABASE_MIGRATION_FOREIGN_KEY_ERROR:${fkViolations.length}`);
+        }
+        db.exec(`PRAGMA user_version=${DATABASE_SCHEMA_VERSION}`);
       }
-      db.exec(`PRAGMA user_version=${DATABASE_SCHEMA_VERSION}; COMMIT`);
+      db.exec('COMMIT');
     } catch (error) {
       if (db.isTransaction) db.exec('ROLLBACK');
       throw error;
     } finally {
-      db.exec('PRAGMA foreign_keys=ON');
+      if (upgrading) db.exec('PRAGMA foreign_keys=ON');
     }
+    if (removedAssets.length) deleteExternalBlobs(db, removedAssets);
     return;
   }
   try {

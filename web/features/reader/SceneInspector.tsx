@@ -60,23 +60,11 @@ function SceneWebSearchActivity({
   searches?: ReaderRun['snapshot']['webSearches'];
 }) {
   const items =
-    searches?.map(({ queries, sources }) => ({
+    searches?.map(({ queries, sources, skipped }) => ({
       queries,
       sources: webSearchSources(sources),
-      skipped: false,
-    })) ??
-    events.flatMap((event) => {
-      const summary = webSearchSummary(event);
-      if (!summary) return [];
-      const result = event.result;
-      const skipped =
-        result &&
-        typeof result === 'object' &&
-        'error' in result &&
-        typeof result.error === 'string' &&
-        result.error.trim();
-      return [{ ...summary, skipped: Boolean(skipped) }];
-    });
+      skipped,
+    })) ?? events.flatMap((event) => webSearchSummary(event) ?? []);
   if (!items.length) return null;
   return (
     <div className="scene-web-search" data-testid="scene-web-search">

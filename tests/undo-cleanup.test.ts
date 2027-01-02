@@ -1,7 +1,12 @@
 import { createHash } from 'node:crypto';
 import { expect, test, vi } from 'vitest';
+import { initializeDatabaseSchema } from '../server/db/database-schema.js';
 import * as codec from '../server/db/undo-codec.js';
-import { deferImageCleanup, PendingImageCleanup } from '../server/db/unused-data.js';
+import {
+  deferImageCleanup,
+  PendingImageCleanup,
+  pruneUnusedData,
+} from '../server/db/unused-data.js';
 import { planUnusedData, UndoReferenceCache } from '../server/db/unused-data-scan.js';
 import {
   cleanupDroppedUndoPayloadsInTransaction,
@@ -14,8 +19,38 @@ const digest = (s: string) => createHash('sha256').update(s).digest('hex');
 const compressed = (body: unknown) =>
   codec.encodeUndoModel(JSON.stringify({ prose: '바닷가'.repeat(2000), body }));
 
-test('reopening a 1.x database discards only retired snapshots and test jobs', () => {
+test('schema 36 preserves manual checkpoints and their exclusive assets across cleanup and restarts', () => {
   let store = createTestStore();
+  expect(store.db.prepare('PRAGMA user_version').get()?.user_version).toBe(36);
+  const image = digest('image'),
+    media = digest('media'),
+    theme = digest('theme');
+  const checkpoint = store.db.prepare('INSERT INTO app_metadata VALUES(?,?)');
+  checkpoint.run(
+    'resource-checkpoint:content:work:saved',
+    JSON.stringify({
+      payload: compressed({ cover: image, audio: `/api/package-media-blobs/${media}` }),
+    })
+  );
+  checkpoint.run(
+    'resource-checkpoint:theme:theme-id:saved',
+    JSON.stringify({
+      payload: JSON.stringify({ assets: [{ hash: theme }] }),
+    })
+  );
+  const addImage = store.db.prepare(
+    "INSERT INTO image_blobs(hash,mime,bytes) VALUES(?,'image/png',?)"
+  );
+  addImage.run(image, Buffer.from('image'));
+  addImage.run(digest('unused'), Buffer.from('unused'));
+  store.db
+    .prepare("INSERT INTO media_blobs VALUES(?,'audio','audio/mp3',?,5,'2000-01-01')")
+    .run(media, Buffer.from('media'));
+  const addTheme = store.db.prepare(
+    "INSERT INTO theme_assets VALUES(?,'image','image/png',?,5,'2000-01-01')"
+  );
+  addTheme.run(theme, Buffer.from('theme'));
+  addTheme.run(digest('trash'), Buffer.from('trash'));
   const undo = compressed({ title: '남아 있는 편집 이력' });
   store.db.prepare("INSERT INTO resource_undo_entries VALUES('content','work',1,1,?)").run(undo);
   store.db.exec(`
@@ -25,11 +60,20 @@ test('reopening a 1.x database discards only retired snapshots and test jobs', (
     CREATE UNIQUE INDEX one_active_connection_test_per_model ON provider_connection_tests(model_id) WHERE status='running';
     INSERT INTO provider_connection_tests VALUES('test','key','model',1,'running',NULL,'{}');
   `);
+  const checkpoints = () =>
+    store.db
+      .prepare(
+        "SELECT key,value FROM app_metadata WHERE key GLOB 'resource-checkpoint*' ORDER BY key"
+      )
+      .all();
+  const before = checkpoints();
   for (let i = 0; i < 2; i++) {
     store = reopenTestStore(store);
-    expect(
-      store.db.prepare("SELECT value FROM app_metadata WHERE key GLOB 'resource-checkpoint*'").all()
-    ).toEqual([{ value: 'unrelated' }]);
+    pruneUnusedData(store.db, null);
+    expect(checkpoints()).toEqual(before);
+    expect(store.db.prepare('SELECT hash FROM image_blobs').all()).toEqual([{ hash: image }]);
+    expect(store.db.prepare('SELECT hash FROM media_blobs').all()).toEqual([{ hash: media }]);
+    expect(store.db.prepare('SELECT hash FROM theme_assets').all()).toEqual([{ hash: theme }]);
     expect(
       store.db.prepare('SELECT model FROM resource_undo_entries WHERE id=?').get('work')?.model
     ).toBe(undo);
@@ -40,6 +84,25 @@ test('reopening a 1.x database discards only retired snapshots and test jobs', (
         .get()
     ).toBeUndefined();
   }
+});
+
+test('failed startup pruning rolls back both retired connection tests and their index', () => {
+  const { db } = createTestStore();
+  db.exec(`
+    CREATE UNIQUE INDEX one_active_connection_test_per_model ON provider_connection_tests(model_id) WHERE status='running';
+    INSERT INTO provider_connection_tests VALUES('test','key','model',1,'running',NULL,'{}');
+    CREATE TRIGGER fail_cleanup AFTER DELETE ON provider_connection_tests BEGIN
+      SELECT RAISE(ABORT, 'interrupted cleanup');
+    END;
+  `);
+  expect(() => initializeDatabaseSchema(db)).toThrow('interrupted cleanup');
+  expect(db.isTransaction).toBe(false);
+  expect(db.prepare('SELECT id FROM provider_connection_tests').get()?.id).toBe('test');
+  expect(
+    db
+      .prepare("SELECT 1 FROM sqlite_schema WHERE name='one_active_connection_test_per_model'")
+      .get()
+  ).toBeDefined();
 });
 
 test('cached scans still follow live hidden IDs, rollback, reused undo slots and revision changes', () => {

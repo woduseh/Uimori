@@ -135,6 +135,12 @@ export function readerRuns(
   const rows = store.db
     .prepare(`SELECT id,chat_id AS chatId,parent_revision AS parentRevision,status,request,source_revision AS sourceRevision,error,usage,created_at AS createdAt,updated_at AS updatedAt,
     CASE WHEN status IN ('queued','running') THEN '' ELSE partial_text END AS partialText,
+    EXISTS(
+      SELECT 1 FROM illustration_jobs j JOIN sources s ON s.id=j.source_revision
+      WHERE j.source_revision=runs.source_revision AND j.source_hash=COALESCE(
+        (SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash
+      )
+    ) AS hasCurrentIllustrations,
     CASE WHEN source_revision=? THEN EXISTS(
       SELECT 1 FROM scene_checkpoints c
       WHERE c.chat_id=runs.chat_id AND c.checkpoint_id=runs.source_revision
@@ -251,6 +257,7 @@ export function readerRuns(
       }
       return {
         ...row,
+        hasCurrentIllustrations: !!row.hasCurrentIllustrations,
         ...(hasWriterWriteback !== null ? { hasWriterWriteback: !!hasWriterWriteback } : {}),
         supersededBy: row.sourceRevision === null ? (retries.get(row.id) ?? null) : null,
         hasPackages: Boolean(snapshotHasPackages || (hasAttachments && chatNeedsPresentation())),
