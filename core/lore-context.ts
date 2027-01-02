@@ -85,6 +85,15 @@ export type LoreContextSnapshot = {
   canonHash: string;
   dependencies: LoreDependency[];
   entries: RetainedLore[];
+  /**
+   * Reader-visible retention baseline computed before writer-only 1-shot reveals or
+   * tight-budget fixed-lore eviction, preserving JEV candidate & budget noninterference.
+   */
+  readerRetained?: {
+    retainedTokens: number;
+    retainedEntries: number;
+    retainedFullIds: string[];
+  };
   stats: {
     retainedChars: number;
     retainedTokens: number;

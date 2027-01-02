@@ -64,7 +64,7 @@ export function retainCompletedLore(
 ): void {
   if (!run.snapshot.loreContext) return;
   const plan = run.snapshot.contextPlan;
-  const { dependencies, ...context } = run.snapshot.loreContext;
+  const { dependencies, readerRetained: _readerRetained, ...context } = run.snapshot.loreContext;
   const body: LoreRetentionState = {
     sourceId: source.id,
     sourceHash: source.hash,

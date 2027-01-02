@@ -47,6 +47,8 @@ import { freezeReservationSnapshot } from '../server/execution/reservation-snaps
 import { captureTranslationReferences } from '../server/execution/translation-context.js';
 import { currentChatTranslationGuide } from '../server/execution/translation-guide.js';
 import { storeImage } from '../server/illustration/image-storage.js';
+import { planInputContext, seedContextPlan } from '../server/story/context-planning.js';
+import { selectLoreContext } from '../server/story/lore-context.js';
 import { defaultIllustrationProfiles } from '../server/illustration/illustration-profile-defaults.js';
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
 import {
@@ -804,10 +806,13 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
         expect(voices[0]!.seed.textMd).toBe(voice.textMd);
         const { body, questions, receipts, prepared } = await selectWithMockJev(snapshot);
         expect(body).not.toContain('CANARY_');
-        expect(body).not.toContain(voice.title);
         expect(body).not.toContain(voice.textMd);
         const entries = questions.map((q) => q.entry);
-        expect(entries).toContainEqual({ entityName: '한서하', tags: ['hesitant', 'stall'] });
+        expect(entries).toContainEqual({
+          entityName: '한서하',
+          tags: ['hesitant', 'stall'],
+          situation: voice.title,
+        });
         expect(entries).toContainEqual(
           expect.objectContaining({
             role: 'cg',
@@ -837,6 +842,109 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       expect(await captureJev('collision')).toEqual(baseline);
       writeSecrets(VARIANT_ALPHA, false);
       expect(await captureJev('revealed')).toEqual(baseline);
+    });
+
+    test('P1-1a: prior knowledge.read retention stays JEV-invariant when a 1-shot reveal changes writer entity hash', async () => {
+      const world = seedWorld(VARIANT_ALPHA, { pheme: true });
+      const { store, workId, chatId, scene2Id, seohaId, epistemicId } = world;
+      updateSceneContext(store, scene2Id, { expectedRevision: 0, sceneEnabled: false });
+      const seohaIdFull = `entity:${workId}:${seohaId}`;
+
+      const baselineSnap = await prepareWorldSnapshot(world, '유진은 서하에게 차를 청했다.');
+      const publicSeoha = baselineSnap.narrative!.visibleResources.find(
+        (r) => r.id === seohaIdFull
+      )!;
+      const scene3Entry = baselineSnap.history.find((h) => h.revision === world.scene3Id)!;
+      const priorRead = {
+        id: publicSeoha.id,
+        title: publicSeoha.title,
+        revision: publicSeoha.revision,
+        hash: sha256Hex(publicSeoha.text),
+        text: publicSeoha.text,
+        start: 0,
+        end: publicSeoha.text.length,
+        lastUsed: world.scene3Id,
+        origin: {
+          sourceRevision: world.scene3Id,
+          sourceHash: scene3Entry.contentHash ?? sha256Hex(scene3Entry.text),
+          runId: 'prev-run',
+          callId: 'read-1',
+        },
+      };
+
+      const withPriorNoReveal = selectLoreContext(baselineSnap, {
+        canonHash: 'v1-detached',
+        parent: { canonHash: 'v1-detached', entries: [] },
+        parentEligible: true,
+        parentReads: [priorRead],
+      });
+      const before = await selectWithMockJev(withPriorNoReveal);
+      expect(before.questions.some((q) => q.entry.id === seohaIdFull)).toBe(false);
+
+      store.narrativeLedger.updateFrame(chatId, {
+        direction: { revealAuthorizations: [{ secretId: epistemicId, scope: 'next-generation' }] },
+      });
+      const revealedSnap = await prepareWorldSnapshot(world, '유진은 서하에게 차를 청했다.');
+      const writerSeoha = revealedSnap.narrative!.visibleResources.find(
+        (r) => r.id === seohaIdFull
+      )!;
+      expect(writerSeoha.text).toContain(VARIANT_ALPHA.secretRelSummary);
+      const withPriorRevealed = selectLoreContext(revealedSnap, {
+        canonHash: 'v1-detached',
+        parent: { canonHash: 'v1-detached', entries: [] },
+        parentEligible: true,
+        parentReads: [priorRead],
+      });
+      // Writer drops stale hash from loreContext.entries, yet readerRetained preserves JEV invariance.
+      expect(withPriorRevealed.loreContext!.entries).toEqual([]);
+      const after = await selectWithMockJev(withPriorRevealed);
+      expect(after.body).toBe(before.body);
+      expect(after.questions.some((q) => q.entry.id === seohaIdFull)).toBe(false);
+    });
+
+    test('P1-1b: writer-side context compaction triggered by a large 1-shot secret keeps JEV state.conversation byte-identical', async () => {
+      const world = seedWorld(VARIANT_ALPHA, { pheme: true });
+      const { store, workId, chatId, scene1Id, scene2Id, scene3Id, epistemicId } = world;
+      updateSceneContext(store, scene2Id, { expectedRevision: 0, sceneEnabled: false });
+      editSource(store, scene1Id, { text: '항구의 첫 번째 공개 장면 기록. '.repeat(140) });
+      editSource(store, scene3Id, { text: '항구의 두 번째 공개 장면 기록. '.repeat(140) });
+      const bigSecret = `CANARY_SECRET_BODY ${'숨겨진 진실의 장문 기록. '.repeat(180)}`;
+      updateEpistemic(store, workId, epistemicId, { truthMd: bigSecret });
+
+      // Configure tight 12,288 input limit so adding the large 1-shot secret forces writer compaction.
+      const profile = store.profiles.get(chatId);
+      const mainId = profile.routes.main!.id;
+      const existingModel = store.product.stored('model', mainId);
+      store.product.model(
+        {
+          title: existingModel.title,
+          connectionId: existingModel.connectionId,
+          modelId: existingModel.modelId,
+          inputTokenLimit: 12_288,
+          maxOutputTokens: existingModel.maxOutputTokens,
+          temperature: existingModel.temperature,
+          expectedRevision: existingModel.revision,
+        },
+        mainId
+      );
+
+      const snapNoReveal = planInputContext(
+        seedContextPlan(await prepareWorldSnapshot(world, '유진은 서하에게 차를 청했다.'))
+      );
+      const before = await selectWithMockJev(snapNoReveal);
+
+      store.narrativeLedger.updateFrame(chatId, {
+        direction: { revealAuthorizations: [{ secretId: epistemicId, scope: 'next-generation' }] },
+      });
+      const snapRevealed = planInputContext(
+        seedContextPlan(await prepareWorldSnapshot(world, '유진은 서하에게 차를 청했다.'))
+      );
+      expect(snapRevealed.contextPlan!.compacted.length).toBeGreaterThan(
+        snapNoReveal.contextPlan!.compacted.length
+      );
+      const after = await selectWithMockJev(snapRevealed);
+      expect(after.body).toBe(before.body);
+      expect(after.body).not.toContain('CANARY_');
     });
 
     for (const mode of [

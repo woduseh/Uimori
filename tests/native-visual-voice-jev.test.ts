@@ -230,10 +230,16 @@ test('optional CGs, transitions and voice samples share one native judgment and 
   const lore = nativeWorkJevCandidates(snapshot);
   expect(receipts).toHaveLength(1);
   expect(questions).toHaveLength(lore.length + visuals.length + voices.length);
-  expect(body).not.toMatch(/VOICE_SAMPLE|SECOND_SAMPLE|DUPLICATE_SAMPLE|RULE_SAMPLE|예문 제목/u);
+  expect(body).not.toMatch(/VOICE_SAMPLE|SECOND_SAMPLE|DUPLICATE_SAMPLE|RULE_SAMPLE/u);
   expect(
     questions.filter((q) => q.task.startsWith('Does this speaker')).map((q) => q.entry)
-  ).toEqual(voices.map(({ entityName, tags }) => ({ entityName, tags })));
+  ).toEqual(
+    voices.map(({ entityName, tags, seed }) => ({
+      entityName,
+      tags,
+      situation: seed.title,
+    }))
+  );
   expect(questions.filter((q) => q.task.startsWith('Would offering this optional'))).toHaveLength(
     visuals.length
   );
@@ -275,7 +281,10 @@ test('optional CGs, transitions and voice samples share one native judgment and 
     .split('\n\n## 상황별 말투');
   expect(visual.length).toBeLessThanOrEqual(600);
   expect(countTextTokens('## 상황별 말투' + voice)).toBeLessThanOrEqual(1000);
-  for (const s of winners.slice(0, 2)) expect(voice).toContain(s.textMd);
+  for (const s of winners.slice(0, 2)) {
+    expect(voice).toContain(s.title);
+    expect(voice).toContain(s.textMd);
+  }
   expect(voice).not.toMatch(/VOICE_SAMPLE_2|SECOND_SAMPLE/u);
   expect(after.input.catalog.some((item) => /^(visual|voice):/u.test(item.id))).toBe(false);
   const report = diagnostics(prepared);
@@ -527,4 +536,44 @@ test('the native batch keeps the credential gate and six-second timeout with no 
   } finally {
     vi.useRealTimers();
   }
+});
+
+test('character-owned overflow CGs include entityName in both JEV questions and Zone 5 labels', async () => {
+  const { bot, freeze } = scene(0);
+  const initial = freeze();
+  const speaker = initial.narrative!.activeCastSummary[0]!;
+  const assets: Record<string, NativeVisualAsset> = {};
+  for (let i = 0; i < 8; i++) {
+    assets[`hug-${i}`] = {
+      role: 'cg',
+      use: 'cue',
+      entityId: speaker.entityId,
+      event: i === 7 ? 'hug' : `pose-${i}`,
+    };
+  }
+  bot.work.visuals = { assets };
+  bot.work.images = Object.keys(assets).map((id) => ({
+    id,
+    title: id,
+    description: '',
+    allowedUse: 'inline',
+    mime: 'image/png',
+    blobHash: sha256Hex(id),
+  }));
+  const fresh = freeze();
+  const hugCandidate = fresh.narrative!.visualJevCandidates!.find((v) => v.imageId === 'hug-7');
+  expect(hugCandidate).toBeDefined();
+  expect(hugCandidate).toMatchObject({
+    entityName: speaker.name,
+    label: `${speaker.name} · hug`,
+  });
+  const { questions, prepared } = await selectWithMockJev(fresh);
+  const visualQ = questions.find((q) => q.entry.id === hugCandidate!.id);
+  expect(visualQ?.entry).toMatchObject({
+    title: `${speaker.name} · hug`,
+    character: speaker.name,
+  });
+  expect(frame(prepared)).toContain(
+    `{{img::${hugCandidate!.canonicalAlias}}} (${speaker.name} · hug)`
+  );
 });

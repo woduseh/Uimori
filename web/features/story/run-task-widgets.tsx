@@ -10,24 +10,59 @@ import { ProviderRejectionNotice } from '../providers/provider-rejection.js';
 export function LoreSelectionStatus({ snapshot }: { snapshot: Run['snapshot'] }) {
   const receipt = snapshot.loreSelection;
   if (!receipt?.entries.length) return null;
-  const chars = (key: string, ids: string[]) => {
+  const resourceChars = new Map<string, number>();
+  for (const item of snapshot.resources) resourceChars.set(item.id, item.text.length);
+  for (const item of snapshot.narrative?.visibleResources ?? []) {
+    if (!resourceChars.has(item.id)) resourceChars.set(item.id, item.text.length);
+  }
+  const isSupplementId = (id: string) => id.startsWith('visual:') || id.startsWith('voice:');
+  const loreChars = (key: string, ids: string[]) => {
     const [reference, role] = key.split(':');
     const prefix = `package:${reference.split('@')[0]}:${role}:lore:`;
     return ids.reduce(
-      (total, id) =>
-        total + (snapshot.resources.find((item) => item.id === `${prefix}${id}`)?.text.length ?? 0),
+      (total, id) => total + (resourceChars.get(id) ?? resourceChars.get(`${prefix}${id}`) ?? 0),
       0
     );
   };
   return (
     <ul className="muted" aria-label={'로어 선별 결과'}>
-      {receipt.entries.map((entry) => (
-        <li key={entry.key}>
-          {entry.error
-            ? `로어 선별을 건너뛰었어요 (${entry.error})`
-            : `로어 ${entry.selected.length}개 선택, 문자 ${formatNumber(chars(entry.key, entry.selected))} / 예산 ${formatNumber(entry.budget)}, 제외 ${entry.omitted.length}`}
-        </li>
-      ))}
+      {receipt.entries.map((entry) => {
+        if (entry.error) {
+          return <li key={entry.key}>{`로어 선별을 건너뛰었어요 (${entry.error})`}</li>;
+        }
+        const loreSelected = entry.selected.filter((id) => !isSupplementId(id));
+        const loreOmitted = entry.omitted.filter((item) => !isSupplementId(item.id));
+        const visualCount = entry.selected.filter((id) => id.startsWith('visual:')).length;
+        const voiceCount = entry.selected.filter((id) => id.startsWith('voice:')).length;
+        const supplementParts = [
+          visualCount ? `그림 ${visualCount}` : '',
+          voiceCount ? `말투 ${voiceCount}` : '',
+        ].filter(Boolean);
+        const supplementOnly =
+          loreSelected.length === 0 &&
+          loreOmitted.length === 0 &&
+          entry.coverage.total > 0 &&
+          entry.selected.length + entry.omitted.length === entry.coverage.total &&
+          entry.selected.every(isSupplementId) &&
+          entry.omitted.every((item) => isSupplementId(item.id));
+        if (supplementOnly) {
+          return (
+            <li key={entry.key}>
+              {supplementParts.length
+                ? `장면 보강 선택: ${supplementParts.join(', ')}`
+                : `장면 보강 후보 ${entry.coverage.total}개 검토 (추가 선택 없음)`}
+            </li>
+          );
+        }
+        const supplementSuffix = supplementParts.length
+          ? `, 보강(${supplementParts.join(', ')})`
+          : '';
+        return (
+          <li key={entry.key}>
+            {`로어 ${loreSelected.length}개 선택, 문자 ${formatNumber(loreChars(entry.key, loreSelected))} / 예산 ${formatNumber(entry.budget)}, 제외 ${loreOmitted.length}${supplementSuffix}`}
+          </li>
+        );
+      })}
     </ul>
   );
 }

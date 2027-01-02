@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { selectVisualScene } from '../core/native-visual-scene.js';
+import {
+  projectWriterVisualPaletteWithState,
+  selectVisualScene,
+  withVisualPaletteOverflow,
+} from '../core/native-visual-scene.js';
 import {
   buildNativeVisualCatalog,
   type NativeVisualCatalogItem,
@@ -85,7 +89,7 @@ describe('selectVisualScene text ranking', () => {
       request:
         '봄-밤에 등대에서 파도와 물안개를 본다. SUNSET을 지나 train, stars, 120, 312, A, 비.',
     });
-    expect(ids(scene.contextCgs)).toEqual(['alias', 'alt', 'event', 'phrase', 'tag']);
+    expect(ids(scene.contextCgs)).toEqual(['phrase', 'alias', 'alt', 'event', 'tag']);
     expect(ids(scene.overflowCgs)).toEqual(['latin', 'numeric', 'short']);
     expect(ids(selectVisualScene({ catalog, request: 'train, RAIN!' }).contextCgs)).toEqual([
       'latin',
@@ -197,5 +201,127 @@ describe('selectVisualScene text ranking', () => {
       overflowCgs: [],
       overflowBackdrops: [],
     });
+  });
+
+  test('includes location-owned cue CGs without requiring the location in character cast', () => {
+    const locEntities: NativeVisualEntityLike[] = [
+      ...entities,
+      {
+        id: 'pier',
+        slug: 'pier',
+        kind: 'location',
+        name: '부두',
+        aliases: [],
+        projection: {},
+      },
+      {
+        id: 'cafe',
+        slug: 'cafe',
+        kind: 'location',
+        name: '찻집',
+        aliases: [],
+        projection: {},
+      },
+    ];
+    const catalog = buildNativeVisualCatalog({
+      images: ['pier-sunset', 'cafe-rain'].map((id, i) => ({
+        id,
+        title: id,
+        description: '',
+        blobHash: i.toString(16).padStart(64, '0'),
+        mime: 'image/png',
+        allowedUse: 'inline',
+      })),
+      visuals: {
+        assets: {
+          'pier-sunset': { role: 'cg', use: 'cue', locationId: 'pier', tags: ['노을'] },
+          'cafe-rain': { role: 'cg', use: 'cue', locationId: 'cafe', tags: ['노을'] },
+        },
+      },
+      entities: locEntities,
+      audience: 'writer',
+    });
+    const scene = selectVisualScene({
+      catalog,
+      entities: locEntities,
+      activeLocationId: 'pier',
+      cast: [{ role: 'present', entityId: 'lead', reason: 'opening-staging' }],
+      request: '노을이 진다.',
+    });
+    expect(ids(scene.contextCgs)).toEqual(['pier-sunset']);
+    expect(ids(scene.overflowCgs)).toEqual([]);
+  });
+
+  test('breaks shared-tag ties with rare/specific terms and safe explicit 1-char Korean tags', () => {
+    const catalog = catalogFor({
+      club_day: { ...bg, use: 'ambient', tags: ['동아리방', '낮'] },
+      club_evening: { ...bg, tags: ['동아리방', '저녁', '노을'] },
+      club_blackout: { ...bg, tags: ['동아리방', '정전'] },
+      club_rain: { ...bg, tags: ['동아리방', '비'] },
+    });
+    expect(
+      selectVisualScene({
+        catalog,
+        activeLocationId: 'pier',
+        request: '노을이 내려앉은 동아리방',
+      }).initial.backdrop?.imageId
+    ).toBe('club_evening');
+    expect(
+      selectVisualScene({
+        catalog,
+        activeLocationId: 'pier',
+        request: '동아리방 정전',
+      }).initial.backdrop?.imageId
+    ).toBe('club_blackout');
+    expect(
+      selectVisualScene({
+        catalog,
+        activeLocationId: 'pier',
+        request: '비가 내리는 동아리방',
+      }).initial.backdrop?.imageId
+    ).toBe('club_rain');
+    // Words containing '비' inside another word ("준비", "비밀") must NOT false-trigger the 1-char '비' tag.
+    expect(
+      selectVisualScene({
+        catalog,
+        activeLocationId: 'pier',
+        request: '비밀 회의 준비를 마친 동아리방',
+      }).initial.backdrop?.imageId
+    ).toBe('club_day');
+  });
+
+  test('withVisualPaletteOverflow recovers CGs and backdrops dropped by tight maxChars budget', () => {
+    const assets: Record<string, NativeVisualAsset> = {};
+    for (let i = 0; i < 7; i++) {
+      assets[`cg-${i}`] = {
+        ...cg,
+        use: 'ambient',
+        event: `이벤트_${i}_아주긴설명태그`,
+        aliases: [`very-long-cg-alias-name-number-${i}-${'x'.repeat(30)}`],
+      };
+      assets[`bg-${i}`] = {
+        ...bg,
+        use: 'ambient',
+        aliases: [`very-long-bg-alias-name-number-${i}-${'y'.repeat(30)}`],
+      };
+    }
+    const catalog = catalogFor(assets);
+    const scene = selectVisualScene({ catalog, activeLocationId: 'pier' });
+    const palette = projectWriterVisualPaletteWithState(catalog, scene, entities, {
+      maxChars: 260,
+    });
+    const recovered = withVisualPaletteOverflow(scene, palette);
+    const renderedCgSet = new Set(palette.renderedCgIds);
+    const renderedBgSet = new Set(palette.renderedBackdropIds);
+    for (const item of scene.contextCgs) {
+      if (!renderedCgSet.has(item.imageId)) {
+        expect(ids(recovered.overflowCgs)).toContain(item.imageId);
+      }
+    }
+    for (const item of scene.locationBackdrops) {
+      if (!renderedBgSet.has(item.imageId)) {
+        expect(ids(recovered.overflowBackdrops)).toContain(item.imageId);
+      }
+    }
   });
 });
