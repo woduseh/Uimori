@@ -289,16 +289,23 @@ async function prepareTranslationInput(
     }
   }
   const protectTranslationMedia =
-    isNativeWorkOnlySnapshot(snapshot) || nativeRisuPackages(snapshot).length === 0;
+    isNativeWorkOnlySnapshot(bundle.snapshot) || nativeRisuPackages(bundle.snapshot).length === 0;
   const protectedTranslation = !bundle.judgmentRecovery
     ? prepareStoryUiTranslation(translationSourceText, {
         protectMedia: protectTranslationMedia,
-        customViews: snapshot.profile?.nativeWork?.work.views,
+        customViews: bundle.snapshot.profile?.nativeWork?.work.views,
       })
     : undefined;
   const input = bundle.replayInitialInput
     ? structuredClone(bundle.replayInitialInput)
-    : translationInput(source, context, snapshot, mode, referenceCount, translationSourceText);
+    : translationInput(
+        source,
+        context,
+        snapshot,
+        mode,
+        referenceCount,
+        protectedTranslation?.hasMediaTokens ? protectedTranslation.text : translationSourceText
+      );
   if (protectedTranslation?.protected && !bundle.replayInitialInput) {
     input.sourceText = protectedTranslation.text;
     const markerRules: string[] = [];

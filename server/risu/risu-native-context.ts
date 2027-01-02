@@ -6,6 +6,7 @@ import {
   projectVisibleLogicalHistory,
   visibleStoryHistory,
 } from '../../core/narrative-visibility.js';
+import { buildNativeVisualCatalog } from '../../core/native-visuals.js';
 import { packageSlots } from '../../core/package-context.js';
 import { packageIdentityFromProfile } from '../../core/package-identity.js';
 import {
@@ -226,6 +227,26 @@ export function nativeRisuContext(snapshot: RunSnapshot) {
         if (!image) continue;
         const url = `/api/package-image-blobs/${image.blobHash}`;
         for (const name of assetNames(asset)) assetUrls[name] = url;
+      }
+    }
+    const nativeWork = snapshot.profile?.nativeWork;
+    if (nativeWork) {
+      const projectedUrls = snapshot.narrative?.storyUiAssetUrls;
+      if (projectedUrls) {
+        for (const [name, url] of Object.entries(projectedUrls)) {
+          if (typeof url === 'string' && url && !(name in assetUrls)) assetUrls[name] = url;
+        }
+      } else {
+        const catalog = buildNativeVisualCatalog({
+          images: nativeWork.work.images,
+          visuals: nativeWork.work.visuals,
+          audience: 'reader',
+          portraitImageId: nativeWork.work.portraitImageId,
+          botAssetsEnabled: true,
+        });
+        for (const [name, url] of catalog.urlMap) {
+          if (typeof url === 'string' && url && !(name in assetUrls)) assetUrls[name] = url;
+        }
       }
     }
   }

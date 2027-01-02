@@ -62,8 +62,6 @@ export function NativeWorkFields({
     [activeEntities]
   );
   const resolvedNarrativeCount = narrativeCount ?? activeEntities.length;
-  const translationTermsCount = work.extraTranslationTerms?.length ?? 0;
-  const hasTranslationInstructions = Boolean(work.translationInstructionsMd?.trim());
   const castSummary = useMemo(() => {
     const parts: string[] = [];
     if (work.protagonistIds.length > 0)
@@ -73,15 +71,39 @@ export function NativeWorkFields({
     if (work.defaultLocationId) parts.push('장소 지정');
     return parts.length > 0 ? parts.join(' / ') : '미지정';
   }, [work.protagonistIds.length, work.defaultCastIds.length, work.defaultLocationId]);
-  const translationSummary = useMemo(() => {
-    const parts: string[] = [];
-    if (hasTranslationInstructions) parts.push('지침');
-    if (translationTermsCount > 0) parts.push(`표기 ${formatNumber(translationTermsCount)}개`);
-    return parts.length > 0 ? parts.join(' / ') : '미설정';
-  }, [hasTranslationInstructions, translationTermsCount]);
   const linkedModulesCount = work.modules?.length ?? 0;
   const linkedModulesSummary =
     linkedModulesCount > 0 ? `${formatNumber(linkedModulesCount)}개` : '미설정';
+
+  const translationGenerateLoreExcerpt = useMemo(() => {
+    const entityEntries = activeEntities.map((entity) => {
+      const tr = entity.projection.translation;
+      const lines = [
+        entity.aliases.length ? `별칭: ${entity.aliases.join(', ')}` : '',
+        tr?.sourceTerm || tr?.targetTerm
+          ? `표기: ${tr.sourceTerm ?? entity.name} -> ${tr.targetTerm ?? ''}`
+          : '',
+        tr?.registerMd?.trim() ? `말투: ${tr.registerMd.trim()}` : '',
+        entity.summaryMd.trim(),
+        entity.sceneBriefMd.trim(),
+      ].filter(Boolean);
+      return {
+        id: `entity:${entity.slug}`,
+        title: `${entity.name} (${entity.kind})`,
+        textMd: lines.join('\n'),
+        mode: 'always' as const,
+        enabled: true,
+      };
+    });
+    const docEntries = (work.documents ?? []).map((doc) => ({
+      id: doc.id,
+      title: doc.title,
+      textMd: doc.textMd,
+      mode: doc.mode === 'canon' ? ('always' as const) : ('on-demand' as const),
+      enabled: true,
+    }));
+    return buildNativeDocumentsExcerpt([...entityEntries, ...docEntries]);
+  }, [activeEntities, work.documents]);
 
   const updateWork = (updater: (current: NativeWork) => NativeWork) => {
     onChange((current) => ({ ...current, work: updater(current.work) }));
@@ -387,56 +409,6 @@ export function NativeWorkFields({
                   />
                 </div>
               </details>
-
-              <details
-                className="native-advanced studio-disclosure"
-                data-testid="native-work-translation-disclosure"
-              >
-                <summary>
-                  <span>{'번역 지침'}</span>
-                  <span className="studio-summary-meta">{translationSummary}</span>
-                </summary>
-                <div className="entity-disclosure-body">
-                  <p className="entity-helper-text">
-                    {
-                      '작품 전체의 번역 문체 지침과 인물 외 고유명사 표기를 함께 관리해요. 인물별 번역 투영과 자동으로 합쳐져요.'
-                    }
-                  </p>
-                  <TranslationGuideEditor
-                    value={{
-                      instructions: work.translationInstructionsMd ?? '',
-                      terms: work.extraTranslationTerms ?? [],
-                    }}
-                    generateContext={{
-                      kind: 'bot',
-                      title: value.title,
-                      description: work.premiseMd,
-                      personality: '',
-                      scenario: work.worldMd,
-                      firstMessage: work.openings[0]?.textMd ?? '',
-                      loreExcerpt: buildNativeDocumentsExcerpt(
-                        (work.documents ?? []).map((doc) => ({
-                          id: doc.id,
-                          title: doc.title,
-                          textMd: doc.textMd,
-                          mode: doc.mode === 'canon' ? 'always' : 'on-demand',
-                          enabled: true,
-                        }))
-                      ),
-                    }}
-                    onChange={(guide) =>
-                      updateWork((current) => {
-                        const next: NativeWork = { ...current };
-                        if (guide.instructions) next.translationInstructionsMd = guide.instructions;
-                        else delete next.translationInstructionsMd;
-                        if (guide.terms.length) next.extraTranslationTerms = guide.terms;
-                        else delete next.extraTranslationTerms;
-                        return next;
-                      })
-                    }
-                  />
-                </div>
-              </details>
             </div>
           </aside>
         </div>
@@ -476,6 +448,44 @@ export function NativeWorkFields({
           disabled={disabled}
           onChangeWork={updateWork}
         />
+      </StudioPanel>
+
+      <StudioPanel section="translation">
+        <div
+          className="native-section-body studio-wide-canvas"
+          data-testid="native-work-translation-panel"
+        >
+          <p className="entity-helper-text">
+            {
+              '작품 전체의 번역 문체 지침과 인물 외 고유명사 표기를 함께 관리해요. 인물별 번역 투영과 자동으로 합쳐져요.'
+            }
+          </p>
+          <TranslationGuideEditor
+            value={{
+              instructions: work.translationInstructionsMd ?? '',
+              terms: work.extraTranslationTerms ?? [],
+            }}
+            generateContext={{
+              kind: 'bot',
+              title: value.title,
+              description: work.premiseMd,
+              personality: '',
+              scenario: work.worldMd,
+              firstMessage: work.openings[0]?.textMd ?? '',
+              loreExcerpt: translationGenerateLoreExcerpt,
+            }}
+            onChange={(guide) =>
+              updateWork((current) => {
+                const next: NativeWork = { ...current };
+                if (guide.instructions) next.translationInstructionsMd = guide.instructions;
+                else delete next.translationInstructionsMd;
+                if (guide.terms.length) next.extraTranslationTerms = guide.terms;
+                else delete next.extraTranslationTerms;
+                return next;
+              })
+            }
+          />
+        </div>
       </StudioPanel>
 
       <StudioPanel section="views">

@@ -122,7 +122,12 @@ export function translationInput(
         pkg.images?.some(
           (image) => image.allowedUse !== 'profile' && image.id !== pkg.portraitImageId
         )
-      )
+      ) ||
+        snapshot.profile?.nativeWork?.work.images.some(
+          (image) =>
+            image.allowedUse !== 'profile' &&
+            image.id !== snapshot.profile?.nativeWork?.work.portraitImageId
+        )
     );
   const sourceHasImages = assetsEnabled
     ? !packageHasImages &&

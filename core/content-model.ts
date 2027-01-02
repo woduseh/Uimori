@@ -181,6 +181,11 @@ export function contentModuleRefs(content: LibraryContent): PackageModuleRef[] {
 export function contentExplicitTranslationGuide(
   content: LibraryContent
 ): TranslationGuide | undefined {
+  if (isNativeWorkContent(content)) {
+    const instructions = content.work.translationInstructionsMd ?? '';
+    const terms = content.work.extraTranslationTerms ?? [];
+    return instructions.trim() || terms.length > 0 ? { instructions, terms } : undefined;
+  }
   if (isNativePersonaContent(content)) return content.persona.translationGuide;
   if (isNativeModuleContent(content)) return content.module.translationGuide;
   return undefined;
