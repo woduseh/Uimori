@@ -31,18 +31,15 @@ Uimori는 개인 창작자가 한 번 만든 원고, 서사 그래프, 네이티
 
 ## v2.0 제거 예정 기능 (Deprecated)
 
-아래 기능은 `1.x` 동안 기존 데이터·백업 호환을 유지하지만 신규 확장을 중단하고 `v2.0`에서 제거할 예정이에요.
+아래 기능과 1.x 호환 어댑터는 `1.x` 동안 기존 데이터·API·백업 호환을 유지하지만 신규 확장을 중단하고 `v2.0`에서 일괄 정리할 예정이에요.
+
+### 1. 신규 UI 종료 및 기능 단종
 
 - **사용자 메모와 정정 (`chat_author_notes`, `scene_checkpoints.authorNotes`, `.chat.uimori` `transcript.notes`, `context_notes`의 `read`/`notes_write`)**:
   - `1.x`에서는 기존 DB와 백업에 저장된 메모를 계속 보존·전달하며, 메모가 1개 이상 있는 채팅에서만 디렉팅 보드와 채팅 설정에서 열람·수정·사용 중단할 수 있어요(새 메모 작성 UI는 종료했어요).
   - 새 집필 지침은 **작가 노트**(`ChatProfile.authorNote`), 분기별 사실·비밀·떡밥은 **서사 상태**(서사 원장), 번역 말투·용어는 **번역 지침**을 사용해 주세요.
 - **구형 `<a2ui>` / `LegacyStoryUi` 읽기 폴백 (`packages/story-ui`, `web/features/reader/LazyStoryUi.tsx`)**:
   - `1.x`에서는 과거 원고와 대화 기록에 남아 있는 구형 `<a2ui>` 블록을 읽기 전용 폴백으로 계속 표시해요. 신규 생성과 편집은 `<story-ui>` 형식을 사용해 주세요.
-- **`jobs.kind = 'status' | 'image'` 과거 작업 행 읽기 분기 (`server/db/schema-ddl.ts`, `attempts` 과거 사용량 집계 `'legacy-status'`)**:
-  - `1.x`에서는 이전 버전 DB에 남아 있는 `status`·`image` 작업 행의 스키마 제약과 호출 사용량 합계(`'legacy-status'`)를 무손실로 유지·집계해요. `v2.0`에서 스키마와 과거 행 분기를 정리할 예정이에요.
-- **분리된 경량 보조 모델 슬롯 별칭 (`titleModel` · `contextModel` · `scriptModel`, MCP `global.titleModel` · `global.contextModel` · `global.scriptModel`, 스냅샷 `profile.contextModel` · `profile.scriptModel`)**:
-  - 기존 세 역할은 단일 **보조 모델**(`auxiliaryModel`, `global.auxiliaryModel`)으로 통합되었고, 채팅 제목 자동 생성 여부는 `newChat.autoTitle` 토글로 분리됐어요.
-  - `1.x`에서는 시작 시 자동 이관(`scriptModel ?? contextModel ?? titleModel → auxiliaryModel`; 기존에 `titleModel`만 비어 있던 작업실은 `autoTitle: false`로 보존)과 구 API·MCP·스냅샷 필드 읽기 호환을 유지하며, `v2.0`에서 구 별칭을 제거할 예정이에요.
 - **창작 옵션 1회 예약 (`chat_option_pending`, `POST /api/chats/:chatId/options/oneoff`, MCP `settings_manage(options_update)`)**:
   - 창작 옵션 패널의 `다음 1회만` 신규 예약 UI를 종료했어요. `1.x`에서는 기존에 예약된 항목 확인·취소 UI와 HTTP·MCP 호환만 유지하며, 지속 옵션은 **채팅 고정 옵션**(`options_fix`)을 사용해 주세요.
 - **채팅 단위 수동 이미지 업로드 UI (`AssetEditor`, `POST/PATCH/DELETE /api/chats/:chatId/assets`, `Asset.actor`/`outfit`/`location`)**:
@@ -55,6 +52,28 @@ Uimori는 개인 창작자가 한 번 만든 원고, 서사 그래프, 네이티
   - 서재의 빈 `새 Risu 봇` 생성 메뉴와 `excludedAssetGuidanceIds` 신규 선택 UI를 종료했어요(기존 제외 설정이 있는 채팅에서는 확인·해제 가능). Risu `.charx`/PNG/JSON/프리셋 가져오기·실행·편집·내보내기와 온보딩 가이드는 그대로 유지해요.
 - **요청별 조회 로어 비우기 토글 (`loreContextReset`) 및 고급 로어 수치 입력 3종 (`maxRetainedEntries`, `maxPinnedTokens`, `judgment.maxInputTokens`)**:
   - 입력창의 `다음 생성에서 조회 로어 제외` 토글과 로어 정책 편집기의 세부 수치 3종 UI를 정리했어요. `1.x`에서는 기존 저장값·HTTP API·MCP `loreContextReset` 입력·과거 실행 상세 표시 호환을 유지하며, 로어 유지(`enabled`·`maxRetainedTokens`)·관련성 기준(`threshold`)·선택 한도(`maxSelectedTokens`)와 Risu `.risup` 프리픽스 캐시 고정은 그대로 동작해요.
+
+### 2. 1.x 호환 별칭 · 스키마 · 마이그레이션 어댑터
+
+- **분리된 경량 보조 모델 슬롯 별칭 (`titleModel` · `contextModel` · `scriptModel`, MCP `global.titleModel` · `global.contextModel` · `global.scriptModel`, 스냅샷 `profile.contextModel` · `profile.scriptModel`)**:
+  - 기존 세 역할은 단일 **보조 모델**(`auxiliaryModel`, `global.auxiliaryModel`)으로 통합되었고, 채팅 제목 자동 생성 여부는 `newChat.autoTitle` 토글로 분리됐어요.
+  - `1.x`에서는 시작 시 자동 이관(`scriptModel ?? contextModel ?? titleModel → auxiliaryModel`; 기존에 `titleModel`만 비어 있던 작업실은 `autoTitle: false`로 보존)과 구 API·MCP·스냅샷 필드 읽기 호환을 유지하며, `v2.0`에서 구 별칭을 제거할 예정이에요.
+- **`jobs.kind = 'status' | 'image'` 과거 작업 행 읽기 분기 및 은퇴 사용량 종류 (`server/db/schema-ddl.ts`, `packages/contracts/src/domains/personal-workspace/usage-kinds.ts`)**:
+  - `1.x`에서는 이전 버전 DB에 남아 있는 `status`·`image` 작업 행의 스키마 제약과 1세대 은퇴 사용량 종류(`'story-guide'`, `'advisor'`, `'helper'`, `'helper-artifact'`, `'status'` / `'legacy-status'`)를 무손실로 유지·집계해요.
+- **`provider_batches` 과거 배치 프로토콜 제약 (`google-gemini-v1`, `openai-chat-v1`)**:
+  - `server/db/schema-ddl.ts`에 남아 있는 과거 Google AI Studio / OpenAI Chat Batch 행 호환 제약은 `1.x` 동안 기존 기록 보존을 위해 유지하고 `v2.0`에서 정리할 예정이에요.
+- **프롬프트 캐시 토글 1.x 호환 필드 (`promptCacheOptimizePrompt`, `promptCacheIsolateDynamicLore`)**:
+  - `core/types.ts`·`core/chat-settings.ts`에서 항상 `true`로 고정된 채 API·저장본 호환만 유지해요.
+- **`chat_turn_frame.defaults_json` 구 `sceneOverrides` 자동 이관 (`server/db/narrative-frame-compat.ts`)**:
+  - 구 `sceneOverrides`(구 `restricted` 포함)를 `scene_context.scene_enabled = 0`으로 이관하는 `1.x` 시작 시 호환 어댑터예요.
+- **전용 TypeSafe AI / JEV 설정 자동 이관 (`core/judgment-settings.ts`의 `provider: 'typesafe'`, `server/execution/jev-migration.ts`)**:
+  - 구 `credentials.id = 'jev'`·`app_metadata['jev-settings']`를 일반 프로바이더 연결로 이관하는 `1.x` 호환 경로예요.
+- **네이티브 작품 구 정책 필드 어댑터 (`core/native-work-policy-compat.ts`)**:
+  - 구 `/work/defaultPolicy`와 `/work/policyInheritance`를 `/work/policy`로 변환하는 `1.x` 백업·편집 호환 어댑터예요.
+- **삽화 1.x 호환 어댑터 (`core/illustration-presets.ts` v1 프리셋, `server/illustration/illustration-settings.ts` 생성기별 `promptModel`·`codex.promptModel` 누락 분기, `server/story/outfit-state.ts` 구 슬러그·이름·별칭 키 폴백)**:
+  - `preset.generator`가 없는 v1 삽화 프리셋 파일, 구 `outfits[].parts`·`state.illustrationContinuity`·복장 비ID 키 폴백은 `1.x` 기존 데이터·백업 호환을 위해서만 유지해요.
+- **구형 채팅 복사 영수증 오류 분기 (`server/chat/chat-fork.ts`의 `CHAT_COPY_RECEIPT_UNVERIFIED`) 및 내장 번역 프리셋 일회성 업그레이드 (`server/library/builtin-preset-upgrade.ts`)**:
+  - `forkCommand`가 없던 구형 복사 영수증 방어 분기와 미수정 Hermēneía v1.3/v2.0 자동 승격 코드는 `1.x` 호환을 위해서만 유지해요.
 
 ## 사전 1.0(`0.x`) 호환성 참고
 

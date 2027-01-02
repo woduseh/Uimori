@@ -16,7 +16,6 @@ import { agentPermissionRoutes } from './helper/agent-permissions.js';
 import { agentRuntimeRoutes } from './providers/agent-runtime-routes.js';
 import { asAppError, errorWire } from './app-errors.js';
 import { APP_VERSION } from './app-version.js';
-import { autoTranslationDefaultRoutes } from './execution/auto-translation-defaults.js';
 import { BackupService, backupRoutes } from './db/backup-service.js';
 import { pruneOrphanBackupTempFiles } from './db/database-backup.js';
 import { chatEventResume, createChatEventStreams } from './chat/chat-event-stream.js';
@@ -627,7 +626,6 @@ export async function createApp(options: AppOptions): Promise<App> {
   risuPresetImportRoutes(app, store);
   risuExportRoutes(app, store);
   agentPermissionRoutes(app, store, Boolean(mcp));
-  autoTranslationDefaultRoutes(app, store);
   chatGenerationDefaultRoutes(app, store);
   generationPolicyRoutes(app, store, publishAll);
   userPreferenceRoutes(app, store);

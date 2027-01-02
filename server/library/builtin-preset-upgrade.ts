@@ -39,6 +39,7 @@ function isStockCandidate(preset: PromptPreset, includeLegacy: boolean): boolean
 }
 
 /**
+ * @deprecated 1.x one-time upgrade adapter for unmodified stock Hermēneía v1.3.0 / v2.0.0 presets (v2.0 removal).
  * Upgrades unmodified stock Hermēneía saved prompt presets once to v2.1.0 on startup,
  * recording a standard `resource_undo_entries` undo snapshot so the upgrade remains reversible
  * in Studio while leaving any user-edited preset completely untouched.

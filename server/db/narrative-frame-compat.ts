@@ -1,10 +1,14 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { mergeTurnDirections } from '../../core/narrative-ledger.js';
 
+/** @deprecated 1.x migration marker for `chat_turn_frame.defaults_json.sceneOverrides` (v2.0 removal). */
 export const SCENE_OVERRIDES_MIGRATION_MARKER = 'migration:scene-overrides-to-context:v1';
 
-// Never fall back to the full manuscript when a backup asks us to show
-// only a replacement text. Current frames can still omit that scene.
+/**
+ * @deprecated 1.x compatibility helper for legacy `sceneOverrides` (scheduled for v2.0 removal).
+ * Never fall back to the full manuscript when a backup asks us to show
+ * only a replacement text. Current frames can still omit that scene.
+ */
 export function normalizeStoredSceneOverride(rule: unknown): unknown {
   return rule && typeof rule === 'object' && 'kind' in rule && rule.kind === 'restricted'
     ? { kind: 'omitted' }
@@ -42,9 +46,11 @@ function disableMigratedScenesInContext(
   }
 }
 
-// Losslessly migrate legacy chat_turn_frame.defaults_json.sceneOverrides (including
-// legacy `restricted`) into scene_context.scene_enabled = 0 while preserving existing
-// request_enabled/request_text fields, then clear sceneOverrides from defaults_json.
+/**
+ * @deprecated 1.x startup migration for `chat_turn_frame.defaults_json.sceneOverrides` (v2.0 removal).
+ * Losslessly migrates legacy `sceneOverrides` (including `restricted`) into `scene_context.scene_enabled = 0`
+ * while preserving existing `request_enabled`/`request_text` fields, then clears `sceneOverrides`.
+ */
 export function migrateSceneOverridesToContext(db: DatabaseSync): void {
   const rows = db
     .prepare(
@@ -73,6 +79,7 @@ export function migrateSceneOverridesToContext(db: DatabaseSync): void {
   }
 }
 
+/** @deprecated 1.x startup migration for legacy `sceneOverrides` (v2.0 removal). */
 export function migrateSceneOverridesToContextOnce(db: DatabaseSync): void {
   const done = db
     .prepare('SELECT 1 FROM app_metadata WHERE key=?')

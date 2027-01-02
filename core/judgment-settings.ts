@@ -20,6 +20,7 @@ export type JudgmentRuntimeSettings = {
 };
 
 export type JudgmentSelection =
+  /** @deprecated Legacy dedicated TypeSafe AI selection without connectionId (auto-migrated on startup; v2.0 removal). */
   | { provider: 'typesafe' }
   | {
       provider: ExternalJudgmentProvider;
@@ -37,6 +38,7 @@ export type JudgmentPriceTarget = {
 export type JudgmentPriceEntry = JudgmentPriceTarget & { pricing: JudgmentPricing };
 export const MAX_JUDGMENT_PRICES = 64;
 
+/** @deprecated Legacy `'typesafe'` fallback selection retained for 1.x compatibility (v2.0 removal). */
 export const DEFAULT_JUDGMENT_SELECTION: Readonly<
   Extract<JudgmentSelection, { provider: 'typesafe' }>
 > = { provider: 'typesafe' };

@@ -52,6 +52,7 @@ export function forkChat(
         ? (JSON.parse(String(row.result)) as { chatId: string; forkCommand?: string })
         : undefined;
       if (saved) {
+        /** @deprecated 1.x compat for pre-forkCommand copy receipts (scheduled for v2.0 removal). */
         if (!saved.forkCommand || typeof saved.chatId !== 'string' || !saved.chatId.trim())
           throw new AppError(409, 'CHAT_COPY_RECEIPT_UNVERIFIED');
         if (saved.forkCommand !== command)

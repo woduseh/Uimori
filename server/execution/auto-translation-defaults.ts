@@ -1,14 +1,7 @@
-import type { FastifyInstance } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
-import { translationEndpoints } from '#contracts';
-import {
-  type AutoTranslationDefaults,
-  type SaveAutoTranslationDefaults,
-  translationOperations,
-} from '#contracts/operations';
+import type { AutoTranslationDefaults, SaveAutoTranslationDefaults } from '#contracts/operations';
 import type { Store } from '../store.js';
 import { assertRevision } from '../app-errors.js';
-import { registerEndpoint } from '../endpoint.js';
 import { assertModelSelection } from '../providers/provider-selection.js';
 
 const KEY = 'auto-translation-defaults';
@@ -25,14 +18,6 @@ export function autoTranslationDefaults(db: DatabaseSync): AutoTranslationDefaul
   };
 }
 
-export function autoTranslationDefaultRoutes(app: FastifyInstance, store: Store) {
-  registerEndpoint(
-    app,
-    translationEndpoints.readAutoTranslationDefaults,
-    translationOperations.readAutoTranslationDefaults,
-    () => autoTranslationDefaults(store.db)
-  );
-}
 export function saveAutoTranslationDefaults(
   store: Store,
   input: SaveAutoTranslationDefaults

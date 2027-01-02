@@ -36,7 +36,10 @@ function fromModeDefaults(raw: unknown, previous?: NativeWorkPolicy): NativeWork
 
 const groups = ['authorship', 'perspective', 'form', 'context'] as const;
 
-/** Shared by stored data, portable archives and authoring inputs, never by generation. */
+/**
+ * @deprecated 1.x compatibility adapter for legacy `/work/defaultPolicy` and `/work/policyInheritance` (v2.0 removal).
+ * Shared by stored data, portable archives and authoring inputs, never by generation.
+ */
 export function normalizeLegacyWorkPolicy(value: unknown, previous?: NativeWorkPolicy): unknown {
   if (
     !value ||
@@ -73,6 +76,7 @@ export function normalizeLegacyWorkPolicy(value: unknown, previous?: NativeWorkP
   return Object.keys(policy).length ? { ...work, policy } : work;
 }
 
+/** @deprecated 1.x archive import warning for legacy `defaultPolicy`/`policyInheritance` (v2.0 removal). */
 export function legacyWorkPolicyWarning(work: unknown): string | undefined {
   if (!work || typeof work !== 'object' || Object.hasOwn(work, 'policy')) return;
   if (Object.hasOwn(work, 'defaultPolicy') || Object.hasOwn(work, 'policyInheritance')) {

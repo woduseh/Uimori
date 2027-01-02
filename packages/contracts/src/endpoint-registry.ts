@@ -16,7 +16,6 @@ import { resourceEditorEndpoints } from './domains/resource-editors/endpoints.js
 import { selfHostEndpoints } from './domains/self-host/endpoints.js';
 import { storyEndpoints } from './domains/story/endpoints.js';
 import { transferEndpoints } from './domains/transfer/endpoints.js';
-import { translationEndpoints } from './domains/translation/endpoints.js';
 
 export const allEndpoints = {
   risuPreset: risuPresetEndpoints,
@@ -37,5 +36,4 @@ export const allEndpoints = {
   'self-host': selfHostEndpoints,
   story: storyEndpoints,
   transfer: transferEndpoints,
-  translation: translationEndpoints,
 };

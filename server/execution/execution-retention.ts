@@ -10,6 +10,7 @@ import { settleSnapshot } from './execution-snapshot.js';
 
 export const ENDED_EXECUTION_RETENTION_DAYS = 7;
 export const MAX_ENDED_ILLUSTRATION_RESEARCH_BYTES = 4 * 1024 * 1024;
+export const MAX_RETAINED_IMPORT_OPERATIONS = 500;
 
 export const NON_RETRYABLE_ILLUSTRATION_ERRORS = [
   'ILLUSTRATION_GENERATOR_UNCONFIGURED',
@@ -518,10 +519,67 @@ export function pruneExpiredExecutionInputs(
   db.prepare(
     "DELETE FROM provider_connection_tests WHERE status != 'running' AND sent_at IS NOT NULL AND sent_at <= ?"
   ).run(cutoffIso);
+  pruneImportOperations(db, cutoffIso);
   pruneUnreferencedIllustrationResearch(db, {
     ...(options.maxEndedIllustrationResearchBytes !== undefined
       ? { maxEndedBytes: options.maxEndedIllustrationResearchBytes }
       : {}),
   });
   return { runs, jobs, illustrations, attempts };
+}
+
+/**
+ * Bounds `import_operations` growth without a schema bump:
+ * 1. Removes stale `retry:*` receipts whose run no longer exists or finished before `cutoffIso`.
+ * 2. Caps total remaining rows to the newest `maxRows` by SQLite `rowid DESC`, while never
+ *    evicting a `retry:*` receipt belonging to an active (`queued` / `running`) run.
+ */
+export function pruneImportOperations(
+  db: DatabaseSync,
+  cutoffIso: string,
+  maxRows = MAX_RETAINED_IMPORT_OPERATIONS
+): number {
+  const staleRetries = Number(
+    db
+      .prepare(
+        `DELETE FROM import_operations
+         WHERE key LIKE 'retry:%'
+           AND (
+             NOT json_valid(result)
+             OR json_type(result, '$.runId') != 'text'
+             OR NOT EXISTS (
+               SELECT 1 FROM runs r WHERE r.id = json_extract(import_operations.result, '$.runId')
+             )
+             OR EXISTS (
+               SELECT 1 FROM runs r
+               WHERE r.id = json_extract(import_operations.result, '$.runId')
+                 AND r.status NOT IN ('queued', 'running')
+                 AND r.updated_at <= ?
+             )
+           )`
+      )
+      .run(cutoffIso).changes
+  );
+  const keepCount = Math.max(0, Math.floor(maxRows));
+  const capped = Number(
+    db
+      .prepare(
+        `DELETE FROM import_operations
+         WHERE rowid NOT IN (
+           SELECT rowid FROM import_operations ORDER BY rowid DESC LIMIT ?
+         )
+         AND NOT (
+           key LIKE 'retry:%'
+           AND json_valid(result)
+           AND json_type(result, '$.runId') = 'text'
+           AND EXISTS (
+             SELECT 1 FROM runs r
+             WHERE r.id = json_extract(import_operations.result, '$.runId')
+               AND r.status IN ('queued', 'running')
+           )
+         )`
+      )
+      .run(keepCount).changes
+  );
+  return staleRetries + capped;
 }
