@@ -164,14 +164,19 @@ export function ChatOptionSettings(props: Props) {
     const input = current.current;
     if (!saved || !input.base) return;
     const kept = reviewOptionDraft(input.base, input.draft, saved);
+    const matchedSaved =
+      Object.keys(kept).length === 0 &&
+      sameValues(optionDraftValues(input.base, input.draft), saved.fixedValues);
     setBase(saved);
     setLatest(saved);
     setDraft(kept);
     setConflict(false);
     setMessage(
-      Object.keys(kept).length < Object.keys(input.draft).length
-        ? '최신 프롬프트에서 사용할 수 있는 옵션만 남겼어요. 값을 확인해 주세요.'
-        : '최신 옵션을 불러왔어요. 값을 확인하고 다시 저장해 주세요.'
+      matchedSaved
+        ? '이미 같은 옵션으로 저장되어 있어요.'
+        : Object.keys(kept).length < Object.keys(input.draft).length
+          ? '최신 프롬프트에서 사용할 수 있는 옵션만 남겼어요. 값을 확인해 주세요.'
+          : '최신 옵션을 불러왔어요. 값을 확인하고 다시 저장해 주세요.'
     );
   }
   async function execute(operation: Operation) {
@@ -188,10 +193,31 @@ export function ChatOptionSettings(props: Props) {
           return reviewChanges();
         }
         queryClient.setQueryData(queryKeys.chatOptions(props.chatId), accepted);
-        setBase(accepted);
-        setLatest(accepted);
-        if (operation.kind !== 'cancel') setDraft({});
-        setConflict(false);
+        if (operation.kind === 'cancel') {
+          const prev = current.current.base;
+          const sameFixedBase =
+            !!prev &&
+            prev.workspaceRevision === accepted.workspaceRevision &&
+            prev.binding.owner === accepted.binding.owner &&
+            prev.binding.definitionHash === accepted.binding.definitionHash &&
+            sameValues(prev.fixedValues, accepted.fixedValues) &&
+            accepted.revision === prev.revision + 1;
+          if (!current.current.dirty || sameFixedBase) {
+            setBase(accepted);
+            setConflict(false);
+          } else if (prev) {
+            // Preserve the draft's base revision when fixed options changed concurrently
+            // so a subsequent save still triggers conflict review instead of overwriting.
+            setBase({ ...prev, pending: accepted.pending });
+            setConflict(true);
+          }
+          setLatest(accepted);
+        } else {
+          setBase(accepted);
+          setLatest(accepted);
+          setDraft({});
+          setConflict(false);
+        }
         setCompletion(
           {
             fixed: '이 채팅의 고정 옵션을 저장했어요.',

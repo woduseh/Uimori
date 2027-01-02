@@ -12,6 +12,10 @@ import {
 } from '../server/chat/chat-options.js';
 import { chatVariableRoutes } from '../server/chat/chat-variable-routes.js';
 import { ChatGenerationSettings } from '../web/features/settings/ChatGenerationSettings.js';
+import { reviewOptionDraft } from '../web/features/story/chat-option-draft.js';
+import { JobActions } from '../web/features/reader/SceneJobWidgets.js';
+import type { ChatOptionState } from '../core/chat-options.js';
+import type { Job } from '../core/types.js';
 import { queryKeys } from '../web/lib/query-client.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
@@ -183,4 +187,65 @@ test('aux controls appear for work scripts and explicit chat overrides, includin
   expect(render(true)).toContain(label);
   expect(render(false, false)).toContain(label);
   expect(render(false, true)).toContain(label);
+});
+
+test('reviewOptionDraft drops edits already matching the latest saved fixed values', () => {
+  const control = {
+    id: 'tone',
+    label: '톤',
+    type: 'select' as const,
+    default: 'calm',
+    options: [
+      { value: 'calm', label: '차분함' },
+      { value: 'vivid', label: '생생함' },
+    ],
+  };
+  const makeState = (revision: number, fixedValues: Record<string, string>): ChatOptionState => ({
+    chatId: 'chat-1',
+    revision,
+    workspaceRevision: 1,
+    binding: { owner: 'preset:1', definitionHash: 'hash-1' },
+    program: {
+      kind: 'native-semantic',
+      controls: [control],
+    } as unknown as ChatOptionState['program'],
+    controls: [control],
+    globalValues: { tone: 'calm' },
+    fixedValues,
+    pending: [],
+    conflicts: [],
+  });
+  const base = makeState(1, {});
+  const savedSame = makeState(2, { tone: 'vivid' });
+  expect(reviewOptionDraft(base, { tone: { value: 'vivid' } }, savedSame)).toEqual({});
+  const savedDifferent = makeState(2, { tone: 'calm' });
+  expect(reviewOptionDraft(base, { tone: { value: 'vivid' } }, savedDifferent)).toEqual({
+    tone: { value: 'vivid' },
+  });
+});
+
+test('JobActions disables retry controls while translation task list is placeholder data', () => {
+  const failedJob: Job = {
+    id: 'job-1',
+    chatId: 'chat-1',
+    sourceRevision: 'src-1',
+    sourceHash: 'hash-1',
+    kind: 'translation',
+    status: 'failed',
+    attempt: 1,
+    result: null,
+    error: 'PROVIDER_ERROR',
+    createdAt: '2027-01-02T00:00:00.000Z',
+    updatedAt: '2027-01-02T00:00:00.000Z',
+  };
+  const html = renderToStaticMarkup(
+    createElement(JobActions, {
+      job: failedJob,
+      refresh: async () => {},
+      onError: () => {},
+      disabled: true,
+    })
+  );
+  expect(html).toContain('현재 설정으로 번역 다시 시도');
+  expect(html).toMatch(/disabled=""[^>]*>현재 설정으로 번역 다시 시도/);
 });

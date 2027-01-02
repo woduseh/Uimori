@@ -53,6 +53,7 @@ export function TranslationTaskDetails({
   sceneLabel,
   onOpenSettings,
   focused = false,
+  actionsDisabled = false,
 }: {
   job: ChatJob;
   revision: number;
@@ -61,6 +62,7 @@ export function TranslationTaskDetails({
   sceneLabel?: string | null;
   onOpenSettings?: (target: ActivitySettingsTarget) => void;
   focused?: boolean;
+  actionsDisabled?: boolean;
 }) {
   const completed = job.status === 'completed' && !job.error;
   const details = (
@@ -84,7 +86,13 @@ export function TranslationTaskDetails({
           : null;
         return (
           <>
-            <JobCard job={full} refresh={refresh} onError={onError} hideText />
+            <JobCard
+              job={full}
+              refresh={refresh}
+              onError={onError}
+              hideText
+              actionsDisabled={actionsDisabled}
+            />
             {diagnostic && (
               <div className="task-detail-diagnostic-actions">
                 {diagnostic.settingsTarget && onOpenSettings && (
@@ -208,6 +216,7 @@ export function RunTaskDetails({
   finishedAt,
   onOpenSettings,
   forceShowTranslation = false,
+  translationActionsDisabled = false,
 }: {
   run: ReaderRun;
   translation?: ChatJob;
@@ -225,6 +234,7 @@ export function RunTaskDetails({
   finishedAt?: string | null;
   onOpenSettings?: (target: ActivitySettingsTarget) => void;
   forceShowTranslation?: boolean;
+  translationActionsDisabled?: boolean;
 }) {
   const authored = !!run.opening;
   const runPath = `/runs/${run.id}`;
@@ -340,6 +350,7 @@ export function RunTaskDetails({
           sceneLabel={sceneLabel}
           onOpenSettings={onOpenSettings}
           focused={forceShowTranslation}
+          actionsDisabled={translationActionsDisabled}
         />
       )}
       {run.sourceRevision && hasIllustrations && (

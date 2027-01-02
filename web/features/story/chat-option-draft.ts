@@ -35,7 +35,7 @@ export function reviewOptionDraft(
       continue;
     retained[id] = { value: values[id]! };
   }
-  return retained;
+  return editOptionDraft(saved, optionDraftValues(saved, retained));
 }
 
 export function optionDraftValues(base: ChatOptionState, draft: OptionDraft): OptionValues {

@@ -38,9 +38,10 @@ function scanReferences(value: unknown, visit: ReferenceVisitor): void {
     visit.id(value);
     if (/^[a-f0-9]{64}$/u.test(value)) visit.hash(value);
     for (const match of value.matchAll(media)) {
-      if (match[1] === 'package-image-blobs' || match[1] === 'package-media-blobs')
-        visit.hash(match[2]);
-      else if (match[1] === 'assets') visit.id(match[2]);
+      if (match[1] === 'package-image-blobs' || match[1] === 'package-media-blobs') {
+        const hash = /^[a-f0-9]{64}(?![a-f0-9])/u.exec(match[2])?.[0];
+        visit.hash(hash ?? match[2]);
+      } else if (match[1] === 'assets') visit.id(match[2]);
       else visit.illustration(match[2]);
     }
   } else if (value && typeof value === 'object') {

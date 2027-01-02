@@ -83,17 +83,19 @@ export function JobActions({
   refresh,
   onError,
   compact: _compact = false,
+  disabled = false,
 }: {
   job: Job;
   refresh: () => Promise<void>;
   onError: (error: string | null) => void;
   compact?: boolean;
+  disabled?: boolean;
 }) {
   const action = useAction({
     fallbackError: '요청을 완료하지 못했어요.',
     onError: (message) => onError(`${jobTitle(job)}: ${message}`),
   });
-  const pending = action.busy;
+  const pending = action.busy || disabled;
   const error = action.error;
   const perform = (operation: keyof typeof jobActionEndpoints) =>
     action.run(async () => {
@@ -202,11 +204,13 @@ export function JobCard({
   refresh,
   onError,
   hideText = false,
+  actionsDisabled = false,
 }: {
   job: Job;
   refresh: () => Promise<void>;
   onError: (error: string | null) => void;
   hideText?: boolean;
+  actionsDisabled?: boolean;
 }) {
   const title = jobTitle(job);
   const [showPayload, setShowPayload] = useState(false);
@@ -230,7 +234,7 @@ export function JobCard({
         </p>
       )}
       {job.rejection && <ProviderRejectionNotice rejection={job.rejection} />}
-      <JobActions job={job} refresh={refresh} onError={onError} />
+      <JobActions job={job} refresh={refresh} onError={onError} disabled={actionsDisabled} />
       <details className="inspector" onToggle={(event) => setShowPayload(event.currentTarget.open)}>
         <summary>{'보조 작업의 실제 입력과 도구'}</summary>
         {showPayload && <TranslationRecord job={job} onError={onError} />}
