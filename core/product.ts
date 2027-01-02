@@ -312,23 +312,42 @@ export type ProfileSnapshot = ChatProfile & {
   promptPresets?: Partial<Record<PromptRole, PromptPreset>>;
 };
 export function profileAuxiliaryModel(
-  profile?: Pick<ProfileSnapshot, 'auxiliaryModel' | 'scriptModel' | 'contextModel'>
+  profile?: Pick<
+    ProfileSnapshot,
+    'auxiliaryModel' | 'auxiliaryModelUnavailable' | 'scriptModel' | 'contextModel'
+  >,
+  legacyRole: 'script' | 'context' = 'script'
 ): ModelSnapshot | undefined {
-  return profile?.auxiliaryModel ?? profile?.scriptModel ?? profile?.contextModel;
+  if (!profile) return undefined;
+  if (profile.auxiliaryModel !== undefined || profile.auxiliaryModelUnavailable) {
+    return profile.auxiliaryModel;
+  }
+  if (legacyRole === 'context') return profile.contextModel;
+  return profile.scriptModel ?? profile.contextModel;
 }
 export function profileAuxiliaryModelUnavailable(
   profile?: Pick<
     ProfileSnapshot,
-    'auxiliaryModelUnavailable' | 'scriptModelUnavailable' | 'contextModelUnavailable'
-  >
+    | 'auxiliaryModel'
+    | 'auxiliaryModelUnavailable'
+    | 'scriptModel'
+    | 'scriptModelUnavailable'
+    | 'contextModel'
+    | 'contextModelUnavailable'
+  >,
+  legacyRole: 'script' | 'context' = 'script'
 ): boolean {
-  return Boolean(
-    profile?.auxiliaryModelUnavailable ??
-      profile?.scriptModelUnavailable ??
-      profile?.contextModelUnavailable
-  );
+  if (!profile) return false;
+  if (profile.auxiliaryModel !== undefined || profile.auxiliaryModelUnavailable) {
+    return Boolean(profile.auxiliaryModelUnavailable);
+  }
+  if (legacyRole === 'context') return Boolean(profile.contextModelUnavailable);
+  if (profile.scriptModelUnavailable) return true;
+  if (profile.scriptModel) return false;
+  return Boolean(profile.contextModelUnavailable);
 }
 export type Asset = {
+  hidden?: true;
   packageOwner?: {
     id: string;
     revision: number;

@@ -238,7 +238,7 @@ export function useStorySettings(session: StorySession, promptWorkspace: PromptW
   return {
     bot: packageContent('bot'),
     persona: packageContent('persona'),
-    profileAsset: detail?.assets?.find((asset) => asset.allowedUse !== 'inline'),
+    profileAsset: detail?.assets?.find((asset) => !asset.hidden && asset.allowedUse !== 'inline'),
     currentPrompt,
     attachmentsReady,
     quickBusy,

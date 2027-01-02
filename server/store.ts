@@ -166,8 +166,8 @@ export class Store {
       this.attempts = new AttemptStore(this);
       initializeDatabaseSchema(this.db, undefined, this.path);
       migrateSceneOverridesToContextOnce(this.db);
-      initializePromptWorkspaceReferences(this);
       migrateLegacyAuxiliaryModelsOnce(this);
+      initializePromptWorkspaceReferences(this);
       migrateLegacyJevProvider(this);
       upgradeUnmodifiedBuiltinHermeneiaPresets(this);
       initializeActivityFeed(this);

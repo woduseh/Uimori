@@ -530,10 +530,40 @@ export function pruneExpiredExecutionInputs(
 
 /**
  * Bounds `import_operations` growth without a schema bump:
- * 1. Removes stale `retry:*` receipts whose run no longer exists or finished before `cutoffIso`.
- * 2. Caps total remaining rows to the newest `maxRows` by SQLite `rowid DESC`, while never
- *    evicting a `retry:*` receipt belonging to an active (`queued` / `running`) run.
+ * 1. Removes `retry:*` receipts whose retried run no longer exists, or whose retried run ended
+ *    before `cutoffIso` AND whose original run (`retry:<originalRunId>:<key>` / `command.retryOf`)
+ *    no longer exists (so replaying the same retry key can never trigger a duplicate paid run).
+ * 2. Caps non-protected rows to the newest `maxRows` by SQLite `rowid DESC`, while never evicting
+ *    live `retry:*` receipts whose retried run is active or whose original run still exists.
  */
+const LIVE_RETRY_RECEIPT_SQL = `(
+  key LIKE 'retry:%'
+  AND json_valid(result)
+  AND json_type(result, '$.runId') = 'text'
+  AND EXISTS (
+    SELECT 1 FROM runs r
+    WHERE r.id = json_extract(import_operations.result, '$.runId')
+      AND (
+        r.status IN ('queued', 'running')
+        OR EXISTS (
+          SELECT 1 FROM runs orig
+          WHERE orig.id = COALESCE(
+            CASE
+              WHEN instr(substr(import_operations.key, 7), ':') > 1
+              THEN substr(import_operations.key, 7, instr(substr(import_operations.key, 7), ':') - 1)
+              ELSE NULL
+            END,
+            CASE
+              WHEN json_valid(r.command) AND json_type(r.command, '$.retryOf') = 'text'
+              THEN json_extract(r.command, '$.retryOf')
+              ELSE NULL
+            END
+          )
+        )
+      )
+  )
+)`;
+
 export function pruneImportOperations(
   db: DatabaseSync,
   cutoffIso: string,
@@ -544,6 +574,7 @@ export function pruneImportOperations(
       .prepare(
         `DELETE FROM import_operations
          WHERE key LIKE 'retry:%'
+           AND NOT ${LIVE_RETRY_RECEIPT_SQL}
            AND (
              NOT json_valid(result)
              OR json_type(result, '$.runId') != 'text'
@@ -565,19 +596,12 @@ export function pruneImportOperations(
     db
       .prepare(
         `DELETE FROM import_operations
-         WHERE rowid NOT IN (
-           SELECT rowid FROM import_operations ORDER BY rowid DESC LIMIT ?
-         )
-         AND NOT (
-           key LIKE 'retry:%'
-           AND json_valid(result)
-           AND json_type(result, '$.runId') = 'text'
-           AND EXISTS (
-             SELECT 1 FROM runs r
-             WHERE r.id = json_extract(import_operations.result, '$.runId')
-               AND r.status IN ('queued', 'running')
-           )
-         )`
+         WHERE NOT ${LIVE_RETRY_RECEIPT_SQL}
+           AND rowid NOT IN (
+             SELECT rowid FROM import_operations
+             WHERE NOT ${LIVE_RETRY_RECEIPT_SQL}
+             ORDER BY rowid DESC LIMIT ?
+           )`
       )
       .run(keepCount).changes
   );

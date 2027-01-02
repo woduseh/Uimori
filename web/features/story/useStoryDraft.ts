@@ -14,11 +14,7 @@ import {
   scheduleRequestTextWrite,
   writeDraftImages,
 } from './request-image-draft.js';
-import {
-  readOptionalStorage,
-  removeOptionalStorage,
-  writeOptionalStorage,
-} from '../../lib/optional-storage.js';
+import { removeOptionalStorage, writeOptionalStorage } from '../../lib/optional-storage.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { revealTextareaCaret } from '../../ui/textarea-position.js';
 import { readDraftCursor, writeViewCache } from './story-storage.js';
@@ -76,7 +72,8 @@ export function useStoryDraft({
     setDraftImages(images);
     decoding.current = null;
     setImagesDecoding(false);
-    setLoreResetDraft(readOptionalStorage('session', storageKeys.loreReset(draftKey)) === 'true');
+    removeOptionalStorage('session', storageKeys.loreReset(draftKey));
+    setLoreResetDraft(false);
     return () => {
       flushPendingRequestTextWrites(draftKey);
     };

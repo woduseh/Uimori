@@ -559,15 +559,53 @@ export function applyHelperSettingsUpdate(
         `updates must be a non-empty array of at most ${SETTINGS_UPDATE_BATCH_MAX} { setting, expectedRevision, value } objects.`
       );
     const groups = new Map<string, { expected: number | undefined; current: number }>();
-    const updates: unknown[] = [];
-    for (const raw of args.updates) {
+    const parsedItems = args.updates.map((raw) => {
       const item = record(raw);
       fields(item, ['setting', 'expectedRevision', 'value']);
-      const setting = text(item.setting, 'setting', 100);
+      return {
+        item,
+        setting: text(item.setting, 'setting', 100),
+      };
+    });
+    // Coalesce multiple auxiliary-model aliases in one batch with unified priority
+    // (`auxiliaryModel` > `scriptModel` > `contextModel` > `titleModel`) so a trailing
+    // legacy `titleModel: null` never wipes an earlier `contextModel` / `scriptModel`.
+    const auxPriority = [
+      'global.auxiliaryModel',
+      'global.scriptModel',
+      'global.contextModel',
+      'global.titleModel',
+    ] as const;
+    const auxItems = parsedItems.filter((entry) =>
+      (auxPriority as readonly string[]).includes(entry.setting)
+    );
+    let resolvedBatchAuxValue: unknown = undefined;
+    if (auxItems.length > 1) {
+      const explicitAux = auxItems.findLast((entry) => entry.setting === 'global.auxiliaryModel');
+      if (explicitAux) {
+        resolvedBatchAuxValue = explicitAux.item.value;
+      } else {
+        let chosen: unknown = null;
+        for (const key of auxPriority.slice(1)) {
+          const match = auxItems.findLast((entry) => entry.setting === key);
+          if (match && match.item.value !== null) {
+            chosen = match.item.value;
+            break;
+          }
+        }
+        resolvedBatchAuxValue = chosen;
+      }
+    }
+    const updates: unknown[] = [];
+    for (const { item, setting } of parsedItems) {
+      const effectiveItem =
+        resolvedBatchAuxValue !== undefined && (auxPriority as readonly string[]).includes(setting)
+          ? { ...item, value: resolvedBatchAuxValue }
+          : item;
       const expected =
-        item.expectedRevision === undefined
+        effectiveItem.expectedRevision === undefined
           ? undefined
-          : number(item.expectedRevision, 'settings revision', 0);
+          : number(effectiveItem.expectedRevision, 'settings revision', 0);
       const group = settingGroup(setting);
       const chained = groups.get(group);
       if (
@@ -584,7 +622,7 @@ export function applyHelperSettingsUpdate(
       const updated = updateSettingWithTarget(
         store,
         {
-          ...item,
+          ...effectiveItem,
           setting,
           ...(chained?.expected !== undefined
             ? { expectedRevision: chained.current }

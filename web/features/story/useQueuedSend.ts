@@ -165,7 +165,6 @@ export function useQueuedSend({
           text: queue.originalSuggestion,
         };
       editDraft(merged);
-      if (queue.loreContextReset) editLoreContextReset(true);
       flushPendingRequestTextWrites(currentDraftKey.current);
       setQueueNotice(notice ? { chatId, text: notice } : null);
       const session = readOptionalStorage('session', queuedRequestKey(chatId));

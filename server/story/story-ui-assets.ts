@@ -3,6 +3,8 @@ import { selectActiveCast } from '../../core/cast-selection.js';
 import { botAssetsEnabled } from '../../core/chat-settings.js';
 import {
   isLegacyRisuContent,
+  isNativeModuleContent,
+  isNativePersonaContent,
   isNativeWorkContent,
   type NativeWorkContent,
 } from '../../core/content-model.js';
@@ -86,10 +88,10 @@ export function resolveChatNativeWorkState(
   }
   let hasLegacyRisuAttachment = false;
   let hasLoreDocuments = Boolean(nativeWork?.work.documents?.length);
-  if (nativeWork && resolvedProfile.packageAttachments?.length) {
+  if (nativeWork) {
     const extraRoots = [
       ...(nativeWork.work.modules ?? []).map((mod) => ({ ...mod, role: 'module' as const })),
-      ...resolvedProfile.packageAttachments.filter(
+      ...(resolvedProfile.packageAttachments ?? []).filter(
         (attachment) => !(attachment.role === 'bot' && attachment.id === nativeWork.id)
       ),
     ];
@@ -106,7 +108,11 @@ export function resolveChatNativeWorkState(
             const content = store.product.stored('content', attachment.id);
             if (isLegacyRisuContent(content)) {
               hasLegacyRisuAttachment = true;
-              break;
+              if (content.package?.lore?.length) hasLoreDocuments = true;
+            } else if (isNativeModuleContent(content) && content.module.documents?.length) {
+              hasLoreDocuments = true;
+            } else if (isNativePersonaContent(content) && content.persona.documents?.length) {
+              hasLoreDocuments = true;
             }
           } catch {}
         }

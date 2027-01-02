@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { DEFAULT_LORE_CONTEXT } from '../core/lore-context.js';
 import { loreSelectionKey } from '../core/lore-selection.js';
 import { createEmptyNativeCreativeProgram } from '../core/native-creative-program.js';
+import { createEmptyNativeModule } from '../core/native-module.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { sha256Hex } from '../core/sha256.js';
 import type { ContextPlan } from '../core/context-plan.js';
@@ -19,6 +20,7 @@ import {
   extractInheritedCompaction,
   retainCompletedLore,
 } from '../server/story/lore-retention-state.js';
+import { resolveChatNativeWorkState } from '../server/story/story-ui-assets.js';
 import { nativeContent } from './fixtures/native-content.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
 import { completedSource, createTestStore } from './fixtures/story.js';
@@ -378,5 +380,89 @@ describe('lore context streamlining and Semantic IR cache hygiene', () => {
         true
       )
     ).toBeUndefined();
+  });
+
+  test('resolveChatNativeWorkState detects lore documents and legacy Risu modules linked from work.modules even when packageAttachments is empty', () => {
+    const store = createTestStore();
+    const emptyWork = store.product.content({
+      kind: 'bot',
+      format: 'native-work-v1',
+      title: '순수 네이티브',
+      description: '',
+      work: createEmptyNativeWork(),
+    });
+    const emptyChat = store.createChat('순수 채팅', { botId: emptyWork.id });
+    const emptyState = resolveChatNativeWorkState(store, emptyChat.id);
+    expect(emptyState.isNativeWorkOnly).toBe(true);
+    expect(emptyState.hasLoreDocuments).toBe(false);
+
+    const nativeModule = store.product.content({
+      kind: 'module',
+      format: 'native-module-v1',
+      title: '세계관 문서 모듈',
+      description: '',
+      module: {
+        ...createEmptyNativeModule(),
+        documents: [
+          {
+            id: 'world-rules',
+            title: '항구 규약',
+            mode: 'on-demand',
+            textMd: '해가 지면 등대를 켠다.',
+          },
+        ],
+      },
+    });
+    const workWithNativeModule = store.product.content({
+      kind: 'bot',
+      format: 'native-work-v1',
+      title: '모듈 연결 작품',
+      description: '',
+      work: {
+        ...createEmptyNativeWork(),
+        modules: [{ id: nativeModule.id, revision: nativeModule.revision }],
+      },
+    });
+    const moduleChat = store.createChat('모듈 채팅', { botId: workWithNativeModule.id });
+    const moduleProfile = { ...store.profiles.get(moduleChat.id), packageAttachments: [] };
+    const moduleState = resolveChatNativeWorkState(store, moduleChat.id, moduleChat, moduleProfile);
+    expect(moduleState.isNativeWorkOnly).toBe(true);
+    expect(moduleState.hasLoreDocuments).toBe(true);
+
+    const risuModulePkg = nativeContent(
+      {
+        name: '레거시 Risu 모듈',
+        character_book: {
+          entries: [{ content: '안개가 낀 밤에만 열린다.', name: '옛 규약' }],
+        },
+      },
+      {},
+      'module'
+    );
+    const risuModule = store.product.content({
+      kind: 'module',
+      title: '레거시 Risu 모듈',
+      description: '',
+      text: '',
+      loading: 'pinned',
+      relatedIds: [],
+      package: risuModulePkg,
+    });
+    const workWithRisuModule = store.product.content({
+      kind: 'bot',
+      format: 'native-work-v1',
+      title: 'Risu 모듈 연결 작품',
+      description: '',
+      work: {
+        ...createEmptyNativeWork(),
+        modules: [{ id: risuModule.id, revision: risuModule.revision }],
+      },
+    });
+    const risuChat = store.createChat('하이브리드 채팅', { botId: workWithRisuModule.id });
+    const risuProfile = { ...store.profiles.get(risuChat.id), packageAttachments: [] };
+    const risuState = resolveChatNativeWorkState(store, risuChat.id, risuChat, risuProfile);
+    expect(risuState.hasLegacyRisuAttachment).toBe(true);
+    expect(risuState.isNativeWorkOnly).toBe(false);
+    expect(risuState.hasLoreDocuments).toBe(true);
   });
 });

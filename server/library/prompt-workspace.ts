@@ -548,8 +548,16 @@ export function migrateLegacyAuxiliaryModelsOnce(store: Store): void {
       | { body?: unknown }
       | undefined;
     if (row && typeof row.body === 'string') {
+      let saved: Record<string, unknown> | null = null;
       try {
-        const saved = JSON.parse(row.body) as Record<string, unknown>;
+        const parsed = JSON.parse(row.body) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          saved = parsed as Record<string, unknown>;
+        }
+      } catch {
+        // ignore malformed legacy JSON row
+      }
+      if (saved) {
         const hasExplicitAuxiliary =
           Object.hasOwn(saved, 'auxiliaryModel') && saved.auxiliaryModel !== undefined;
         const hasLegacy =
@@ -565,10 +573,17 @@ export function migrateLegacyAuxiliaryModelsOnce(store: Store): void {
             const genRow = store.db
               .prepare("SELECT value FROM app_metadata WHERE key='chat-generation-defaults'")
               .get() as { value?: unknown } | undefined;
-            const parsedGen =
-              genRow && typeof genRow.value === 'string'
-                ? (JSON.parse(genRow.value) as Record<string, unknown>)
-                : {};
+            let parsedGen: Record<string, unknown> = {};
+            if (genRow && typeof genRow.value === 'string') {
+              try {
+                const candidate = JSON.parse(genRow.value) as unknown;
+                if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+                  parsedGen = candidate as Record<string, unknown>;
+                }
+              } catch {
+                // ignore malformed legacy JSON row
+              }
+            }
             if (!Object.hasOwn(parsedGen, 'autoTitle')) {
               store.db
                 .prepare(
@@ -582,8 +597,6 @@ export function migrateLegacyAuxiliaryModelsOnce(store: Store): void {
             .prepare('UPDATE prompt_workspace SET body=? WHERE id=1')
             .run(JSON.stringify({ ...rest, auxiliaryModel: promoted }));
         }
-      } catch {
-        // ignore malformed legacy row
       }
     }
     store.db

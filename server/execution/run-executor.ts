@@ -265,7 +265,7 @@ export function createRunExecutor({
             }
             const target =
               wire.role === 'context'
-                ? profileAuxiliaryModel(run.snapshot.profile)
+                ? profileAuxiliaryModel(run.snapshot.profile, 'context')
                 : wire.webSearch
                   ? resolveMainWebSearchTarget(run.snapshot.profile)
                   : run.snapshot.profile?.models.main;

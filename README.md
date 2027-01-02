@@ -104,7 +104,7 @@ Use [Uifumi](https://github.com/woduseh/Uifumi) to edit RisuAI cards, modules an
 | [Library and prompts](docs/LIBRARY.md) · [Deleting items](docs/DELETION.md) | Organizing resources, folders and cover images; where deletion happens and reference protection |
 | [Story UI](docs/STORY-UI.md) · [Theme authoring](docs/THEME-AUTHORING.md) | Interactive `<story-ui>` & `<Canvas>` panels, Directing Board pinned status, custom layouts, palettes, fonts and Story UI themes |
 | [Lore context](docs/LORE-CONTEXT.md) · [Bot crafting](docs/BOT-CRAFT.md) | Pinned, model-selected and keyword lore, authoring for Uimori and Risu |
-| [Translation guides](docs/TRANSLATION-GUIDES.md) · [Input translation](docs/INPUT-TRANSLATION.md) | Resource-specific voice and terminology, translating a request before sending it |
+| [Translation guides](docs/TRANSLATION-GUIDES.md) · [Request copy](docs/INPUT-TRANSLATION.md) | Resource-specific voice and terminology, copying saved user requests |
 | [Risu import](docs/RISU-IMPORT.md) · [Risu export](docs/RISU-EXPORT.md) | Original `.charx`/CCv2 cards, modules and `.risup` prompts; CBS, Lua, regex and CSS support; exporting CHARX, RISUM and RISUP |
 | [Risu Lua API](docs/RISU-LUA-API.md) · [Risu runtime order](docs/RISU-RUNTIME-INTEROP.md) · [Risu preset fields](docs/RISU-PRESET-FIELDS.md) | The Lua trigger functions Uimori provides, when CBS, Lua, triggers and regex run, and the preset fields Uimori keeps |
 | [Reading position and bookmarks](docs/READING-STATE.md) · [Manuscript search](docs/MANUSCRIPT-SEARCH.md) | Per-device resume reading, panel reflow preservation, bookmarks, full-text search and bulk replace |
