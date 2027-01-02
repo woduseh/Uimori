@@ -4,6 +4,8 @@
 
 ## 주요 마일스톤
 
+- **`v1.11.1`** ([v1.11.1](docs/releases/v1.11.1.md))
+  - **프롬프트 캐시 히트율 개선 3종**: Anthropic Batch 본문·번역 자동 캐시 기본 TTL을 `1h`로 상향(`#837`)하고, Gemini/Vertex 오프닝 시작(`model_output` 선행) 대화에 `<story_opening/>` 정적 사용자 앵커를 보강해 턴 2부터 암묵 캐시가 즉시 적중하게 했으며(`#838`), 네이티브 작품 Zone 2 `<work_visual_guide>`에 인수분해·접두사 트리 기반 공개 에셋 압축 카탈로그를 포함해 반복 `assets.search` 도구 호출을 줄였어요(`#839`).
 - **`v1.11.0`** ([v1.11.0](docs/releases/v1.11.0.md))
   - 경량 보조 모델 3개 슬롯(`titleModel`·`contextModel`·`scriptModel`)을 단일 **보조 모델(`auxiliaryModel`)**로 통합하고 **채팅 제목 자동 생성(`newChat.autoTitle`)** 토글을 분리했으며, 미사용 기능 5종(1회 창작 옵션 예약·채팅 수동 이미지 업로드·선택 문장 AI 수정·전송 전 입력 번역·레거시 Risu 빈 봇 생성/에셋 지침 세부 제외)의 신규 UI를 `v2.0` 제거 예정으로 정리하고, Semantic IR 꼬리 캐시 최적화·로어 컨텍스트 UI 단순화·`import_operations` 보관 상한 및 `v2.0` 호환 명단을 완성했어요.
 - **`v1.10.0`** ([v1.10.0](docs/releases/v1.10.0.md))
