@@ -9,6 +9,7 @@ import {
   type InlineBotAssetEntry,
   type WriterImagePlacement,
 } from './bot-asset-placement.js';
+import { resolveWorkVisualPresentation } from './native-visual-scene.js';
 import { hasNativeWorkVisualAssets, NATIVE_VISUAL_SEARCH_TOOL_CONTRACT } from './native-visuals.js';
 import {
   ASSET_SEARCH_TOOL_NAME,
@@ -300,7 +301,19 @@ export function buildMainInput(
   const allowBotAssets = botAssetsEnabled(snapshot.settings);
   const isNativeWork = Boolean(snapshot.profile?.nativeWork || snapshot.narrative?.isNativeWork);
   const nativeHasVisualAssets = snapshot.profile?.nativeWork
-    ? hasNativeWorkVisualAssets(snapshot.profile.nativeWork.work)
+    ? (() => {
+        const nativeWork = snapshot.profile.nativeWork.work;
+        const effectiveVisualDensity = resolveWorkVisualPresentation({
+          presentation: nativeWork.presentation,
+          visuals: nativeWork.visuals,
+          workValues: snapshot.workDirection?.values,
+        }).defaultDensity;
+        if (effectiveVisualDensity === 'off') return false;
+        const archivedIds = snapshot.narrative?.archivedVisualImageIds;
+        return hasNativeWorkVisualAssets(nativeWork, {
+          ...(archivedIds?.length ? { excludedImageIds: new Set(archivedIds) } : {}),
+        });
+      })()
     : Boolean(snapshot.narrative?.isNativeWork && snapshot.narrative.inlineBotAssets.length > 0);
   if (snapshot.profile && !allowBotAssets) {
     if (snapshot.profile.packages?.length || snapshot.profile.nativeWork)

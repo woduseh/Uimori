@@ -103,6 +103,12 @@ export function collectPublicNativeVisualNames(
     if (assetMeta?.use === 'hidden') continue;
     if (assetMeta?.visibility && assetMeta.visibility.kind !== 'public') continue;
     if (work.portraitImageId && image.id === work.portraitImageId && !assetMeta) continue;
+    if (
+      !assetMeta &&
+      inferNativeVisualRole({ image, portraitImageId: work.portraitImageId }) === 'icon'
+    ) {
+      continue;
+    }
     const aliases = (assetMeta?.aliases ?? []).map((alias) => alias.trim()).filter(Boolean);
     eligible.push({ id: image.id, aliases });
     claimKey(image.id, image.id);

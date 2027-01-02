@@ -1520,9 +1520,30 @@
    ========================================================================= */
 
 .studio-assets-workbench {
-  display: grid;
-  gap: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   padding-top: 24px;
+}
+
+.native-assets-panel .studio-assets-workbench {
+  max-width: none;
+  width: 100%;
+  padding-top: 0;
+}
+
+@media (min-width: 761px) {
+  .native-assets-panel .studio-assets-inspector-col {
+    min-height: 0;
+    height: 100%;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .native-assets-panel .studio-asset-inspector {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
 }
 
 .studio-assets-workbench[data-dragging="true"] {
@@ -1537,6 +1558,13 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px 16px;
+}
+
+.studio-assets-header-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
 }
 
 .studio-assets-heading {
@@ -1588,6 +1616,36 @@
 .studio-assets-filterbar > .studio-search-box {
   flex: 1 1 220px;
   max-width: 360px;
+}
+
+.studio-assets-shell.has-inspector:not(.is-tree) > .studio-assets-shell-body {
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 24px;
+}
+
+.studio-assets-shell.is-tree.has-inspector:not([data-narrow="true"]) > .studio-assets-shell-body {
+  grid-template-columns: 248px minmax(0, 1fr) 312px;
+}
+
+@media (min-width: 1440px) {
+  .studio-assets-shell.is-tree.has-inspector:not([data-narrow="true"]) > .studio-assets-shell-body {
+    grid-template-columns: 264px minmax(0, 1fr) 320px;
+  }
+}
+
+.studio-assets-shell.is-tree .studio-assets-inspector-col {
+  border-left: var(--hairline) solid var(--line);
+  background: var(--settings-surface-subtle);
+  padding: 12px;
+  min-width: 0;
+}
+
+.studio-assets-shell.is-tree .studio-asset-inspector {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 4px;
 }
 
 .studio-assets-body {
@@ -1828,6 +1886,7 @@
 }
 
 @container (max-width: 820px) {
+  .studio-assets-shell.has-inspector:not(.is-tree) > .studio-assets-shell-body,
   .studio-assets-body {
     grid-template-columns: minmax(0, 1fr);
   }
