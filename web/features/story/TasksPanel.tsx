@@ -319,6 +319,7 @@ export function TasksPanel({
       (runsQuery.isSuccess &&
         !runsQuery.isPlaceholderData &&
         jobsQuery.isSuccess &&
+        !jobsQuery.isPlaceholderData &&
         activitiesQuery.isSuccess &&
         !activitiesQuery.isPlaceholderData &&
         (!!illustrationCounts || !activitiesQuery.hasNextPage)));
@@ -738,6 +739,7 @@ export function TasksPanel({
                   finishedAt={time ? time.finishedAt : tone === 'running' ? null : run.updatedAt}
                   onOpenSettings={onOpenSettings}
                   forceShowTranslation={focusedByTranslation}
+                  translationActionsDisabled={jobsQuery.isPlaceholderData}
                   canAcceptPartial={
                     !!run.canAcceptPartial &&
                     canAcceptPartialRunAtHead(run, {
@@ -873,6 +875,7 @@ export function TasksPanel({
                     onError={state.setError}
                     sceneLabel={fullScene}
                     onOpenSettings={onOpenSettings}
+                    actionsDisabled={jobsQuery.isPlaceholderData}
                   />
                 </TaskHistoryRow>
               );

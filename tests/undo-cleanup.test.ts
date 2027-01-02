@@ -235,3 +235,38 @@ test('expiry queues only unreferenced hashes, preserving adjacent hex and compre
   );
   expect(db.prepare('SELECT hash FROM image_cleanup_candidates').all()).toEqual([{ hash: orphan }]);
 });
+
+test('legacy checkpoints preserve package image and media blobs referenced in punctuated URLs', () => {
+  const store = createTestStore();
+  const { db } = store;
+  const imgHash = digest('cp-img');
+  const mediaHash = digest('cp-media');
+  const orphanHash = digest('cp-orphan');
+  db.prepare("INSERT INTO image_blobs(hash,mime,bytes) VALUES(?,'image/png',?)").run(
+    imgHash,
+    Buffer.from('img')
+  );
+  db.prepare("INSERT INTO image_blobs(hash,mime,bytes) VALUES(?,'image/png',?)").run(
+    orphanHash,
+    Buffer.from('orphan')
+  );
+  db.prepare(
+    "INSERT INTO media_blobs(hash,kind,mime,bytes,byte_length,created_at) VALUES(?,'audio','audio/mpeg',?,5,'2027-01-01T00:00:00.000Z')"
+  ).run(mediaHash, Buffer.from('audio'));
+  db.prepare('INSERT INTO app_metadata(key,value) VALUES(?,?)').run(
+    'resource-checkpoint:content:work-1:cp_1',
+    JSON.stringify({
+      version: 1,
+      payload: compressed({
+        prose: `See /api/package-image-blobs/${imgHash}. and /api/package-media-blobs/${mediaHash}_preview`,
+      }),
+    })
+  );
+  db.prepare('INSERT INTO image_cleanup_candidates(hash) VALUES(?),(?),(?)').run(
+    imgHash,
+    mediaHash,
+    orphanHash
+  );
+  const plan = planUnusedData(db);
+  expect(plan.images).toEqual([orphanHash]);
+});
