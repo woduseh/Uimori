@@ -75,7 +75,14 @@ export function diffEntityPatch(
   const illustration = sectionPatch<NonNullable<EntityProjectionPatch['illustration']>>(
     base.projection.illustration,
     projection.illustration,
-    { appearanceMd: '', gender: '', referenceImageId: null, activeOutfitId: null, outfits: [] }
+    {
+      appearanceMd: '',
+      gender: '',
+      referenceImageId: null,
+      referenceCrop: null,
+      activeOutfitId: null,
+      outfits: [],
+    }
   );
   const storyUi = sectionPatch<NonNullable<EntityProjectionPatch['storyUi']>>(
     base.projection.storyUi,

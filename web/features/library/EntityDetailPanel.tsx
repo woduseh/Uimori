@@ -129,6 +129,7 @@ function cleanProjection(projection: EntityProjectionConfig): EntityProjectionCo
     if (ill.appearanceMd !== undefined) next.appearanceMd = ill.appearanceMd;
     if (ill.gender !== undefined) next.gender = ill.gender;
     if (ill.referenceImageId) next.referenceImageId = ill.referenceImageId;
+    if (ill.referenceImageId && ill.referenceCrop) next.referenceCrop = ill.referenceCrop;
     const outfits = (ill.outfits ?? []).filter((o) => o.name.trim());
     if (outfits.length > 0) {
       next.outfits = outfits.map((o) => ({

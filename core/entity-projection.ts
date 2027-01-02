@@ -626,7 +626,8 @@ export function projectEntitiesToTranslationGuide(
 export function projectEntitiesToIllustrationProfiles(
   visible: VisibleNarrativeContext,
   contentId: string,
-  availableImages: readonly PackageImage[]
+  availableImages: readonly PackageImage[],
+  options: { activeOutfitByEntity?: Readonly<Record<string, string>> } = {}
 ): IllustrationCharacterProfile[] {
   const imageIds = new Set(availableImages.map((image) => image.id));
   const profiles: IllustrationCharacterProfile[] = [];
@@ -682,10 +683,21 @@ export function projectEntitiesToIllustrationProfiles(
         })
       : undefined;
 
-    const activeOutfitId =
-      ill.activeOutfitId && outfits?.some((outfit) => outfit.id === ill.activeOutfitId)
-        ? ill.activeOutfitId
+    const liveOutfitKey = options.activeOutfitByEntity?.[entity.id]?.trim();
+    const resolvedLiveOutfitId =
+      liveOutfitKey && outfits
+        ? outfits.find(
+            (outfit) =>
+              outfit.id === liveOutfitKey ||
+              outfit.id.toLowerCase() === liveOutfitKey.toLowerCase() ||
+              outfit.label.trim().toLowerCase() === liveOutfitKey.toLowerCase()
+          )?.id
         : undefined;
+    const activeOutfitId =
+      resolvedLiveOutfitId ??
+      (ill.activeOutfitId && outfits?.some((outfit) => outfit.id === ill.activeOutfitId)
+        ? ill.activeOutfitId
+        : undefined);
 
     profiles.push({
       id: `entity:${contentId}:${entity.id}`,
@@ -693,6 +705,7 @@ export function projectEntitiesToIllustrationProfiles(
       ...(gender ? { gender } : {}),
       appearance,
       ...(referenceRef ? { referenceRef } : {}),
+      ...(referenceRef && ill.referenceCrop ? { referenceCrop: ill.referenceCrop } : {}),
       ...(outfits ? { outfits } : {}),
       ...(activeOutfitId ? { activeOutfitId } : {}),
     });

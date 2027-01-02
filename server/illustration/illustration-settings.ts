@@ -36,6 +36,11 @@ import {
   type IllustrationCharacterGender,
 } from '../../core/illustration-profiles.js';
 import {
+  collectArchivedOnlyImageIds,
+  collectArchivedVisualImageIds,
+} from '../../core/native-visuals.js';
+import { visualAssetForImage } from '../../core/native-work-visuals.js';
+import {
   NOVELAI_CHARACTER_REFERENCE_MODES,
   NOVELAI_EFFORTS,
   NOVELAI_NOISE_SCHEDULES,
@@ -355,13 +360,42 @@ export function clearIllustrationRefusalFallbackIfHidden(store: Store): boolean 
   return true;
 }
 
+import { isVisibilityRuleAllowed } from '../../core/visibility-rule.js';
+import { readNarrativeGraph } from '../library/narrative-graph-store.js';
+import { resolveVisibleContextForChat } from '../story/narrative-context.js';
+
 export function illustrationReferenceCandidates(store: Store, chatId: string): Asset[] {
   store.chat(chatId);
   const profile = {
     chatId,
     ...resolvePackageProfile(store.product, store.profiles.get(chatId)),
   };
-  return [...store.assets.list(chatId), ...packageImages(profile)];
+  let pkgImages = packageImages(profile);
+  const nativeWork = profile.nativeWork;
+  if (nativeWork) {
+    const graph = readNarrativeGraph(store.db, nativeWork.id);
+    const { archivedEntityIds, archivedOnlyImageIds } = collectArchivedOnlyImageIds(graph.entities);
+    const archivedImageIds = new Set(
+      collectArchivedVisualImageIds(nativeWork.work, archivedEntityIds, archivedOnlyImageIds)
+    );
+    const visibleCtx = resolveVisibleContextForChat(store, chatId, 'reader');
+    const truthVisibleSet = new Set(visibleCtx?.visible.truthVisibleEpistemicIds ?? []);
+    pkgImages = pkgImages.filter((asset) => {
+      if (asset.packageOwner?.id !== nativeWork.id) return true;
+      const imageId = asset.packageOwner.imageId;
+      if (archivedImageIds.has(imageId)) return false;
+      const meta = visualAssetForImage(nativeWork.work.visuals, imageId);
+      if (meta?.use === 'hidden') return false;
+      if (meta?.visibility && meta.visibility.kind !== 'public') {
+        if (!visibleCtx) return false;
+        if (!isVisibilityRuleAllowed(meta.visibility, visibleCtx.visible.scope, truthVisibleSet)) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }
+  return [...store.assets.list(chatId), ...pkgImages];
 }
 
 // Chat slots need the owner-qualified ref. Short image IDs can collide across attached packages.

@@ -18,8 +18,10 @@ import { releaseCompletedIllustrationInputs } from '../execution/execution-reten
 import { resolveFlashbackReadScope } from '../execution/flashback-scope.js';
 import { successfulTranslation } from '../execution/translation-artifacts.js';
 import { resolvePackageProfile } from '../library/package-features.js';
+import { resolveVisibleContextForChat } from '../story/narrative-context.js';
 import type { Source, Store } from '../store.js';
 import { sceneAppearanceNotes } from './illustration-continuity.js';
+import { buildNativeWorkIllustrationResearchPackage } from './illustration-research.js';
 import {
   illustrationDisplay,
   illustrationPresentation,
@@ -512,10 +514,21 @@ export function loadIllustrationResearchContext(
       ? undefined
       : resolvePackageProfile(store.product, store.profiles.get(source.chatId));
   let packagesHash: string | undefined;
-  if (attached?.packages?.length) {
+  const researchPackages = [...(attached?.packages ?? [])];
+  if (attached?.nativeWork) {
+    const visibleCtx = resolveVisibleContextForChat(store, source.chatId, 'illustrator', {
+      throughSourceId: flashbackCutoff !== undefined ? flashbackCutoff : source.id,
+    });
+    if (!researchPackages.some((item) => item.id === attached.nativeWork!.id)) {
+      researchPackages.unshift(
+        buildNativeWorkIllustrationResearchPackage(attached.nativeWork, visibleCtx?.visible)
+      );
+    }
+  }
+  if (researchPackages.length) {
     const payload = JSON.stringify({
-      packages: attached.packages,
-      attachments: attached.packageAttachments ?? [],
+      packages: researchPackages,
+      attachments: attached?.packageAttachments ?? [],
     });
     packagesHash = createHash('sha256').update(payload).digest('hex');
     store.db

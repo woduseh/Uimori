@@ -11,8 +11,10 @@ import {
   readIllustrationAppearanceProfiles,
   type IllustrationAppearanceProfile,
 } from '../../core/illustration-profiles.js';
+import { resolveWorkStateAtRevision } from '../chat/scene-tree.js';
 import { resolvePackageProfile } from '../library/package-features.js';
 import { resolveVisibleContextForChat } from '../story/narrative-context.js';
+import { resolveOutfitMapForVisibleEntities } from '../story/outfit-state.js';
 import type { Store } from '../store.js';
 
 export function defaultIllustrationProfiles(
@@ -93,10 +95,18 @@ export function defaultIllustrationProfiles(
     throughSourceId !== undefined ? { throughSourceId } : undefined
   );
   if (!visibleCtx) return cardProfiles;
+  const effectiveThroughId =
+    throughSourceId !== undefined ? throughSourceId : store.chat(chatId).headRevision;
+  const branchWorkState = resolveWorkStateAtRevision(store, chatId, effectiveThroughId).values;
+  const { stateOutfitByEntity } = resolveOutfitMapForVisibleEntities(
+    branchWorkState.outfits,
+    visibleCtx.visible.entities
+  );
   const entityProfiles = projectEntitiesToIllustrationProfiles(
     visibleCtx.visible,
     visibleCtx.bot.id,
-    contentImages(visibleCtx.bot)
+    contentImages(visibleCtx.bot),
+    { activeOutfitByEntity: stateOutfitByEntity }
   );
   if (!entityProfiles.length) return cardProfiles;
   const normalizeName = (value: string) =>
