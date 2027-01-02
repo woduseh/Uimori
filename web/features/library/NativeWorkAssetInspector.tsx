@@ -1,6 +1,8 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import type { NarrativeEntity, NarrativeEpistemic } from '../../../core/narrative-entities.js';
 import {
+  NATIVE_VISUAL_MAX_ASSET_ALIASES,
+  NATIVE_VISUAL_MAX_ASSET_TAGS,
   NATIVE_VISUAL_ROLES,
   NATIVE_VISUAL_USES,
   type NativeVisualAsset,
@@ -8,7 +10,11 @@ import {
   type NativeVisualUse,
   type NativeWork,
 } from '../../../core/native-work.js';
-import { packageImageBlobUrl, type PackageImage } from '../../../core/package-images.js';
+import {
+  PACKAGE_IMAGE_MIMES,
+  packageImageBlobUrl,
+  type PackageImage,
+} from '../../../core/package-images.js';
 import { Badge } from '../../ui/Badge.js';
 import { CheckIcon, CopyIcon, DeleteIcon } from '../../ui/ui-icons.js';
 import { VISIBILITY_KIND_LABELS } from '../story/narrative-labels.js';
@@ -16,6 +22,21 @@ import { VisibilityRuleEditor } from './VisibilityRuleEditor.js';
 import { VISUAL_ROLE_LABELS, VISUAL_USE_LABELS } from './visual-labels.js';
 
 const SAFE_OUTFIT_ID_RE = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/u;
+
+function parseCommaList(raw: string, maxItems: number, maxLen: number): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(',')) {
+    const trimmed = part.trim().slice(0, maxLen);
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
 
 export function hasAssetExtraMeta(asset: NativeVisualAsset): boolean {
   return Boolean(
@@ -45,11 +66,14 @@ export function NativeWorkAssetInspector({
   entityById,
   primaryCopyTag,
   copiedKey,
+  virtualPath,
   disabled,
+  busy = false,
   onCopy,
   onChangeWork,
   onUpdateVisuals,
   onSetPortrait,
+  onReplaceFile,
   onDelete,
 }: {
   work: NativeWork;
@@ -63,7 +87,9 @@ export function NativeWorkAssetInspector({
   entityById: ReadonlyMap<string, NarrativeEntity>;
   primaryCopyTag: string;
   copiedKey: string | null;
+  virtualPath?: readonly string[];
   disabled: boolean;
+  busy?: boolean;
   onCopy: (key: string, text: string) => void;
   onChangeWork: (updater: (current: NativeWork) => NativeWork) => void;
   onUpdateVisuals: (
@@ -72,19 +98,32 @@ export function NativeWorkAssetInspector({
     updater: (current: NativeVisualAsset) => NativeVisualAsset | null
   ) => void;
   onSetPortrait: (imageId: string) => void;
+  onReplaceFile: (imageId: string, file: File) => void;
   onDelete: (imageId: string) => void;
 }) {
   const outfitListId = useId();
   const [outfitDraft, setOutfitDraft] = useState('');
   const [outfitError, setOutfitError] = useState<string | null>(null);
+  const [aliasesDraft, setAliasesDraft] = useState('');
+  const [tagsDraft, setTagsDraft] = useState('');
 
   const selectedImageId = selectedImage.id;
   const selectedOutfitId = selectedAsset?.outfitId ?? '';
+  const selectedAliasesJoined = (selectedAsset?.aliases ?? []).join(', ');
+  const selectedTagsJoined = (selectedAsset?.tags ?? []).join(', ');
 
   useEffect(() => {
     setOutfitDraft(selectedImageId ? selectedOutfitId : '');
     setOutfitError(null);
   }, [selectedImageId, selectedOutfitId]);
+
+  useEffect(() => {
+    setAliasesDraft(selectedImageId ? selectedAliasesJoined : '');
+  }, [selectedImageId, selectedAliasesJoined]);
+
+  useEffect(() => {
+    setTagsDraft(selectedImageId ? selectedTagsJoined : '');
+  }, [selectedImageId, selectedTagsJoined]);
 
   const selectedLinkedEntity = selectedAsset?.entityId
     ? entityById.get(selectedAsset.entityId)
@@ -144,6 +183,10 @@ export function NativeWorkAssetInspector({
           {copiedKey === 'id' ? 'ID 복사됨' : 'ID 복사'}
         </button>
       </div>
+
+      {virtualPath && virtualPath.length > 0 && (
+        <p className="muted native-assets-virtual-path">{`가상 폴더: ${virtualPath.join(' / ')}`}</p>
+      )}
 
       <label>
         <span>{'이름'}</span>
@@ -458,6 +501,56 @@ export function NativeWorkAssetInspector({
               />
             </label>
 
+            <label>
+              <span>{'별칭 (aliases)'}</span>
+              <input
+                type="text"
+                aria-label="에셋 별칭"
+                disabled={disabled}
+                placeholder="쉼표로 구분 (예: hana_smile, 하나_미소)"
+                value={aliasesDraft}
+                onChange={(event) => {
+                  const raw = event.target.value;
+                  setAliasesDraft(raw);
+                  const parsed = parseCommaList(raw, NATIVE_VISUAL_MAX_ASSET_ALIASES, 120);
+                  onUpdateVisuals(selectedImage.id, selectedRoleInfo.inferredRole, (current) => {
+                    const next = { ...current };
+                    if (parsed.length) next.aliases = parsed;
+                    else delete next.aliases;
+                    return next;
+                  });
+                }}
+                onBlur={() => {
+                  setAliasesDraft((selectedAsset?.aliases ?? []).join(', '));
+                }}
+              />
+            </label>
+
+            <label>
+              <span>{'검색 태그'}</span>
+              <input
+                type="text"
+                aria-label="에셋 검색 태그"
+                disabled={disabled}
+                placeholder="쉼표로 구분 (예: 저녁, 옥상, 비)"
+                value={tagsDraft}
+                onChange={(event) => {
+                  const raw = event.target.value;
+                  setTagsDraft(raw);
+                  const parsed = parseCommaList(raw, NATIVE_VISUAL_MAX_ASSET_TAGS, 80);
+                  onUpdateVisuals(selectedImage.id, selectedRoleInfo.inferredRole, (current) => {
+                    const next = { ...current };
+                    if (parsed.length) next.tags = parsed;
+                    else delete next.tags;
+                    return next;
+                  });
+                }}
+                onBlur={() => {
+                  setTagsDraft((selectedAsset?.tags ?? []).join(', '));
+                }}
+              />
+            </label>
+
             <div className="studio-sub-group">
               <VisibilityRuleEditor
                 key={selectedImage.id}
@@ -493,16 +586,30 @@ export function NativeWorkAssetInspector({
           <button
             type="button"
             className="secondary"
-            disabled={disabled}
+            disabled={disabled || busy}
             onClick={() => onSetPortrait(selectedImage.id)}
           >
             {'대표로 지정'}
           </button>
         )}
+        <label className={`secondary file-picker-button${disabled || busy ? ' is-disabled' : ''}`}>
+          {'파일 교체'}
+          <input
+            type="file"
+            accept={PACKAGE_IMAGE_MIMES.join(',')}
+            disabled={disabled || busy}
+            aria-label="선택한 작품 이미지 파일 교체"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (file) onReplaceFile(selectedImage.id, file);
+            }}
+          />
+        </label>
         <button
           type="button"
           className="ghost"
-          disabled={disabled}
+          disabled={disabled || busy}
           onClick={() => onDelete(selectedImage.id)}
         >
           <DeleteIcon size={16} aria-hidden="true" />

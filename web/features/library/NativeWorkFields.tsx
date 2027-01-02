@@ -482,7 +482,7 @@ export function NativeWorkFields({
         <NativeWorkViewsMediaPanel work={work} disabled={disabled} onChangeWork={updateWork} />
       </StudioPanel>
 
-      <StudioPanel section="assets">
+      <StudioPanel section="assets" className="native-assets-panel">
         <NativeWorkAssetsPanel
           work={work}
           entities={entities}

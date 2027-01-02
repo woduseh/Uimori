@@ -2595,3 +2595,129 @@ test('NARRSECRET01 voice drafts require explicit reselection after their secret 
     { textMd: line, visibility: { kind: 'requires-secret', secretId: other.id } },
   ]);
 });
+
+test('NARRUI17 native work asset viewer supports folder tree rail, variant filter, compression summary, aliases/tags, and in-place file replacement', async ({
+  page,
+  request,
+}) => {
+  const title = `네이티브 에셋 트리 뷰어 ${Date.now()}`;
+  const blobA = await uploadStudioTestPng(
+    request,
+    '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#3a6b8c"/></svg>'
+  );
+  const replacementPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64'
+  );
+
+  const work = createEmptyNativeWork();
+  work.premiseMd = '트리 에셋 뷰어 검증용 네이티브 작품.';
+  const chars = ['hana', 'mina', 'sora', 'yuna'];
+  const exprs = ['default', 'smile', 'angry', 'blush'];
+  work.images = [
+    ...chars.flatMap((c) =>
+      exprs.map((e) => ({
+        id: `${c}_casual_${e}`,
+        title: `${c}_casual_${e}`,
+        description: '',
+        blobHash: blobA.hash,
+        mime: blobA.mime,
+        allowedUse: 'inline' as const,
+      }))
+    ),
+    {
+      id: 'bg_club_day',
+      title: 'bg_club_day',
+      description: '',
+      blobHash: blobA.hash,
+      mime: blobA.mime,
+      allowedUse: 'inline',
+    },
+    {
+      id: 'bg_club_night',
+      title: 'bg_club_night',
+      description: '',
+      blobHash: blobA.hash,
+      mime: blobA.mime,
+      allowedUse: 'inline',
+    },
+    {
+      id: 'cg_festival',
+      title: 'cg_festival',
+      description: '',
+      blobHash: blobA.hash,
+      mime: blobA.mime,
+      allowedUse: 'both',
+    },
+  ];
+
+  const created = await apiJson<Content>(request, 'POST', '/api/content', {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title,
+    description: work.premiseMd,
+    work,
+  });
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/');
+  const library = page.getByTestId('library-panel');
+  await library.getByLabel('서재 검색', { exact: true }).fill(title);
+  await library.locator('.library-open-content', { hasText: title }).first().click();
+
+  const studio = page.locator('.editor-studio');
+  await selectEditorSection(studio, '에셋');
+
+  // 1) Tree rail + compression badge + folder selection
+  const treeRail = studio.getByRole('tree', { name: '에셋 폴더 트리' });
+  await expect(treeRail).toBeVisible();
+  await expect(studio.getByText('프롬프트 압축')).toBeVisible();
+
+  await treeRail.getByRole('treeitem', { name: /^hana/ }).click();
+  await expect(studio.locator('.studio-asset-tile')).toHaveCount(4);
+
+  // Return to all assets and test cross-axis variant filter ("casual_smile" across 4 characters)
+  await treeRail.getByRole('treeitem', { name: /^전체 에셋/ }).click();
+  await expect(studio.locator('.studio-asset-tile')).toHaveCount(19);
+  await studio.getByLabel('교차 변형 필터', { exact: true }).selectOption('casual_smile');
+  await expect(studio.locator('.studio-asset-tile')).toHaveCount(4);
+  await studio.getByLabel('교차 변형 필터', { exact: true }).selectOption('');
+
+  // Toggle to flat "전체 보기" and back to "트리 보기"
+  await studio.getByRole('radio', { name: '전체 보기', exact: true }).click();
+  await expect(treeRail).toBeHidden();
+  await studio.getByRole('radio', { name: '트리 보기', exact: true }).click();
+  await expect(treeRail).toBeVisible();
+
+  // 2) Edit aliases/tags and replace image file in place while preserving asset ID
+  await studio.locator('.studio-asset-tile[data-asset-id="hana_casual_smile"]').click();
+  const inspector = studio.getByTestId('native-asset-inspector');
+  const advanced = inspector.getByTestId('asset-visual-advanced');
+  await advanced.locator('> summary').click();
+  await advanced.getByLabel('에셋 별칭', { exact: true }).fill('하나_미소, hana_happy');
+  await advanced.getByLabel('에셋 검색 태그', { exact: true }).fill('웃음, 방과후');
+
+  await inspector
+    .getByLabel('선택한 작품 이미지 파일 교체', { exact: true })
+    .setInputFiles({ name: 'replaced.png', mimeType: 'image/png', buffer: replacementPng });
+  await expect(studio.getByText(/이미지 파일을 교체했어요/)).toBeVisible();
+
+  const saveResPromise = page.waitForResponse(
+    (r) => r.url().endsWith('/api/resources/save') && r.request().method() === 'POST'
+  );
+  await studio.getByRole('button', { name: '변경사항 저장', exact: true }).click();
+  expect((await saveResPromise).status()).toBe(200);
+
+  const savedAfter = await apiJson<Content>(request, 'GET', `/api/content/${created.id}`);
+  expect(savedAfter.format).toBe(NATIVE_WORK_FORMAT);
+  if (savedAfter.format === NATIVE_WORK_FORMAT) {
+    const replaced = savedAfter.work.images.find((img) => img.id === 'hana_casual_smile');
+    expect(replaced).toBeDefined();
+    expect(replaced!.blobHash).not.toBe(blobA.hash);
+    expect(savedAfter.work.visuals?.assets?.hana_casual_smile?.aliases).toEqual([
+      '하나_미소',
+      'hana_happy',
+    ]);
+    expect(savedAfter.work.visuals?.assets?.hana_casual_smile?.tags).toEqual(['웃음', '방과후']);
+  }
+});

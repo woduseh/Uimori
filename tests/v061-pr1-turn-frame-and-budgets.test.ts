@@ -691,6 +691,7 @@ describe('v0.61 PR 1 — Axis 2 Turn Frame scoping & telemetry', () => {
       : '';
     expect(allOffText).not.toContain('<work_visual_guide>');
     expect(allOffText).not.toContain('VISUAL_GUIDE_MARKER_OFF_CHECK');
+    expect(reqOff.stable.tools.map((t) => t.name)).not.toContain('assets.search');
     expect(snapOff.narrative!.turnFrameMd).not.toContain('## 장면 그림 · 선택 사항');
     expect(snapOff.narrative!.turnFrameTelemetry!.sections.visualPalette.bytes).toBe(0);
 
@@ -723,6 +724,7 @@ describe('v0.61 PR 1 — Axis 2 Turn Frame scoping & telemetry', () => {
       : '';
     expect(allOnText).toContain('<work_visual_guide>');
     expect(allOnText).toContain('VISUAL_GUIDE_MARKER_OFF_CHECK');
+    expect(reqOn.stable.tools.map((t) => t.name)).toContain('assets.search');
     expect(snapOn.narrative!.turnFrameMd).toContain('## 장면 그림 · 선택 사항');
     expect(snapOn.narrative!.turnFrameTelemetry!.sections.visualPalette.bytes).toBeGreaterThan(0);
   });

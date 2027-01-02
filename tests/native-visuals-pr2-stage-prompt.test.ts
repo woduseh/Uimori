@@ -1991,15 +1991,22 @@ describe('PR 2.4: Variants (workSession -> resolvedReaderPresentation) & Package
       'shared_alias',
     ]);
     const idCollisionWork: Pick<NativeWork, 'images' | 'portraitImageId' | 'visuals'> = {
-      images: [makeImg('hero_pose'), makeImg('other_img')],
+      images: [
+        makeImg('hero_pose'),
+        makeImg('other_img'),
+        makeImg('icon_badge'),
+        makeImg('sd_hana'),
+      ],
       visuals: {
         assets: {
           other_img: { role: 'portrait', aliases: ['HERO_POSE'] },
+          sd_hana: { role: 'icon' },
         },
       },
     };
     expect(collectPublicNativeVisualNames(idCollisionWork)).toEqual([
       'other_img',
+      'sd_hana',
       'work/hero_pose',
     ]);
 
