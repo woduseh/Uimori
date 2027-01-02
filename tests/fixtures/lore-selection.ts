@@ -11,10 +11,13 @@ type Question = {
   instructions: {
     task: string;
     entry: {
-      id: string;
-      title: string;
-      description: string;
-      text: string;
+      id?: string;
+      title?: string;
+      description?: string;
+      text?: string;
+      role?: 'cg' | 'background';
+      entityName?: string;
+      tags?: string[];
       currentlyInTurnFrame?: boolean;
     };
   };
@@ -31,7 +34,10 @@ export function loreHooks() {
   };
 }
 
-export async function selectWithMockJev(snapshot: RunSnapshot, score = (_title: string) => 0.9) {
+export async function selectWithMockJev(
+  snapshot: RunSnapshot,
+  score: (title: string, entry: Question['instructions']['entry']) => number = () => 0.9
+) {
   const events = loreHooks();
   const send = vi.fn(async (_url: unknown, init?: RequestInit) => {
     const questions: Record<string, Question> = JSON.parse(String(init?.body)).questions;
@@ -40,7 +46,7 @@ export async function selectWithMockJev(snapshot: RunSnapshot, score = (_title: 
       answers: Object.fromEntries(
         Object.entries(questions).map(([key, q]) => [
           key,
-          { type: 'noul', noul: score(q.instructions.entry.title) },
+          { type: 'noul', noul: score(q.instructions.entry.title ?? '', q.instructions.entry) },
         ])
       ),
       usage: { input_tokens: 100, output_tokens: 5 },

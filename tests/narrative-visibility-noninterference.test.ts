@@ -14,6 +14,10 @@ import {
 } from '../core/content-model.js';
 import type { EpistemicMode } from '../core/creative-policy.js';
 import { isNativeCreativeProgram } from '../core/creative-preset.js';
+import {
+  nativeWorkSelectedVisualCandidates,
+  nativeWorkSelectedVoiceCandidates,
+} from '../core/lore-selection.js';
 import { replayNarrativeLedger } from '../core/narrative-ledger.js';
 import { evaluateNarrativeVisibility } from '../core/narrative-visibility.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
@@ -54,6 +58,7 @@ import {
   updateEntity,
   updateEpistemic,
   updateRelation,
+  updateVoiceSeed,
   upsertEpistemicHolder,
 } from '../server/library/narrative-graph-store.js';
 import { sourceTimeContext } from '../server/execution/translation-job-helpers.js';
@@ -622,7 +627,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
         expect(body).not.toContain('CANARY_');
         const entries = questions.map((q) => q.entry);
         expect(entries.map((entry) => entry.id)).toEqual(ids);
-        const compact = entries.find((entry) => entry.id === seoha)!.text;
+        const compact = entries.find((entry) => entry.id === seoha)!.text!;
         expect(compact).toContain('찻집의 오래된 시계');
         expect(compact.length).toBeLessThan(detail.length);
         return { ids, body, compact };
@@ -648,7 +653,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       updateRelation(store, workId, secretRelId, { summaryMd: VARIANT_ALPHA.secretRelSummary });
       expect(await captureJev(VARIANT_ALPHA.secretRelSummary)).toEqual(baseline);
 
-      // Keep the thread withheld: a reveal would change the writer's cast and loaded references.
+      // The writer may also gain new cast and loaded references on a one-shot reveal.
       store.narrativeLedger.updateFrame(chatId, { direction: null });
       store.narrativeLedger.appendEvent(chatId, {
         sourceId: world.scene3Id,
@@ -665,6 +670,18 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       });
       expect(await captureJev()).toEqual(baseline);
 
+      store.narrativeLedger.updateFrame(chatId, {
+        direction: { revealAuthorizations: [{ secretId: epistemicId, scope: 'next-generation' }] },
+      });
+      expect(await captureJev(VARIANT_ALPHA.secretRelSummary)).toEqual(baseline);
+      const longRelation = VARIANT_BETA.secretRelSummary + ' x'.repeat(2_800);
+      updateRelation(store, workId, secretRelId, { summaryMd: longRelation });
+      expect(await captureJev(longRelation)).toEqual(baseline);
+      const large = await prepareWorldSnapshot(world, '유진은 서하에게 차를 청했다.');
+      const { receipts } = await selectWithMockJev(large);
+      expect(receipts[0]!.omitted).toContainEqual({ id: seoha, reason: 'budget' });
+      store.narrativeLedger.updateFrame(chatId, { direction: null });
+
       const publicRelation = readNarrativeGraph(store.db, workId).relations.find(
         (relation) => relation.visibility === 'public'
       )!;
@@ -673,6 +690,153 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       const changed = await captureJev();
       expect(changed.body).not.toBe(baseline.body);
       expect(changed.compact).toContain(clue);
+    });
+
+    test('JEV keeps public CG and voice questions byte-identical across secret edits and one-shot palette and alias collisions', async () => {
+      const world = seedWorld(VARIANT_ALPHA, { pheme: true });
+      const { store, workId, chatId, scene2Id, seohaId, epistemicId, gatedVoiceId } = world;
+      updateSceneContext(store, scene2Id, { expectedRevision: 0, sceneEnabled: false });
+      // Together with the normal greeting these leave exactly one public slot.
+      for (let i = 0; i < 3; i++) {
+        createVoiceSeed(store, workId, {
+          entityId: seohaId,
+          title: '차 주문 ' + i,
+          channel: 'dialogue',
+          partnerIds: [],
+          situationTags: ['차를'],
+          intentTags: [],
+          textMd: '찻잔을 데워 둘게요. ' + i,
+          visibility: { kind: 'public' },
+          priority: 20,
+        });
+      }
+      const voice = createVoiceSeed(store, workId, {
+        entityId: seohaId,
+        title: '공개 말투 제목',
+        channel: 'dialogue',
+        partnerIds: [],
+        situationTags: ['hesitant'],
+        intentTags: ['stall'],
+        textMd: '잠깐만요. 물이 아직 끓지 않아서요.',
+        visibility: { kind: 'public' },
+        priority: 10,
+      }).voiceSeed;
+
+      const original = store.product.stored('content', workId);
+      if (!isNativeWorkContent(original)) throw new Error('expected a native work');
+      const { id, revision: _revision, work, ...rest } = original;
+      const shelves = Array.from({ length: 7 }, (_, i) => `shelf-${i + 1}`);
+      const images = [...shelves, 'dusk', 'private-cg'].map((imageId) => ({
+        id: imageId,
+        // Aliases only collide across different image URLs.
+        blobHash: putPng(store, Buffer.concat([TINY_PNG, Buffer.from(imageId)])),
+        mime: 'image/png',
+        title: imageId,
+        description: '',
+        allowedUse: 'inline',
+      }));
+      function writeSecrets(variant: SecretVariant, collide: boolean) {
+        const marker = `CANARY_${variant.prefix}`;
+        const { contentRevision } = updateVoiceSeed(store, workId, gatedVoiceId, {
+          title: `${marker}_TITLE`,
+          textMd: variant.gatedVoiceText,
+          // The higher-priority gated seed must never replace the public tag representative.
+          situationTags: collide ? voice.situationTags : ['유진', `${marker}_TAG`],
+          intentTags: collide ? voice.intentTags : [],
+        });
+        store.product.content(
+          {
+            ...rest,
+            expectedRevision: contentRevision,
+            work: {
+              ...work,
+              images: [...work.images, ...images],
+              documents: [
+                {
+                  id: 'private-doc',
+                  mode: 'on-demand',
+                  title: marker + '_DOC',
+                  textMd: marker + '_DOCUMENT_BODY',
+                  visibility: { kind: 'requires-secret', secretId: epistemicId },
+                },
+              ],
+              visuals: {
+                assets: {
+                  ...Object.fromEntries(
+                    shelves.map((key) => [key, { role: 'cg', use: 'ambient' }])
+                  ),
+                  dusk: {
+                    role: 'cg',
+                    use: 'cue',
+                    aliases: ['afterglow'],
+                    tags: ['노을'],
+                    alt: '저녁 하늘',
+                  },
+                  'private-cg': {
+                    role: 'cg',
+                    use: 'cue',
+                    aliases: [collide ? 'afterglow' : `${marker}_ALIAS`],
+                    tags: [collide ? '유진' : `${marker}_TAG`],
+                    alt: `${marker}_ALT`,
+                    visibility: { kind: 'requires-secret', secretId: epistemicId },
+                  },
+                },
+              },
+            },
+          },
+          id
+        );
+      }
+
+      async function captureJev(state: 'hidden' | 'revealed' | 'collision') {
+        const snapshot = await prepareWorldSnapshot(world, '유진은 서하에게 차를 청했다.');
+        const narrative = snapshot.narrative!;
+        expect(narrative.allowedVisualImageIds?.includes('private-cg')).toBe(state !== 'hidden');
+        expect(narrative.storyUiAssetUrls.afterglow === null).toBe(state === 'collision');
+        expect(narrative.turnFrameMd.includes('{{img::shelf-6}}')).toBe(state !== 'collision');
+        expect(narrative.turnFrameMd.includes(VARIANT_ALPHA.gatedVoiceText)).toBe(
+          state === 'revealed'
+        );
+        const visuals = narrative.visualJevCandidates!;
+        const voices = narrative.voiceJevCandidates!;
+        expect(visuals.map((v) => v.imageId)).toEqual(['shelf-7', 'dusk']);
+        expect(voices.map((v) => v.seed.id)).toEqual([voice.id]);
+        expect(voices[0]!.seed.textMd).toBe(voice.textMd);
+        const { body, questions, receipts, prepared } = await selectWithMockJev(snapshot);
+        expect(body).not.toContain('CANARY_');
+        expect(body).not.toContain(voice.title);
+        expect(body).not.toContain(voice.textMd);
+        const entries = questions.map((q) => q.entry);
+        expect(entries).toContainEqual({ entityName: '한서하', tags: ['hesitant', 'stall'] });
+        expect(entries).toContainEqual(
+          expect.objectContaining({
+            role: 'cg',
+            title: '저녁 하늘',
+            description: expect.stringContaining('노을'),
+          })
+        );
+        // Equal mock scores preserve request order, including questions with no wire ID.
+        const ids = receipts.flatMap((r) => r.judgment!.scores.map((s) => s.id));
+        expect(ids).toEqual(expect.arrayContaining([...visuals, ...voices].map((v) => v.id)));
+        expect(nativeWorkSelectedVisualCandidates(prepared).map((v) => v.canonicalAlias)).toEqual(
+          state === 'collision' ? ['shelf-7'] : ['shelf-7', 'afterglow']
+        );
+        expect(nativeWorkSelectedVoiceCandidates(prepared).map((v) => v.seed.id)).toEqual(
+          state === 'revealed' ? [] : [voice.id]
+        );
+        return { ids, body };
+      }
+
+      writeSecrets(VARIANT_ALPHA, false);
+      const baseline = await captureJev('hidden');
+      writeSecrets(VARIANT_BETA, true);
+      expect(await captureJev('hidden')).toEqual(baseline);
+      store.narrativeLedger.updateFrame(chatId, {
+        direction: { revealAuthorizations: [{ secretId: epistemicId, scope: 'next-generation' }] },
+      });
+      expect(await captureJev('collision')).toEqual(baseline);
+      writeSecrets(VARIANT_ALPHA, false);
+      expect(await captureJev('revealed')).toEqual(baseline);
     });
 
     for (const mode of [

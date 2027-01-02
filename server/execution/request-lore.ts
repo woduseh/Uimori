@@ -18,6 +18,7 @@ import {
 import {
   loreSelectionKey,
   loreSelectionLore,
+  nativeWorkJevSupplements,
   nativeWorkSelectedLoreResources,
   projectLoreSelectionReceipt,
 } from '../../core/lore-selection.js';
@@ -369,12 +370,30 @@ function selectionCoverage(
     evaluated = 0,
     selected = 0,
     failed = 0;
+  const work = snapshot.profile?.nativeWork;
+  const nativeKey = work && loreSelectionKey({ id: work.id, revision: work.revision, role: 'bot' });
+  let hasLoreReceipt = false;
   for (const receipt of receipts) {
-    total += receipt.coverage.total;
-    evaluated += receipt.coverage.evaluated;
+    // The native receipt also covers optional turn cues. Report only lore here.
+    const cues =
+      receipt.key === nativeKey
+        ? new Set(nativeWorkJevSupplements(snapshot).map((item) => item.id))
+        : undefined;
+    if (cues?.size && receipt.coverage.total === cues.size) continue;
+    hasLoreReceipt = true;
+    total += receipt.coverage.total - (cues?.size ?? 0);
+    evaluated +=
+      receipt.coverage.evaluated -
+      (cues?.size
+        ? (receipt.judgment?.scores.filter((score) => cues.has(score.id)).length ?? 0)
+        : 0);
     if (receipt.error !== undefined) failed++;
-    else selected += receipt.selected.length;
+    else
+      selected += cues?.size
+        ? receipt.selected.filter((id) => !cues.has(id)).length
+        : receipt.selected.length;
   }
+  if (!hasLoreReceipt) return {};
   return { selection: { total, evaluated, selected, ...(failed ? { failed } : {}) } };
 }
 

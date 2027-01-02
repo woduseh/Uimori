@@ -38,7 +38,7 @@ import {
   type TranslationGuide,
 } from './translation-guide.js';
 import type { Resource } from './types.js';
-import type { SelectedEntityVoice } from './voice-selection.js';
+import type { SelectedEntityVoice, UnmatchedVoiceTagCandidate } from './voice-selection.js';
 import { projectLedgerResource, renderTurnLedger } from './turn-frame-ledger.js';
 
 export type TurnFrameSectionKey =
@@ -79,6 +79,17 @@ export type EntityIndexTelemetry = {
   indexed: number;
 };
 
+export type NarrativeVisualJevCandidate = {
+  id: string;
+  imageId: string;
+  role: 'cg' | 'background';
+  canonicalAlias: string;
+  label: string;
+  description: string;
+};
+
+export type NarrativeVoiceJevCandidate = UnmatchedVoiceTagCandidate & { id: string };
+
 export type FrozenNarrativeInput = {
   workId: string;
   workRevision: number;
@@ -110,6 +121,11 @@ export type FrozenNarrativeInput = {
    * from `visibleResources`.
    */
   readerVisibleResources?: readonly Resource[];
+  /** Only needed when disclosures can change which references fit the writer frame. */
+  readerJevFrame?: {
+    loadedResourceIds: readonly string[];
+    entityIds: readonly string[];
+  };
   visibleHistory: readonly ProjectedScene[];
   storyUiAssetUrls: Readonly<Record<string, string | null>>;
   allowedVisualImageIds?: readonly string[];
@@ -118,6 +134,12 @@ export type FrozenNarrativeInput = {
   archivedVisualImageIds?: readonly string[];
   visualEntities?: readonly NativeVisualEntityLike[];
   visualScene?: FrozenVisualScene;
+  /** Reader-visible options for the volatile writer frame, never retained lore. */
+  visualJevCandidates?: readonly NarrativeVisualJevCandidate[];
+  voiceJevCandidates?: readonly NarrativeVoiceJevCandidate[];
+  voiceJevRemainingTokens?: number;
+  /** Writer-only reveals can fill slots or change an alias. Apply these vetoes after judgment. */
+  unavailableJevCandidateIds?: readonly string[];
   inlineBotAssets: readonly InlineBotAssetEntry[];
   povLabel: string;
   activeCastSummary: readonly { entityId: string; name: string; role: CastRole }[];

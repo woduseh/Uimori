@@ -214,7 +214,7 @@ test('a compact card selects the full sheet only in Zone 5, keeping the stage, s
   expect(card.entry.text).toContain('항구 등대를 지키는 선배 관리인');
   expect(card.entry.text).toContain('서하의 과거');
   expect(card.entry.text).not.toContain('seoha_END');
-  expect(countTextTokens(card.entry.text)).toBeLessThanOrEqual(165);
+  expect(countTextTokens(card.entry.text!)).toBeLessThanOrEqual(165);
   expect(questions.find((q) => q.entry.id === minjae.id)?.entry.currentlyInTurnFrame).toBe(false);
   expect(questions.find((q) => q.entry.id === doc.id)?.task).toMatch(/^Is the information/);
   expect(receipts[0]!.judgment!.selectedTokens).toBe(

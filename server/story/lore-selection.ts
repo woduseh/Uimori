@@ -14,9 +14,18 @@ import {
   loreSelectionKey,
   loreSelectionLore,
   nativeWorkJevCandidates,
+  nativeWorkJevSupplements,
   nativeWorkSelectedLoreResources,
   type LoreSelectionEntry,
+  type NativeJevSupplement,
 } from '../../core/lore-selection.js';
+import {
+  createNativeJevBudget,
+  entityJudgmentText,
+  NATIVE_JEV_POLICY,
+  supplementJudgmentInstructions,
+} from '../../core/native-jev.js';
+import type { Json } from '../../core/transport.js';
 import { assetGuidanceLoreId, excludedAssetGuidanceSet } from '../../core/bot-assets.js';
 import { compiledPackages } from '../../core/package-context.js';
 import { emptyUsage, type Resource, type RunSnapshot, type Usage } from '../../core/types.js';
@@ -45,6 +54,7 @@ export type LoreSelectionTarget = {
   attachment: ContentAttachment;
   package: AttachmentPackage;
   nativeWork?: true;
+  supplements?: NativeJevSupplement[];
 };
 const ENTITY_PREFETCH = {
   maxEntries: 8,
@@ -94,7 +104,8 @@ export function loreSelectionTargets(snapshot: RunSnapshot): LoreSelectionTarget
   const nativeWork = profile?.nativeWork;
   if (nativeWork && targets.length < LORE_SELECTION_LIMITS.entries) {
     const candidates = nativeWorkJevCandidates(snapshot);
-    if (candidates.length > 0) {
+    const supplements = nativeWorkJevSupplements(snapshot, candidates.length);
+    if (candidates.length || supplements.length) {
       const attachment: ContentAttachment = {
         id: nativeWork.id,
         revision: nativeWork.revision,
@@ -104,6 +115,7 @@ export function loreSelectionTargets(snapshot: RunSnapshot): LoreSelectionTarget
         snapshot,
         attachment,
         nativeWork: true,
+        ...(supplements.length ? { supplements } : {}),
         package: {
           version: 2,
           id: nativeWork.id,
@@ -139,34 +151,11 @@ type Candidate = {
   description: string;
   text: string;
   judgmentText?: string;
-  entity?: { currentlyInTurnFrame: boolean; bodyHash: string };
+  entity?: { currentlyInTurnFrame: boolean; bodyHash: string; readerTokens?: number };
+  writerLoaded?: true;
+  supplement?: NativeJevSupplement;
   parts: CandidatePart[];
 };
-
-// Keep the title and summary in their existing question fields. Preserve aliases
-// and scene brief cues alongside the material beyond the summary even on long sheets.
-function entityJudgmentText(text: string): string {
-  const excerpt = (value: string, limit: number) =>
-    textTokenExcerpt(value, limit, { marker: '…' }).text;
-  if (countTextTokens(text) <= 160) return text;
-  const parts = text.split(/(?=^## )/mu);
-  const aliasLine = parts[0]
-    ?.split(/\r?\n/u)
-    .find((line) => line.startsWith('별칭:'))
-    ?.trim();
-  const aliasPrefix = aliasLine ? excerpt(aliasLine, 24) : '';
-  const remainingBudget = aliasPrefix ? 136 : 156;
-  const sections = parts
-    .filter((part) => /^## (?:장면 브리프|상세 설정|기본 말투|관계)\r?\n/u.test(part))
-    .slice(0, 4);
-  if (!sections.length) {
-    const body = excerpt(text, remainingBudget);
-    return aliasPrefix && !body.startsWith('별칭:') ? `${aliasPrefix}\n${body}` : body;
-  }
-  const perSection = Math.max(24, Math.floor(remainingBudget / sections.length));
-  const body = sections.map((part) => excerpt(part.trim(), perSection)).join('\n');
-  return aliasPrefix ? `${aliasPrefix}\n${body}` : body;
-}
 
 function candidateCatalog(
   target: LoreSelectionTarget,
@@ -204,12 +193,11 @@ function candidateCatalog(
   const reader = narrative?.readerVisibleResources
     ? new Map(narrative.readerVisibleResources.map((item) => [item.id, item]))
     : undefined;
-  const castIds = new Set([
-    ...(narrative?.cast.map((member) => `entity:${target.package.id}:${member.entityId}`) ?? []),
-    ...(narrative?.activeLocationId
-      ? [`entity:${target.package.id}:${narrative.activeLocationId}`]
-      : []),
-  ]);
+  const frameIds = narrative?.readerJevFrame?.entityIds ?? [
+    ...(narrative?.cast.map((member) => member.entityId) ?? []),
+    ...(narrative?.activeLocationId ? [narrative.activeLocationId] : []),
+  ];
+  const castIds = new Set(frameIds.map((id) => `entity:${target.package.id}:${id}`));
   const catalog = loreSelectionLore(target.package)
     .filter((lore) => !excluded.has(assetGuidanceLoreId(target.package.id, lore.id)))
     .slice(0, LORE_SELECTION_LIMITS.ids)
@@ -224,7 +212,11 @@ function candidateCatalog(
           text: lore.text,
           parts: [lore],
           judgmentText: entityJudgmentText(card.text),
-          entity: { currentlyInTurnFrame: castIds.has(lore.id), bodyHash: sha256Hex(lore.text) },
+          entity: {
+            currentlyInTurnFrame: castIds.has(lore.id),
+            bodyHash: sha256Hex(lore.text),
+            ...(card.text !== lore.text ? { readerTokens: countTextTokens(card.text) } : {}),
+          },
         };
       }
       let parts = rendered.get(lore.id);
@@ -265,6 +257,22 @@ function candidateCatalog(
           })
         )
     );
+  if (narrative?.readerJevFrame) {
+    const loaded = new Set(narrative.loadedResourceIds);
+    for (const item of catalog) if (loaded.has(item.id)) item.writerLoaded = true;
+  }
+  // Keep optional cues out of retention, package compilation and lore accounting.
+  // Search only the same public metadata used in the questions.
+  for (const supplement of target.supplements ?? []) {
+    catalog.push({
+      id: supplement.id,
+      title: 'imageId' in supplement ? supplement.label : supplement.entityName,
+      description: 'imageId' in supplement ? supplement.description : supplement.tags.join(' '),
+      text: '',
+      parts: [],
+      supplement,
+    });
+  }
   return { catalog };
 }
 
@@ -385,6 +393,14 @@ function selectionInputs(
       package: { id: target.package.id, revision: target.package.revision },
       model: JEV_MODEL,
       ...payload,
+      ...(target.supplements?.length
+        ? {
+            nativeOptions: NATIVE_JEV_POLICY,
+            voiceMode: target.snapshot.narrative?.effectivePolicy.context.voice,
+            voiceRemaining: target.snapshot.narrative?.voiceJevRemainingTokens,
+            unavailable: target.snapshot.narrative?.unavailableJevCandidateIds,
+          }
+        : {}),
       ...(catalog.some((entry) => entry.entity)
         ? {
             entityPrefetch: ENTITY_PREFETCH,
@@ -588,6 +604,22 @@ type LoreJudgmentHooks = Pick<
   'credential' | 'fetch' | 'pricingSnapshot' | 'settings' | 'target' | 'timeoutMs'
 >;
 
+function judgmentInstructions(entry: Candidate, hasSummary: boolean): Json {
+  if (entry.supplement) return supplementJudgmentInstructions(entry.supplement, entry.id);
+  return {
+    task: entry.entity
+      ? ENTITY_PREFETCH.task
+      : `Is the information in \`entry\` needed to write the next reply to \`request\`, given \`conversation\`${hasSummary ? ' and earlier `summary`' : ''}? Judge relevance only.`,
+    entry: {
+      id: entry.id,
+      title: entry.title,
+      ...(entry.description ? { description: entry.description } : {}),
+      text: entry.judgmentText ?? entry.text,
+      ...(entry.entity ? { currentlyInTurnFrame: entry.entity.currentlyInTurnFrame } : {}),
+    },
+  };
+}
+
 async function selectOne(
   target: LoreSelectionTarget,
   hooks: MainHooks,
@@ -615,11 +647,13 @@ async function selectOne(
     const entryTokenLimit = Math.min(policy.judgment.maxSelectedTokens, payload.budget);
     const textTokens = new Map<string, number>();
     const eligible = payload.catalog.filter((entry) => {
+      if (entry.supplement) return true;
       const tokens = selectedLoreTokens(entry);
+      const questionCost = entry.entity?.readerTokens ?? tokens;
       if (
         entry.parts.length <= payload.maxEntries &&
-        tokens <= entryTokenLimit &&
-        (!entry.entity || tokens <= ENTITY_PREFETCH.maxEntryTokens)
+        questionCost <= entryTokenLimit &&
+        (!entry.entity || questionCost <= ENTITY_PREFETCH.maxEntryTokens)
       ) {
         textTokens.set(entry.id, tokens);
         return true;
@@ -630,24 +664,12 @@ async function selectOne(
     if (!eligible.length) return base;
     if (usage.modelCalls >= target.snapshot.settings.maxCalls - reserveCalls)
       return abandoned('LORE_SELECTION_CALL_LIMIT');
-    const modelEntry = (entry: Candidate) => ({
-      id: entry.id,
-      title: entry.title,
-      ...(entry.description ? { description: entry.description } : {}),
-      text: entry.judgmentText ?? entry.text,
-      ...(entry.entity ? { currentlyInTurnFrame: entry.entity.currentlyInTurnFrame } : {}),
-    });
     const questions = new Map(
       eligible.map((entry) => [
         entry.id,
         {
           type: 'noul' as const,
-          instructions: {
-            task: entry.entity
-              ? ENTITY_PREFETCH.task
-              : `Is the information in \`entry\` needed to write the next reply to \`request\`, given \`conversation\`${payload.summary ? ' and earlier `summary`' : ''}? Judge relevance only.`,
-            entry: modelEntry(entry),
-          },
+          instructions: judgmentInstructions(entry, Boolean(payload.summary)),
         },
       ])
     );
@@ -747,6 +769,8 @@ async function selectOne(
       const byId = new Map(eligible.map((entry) => [entry.id, entry]));
       catalog = [];
       let available = requestLimit - stateTokens;
+      // Under input pressure existing lore questions have first claim on the batch.
+      ids.sort((a, b) => Number(!!byId.get(a)?.supplement) - Number(!!byId.get(b)?.supplement));
       for (const id of ids) {
         if (catalog.length >= maxQuestions || available <= 0) break;
         const entry = byId.get(id)!;
@@ -787,6 +811,8 @@ async function selectOne(
         .sort((a, b) => b.probability - a.probability || a.index - b.index);
       const selected: string[] = [],
         omitted: LoreSelectionEntry['omitted'] = [...base.omitted];
+      const supplements: string[] = [];
+      const admitSupplement = createNativeJevBudget(target.snapshot.narrative);
       let selectedTokens = 0,
         retainedCount = 0,
         entityTokens = 0,
@@ -796,12 +822,19 @@ async function selectOne(
           omitted.push({ id: entry.id, reason: 'irrelevant' });
           continue;
         }
+        if (entry.supplement) {
+          if (admitSupplement(entry.supplement)) supplements.push(entry.id);
+          else omitted.push({ id: entry.id, reason: 'budget' });
+          continue;
+        }
         const tokens = textTokens.get(entry.id)!;
         if (
+          entry.writerLoaded ||
           selectedTokens + tokens > entryTokenLimit ||
           retainedCount + entry.parts.length > payload.maxEntries ||
           (entry.entity &&
-            (entityCount >= ENTITY_PREFETCH.maxEntries ||
+            (tokens > ENTITY_PREFETCH.maxEntryTokens ||
+              entityCount >= ENTITY_PREFETCH.maxEntries ||
               entityTokens + tokens > ENTITY_PREFETCH.maxTokens))
         ) {
           omitted.push({ id: entry.id, reason: 'budget' });
@@ -818,7 +851,8 @@ async function selectOne(
       return {
         ...base,
         model,
-        selected,
+        // run-executor pops from the end and remeasures the complete writer prompt.
+        selected: [...selected, ...supplements],
         omitted,
         coverage: { total: payload.catalog.length, evaluated: catalog.length },
         ...(catalog.length < eligible.length ? { partial: 'catalog' as const } : {}),

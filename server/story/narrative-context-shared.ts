@@ -461,7 +461,8 @@ export function selectVisibleScene(
   catalog: NativeVisualCatalog,
   references: CastSelectionResult,
   opening: ReturnType<typeof resolveOpeningStaging>,
-  stateOutfitByEntity: Record<string, string>
+  stateOutfitByEntity: Record<string, string>,
+  request?: string
 ) {
   const moved =
     visible.history.length &&
@@ -477,6 +478,7 @@ export function selectVisibleScene(
     openingStaging: opening.staging,
     previousScene: readLatestVisibleVisualReceipt(store, visible.history, catalog),
     stateOutfitByEntity,
+    request,
     recentHistoryTexts: visible.history
       .filter((entry) => entry.kind === 'verbatim')
       .slice(-3)
