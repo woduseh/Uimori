@@ -2,11 +2,7 @@ import { z } from 'zod/v4';
 import { ACP_SELECTION_PAGE_CHARS } from '../../../core/acp.js';
 import { HelperToolError } from '../../app-errors.js';
 import { CODE_DIAGNOSIS_SECTIONS } from '../../risu/risu-code-diagnosis.js';
-import type {
-  AgentActionContext,
-  MultiActionToolDef,
-  SingleToolDef,
-} from '../agent-action-types.js';
+import type { MultiActionToolDef, SingleToolDef } from '../agent-action-types.js';
 import { diagnoseCode, previewCode } from '../helper-code-tools.js';
 import { listHelperImages, readHelperImage } from '../helper-image-tools.js';
 import { patchHelperResources } from '../helper-resource-batch-patch.js';
@@ -158,15 +154,6 @@ export const resourceReadTool: SingleToolDef<typeof resourceReadSchema> = {
   },
 };
 
-function runResourceMutation(
-  ctx: AgentActionContext,
-  toolName: string,
-  rawArgs: Record<string, unknown>,
-  execute: () => unknown
-) {
-  return ctx.runMutation(toolName, rawArgs, undefined, () => execute());
-}
-
 const resourcePatchItemSchema = z.strictObject({
   kind: patchableResourceKindSchema,
   id: z.string(),
@@ -202,7 +189,7 @@ export const resourcePatchTool: SingleToolDef<typeof resourcePatchSchema> = {
         args.items.every((item) => item.dryRun === true)),
     mcp: 'full',
   },
-  handler: (args, ctx, rawArgs) => {
+  handler: (args, ctx) => {
     const isDryRun =
       args.dryRun === true ||
       (Array.isArray(args.items) &&
@@ -210,10 +197,10 @@ export const resourcePatchTool: SingleToolDef<typeof resourcePatchSchema> = {
         args.items.every((item) => item.dryRun === true));
     if (Array.isArray(args.items)) {
       const exec = () => patchHelperResources(ctx.store, args.items!, args.dryRun === true);
-      return isDryRun ? exec() : runResourceMutation(ctx, 'resource_patch', rawArgs, exec);
+      return isDryRun ? exec() : ctx.runMutation(exec);
     }
     const exec = () => patchSingleResource(ctx.store, args);
-    return isDryRun ? exec() : runResourceMutation(ctx, 'resource_patch', rawArgs, exec);
+    return isDryRun ? exec() : ctx.runMutation(exec);
   },
 };
 
@@ -366,29 +353,23 @@ export const resourceSaveTool: MultiActionToolDef<
   actions: {
     save: {
       effects: { readOnly: false, mcp: 'full' },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const rest = omitAction(args);
-        return runResourceMutation(ctx, 'resource_save', rawArgs, () =>
-          saveHelperResource(ctx.store, rest)
-        );
+        return ctx.runMutation(() => saveHelperResource(ctx.store, rest));
       },
     },
     clone: {
       effects: { readOnly: false, mcp: 'full' },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const rest = omitAction(args);
-        return runResourceMutation(ctx, 'resource_save', rawArgs, () =>
-          cloneHelperResource(ctx.store, rest)
-        );
+        return ctx.runMutation(() => cloneHelperResource(ctx.store, rest));
       },
     },
     undo: {
       effects: { readOnly: false, mcp: 'full' },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const rest = omitAction(args);
-        return runResourceMutation(ctx, 'resource_save', rawArgs, () =>
-          undoHelperResource(ctx.store, rest)
-        );
+        return ctx.runMutation(() => undoHelperResource(ctx.store, rest));
       },
     },
     checkpoint: {
@@ -396,14 +377,12 @@ export const resourceSaveTool: MultiActionToolDef<
         readOnly: (args) => args.checkpointAction === undefined || args.checkpointAction === 'list',
         mcp: 'full',
       },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const rest = omitAction(args);
         if (args.checkpointAction === undefined || args.checkpointAction === 'list') {
           return checkpointHelperResource(ctx.store, rest);
         }
-        return runResourceMutation(ctx, 'resource_save', rawArgs, () =>
-          checkpointHelperResource(ctx.store, rest)
-        );
+        return ctx.runMutation(() => checkpointHelperResource(ctx.store, rest));
       },
     },
     delete: {
@@ -413,11 +392,9 @@ export const resourceSaveTool: MultiActionToolDef<
         deletes: true,
         mcp: 'full',
       },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const rest = omitAction(args);
-        return runResourceMutation(ctx, 'resource_save', rawArgs, () =>
-          deleteHelperResource(ctx.store, rest)
-        );
+        return ctx.runMutation(() => deleteHelperResource(ctx.store, rest));
       },
     },
     organize: {
@@ -425,7 +402,7 @@ export const resourceSaveTool: MultiActionToolDef<
         readOnly: (args) => args.folderAction === undefined || args.folderAction === 'read',
         mcp: 'full',
       },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const { action: _action, folderAction, body, ...extra } = args;
         const extraKeys = Object.keys(extra);
         if (extraKeys.length)
@@ -439,32 +416,26 @@ export const resourceSaveTool: MultiActionToolDef<
           ...(body !== undefined ? { body } : {}),
         };
         if (orgArgs.action === 'read') return organizeHelperLibrary(ctx.store, orgArgs);
-        return ctx.runMutation('resource_save', rawArgs, undefined, () =>
-          organizeHelperLibrary(ctx.store, orgArgs)
-        );
+        return ctx.runMutation(() => organizeHelperLibrary(ctx.store, orgArgs));
       },
     },
     image_metadata: {
       effects: { readOnly: false, mcp: 'full' },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const rest = omitAction(args);
-        return runResourceMutation(ctx, 'resource_save', rawArgs, () =>
-          updateImageMetadata(ctx.store, rest)
-        );
+        return ctx.runMutation(() => updateImageMetadata(ctx.store, rest));
       },
     },
     asset_upload_batch: {
       effects: { readOnly: false, mcp: 'full' },
-      handler: async (args, ctx, rawArgs) => {
+      handler: async (args, ctx) => {
         const preparedBatch = await prepareHelperAssetUploadBatch(
           ctx.store,
           omitAction(args),
           ctx.signal
         );
         ctx.signal.throwIfAborted();
-        const result = runResourceMutation(ctx, 'resource_save', rawArgs, () =>
-          commitHelperAssetUploads(ctx.store, preparedBatch)
-        );
+        const result = ctx.runMutation(() => commitHelperAssetUploads(ctx.store, preparedBatch));
         if (preparedBatch.some((item) => item.assetKind === 'theme-asset')) {
           ctx.effects.emitEvent?.('theme.updated', { presentation: true });
         }
@@ -478,11 +449,9 @@ export const resourceSaveTool: MultiActionToolDef<
         deletes: true,
         mcp: 'full',
       },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const rest = omitAction(args);
-        const result = runResourceMutation(ctx, 'resource_save', rawArgs, () =>
-          deleteOrPruneHelperAsset(ctx.store, rest)
-        );
+        const result = ctx.runMutation(() => deleteOrPruneHelperAsset(ctx.store, rest));
         if (
           args.assetKind === 'theme-asset' ||
           (args.assetKind === undefined &&

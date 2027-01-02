@@ -96,6 +96,7 @@ export async function applyRisuImport(
     const raw = record(value);
     const input = parseRisuApplyInput(raw);
     const receiptKey = `risu-result:${input.idempotencyKey}`;
+    // Older clients retry with both source and preparedId. Keep their original receipt digest.
     const digest = canonicalPayloadHash(raw);
     const prior = readImportReceipt<RisuReceiptRecord>(store, receiptKey, digest);
     if (prior) return replayRisuReceipt(store, prior);

@@ -393,7 +393,6 @@ export async function applyNativeRisuAction(
         writeChatVariablesInTransaction(store, chatId, {
           expectedRevision: expectedVariableRevision,
           expectedSourceHash: expectedHeadHash,
-          idempotencyKey: `${key}:variables`,
           values: result.variables,
         });
         store.db
@@ -565,7 +564,6 @@ export async function applyNativeRisuAction(
           writeChatVariablesInTransaction(store, chatId, {
             expectedRevision: expectedVariableRevision,
             expectedSourceHash: head ? store.source(head).hash : null,
-            idempotencyKey: `${key}:variables`,
             values: result.variables,
           });
         const source = store.completeRunInTransaction(id, output, index === 0 ? usage : zeroUsage);

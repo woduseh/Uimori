@@ -16,7 +16,6 @@ const savedResource = z.looseObject({ revision });
 const saveResult = {
   saved: savedResource,
   created: z.boolean(),
-  creationOrganizationRevision: revision.optional(),
 };
 const resourceTarget = { kind: resourceKind, id };
 

@@ -24,6 +24,13 @@ import {
   type UimoriResourceSelection,
 } from './UimoriBackupImport.js';
 
+export function risuImportReference(
+  source: RisuImportSource | RisuImportStagedSource,
+  preparedId?: string
+) {
+  return preparedId ? { preparedId } : { source };
+}
+
 export type BatchImportItem =
   | {
       id: string;
@@ -385,8 +392,7 @@ export async function applyBatchItems(options: {
     const applied =
       current.applied ??
       ((await callEndpoint(risuEndpoints.apply, {
-        source: current.source,
-        ...(current.preview.preparedId ? { preparedId: current.preview.preparedId } : {}),
+        ...risuImportReference(current.source, current.preview.preparedId),
         ...(current.requestedKind ? { kind: current.requestedKind } : {}),
         digest: current.preview.digest,
         allowPartial,

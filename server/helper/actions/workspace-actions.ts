@@ -171,12 +171,12 @@ export const taskControlTool: MultiActionToolDef<
         mcp: 'full',
         chatScoped: true,
       },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
         const service = ctx.services?.story;
         if (!service) throw new HelperToolError(400, 'STORY_REQUEST_UNAVAILABLE');
         let started: ReturnType<typeof requestHelperScene>['started'];
-        const result = ctx.runMutation('task_control', rawArgs, targetChat, () => {
+        const result = ctx.runMutation(() => {
           const outcome = requestHelperScene(
             ctx.store,
             `${ctx.mode}:${randomUUID()}`,
@@ -199,12 +199,12 @@ export const taskControlTool: MultiActionToolDef<
         mcp: 'full',
         chatScoped: true,
       },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
         const service = ctx.services?.story;
         if (!service) throw new HelperToolError(400, 'STORY_REQUEST_UNAVAILABLE');
         let started: ReturnType<typeof translateHelperScene>['started'];
-        const result = ctx.runMutation('task_control', rawArgs, targetChat, () => {
+        const result = ctx.runMutation(() => {
           const outcome = translateHelperScene(
             ctx.store,
             targetChat,

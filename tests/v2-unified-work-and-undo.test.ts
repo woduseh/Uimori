@@ -52,12 +52,7 @@ function makeMcpCtx(store: Store, tokenBudget = 120_000): AgentActionContext {
     requireChatId: () => {
       throw new Error('not chat-scoped');
     },
-    runMutation: (
-      _tool: string,
-      _raw: Record<string, unknown>,
-      _chatId: string | undefined,
-      fn: () => unknown
-    ) => fn(),
+    runMutation: (apply: () => unknown) => apply(),
     effects: {
       chatChanged: () => {},
       sceneChanged: () => {},
@@ -585,8 +580,7 @@ describe('v2 unified Work document, partial subfield preservation, atomic Undo, 
     const runGraph = (args: Record<string, unknown>) =>
       entityManageTool.actions.graph_read.handler(
         entityManageTool.schema.parse({ action: 'graph_read', contentId: work.id, ...args }),
-        ctx,
-        args
+        ctx
       ) as Record<string, unknown>;
 
     // Case 1: limit: 1 returns 1 entity and 1 epistemic (not 120!)
@@ -615,8 +609,7 @@ describe('v2 unified Work document, partial subfield preservation, atomic Undo, 
         contentId: work.id,
         slug: 'secret-0',
       }),
-      ctx,
-      {}
+      ctx
     ) as { epistemic: { title: string; truthMd: string } };
     expect(singleSecret.epistemic.title).toBe('유진의 핵심 비밀');
     expect(singleSecret.epistemic.truthMd).toContain('0번 비밀');

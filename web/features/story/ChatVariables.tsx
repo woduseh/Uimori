@@ -43,11 +43,6 @@ type VariableView = ChatVariableState & {
   pending: boolean;
   variableDefaultsError?: 'TEMPLATE_VARIABLE_DEFAULTS_LIMIT';
 };
-type SaveBody = {
-  expectedSourceHash: string | null;
-  idempotencyKey: string;
-  values: Record<string, string>;
-};
 type Draft = {
   text: string;
   sourceHash: string | null;
@@ -171,18 +166,14 @@ export function ChatVariables({
       return false;
     }
     if (draft.sourceHash !== view.sourceHash) return false;
-    const body: SaveBody = {
-      expectedSourceHash: draft.sourceHash,
-      idempotencyKey: crypto.randomUUID(),
-      values: parsed,
-    };
     let savedOk = false;
     await saveAction.run(async () => {
       setNotice(null);
       try {
         const saved = (await callEndpoint(endpoints.writeVariables, {
           chatId,
-          ...body,
+          expectedSourceHash: draft.sourceHash,
+          values: parsed,
         })) as VariableView;
         if (!saveAction.isMounted()) return;
         setView(saved);

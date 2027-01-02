@@ -7,7 +7,7 @@ import {
   RISU_IMPORT_MAX_JSON_BYTES,
   RISU_IMPORT_MAX_UPLOAD_BYTES,
   RISU_IMPORT_MAX_ZIP_MEMBERS,
-  risuImportExpandedLimit,
+  RISU_IMPORT_MAX_EXPANDED_BYTES,
 } from '../../core/risu-import.js';
 import { encodeRPack } from './compat/rpack.js';
 
@@ -41,7 +41,7 @@ export function writeRisuZip(files: Map<string, Buffer>): Buffer {
   const entries = [...files].map(([name, bytes]) => {
     assertExportPath(name);
     exportLimit(bytes.length, RISU_IMPORT_MAX_ENTRY_BYTES);
-    exportLimit((expanded += bytes.length), risuImportExpandedLimit(RISU_IMPORT_MAX_UPLOAD_BYTES));
+    exportLimit((expanded += bytes.length), RISU_IMPORT_MAX_EXPANDED_BYTES);
     const compressed =
       storedSize <= RISU_IMPORT_MAX_UPLOAD_BYTES && /\.(?:png|jpe?g|webp|avif|gif)$/iu.test(name)
         ? bytes
@@ -54,7 +54,7 @@ export function writeRisuZip(files: Map<string, Buffer>): Buffer {
       stored: compressed.length >= bytes.length,
     };
   });
-  let size = entries.reduce(
+  const size = entries.reduce(
     (size, entry) =>
       size +
       76 +
@@ -63,17 +63,6 @@ export function writeRisuZip(files: Map<string, Buffer>): Buffer {
     22
   );
   exportLimit(size);
-  const candidates = entries
-    .filter((entry) => !entry.stored)
-    .sort((a, b) => b.bytes.length - b.compressed.length - (a.bytes.length - a.compressed.length));
-  for (const entry of candidates) {
-    if (expanded <= risuImportExpandedLimit(size)) break;
-    const increase = entry.bytes.length - entry.compressed.length;
-    if (size + increase > RISU_IMPORT_MAX_UPLOAD_BYTES) continue;
-    entry.stored = true;
-    size += increase;
-  }
-  if (expanded > risuImportExpandedLimit(size)) throw new AppError(413, 'RISU_EXPORT_TOO_LARGE');
   const local: Buffer[] = [],
     central: Buffer[] = [];
   let offset = 0;

@@ -307,7 +307,7 @@ export async function executeMcpTool(name: string, rawInput: unknown, ports: Mcp
       };
       return read.result;
     },
-    runMutation: (_toolName, _rawArgs, _chatId, apply) =>
+    runMutation: (apply) =>
       ports.store.db.isTransaction ? apply() : ports.store.transaction(apply),
   };
   return runToolWithContext(entry, name, rawInput, ports, ctx, () => imageBlock, true);
@@ -363,7 +363,7 @@ export async function executeAcpMcpTool(name: string, rawInput: unknown, ports: 
       };
       return read.result;
     },
-    runMutation: (_toolName, _rawArgs, _chatId, apply) =>
+    runMutation: (apply) =>
       ports.store.db.isTransaction ? apply() : ports.store.transaction(apply),
   };
   return runToolWithContext(entry, name, rawInput, ports, ctx, () => imageBlock, false);

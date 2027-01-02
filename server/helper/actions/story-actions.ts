@@ -220,13 +220,12 @@ const storyEditSchema = z.strictObject({
 async function runSceneMutation(
   action: Extract<HelperSceneAction, 'patch' | 'patch_many' | 'restore'>,
   args: z.output<typeof storyEditSchema>,
-  ctx: AgentActionContext,
-  rawArgs: Record<string, unknown>
+  ctx: AgentActionContext
 ) {
   const targetChat = ctx.requireChatId(args);
   const rest = omitChatAndAction(args);
   const originals = new Map<string, string>();
-  const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+  const result = ctx.runMutation(() =>
     invokeHelperSceneAction(ctx.store, targetChat, action, rest, ctx.readFit, {
       schedulePlacement: ctx.schedulePlacement,
       onOriginalEdit: (id, hash) => originals.set(id, hash),
@@ -310,9 +309,9 @@ export const storyEditTool: MultiActionToolDef<
     },
     append: {
       effects: { readOnly: false, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
-        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+        const result = ctx.runMutation(() =>
           appendHelperScene(ctx.store, targetChat, omitChatAndAction(args), {
             schedulePlacement: ctx.schedulePlacement,
           })
@@ -327,9 +326,9 @@ export const storyEditTool: MultiActionToolDef<
     },
     append_many: {
       effects: { readOnly: false, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
-        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+        const result = ctx.runMutation(() =>
           appendManyHelperScenes(ctx.store, targetChat, omitChatAndAction(args), {
             schedulePlacement: ctx.schedulePlacement,
           })
@@ -343,21 +342,21 @@ export const storyEditTool: MultiActionToolDef<
     },
     patch: {
       effects: { readOnly: false, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => runSceneMutation('patch', args, ctx, rawArgs),
+      handler: (args, ctx) => runSceneMutation('patch', args, ctx),
     },
     patch_many: {
       effects: { readOnly: false, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => runSceneMutation('patch_many', args, ctx, rawArgs),
+      handler: (args, ctx) => runSceneMutation('patch_many', args, ctx),
     },
     restore: {
       effects: { readOnly: false, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => runSceneMutation('restore', args, ctx, rawArgs),
+      handler: (args, ctx) => runSceneMutation('restore', args, ctx),
     },
     title: {
       effects: { readOnly: false, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
-        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+        const result = ctx.runMutation(() =>
           nameScene(ctx.store, targetChat, omitChatAndAction(args))
         );
         if (result.changed) ctx.effects.chatChanged(targetChat);
@@ -366,9 +365,9 @@ export const storyEditTool: MultiActionToolDef<
     },
     context_toggle: {
       effects: { readOnly: false, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
-        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+        const result = ctx.runMutation(() =>
           updateHelperSceneContext(ctx.store, targetChat, omitChatAndAction(args))
         );
         if (result.changed) {
@@ -394,10 +393,10 @@ export const storyEditTool: MultiActionToolDef<
     },
     bulk_replace_apply: {
       effects: { readOnly: false, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
         const rest = omitChatAndAction(args);
-        const applied = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+        const applied = ctx.runMutation(() =>
           ctx.store.transaction(() => {
             const effectiveKind = args.target ?? 'original';
             const resolvedTargets = args.targets?.map((t) => {
@@ -446,9 +445,9 @@ export const storyEditTool: MultiActionToolDef<
     },
     branch_switch: {
       effects: { readOnly: false, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
-        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+        const result = ctx.runMutation(() =>
           switchSceneBranch(ctx.store, targetChat, omitChatAndAction(args))
         );
         if (result.changed) ctx.effects.chatChanged(targetChat);
@@ -457,9 +456,9 @@ export const storyEditTool: MultiActionToolDef<
     },
     rewind: {
       effects: { readOnly: false, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
-        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+        const result = ctx.runMutation(() =>
           rewindSceneBranch(ctx.store, targetChat, omitChatAndAction(args))
         );
         if (result.changed) ctx.effects.chatChanged(targetChat);
@@ -468,9 +467,9 @@ export const storyEditTool: MultiActionToolDef<
     },
     insert_between: {
       effects: { readOnly: false, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
-        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+        const result = ctx.runMutation(() =>
           insertScenesBetween(ctx.store, targetChat, omitChatAndAction(args), {
             schedulePlacement: ctx.schedulePlacement,
           })
@@ -484,9 +483,9 @@ export const storyEditTool: MultiActionToolDef<
     },
     split: {
       effects: { readOnly: false, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
-        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+        const result = ctx.runMutation(() =>
           splitHelperScene(ctx.store, targetChat, omitChatAndAction(args), {
             schedulePlacement: ctx.schedulePlacement,
           })
@@ -506,9 +505,9 @@ export const storyEditTool: MultiActionToolDef<
         deletes: true,
         confirm: 'delete',
       },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
-        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+        const result = ctx.runMutation(() =>
           mergeHelperScenes(ctx.store, targetChat, omitChatAndAction(args), {
             schedulePlacement: ctx.schedulePlacement,
           })
@@ -534,9 +533,9 @@ export const storyEditTool: MultiActionToolDef<
     },
     take_adopt: {
       effects: { readOnly: false, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
-        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+        const result = ctx.runMutation(() =>
           adoptSceneTake(ctx.store, targetChat, omitChatAndAction(args))
         );
         if (result.changed) ctx.effects.chatChanged(targetChat);
@@ -551,9 +550,9 @@ export const storyEditTool: MultiActionToolDef<
         deletes: true,
         confirm: 'delete',
       },
-      handler: (args, ctx, rawArgs) => {
+      handler: (args, ctx) => {
         const targetChat = ctx.requireChatId(args);
-        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+        const result = ctx.runMutation(() =>
           deleteHelperScenes(ctx.store, targetChat, omitChatAndAction(args))
         );
         if (result.changed) {

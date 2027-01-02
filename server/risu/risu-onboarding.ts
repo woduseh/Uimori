@@ -177,7 +177,6 @@ export async function applyChatRisuOnboarding(
         writeChatVariablesInTransaction(store, chatId, {
           expectedRevision: current.revision,
           expectedSourceHash: source?.hash ?? null,
-          idempotencyKey: `risu-onboarding:${Date.now()}`,
           values: validated,
         });
         changedAny = true;

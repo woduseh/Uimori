@@ -49,11 +49,7 @@ type Props = {
   headingTrailing?: ReactNode;
   initialRole?: PromptRole;
   initialPreset: PromptPreset | null;
-  onSaved?: (
-    preset: PromptPreset,
-    created: boolean,
-    creationOrganizationRevision: number | null
-  ) => Promise<boolean>;
+  onSaved?: (preset: PromptPreset, created: boolean) => Promise<boolean>;
   onDeleted?: () => void;
   library: Library;
   reload?: () => Promise<void>;
@@ -190,11 +186,7 @@ export function PromptEditor({
       setPlacing(true);
       const warnings: string[] = [];
       try {
-        const placed = await onSaved?.(
-          accepted,
-          result.created,
-          result.creationOrganizationRevision ?? null
-        );
+        const placed = await onSaved?.(accepted, result.created);
         if (placed === false)
           warnings.push(`프롬프트는 저장됐지만 폴더에 배치하지 못했어요. ${''}`);
       } catch (caught) {

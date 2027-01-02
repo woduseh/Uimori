@@ -479,8 +479,8 @@ export const entityManageTool: MultiActionToolDef<
 
     entity_upsert: {
       effects: { readOnly: false, mcp: 'full' },
-      handler: (args, ctx, rawArgs) =>
-        ctx.runMutation('entity_manage', rawArgs, undefined, () =>
+      handler: (args, ctx) =>
+        ctx.runMutation(() =>
           args.entityId
             ? updateEntity(ctx.store, args.contentId, args.entityId, {
                 ...(args.slug !== undefined ? { slug: args.slug } : {}),
@@ -528,16 +528,16 @@ export const entityManageTool: MultiActionToolDef<
         deletes: true,
         confirm: 'delete',
       },
-      handler: (args, ctx, rawArgs) =>
-        ctx.runMutation('entity_manage', rawArgs, undefined, () =>
+      handler: (args, ctx) =>
+        ctx.runMutation(() =>
           deleteEntity(ctx.store, args.contentId, requireField(args.entityId, 'entityId'))
         ),
     },
 
     relation_upsert: {
       effects: { readOnly: false, mcp: 'full' },
-      handler: (args, ctx, rawArgs) =>
-        ctx.runMutation('entity_manage', rawArgs, undefined, () =>
+      handler: (args, ctx) =>
+        ctx.runMutation(() =>
           args.relationId
             ? updateRelation(ctx.store, args.contentId, args.relationId, {
                 ...(args.fromEntityId !== undefined ? { fromEntityId: args.fromEntityId } : {}),
@@ -577,16 +577,16 @@ export const entityManageTool: MultiActionToolDef<
         deletes: true,
         confirm: 'delete',
       },
-      handler: (args, ctx, rawArgs) =>
-        ctx.runMutation('entity_manage', rawArgs, undefined, () =>
+      handler: (args, ctx) =>
+        ctx.runMutation(() =>
           deleteRelation(ctx.store, args.contentId, requireField(args.relationId, 'relationId'))
         ),
     },
 
     voice_seed_upsert: {
       effects: { readOnly: false, mcp: 'full' },
-      handler: (args, ctx, rawArgs) =>
-        ctx.runMutation('entity_manage', rawArgs, undefined, () =>
+      handler: (args, ctx) =>
+        ctx.runMutation(() =>
           args.seedId
             ? updateVoiceSeed(ctx.store, args.contentId, args.seedId, {
                 ...(args.entityId !== undefined ? { entityId: args.entityId } : {}),
@@ -628,16 +628,16 @@ export const entityManageTool: MultiActionToolDef<
         deletes: true,
         confirm: 'delete',
       },
-      handler: (args, ctx, rawArgs) =>
-        ctx.runMutation('entity_manage', rawArgs, undefined, () =>
+      handler: (args, ctx) =>
+        ctx.runMutation(() =>
           deleteVoiceSeed(ctx.store, args.contentId, requireField(args.seedId, 'seedId'))
         ),
     },
 
     epistemic_upsert: {
       effects: { readOnly: false, mcp: 'full' },
-      handler: (args, ctx, rawArgs) =>
-        ctx.runMutation('entity_manage', rawArgs, undefined, () =>
+      handler: (args, ctx) =>
+        ctx.runMutation(() =>
           typeof args.epistemicId === 'string' && args.epistemicId.trim()
             ? updateEpistemic(ctx.store, args.contentId, args.epistemicId, {
                 ...(args.slug !== undefined ? { slug: args.slug } : {}),
@@ -685,16 +685,16 @@ export const entityManageTool: MultiActionToolDef<
         deletes: true,
         confirm: 'delete',
       },
-      handler: (args, ctx, rawArgs) =>
-        ctx.runMutation('entity_manage', rawArgs, undefined, () =>
+      handler: (args, ctx) =>
+        ctx.runMutation(() =>
           deleteEpistemic(ctx.store, args.contentId, requireField(args.epistemicId, 'epistemicId'))
         ),
     },
 
     holder_upsert: {
       effects: { readOnly: false, mcp: 'full' },
-      handler: (args, ctx, rawArgs) =>
-        ctx.runMutation('entity_manage', rawArgs, undefined, () =>
+      handler: (args, ctx) =>
+        ctx.runMutation(() =>
           upsertEpistemicHolder(
             ctx.store,
             args.contentId,
@@ -722,8 +722,8 @@ export const entityManageTool: MultiActionToolDef<
         deletes: true,
         confirm: 'delete',
       },
-      handler: (args, ctx, rawArgs) =>
-        ctx.runMutation('entity_manage', rawArgs, undefined, () =>
+      handler: (args, ctx) =>
+        ctx.runMutation(() =>
           deleteEpistemicHolder(
             ctx.store,
             args.contentId,

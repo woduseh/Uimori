@@ -1167,20 +1167,15 @@ end)
     });
 
     // Save independent values for native 'language' ('en') and bot's colliding 'risu-toggle:language' ('1') + 'mood' ('1')
-    chatOptions.fixed(
-      chat.id,
-      {
-        expectedRevision: optionState.revision,
-        binding: optionState.binding,
-        values: {
-          language: 'en',
-          'risu-toggle:language': '1',
-          mood: '1',
-        },
-        operationId: 'op-fix-toggle-collision',
+    chatOptions.fixed(chat.id, {
+      expectedRevision: optionState.revision,
+      binding: optionState.binding,
+      values: {
+        language: 'en',
+        'risu-toggle:language': '1',
+        mood: '1',
       },
-      'test:fix'
-    );
+    });
 
     const profile = store.profiles.snapshot(chat.id, 'main', null);
     expect(

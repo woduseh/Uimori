@@ -791,16 +791,11 @@ test('a chat backup carries a deleted pinned prompt and its fixed options and re
   });
   const options = new ChatOptionsStore(source);
   const state = options.get(chat.id);
-  options.fixed(
-    chat.id,
-    {
-      expectedRevision: state.revision,
-      binding: state.binding,
-      values: { tone: 'bold' },
-      operationId: 'fix-tone',
-    },
-    'held-prompt-options'
-  );
+  options.fixed(chat.id, {
+    expectedRevision: state.revision,
+    binding: state.binding,
+    values: { tone: 'bold' },
+  });
   softDeleteLibraryItem(source, 'prompt-preset', prompt);
 
   const archive = await bytes(exportChatBackupArchive(source, chat.id));
@@ -815,6 +810,14 @@ test('a chat backup carries a deleted pinned prompt and its fixed options and re
   expect(target.product.isLive('prompt-preset', pinned)).toBe(true);
   expect(target.product.stored('prompt-preset', pinned).title).toBe('Held pinned prompt');
   expect(new ChatOptionsStore(target).get(restored.id).fixedValues).toEqual({ tone: 'bold' });
+  expect(
+    JSON.parse(
+      String(
+        target.db.prepare('SELECT body FROM chat_prompt_options WHERE chat_id=?').get(restored.id)!
+          .body
+      )
+    )
+  ).not.toHaveProperty('definitions');
 });
 
 test('a chat archive with a prompt preset in a bot slot is refused whole, a bot in the pin slot is not pinned, and the untouched copy restores', async () => {

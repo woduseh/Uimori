@@ -394,13 +394,8 @@ export function PromptLibrary({
     externalList.current = listRequest;
     leaveEditorForList();
   }, [listRequest]);
-  async function placeCreated(
-    preset: PromptPreset,
-    created: boolean,
-    creationOrganizationRevision?: number | null
-  ): Promise<boolean> {
+  async function placeCreated(preset: PromptPreset, created: boolean): Promise<boolean> {
     if (!created || folder === 'all') return true;
-    if (creationOrganizationRevision === null) return false;
     const placed = await organizer.mutate(libraryEndpoints.moveItems, {
       items: [{ kind: 'prompt-preset', id: preset.id }],
       category: 'prompts',
@@ -419,7 +414,7 @@ export function PromptLibrary({
         const copy = result.saved as PromptPreset;
         const warnings: string[] = [];
         try {
-          if (!(await placeCreated(copy, true, result.creationOrganizationRevision ?? null)))
+          if (!(await placeCreated(copy, true)))
             warnings.push(`프롬프트는 복제됐지만 폴더에 배치하지 못했어요. ${''}`);
         } catch (error) {
           warnings.push(`프롬프트는 복제됐지만 폴더에 배치하지 못했어요. ${toUiMessage(error)}`);

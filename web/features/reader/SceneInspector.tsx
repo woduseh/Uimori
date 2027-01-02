@@ -305,7 +305,6 @@ export function SceneInspector({
   jobs,
   illustrations,
   connected,
-  revision,
   refresh,
   onError,
   onInspect,
@@ -315,7 +314,6 @@ export function SceneInspector({
   jobs: Job[];
   illustrations: Illustration[];
   connected: boolean;
-  revision: number | string;
   refresh: () => Promise<void>;
   onError: (error: string | null) => void;
   onInspect?: (runId: string) => void;
@@ -329,6 +327,7 @@ export function SceneInspector({
   const noRecord = !authored && settled && !!run.sourceRevision && !usage;
   const modelTitle = usage?.receipt?.model.title || run.modelTitle;
   const modelId = usage?.receipt?.model.modelId;
+  const runRevision = `${run.status}:${run.phase ?? ''}:${source?.editRevision ?? 0}`;
   const illustrationRevision = illustrations
     .map((item) => `${item.id}:${item.status}:${item.updatedAt}`)
     .join('|');
@@ -337,7 +336,7 @@ export function SceneInspector({
       key: 'main',
       label: '본문',
       source: endpointRecord(readerEndpoints.readRun, { runId: run.id }) as RecordSource<unknown>,
-      revision,
+      revision: runRevision,
     },
     ...jobs.map((job) => ({
       key: job.id,
@@ -361,7 +360,6 @@ export function SceneInspector({
   const selectedTab = tabs.find((item) => item.key === rawTab) ?? tabs[0];
   const mainSelected = selectedTab.key === 'main';
   const runPath = `/runs/${run.id}`;
-  const runRevision = `${run.status}:${run.phase ?? ''}:${source?.editRevision ?? 0}`;
   const runQuery = useQuery<Run>({
     queryKey: queryKeys.record(runPath, runRevision),
     queryFn: ({ signal }) =>

@@ -514,6 +514,9 @@ export function ChatSettingsPanel({
                         <div hidden={profileTab !== 'prompts'}>
                           <ChatGenerationSettings
                             chat={detail.chat}
+                            hasWorkScripts={Boolean(
+                              detail.reader.workPresentation?.scripts?.modules.length
+                            )}
                             onSaved={() => state.refresh(state.selected)}
                             onError={state.setError}
                             disabled={savingPage}

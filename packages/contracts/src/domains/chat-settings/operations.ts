@@ -26,7 +26,7 @@ const keyedValues = <K extends z.core.$ZodRecordKey, V extends z.ZodType>(keys: 
 const optionValues = keyedValues(z.string(), z.unknown());
 const optionsCommand = {
   expectedRevision: revision.optional(),
-  operationId: nonBlank(100),
+  operationId: nonBlank(100).optional(),
   binding: optionBinding,
   values: optionValues,
 };
@@ -37,7 +37,7 @@ export const cancelStagedOptionsInput = z.strictObject({
   chatId,
   pendingId: nonBlank(120),
   expectedRevision: revision.optional(),
-  operationId: nonBlank(100),
+  operationId: nonBlank(100).optional(),
 });
 export type ChatOptionsCancel = Omit<
   z.output<typeof cancelStagedOptionsInput>,
@@ -104,14 +104,14 @@ export const helperWriteVariablesInput = refineVariablesPatch(
 export const writeVariablesReplaceInput = z.strictObject({
   chatId,
   ...writeVariablesCommon,
-  idempotencyKey: nonBlank(200),
+  idempotencyKey: nonBlank(200).optional(),
   values: variableValues,
 });
 export const writeVariablesPatchInput = refineVariablesPatch(
   z.strictObject({
     chatId,
     ...writeVariablesCommon,
-    idempotencyKey: nonBlank(200),
+    idempotencyKey: nonBlank(200).optional(),
     ...writeVariablesPatchFields,
   })
 );

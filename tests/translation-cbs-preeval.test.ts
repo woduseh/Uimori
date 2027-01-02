@@ -169,16 +169,11 @@ describe('translation CBS pre-evaluation', () => {
 
     const optionsStore = new ChatOptionsStore(store);
     const optionState = optionsStore.get(chat.id);
-    optionsStore.fixed(
-      chat.id,
-      {
-        operationId: 'op-toggle',
-        expectedRevision: optionState.revision,
-        binding: optionState.binding,
-        values: { route: '2' },
-      },
-      'req-toggle'
-    );
+    optionsStore.fixed(chat.id, {
+      expectedRevision: optionState.revision,
+      binding: optionState.binding,
+      values: { route: '2' },
+    });
     writeChatVariables(store, chat.id, {
       expectedRevision: readChatVariables(store, chat.id).revision,
       expectedSourceHash: openingSource.hash,
@@ -232,16 +227,11 @@ describe('translation CBS pre-evaluation', () => {
 
     const optionsStore = new ChatOptionsStore(store);
     const state = optionsStore.get(chat.id);
-    optionsStore.fixed(
-      chat.id,
-      {
-        operationId: 'op-source-only-toggle',
-        expectedRevision: state.revision,
-        binding: state.binding,
-        values: { branch: '1' },
-      },
-      'req-source-only-toggle'
-    );
+    optionsStore.fixed(chat.id, {
+      expectedRevision: state.revision,
+      binding: state.binding,
+      values: { branch: '1' },
+    });
 
     const { job, inputs } = await runScriptedTranslation(store, openingSource.id);
     expect(job.status).toBe('completed');
@@ -316,16 +306,11 @@ describe('translation CBS pre-evaluation', () => {
     });
     const optionsStore = new ChatOptionsStore(store);
     const state = optionsStore.get(chat.id);
-    optionsStore.fixed(
-      chat.id,
-      {
-        operationId: 'op-sui-toggle',
-        expectedRevision: state.revision,
-        binding: state.binding,
-        values: { show: '1' },
-      },
-      'req-sui-toggle'
-    );
+    optionsStore.fixed(chat.id, {
+      expectedRevision: state.revision,
+      binding: state.binding,
+      values: { show: '1' },
+    });
 
     const { job, inputs } = await runScriptedTranslation(store, openingSource.id);
     expect(job.status).toBe('completed');

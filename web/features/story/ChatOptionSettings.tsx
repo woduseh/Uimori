@@ -209,16 +209,13 @@ export function ChatOptionSettings(props: Props) {
     operation: { kind: 'fixed'; values: Values } | { kind: 'cancel'; pendingId: string }
   ) {
     if (!base || loading) return;
-    const request = {
-      chatId: props.chatId,
-      operationId: crypto.randomUUID(),
-    };
+    const chatId = props.chatId;
     void execute(
       operation.kind === 'cancel'
-        ? { kind: 'cancel', input: { ...request, pendingId: operation.pendingId } }
+        ? { kind: 'cancel', input: { chatId, pendingId: operation.pendingId } }
         : {
             kind: 'fixed',
-            input: { ...request, binding: base.binding, values: operation.values },
+            input: { chatId, binding: base.binding, values: operation.values },
           }
     );
   }

@@ -705,7 +705,6 @@ export class RunStore {
           expectedRevision:
             native?.beforeVariableRevision ?? run.snapshot.profile?.variableState?.revision ?? 0,
           expectedSourceHash: chat.headRevision ? this.store.source(chat.headRevision).hash : null,
-          idempotencyKey: `native-run:${run.id}`,
           values:
             native?.output?.variables ??
             native?.variables ??

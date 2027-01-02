@@ -73,7 +73,7 @@ export function updateChatVariables(
   store: Store,
   input: WriteVariablesInput,
   viewFor: (chatId: string, saved?: ChatVariableState) => ChatVariableView
-): { view: ChatVariableView; changed: boolean; replayed: boolean } {
+): { view: ChatVariableView; changed: boolean } {
   const { chatId } = input;
   return store.transaction(() => {
     const chat = store.writableChat(chatId);
@@ -107,7 +107,6 @@ export function updateChatVariables(
     return {
       view: viewFor(chatId, saved),
       changed: saved.revision !== current.revision,
-      replayed: false,
     };
   });
 }

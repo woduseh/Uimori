@@ -54,8 +54,7 @@ function fixture() {
       expect(pages.length).toBeLessThan(12);
       const page = entityManageTool.actions.graph_read.handler(
         entityManageTool.schema.parse(args),
-        ctx,
-        args
+        ctx
       ) as Page;
       pages.push(page);
       args = page.nextRead?.arguments;

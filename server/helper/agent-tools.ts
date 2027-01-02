@@ -6,6 +6,7 @@ import {
   parseToolArgs,
   zodToToolSchema,
   type ActionEffects,
+  type ActionHandler,
   type AgentActionContext,
   type AgentToolSpec,
   type AnyAgentToolDef,
@@ -190,12 +191,9 @@ export async function executeAgentTool(
   if (!tool) throw new HelperToolError(400, 'UNKNOWN_HELPER_TOOL');
   const validated =
     validatedInput ?? (parseToolArgs(tool.schema, rawInput) as Record<string, unknown>);
-  const rawRecord = (
-    rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput) ? rawInput : {}
-  ) as Record<string, unknown>;
 
   let effects: ActionEffects<any>;
-  let handler: (args: any, ctx: AgentActionContext, raw: Record<string, unknown>) => unknown;
+  let handler: ActionHandler<any>;
   let action = '';
 
   if (tool.kind === 'single') {
@@ -240,7 +238,7 @@ export async function executeAgentTool(
     }
   }
 
-  return await handler(validated, ctx, rawRecord);
+  return await handler(validated, ctx);
 }
 
 const DELETE_PATTERN = /delete|remove/iu;

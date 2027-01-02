@@ -225,16 +225,11 @@ describe('packageStart Story UI compilation and runtime integration', () => {
     const chat = store.createChat('Race', { botId: bot.id, storyUi: true });
     const options = new ChatOptionsStore(store);
     const { binding, revision } = options.get(chat.id);
-    options.stage(
-      chat.id,
-      {
-        operationId: 'route',
-        expectedRevision: revision,
-        binding,
-        values: { route: '2' },
-      },
-      'stage-route'
-    );
+    options.stage(chat.id, {
+      expectedRevision: revision,
+      binding,
+      values: { route: '2' },
+    });
     const command = {
       packageId: bot.id,
       packageRevision: bot.revision,

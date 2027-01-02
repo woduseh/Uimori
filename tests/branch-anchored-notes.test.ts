@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { forkChat } from '../server/chat/chat-fork.js';
 import { exportChatTranscript } from '../server/chat/chat-transcript.js';
 import { rewindChatBranch, selectChatBranch } from '../server/chat/scene-tree.js';
@@ -41,6 +41,19 @@ function branches() {
     selectChatBranch(store, chatId, { targetHeadRevision });
   return { store, chatId, a, b, leaf, start, append, write, preview, current, select };
 }
+
+test('an empty head skips history but keeps its notes revision and off-branch checkpoints', async () => {
+  const { store, chatId, b, write, preview } = branches();
+  const history = vi.spyOn(store, 'history');
+  expect(store.userNotes.detail(chatId)).toEqual({ notes: [], notesRevision: 0 });
+  expect(history).not.toHaveBeenCalled();
+  await write({ text: '오른쪽 비밀', atRevision: b });
+  history.mockClear();
+  expect(store.userNotes.detail(chatId)).toEqual({ notes: [], notesRevision: 1 });
+  expect(readHelperUserNotes(store, chatId)).toMatchObject({ notes: [], notesRevision: 1 });
+  expect(history).not.toHaveBeenCalled();
+  expect(preview(b)).toEqual(['오른쪽 비밀']);
+});
 
 test('explicit root and off-branch notes survive switching, rewinding and copying that branch', async () => {
   const { store, chatId, a, b, leaf, start, append, write, preview, current, select } = branches();

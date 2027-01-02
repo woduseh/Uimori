@@ -13,8 +13,6 @@ export type RisuImportStagedSource = { name: string; uploadId: string; base64?: 
 export const RISU_IMPORT_MAX_UPLOAD_BYTES = 1024 * 1024 * 1024;
 export const RISU_IMPORT_MAX_EXPANDED_BYTES = 2 * 1024 * 1024 * 1024;
 export const RISU_IMPORT_MAX_PREPARED_BYTES = 1024 * 1024 * 1024;
-export const risuImportExpandedLimit = (_containerBytes: number): number =>
-  RISU_IMPORT_MAX_EXPANDED_BYTES;
 export type RisuImportKind = 'bot' | 'persona' | 'module';
 export type RisuImportFindingParams = {
   'asset-unavailable': undefined;
@@ -81,9 +79,10 @@ export type RisuImportPreview = {
   }[];
   findings: RisuImportFinding[];
 };
-export type RisuImportApply = {
-  preparedId?: string;
-  source: RisuImportSource | RisuImportStagedSource;
+export type RisuImportApply = (
+  | { preparedId: string; source?: RisuImportSource | RisuImportStagedSource }
+  | { preparedId?: undefined; source: RisuImportSource | RisuImportStagedSource }
+) & {
   kind?: RisuImportKind;
   digest: string;
   createChat?: boolean;
