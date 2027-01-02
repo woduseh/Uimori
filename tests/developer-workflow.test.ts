@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
+import { assertBrowserRuntime } from '../scripts/browser-runtime.mjs';
 import { requireTargets } from '../scripts/browser-verification.mjs';
 import { changedFiles, checkTargets, git } from '../scripts/change-set.mjs';
 import { testSummary } from '../scripts/check-runner.mjs';
@@ -136,4 +137,27 @@ test('a local verification server shuts itself down when the harness releases th
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
+});
+
+test('assertBrowserRuntime uses a 30s launch timeout to tolerate cold CI browser startup', async () => {
+  let receivedOptions: Record<string, unknown> | undefined;
+  const result = await assertBrowserRuntime({
+    executablePath: process.execPath,
+    launch: async (options: Record<string, unknown>) => {
+      receivedOptions = options;
+      return {
+        version: () => '159.0.0.0',
+        newPage: async () => ({
+          goto: async () => undefined,
+          locator: () => ({
+            innerText: async () => '로컬 실행 확인',
+            evaluate: async () => ({ width: 120, height: 24 }),
+          }),
+        }),
+        close: async () => undefined,
+      };
+    },
+  });
+  expect(receivedOptions?.timeout).toBe(30_000);
+  expect(result?.name).toBe('chromium');
 });
