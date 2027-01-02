@@ -12,6 +12,7 @@ export function settleSnapshot(snapshot: RunSnapshot): RunSnapshot {
     mainJudgmentEnabled: snapshot.mainJudgmentEnabled,
     mainJudgmentThreshold: snapshot.mainJudgmentThreshold,
     displayModelTitle: snapshot.profile?.models.main?.title ?? snapshot.displayModelTitle,
+    ...(snapshot.webSearches?.length ? { webSearches: snapshot.webSearches } : {}),
     ...(snapshot.narrativeReceipt ? { narrativeReceipt: snapshot.narrativeReceipt } : {}),
     ...(snapshot.visualReceipt
       ? { visualReceipt: snapshot.visualReceipt }

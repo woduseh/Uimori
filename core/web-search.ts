@@ -1,5 +1,7 @@
+import type { WebSearchSummary } from '#contracts';
 import type { ModelSnapshot, ProfileSnapshot, ProviderProtocol } from './product.js';
 import type { Json, ProviderRequest } from './transport.js';
+import type { ToolEvent } from './types.js';
 
 export const WEB_SEARCH_TOOL_NAME = 'web.search';
 
@@ -32,11 +34,27 @@ export function webSearchSources(citations: Json[]): ProviderWebSearch['sources'
         url: url.href,
         title:
           typeof citation.title === 'string' && citation.title.trim()
-            ? citation.title
+            ? citation.title.trim()
             : url.hostname,
       },
     ];
   });
+}
+
+export function webSearchSummary(event: ToolEvent): WebSearchSummary | null {
+  if (event.name !== WEB_SEARCH_TOOL_NAME || event.denied) return null;
+  const result =
+    event.result && typeof event.result === 'object' && !Array.isArray(event.result)
+      ? (event.result as Record<string, unknown>)
+      : {};
+  const query =
+    typeof result.query === 'string' && result.query.trim() ? result.query : event.args?.query;
+  const queries = new Set<string>();
+  for (const value of [query, ...(Array.isArray(result.queries) ? result.queries : [])]) {
+    if (typeof value === 'string' && value.trim()) queries.add(value.trim());
+  }
+  const sources = webSearchSources(Array.isArray(result.sources) ? result.sources : []);
+  return queries.size || sources.length ? { queries: [...queries], sources } : null;
 }
 
 const GEMINI_SEARCH_MODEL_RE = /^gemini-[234](?:\.[0-9]+)?-[a-z0-9.-]+$/iu;

@@ -314,9 +314,18 @@ const readerSource = z.looseObject({
   sceneContext: sceneContextResult,
   blocks: z.array(blockRange).optional(),
 });
+const webSearchSummary = z.strictObject({
+  queries: z.array(z.string()),
+  sources: z.array(z.strictObject({ url: z.string(), title: z.string() })),
+});
+export type WebSearchSummary = z.output<typeof webSearchSummary>;
+const readerRun = z.looseObject({
+  id: z.string(),
+  snapshot: z.looseObject({ webSearches: z.array(webSearchSummary).optional() }).optional(),
+});
 const readerDetailOutput = z.looseObject({
   chat: z.looseObject({ id: z.string() }),
-  runs: z.array(z.looseObject({ id: z.string() })),
+  runs: z.array(readerRun),
   sources: z.array(readerSource),
   jobs: z.array(z.looseObject({ id: z.string() })),
   reader: z.looseObject({
@@ -566,7 +575,7 @@ export const readerOperations = {
   listReaderRuns: defineOperation(
     'reader.listReaderRuns',
     chatTaskScope,
-    z.array(z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() }))
+    z.array(readerRun.extend({ chatId: z.string(), status: z.string() }))
   ),
   listChatActivities: defineOperation(
     'reader.listChatActivities',
@@ -576,8 +585,7 @@ export const readerOperations = {
   readRun: defineOperation(
     'reader.readRun',
     z.strictObject({ runId: id }),
-    z.looseObject({
-      id: z.string(),
+    readerRun.extend({
       chatId: z.string(),
       status: z.string(),
       sourceRevision: z.string().nullable(),

@@ -50,6 +50,7 @@ import {
 import { applyWorkspacePromptPreset, promptWorkspace } from '../server/library/prompt-workspace.js';
 import { Store } from '../server/store.js';
 import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
+import { completedSource } from './fixtures/story.js';
 
 type Fixture = {
   store: Store;
@@ -1270,6 +1271,68 @@ describe('every tool action has a minimal valid example call', () => {
     expect(rejectsArguments(outcome), JSON.stringify(outcome)).toBe(false);
     expect(outcome.code, JSON.stringify(outcome)).toBe(example!.expect ?? null);
   });
+});
+
+test.each([
+  ['work_state_read', 'sourceId'],
+  ['work_state_apply', 'sourceId'],
+  ['work_controls_read', 'atSourceId'],
+  ['narrative_eyes', 'anchorSourceId'],
+])(
+  'context_notes %s resolves one branch and rejects conflicting aliases',
+  async (action, field) => {
+    const fx = createFixture();
+    const a = fx.sceneId;
+    const b = completedSource(fx.store, fx.chatId).id;
+    // Neither anchor should pass by silently falling back to the current head.
+    completedSource(fx.store, fx.chatId);
+    const args = EXAMPLES.context_notes![action]!.args(fx);
+    const call = (anchor: Args) => runOverMcp(fx, 'context_notes', { ...args, ...anchor });
+
+    for (const anchor of [
+      { sourceId: a, atSourceId: b },
+      { sourceId: b, atSourceId: null },
+      { sourceId: null, atSourceId: a },
+    ]) {
+      expect(await call(anchor)).toMatchObject({
+        code: 'INVALID_ARGUMENTS',
+        retryMode: 'correct_arguments',
+      });
+    }
+    if (action === 'work_state_apply') {
+      for (const sourceId of [a, b, null]) {
+        expect(
+          await runOverMcp(fx, 'context_notes', {
+            action: 'work_state_read',
+            chatId: fx.chatId,
+            sourceId,
+          })
+        ).toMatchObject({ code: null, value: { workStateRevision: 0 } });
+      }
+    }
+    expect(await call({ sourceId: a })).toMatchObject({ code: null, value: { [field]: a } });
+    expect(await call({ atSourceId: b })).toMatchObject({ code: null, value: { [field]: b } });
+    expect(await call({ sourceId: b, atSourceId: b })).toMatchObject({
+      code: null,
+      value: { [field]: b },
+    });
+    expect(await call({ atSourceId: null })).toMatchObject({
+      code: null,
+      value: { [field]: null },
+    });
+  }
+);
+
+test('context_notes ledger_read keeps its scene filter distinct from the replay anchor', async () => {
+  const fx = createFixture();
+  expect(
+    await runOverMcp(fx, 'context_notes', {
+      action: 'ledger_read',
+      chatId: fx.chatId,
+      sourceId: fx.sceneId,
+      atSourceId: null,
+    })
+  ).toMatchObject({ code: null, value: { sourceId: fx.sceneId, events: [] } });
 });
 
 test('chat-wide author guidance and branch user notes have distinct tools and storage', async () => {

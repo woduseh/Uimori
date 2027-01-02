@@ -1,5 +1,7 @@
 import type { DatabaseSync, SQLInputValue, StatementSync } from 'node:sqlite';
-import type { RunSnapshot, Source } from '../../core/types.js';
+import type { WebSearchSummary } from '#contracts';
+import type { RunSnapshot, Source, ToolEvent } from '../../core/types.js';
+import { WEB_SEARCH_TOOL_NAME, webSearchSummary } from '../../core/web-search.js';
 import {
   captureNativeMessageChanges,
   type NativeMessageChangesStore,
@@ -221,10 +223,41 @@ export function releaseAttemptById(db: DatabaseSync, attemptId: string): number 
   return stripAttemptBodiesWhere(db, 'id=?', attemptId);
 }
 
+function releaseRunToolEvents(db: DatabaseSync, jsonIds: string): number {
+  // Normal completion has already settled the snapshot. Preserve only the reader's
+  // search metadata before discarding the replay events, including on later cleanup.
+  const searches = new Map<string, WebSearchSummary[]>();
+  const events = db.prepare(
+    `SELECT run_id, event FROM tool_events
+     WHERE run_id IN (SELECT value FROM json_each(?))
+       AND json_valid(event) AND json_extract(event,'$.name')=?
+     ORDER BY run_id, seq`
+  );
+  for (const row of events.iterate(jsonIds, WEB_SEARCH_TOOL_NAME)) {
+    const summary = webSearchSummary(JSON.parse(String(row.event)) as ToolEvent);
+    if (!summary) continue;
+    const id = String(row.run_id);
+    const items = searches.get(id) ?? [];
+    items.push(summary);
+    searches.set(id, items);
+  }
+  if (searches.size) {
+    const save = db.prepare(
+      "UPDATE runs SET snapshot=json_set(snapshot,'$.webSearches',json(?)) WHERE id=? AND json_valid(snapshot)"
+    );
+    for (const [id, items] of searches) save.run(JSON.stringify(items), id);
+  }
+  return Number(
+    db
+      .prepare('DELETE FROM tool_events WHERE run_id IN (SELECT value FROM json_each(?))')
+      .run(jsonIds).changes
+  );
+}
+
 export function releaseCompletedRunInputs(db: DatabaseSync, runId: string): void {
   compactCompletedRunSnapshots(db, runId);
   db.prepare('DELETE FROM model_inputs WHERE run_id=?').run(runId);
-  db.prepare('DELETE FROM tool_events WHERE run_id=?').run(runId);
+  releaseRunToolEvents(db, JSON.stringify([runId]));
   db.prepare('UPDATE provider_batches SET result=NULL WHERE run_id=?').run(runId);
   releaseAttemptBodies(db, 'run', runId);
   const run = db.prepare('SELECT chat_id AS chatId FROM runs WHERE id=?').get(runId);
@@ -376,11 +409,7 @@ export function pruneExpiredExecutionInputs(
         .prepare('DELETE FROM model_inputs WHERE run_id IN (SELECT value FROM json_each(?))')
         .run(jsonIds).changes
     );
-    const deletedTools = Number(
-      db
-        .prepare('DELETE FROM tool_events WHERE run_id IN (SELECT value FROM json_each(?))')
-        .run(jsonIds).changes
-    );
+    const deletedTools = releaseRunToolEvents(db, jsonIds);
     const clearedBatches = Number(
       db
         .prepare(

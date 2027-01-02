@@ -5,7 +5,7 @@ import { formatNumber } from '../../lib/format.js';
 import { useState, type ReactNode } from 'react';
 import type { ChatTurnFrameState } from '../../../core/narrative-ledger.js';
 import type { Job, ReaderRun, Run, Source, ToolEvent } from '../../../core/types.js';
-import { WEB_SEARCH_TOOL_NAME } from '../../../core/web-search.js';
+import { webSearchSources, webSearchSummary } from '../../../core/web-search.js';
 import { canContinueTranslation } from '../../../core/translation-recovery.js';
 import type { Illustration, IllustrationUsageReport } from '../../../core/illustration.js';
 import { callEndpoint } from '../../lib/api.js';
@@ -61,67 +61,40 @@ function RunNumbers({ run }: { run: ReaderRun }) {
   return items.length ? <span className="scene-inspector-numbers">{items}</span> : null;
 }
 
-type WebSearchSourceItem = { url: string; title: string };
-
-function safeExternalUrl(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null;
-  try {
-    const parsed = new URL(raw);
-    if (!['https:', 'http:'].includes(parsed.protocol) || parsed.username || parsed.password) {
-      return null;
-    }
-    return parsed.href;
-  } catch {
-    return null;
-  }
-}
-
-function extractWebSearchItems(events: readonly ToolEvent[]) {
-  return events
-    .filter((event) => event.name === WEB_SEARCH_TOOL_NAME && !event.denied)
-    .flatMap((event) => {
-      const result =
-        event.result && typeof event.result === 'object' && !Array.isArray(event.result)
-          ? (event.result as Record<string, unknown>)
-          : {};
-      const query =
-        typeof result.query === 'string' && result.query.trim()
-          ? result.query.trim()
-          : typeof event.args.query === 'string' && event.args.query.trim()
-            ? event.args.query.trim()
-            : '';
-      if (!query) return [];
-      const rawSources = Array.isArray(result.sources) ? result.sources : [];
-      const seen = new Set<string>();
-      const sources: WebSearchSourceItem[] = [];
-      for (const item of rawSources) {
-        if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
-        const entry = item as Record<string, unknown>;
-        const href = safeExternalUrl(entry.url);
-        if (!href || seen.has(href)) continue;
-        seen.add(href);
-        const title =
-          typeof entry.title === 'string' && entry.title.trim()
-            ? entry.title.trim()
-            : new URL(href).hostname;
-        sources.push({ url: href, title });
-      }
-      const error = typeof result.error === 'string' && result.error.trim() ? result.error : null;
-      return [{ callId: event.callId, query, sources, error }];
+function SceneWebSearchActivity({
+  events = [],
+  searches,
+}: {
+  events?: readonly ToolEvent[];
+  searches?: ReaderRun['snapshot']['webSearches'];
+}) {
+  const items =
+    searches?.map(({ queries, sources }) => ({
+      queries,
+      sources: webSearchSources(sources),
+      skipped: false,
+    })) ??
+    events.flatMap((event) => {
+      const summary = webSearchSummary(event);
+      if (!summary) return [];
+      const result = event.result;
+      const skipped =
+        result &&
+        typeof result === 'object' &&
+        'error' in result &&
+        typeof result.error === 'string' &&
+        result.error.trim();
+      return [{ ...summary, skipped: Boolean(skipped) }];
     });
-}
-
-function SceneWebSearchActivity({ events }: { events: readonly ToolEvent[] }) {
-  const items = extractWebSearchItems(events);
   if (!items.length) return null;
   return (
     <div className="scene-web-search" data-testid="scene-web-search">
       <p className="scene-web-search-heading">{`웹 검색 ${formatNumber(items.length)}회`}</p>
       <ul className="scene-web-search-list" aria-label={'웹 검색 내역'}>
-        {items.map((item) => (
-          <li key={item.callId} className="scene-web-search-item">
-            <span className="scene-web-search-query">{item.query}</span>
-            {item.error && <span className="scene-web-search-note">{'검색 건너뜀'}</span>}
+        {items.map((item, index) => (
+          <li key={index} className="scene-web-search-item">
+            <span className="scene-web-search-query">{item.queries.join(', ')}</span>
+            {item.skipped && <span className="scene-web-search-note">{'검색 건너뜀'}</span>}
             {item.sources.length > 0 && (
               <span className="scene-web-search-sources">
                 {item.sources.map((source) => (
@@ -526,9 +499,10 @@ export function SceneInspector({
               onLoreToggle={setLoreOpen}
             />
           )}
-          {record.value?.toolEvents && record.value.toolEvents.length > 0 && (
-            <SceneWebSearchActivity events={record.value.toolEvents} />
-          )}
+          <SceneWebSearchActivity
+            events={record.value?.toolEvents}
+            searches={run.snapshot.webSearches ?? record.value?.snapshot.webSearches}
+          />
         </section>
       )}
       {showNarrativeSection && (
